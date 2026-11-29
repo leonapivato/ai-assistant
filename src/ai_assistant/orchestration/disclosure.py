@@ -51,7 +51,6 @@ from ai_assistant.core.types import (
     DataTier,
     Memory,
     MemorySource,
-    PlacementReach,
     band_of,
     record_attestation,
     record_band,
@@ -272,7 +271,7 @@ def _speakable(record: SuppliedRecord, *, speakable_attested_sources: frozenset[
     """
     if _about_another(record):
         return False
-    if record.placement.reach is not PlacementReach.ANYONE:
+    if not record.placement.reach.is_anyone:
         return False
     # Read through ADR-0328 §12: a source names its band, and an attestation is the
     # source details the record's band rests on.

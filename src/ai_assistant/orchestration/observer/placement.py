@@ -457,7 +457,7 @@ def narrows(supply: Placement, target: Memory) -> bool:
     """
     held = target.placement
     meet = Placement.narrowest_of((supply, held))
-    return meet.reach is not held.reach or meet.set_by is not held.set_by
+    return meet.reach != held.reach or meet.set_by is not held.set_by
 
 
 def placement_messages(view: PlacementView, instruction: RenderedPrompt) -> list[Message]:

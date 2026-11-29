@@ -25,8 +25,8 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     Message,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
     QuestionPart,
@@ -637,6 +637,7 @@ def test_naive_occurred_at_is_refused() -> None:
     prov = Provenance(source=MemorySource.INFERRED, confidence=0.4, last_updated=_WHEN)
     with pytest.raises(ValidationError, match="occurred_at must be timezone-aware"):
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id="1",
             content="c",
@@ -662,6 +663,7 @@ def test_previously_unvalidated_fields_convert_an_aware_value_to_utc() -> None:
     """The three fields that had no rule now get the whole rule, not half of it."""
     berlin = datetime(2026, 1, 2, 10, tzinfo=ZoneInfo("Europe/Berlin"))  # 09:00 UTC
     record = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="1",
         content="c",
@@ -706,6 +708,7 @@ def test_discriminated_union_resolves_by_kind(
         "home": {"kind": "shared", "id": None},
         "content": "c",
         "provenance": {"source": "inferred", "confidence": 0.4, "last_updated": _WHEN},
+        "placement": {"reach": {"kind": "anyone"}},
         **payload,
     }
     if fields["provenance"] is None:
@@ -751,7 +754,9 @@ _LEGACY_ENVELOPE: dict[str, object] = {
     "validity": {"valid_from": None, "valid_until": None},
     "about_person": None,
     "topics": [],
-    "placement": {"reach": "anyone", "set_by": None, "set_at": None},
+    # In this build's shape, so the record is one its kind's model accepts whole: the old
+    # word for the reach is the memory store's upgrade's to read (ADR-0393 §4:6).
+    "placement": {"reach": {"kind": "anyone"}, "set_by": None, "set_at": None},
 }
 
 
@@ -1107,6 +1112,7 @@ def test_every_ex_list_field_is_an_immutable_tuple_that_round_trips() -> None:
         source=MemorySource.OBSERVED, confidence=0.4, last_updated=_WHEN, evidence=("e1", "e2")
     )
     episodic = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="1",
         content="c",
@@ -1338,7 +1344,7 @@ def test_no_validator_conditions_a_placement_on_the_band(source: MemorySource) -
             last_updated=_WHEN,
             attestation=_attestation_for(source),
         ),
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
     )
 
-    assert record.placement.reach is PlacementReach.OWNER
+    assert record.placement.reach == PeopleSet.owner()

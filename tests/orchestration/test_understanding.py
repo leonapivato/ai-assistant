@@ -33,8 +33,8 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     MessageAuthor,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -769,7 +769,7 @@ async def test_an_unbounded_audience_withholds_an_owner_placed_episode_silently(
     placed = _episode(
         "conv:c-1:1",
         text="OWNER-ONLY-SENTINEL",
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT),
     )
     spoken = UnboundedAudienceSupply(speakable_attested_sources=frozenset())
     model = FakeModelProvider.scripted(_proposal())
@@ -782,7 +782,7 @@ async def test_a_bounded_audience_withholds_nothing() -> None:
     placed = _episode(
         "conv:c-1:1",
         text="OWNER-ONLY-SENTINEL",
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT),
     )
     bounded = BoundedAudienceSupply(speakable_attested_sources=frozenset())
     model = FakeModelProvider.scripted(_proposal())

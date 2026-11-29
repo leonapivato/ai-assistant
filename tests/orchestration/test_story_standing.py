@@ -19,8 +19,8 @@ from ai_assistant.core.types import (
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -114,7 +114,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         }
     )
     placement = (
-        Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=at)
+        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
         if open_ or owner_only
         else Placement()
     )

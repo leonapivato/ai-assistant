@@ -67,8 +67,8 @@ from ai_assistant.core.types import (
     ObserverStep,
     OccurrencePush,
     OccurrenceState,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanExport,
     QuestionPart,
@@ -2420,9 +2420,7 @@ class PlanStoreContract:
         so a store that kept the record whole keeps them for a process that never saw
         the earlier attempt, and the export carries them (ADR-0004 §6).
         """
-        narrowed = Placement(
-            reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_WHEN
-        )
+        narrowed = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_WHEN)
         base = _observation(state=ObservationState.WAITING)
         first, pending = base.findings
         carried = pending.model_copy(

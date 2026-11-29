@@ -26,7 +26,7 @@ from typing import Any
 
 import pytest
 from memory_continuing_carry import carried, continues_recorded
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 from memory_parties_carry import origin_recorded, parties_carried
 
 from ai_assistant.core.errors import IncompatibleStateError
@@ -173,7 +173,10 @@ async def test_the_file_is_upgraded_in_place_by_its_label_alone(legacy: Path) ->
         else:
             assert after[record_id] == homed_row(row)
         if row[0] != "memory" and rewritten:
-            _holds(json.loads(after[record_id][1]), parties_carried(carried(json.loads(row[1]))))
+            _holds(
+                json.loads(after[record_id][1]),
+                scored(parties_carried(carried(json.loads(row[1])))),
+            )
 
 
 async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
@@ -198,7 +201,7 @@ async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
             assert [(one.text, one.added_by) for one in record.labels] == [
                 (topic, MemoryWriterName.MIGRATION) for topic in topics
             ]
-        _holds(record.model_dump(mode="json", exclude={"revision"}), stored)
+        _holds(record.model_dump(mode="json", exclude={"revision"}), scored(stored))
         if isinstance(record, EpisodicMemory) and record.processing_record is not None:
             assert record.processing_record.joined == ()
             assert all(one.continues == () for one in record.processing_record.understanding)

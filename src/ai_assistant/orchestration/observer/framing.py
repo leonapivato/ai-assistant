@@ -224,7 +224,7 @@ class FramingView:
                 "situations": list(annotations.situations),
                 "narrowing": None
                 if narrowing is None
-                else {"reach": narrowing.reach.value, "note": narrowing.note},
+                else {"reach": narrowing.reach, "note": narrowing.note},
             }
         return shown
 

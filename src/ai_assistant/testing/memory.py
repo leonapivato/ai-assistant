@@ -72,7 +72,9 @@ from ai_assistant.core.types import (
     WalkPosition,
     home_may_be_written,
     names_person,
+    people_set_may_be_written,
     record_band,
+    record_people_sets,
     record_transaction_time,
 )
 from ai_assistant.testing._home_guard import (
@@ -105,14 +107,21 @@ _PAGE_BOUND = 2**63
 
 
 def _refuse_home(record: MemoryRecord) -> None:
-    """Refuse a write of ``record`` whose home no write may carry (ADR-0383 §2:3, §4:7).
+    """Refuse a write of ``record`` whose home or people no write may carry.
+
+    Its home by ADR-0383 §2:3 and §4:7, and every people set it carries, its score
+    and an episode's inputs' labels, floor and mark, by ADR-0393 §2:3.
 
     Raises:
         MemoryStoreError: If :func:`~ai_assistant.core.types.home_may_be_written` does
-            not allow the record's home.
+            not allow the record's home, or
+            :func:`~ai_assistant.core.types.people_set_may_be_written` one of its sets.
     """
     if not home_may_be_written(record.home):
         msg = f"a {record.home.kind} home is one no write may carry (ADR-0383 §2:3)"
+        raise MemoryStoreError(msg)
+    if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
+        msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
         raise MemoryStoreError(msg)
 
 

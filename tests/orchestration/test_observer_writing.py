@@ -43,11 +43,11 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     NamedRevision,
     ObservationWrite,
+    PeopleSet,
     PinPart,
     PlacedPair,
     PlacedRelation,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProposedNarrowing,
     ReadingCertainty,
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 
 _SEAT = "The user prefers window seats."
 _TEXTS: dict[SupportPart, str] = {InputPart(episode=address("one")): "Window seats, please."}
-_OWNER_ONLY = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+_OWNER_ONLY = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
 _RELATE = "How the two relate."
 
 
@@ -415,7 +415,7 @@ async def test_a_narrower_memory_placed_against_narrows_the_new_one() -> None:
     (created,) = [one for one in written.writes if one.memory != "m-seat"]
     stored = await harness.memory.get(created.memory)
     assert isinstance(stored, Memory)
-    assert stored.placement.reach is PlacementReach.OWNER
+    assert stored.placement.reach == PeopleSet.owner()
 
 
 async def test_another_findings_write_between_attempts_is_not_taken_for_this_ones() -> None:
@@ -544,7 +544,7 @@ async def test_a_narrowing_is_proposed_only_where_nothing_narrowed_the_supply() 
     """ADR-0346 §5:7, ADR-0217 §4: ``proposed`` over anyone, the supply's meet otherwise."""
     harness = Harness()
     await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
-    narrowing = ProposedNarrowing(reach=PlacementReach.OWNER, note="Between us.")
+    narrowing = ProposedNarrowing(reach="owner", note="Between us.")
     mint = Minter()
 
     proposed = await _write(harness, _framed(_SEAT, mint=mint), narrowing=narrowing)
@@ -560,7 +560,7 @@ async def test_a_narrowing_is_proposed_only_where_nothing_narrowed_the_supply() 
     assert isinstance(first, Memory)
     assert isinstance(second, Memory)
     assert (first.placement.reach, first.placement.set_by) == (
-        PlacementReach.OWNER,
+        PeopleSet.owner(),
         PlacementSetter.PROPOSED,
     )
     assert second.placement.set_by is PlacementSetter.DERIVED
@@ -1242,7 +1242,7 @@ async def test_a_stale_retry_keeps_what_the_earlier_placement_was_shown() -> Non
     (created,) = written.writes
     stored = await harness.memory.get(created.memory)
     assert isinstance(stored, Memory)
-    assert stored.placement.reach is PlacementReach.OWNER
+    assert stored.placement.reach == PeopleSet.owner()
 
 
 async def test_a_resumed_attempt_keeps_what_the_earlier_placement_was_shown() -> None:
@@ -1270,7 +1270,7 @@ async def test_a_resumed_attempt_keeps_what_the_earlier_placement_was_shown() ->
     (created,) = written.writes
     stored = await harness.memory.get(created.memory)
     assert isinstance(stored, Memory)
-    assert stored.placement.reach is PlacementReach.OWNER
+    assert stored.placement.reach == PeopleSet.owner()
 
 
 def _down(harness: Harness) -> Callable[[], None]:
@@ -1311,7 +1311,7 @@ async def test_a_failed_placement_call_keeps_what_it_was_shown() -> None:
     assert shown == ["m-seat"]
     (framed,), _ = record.steps[-1]
     assert framed.state is FramedState.FRAMED
-    assert framed.memory.placement.reach is PlacementReach.OWNER
+    assert framed.memory.placement.reach == PeopleSet.owner()
     await harness.memory.delete("m-seat")
 
     written = await _write(harness, (framed,), place=_never)
@@ -1319,7 +1319,7 @@ async def test_a_failed_placement_call_keeps_what_it_was_shown() -> None:
     (created,) = written.writes
     stored = await harness.memory.get(created.memory)
     assert isinstance(stored, Memory)
-    assert stored.placement.reach is PlacementReach.OWNER
+    assert stored.placement.reach == PeopleSet.owner()
 
 
 async def test_a_proposal_the_store_never_wrote_is_sent_again_as_it_was() -> None:
@@ -1375,7 +1375,7 @@ async def test_a_proposal_sent_for_more_people_than_the_supply_now_allows_is_pla
     assert created.memory == proposing.memory.id
     stored = await harness.memory.get(created.memory)
     assert isinstance(stored, Memory)
-    assert stored.placement.reach is PlacementReach.OWNER
+    assert stored.placement.reach == PeopleSet.owner()
     seat = (await harness.memory.get_history(["m-seat"]))["m-seat"]
     assert seat.support_at(proposing.memory.supports[0].points_at) is None
 

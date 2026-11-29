@@ -23,10 +23,10 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     OpenQuestion,
     OpenQuestionKind,
+    PeopleSet,
     PlacedAnswer,
     PlacedRelation,
     Placement,
-    PlacementReach,
     PlacementSetter,
     SupportHolder,
 )
@@ -461,7 +461,7 @@ def test_the_placement_call_is_shown_the_framed_memory_and_the_compact_forms() -
 async def test_a_confirmations_asking_episode_is_supplied_with_its_shown_wording() -> None:
     """ADR-0329 §12:6: the approved wording is read from the asking episode, so it joins."""
     harness = Harness()
-    owner_only = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    owner_only = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     yes = confirmed_support(address("yes"), asking_activation="asking")
     await harness.hold(
         episode("yes", at=AT - timedelta(days=1), text="yes"),

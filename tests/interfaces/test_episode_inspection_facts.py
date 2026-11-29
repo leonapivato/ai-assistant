@@ -24,8 +24,8 @@ from ai_assistant.core.types import (
     InputSender,
     JoinedInput,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
     RecordedChannelTrigger,
@@ -80,7 +80,7 @@ def _record(
         content="",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=processing,
     )
 

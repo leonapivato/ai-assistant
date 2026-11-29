@@ -29,8 +29,8 @@ from ai_assistant.core.types import (
     Memory,
     MemoryWrite,
     MemoryWriteMode,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Validity,
 )
@@ -49,13 +49,13 @@ _CONTENT = "the user's consultant said the merger is off"
 #: The placement a derivation writes, and the one §3's closing clause protects. It
 #: carries an instant because §1 admits an untimed ``DERIVED`` placement for §9's
 #: decode alone, and a producer that narrowed stamps one.
-_DERIVED = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT)
+_DERIVED = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
 
 #: A model's proposal, which the shared suite cannot reach: ADR-0217 §4's proposer is
 #: ``learning/observer.py``'s and lands in a later change, so the only way to hold an
 #: act to §7's "a ``guard`` on a placement whose setter is ``PROPOSED`` … **does**
 #: write" today is to seed the store a real producer would have written to.
-_PROPOSED = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=AT)
+_PROPOSED = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=AT)
 
 
 def _record(placement: Placement) -> Memory:
@@ -235,7 +235,7 @@ async def test_a_guard_on_a_proposed_placement_writes_the_owner_s_own_setter(
     placed = await harness.engine.guard(_RECORD)
 
     assert placed is not None
-    assert placed.reach is PlacementReach.OWNER
+    assert placed.reach == PeopleSet.owner()
     assert placed.set_by is PlacementSetter.OWNER_ACT
     assert await _standing(store) == placed
 
@@ -256,7 +256,7 @@ async def test_an_unguard_lifts_a_model_s_proposal_in_one_act(
     lifted = await harness.engine.unguard(_RECORD)
 
     assert lifted is not None
-    assert lifted.reach is PlacementReach.ANYONE
+    assert lifted.reach == PeopleSet.anyone()
     assert lifted.set_by is PlacementSetter.OWNER_ACT
     assert await _standing(store) == lifted
 
@@ -287,7 +287,7 @@ async def test_an_unguard_on_the_default_placement_writes_and_advances_the_revis
     after = await store.get(_RECORD)
     assert after is not None
     assert released is not None
-    assert released.reach is PlacementReach.ANYONE
+    assert released.reach == PeopleSet.anyone()
     assert released.set_by is PlacementSetter.OWNER_ACT
     assert released.set_at is not None
     assert after.placement == released
@@ -347,7 +347,7 @@ async def test_a_derivation_landing_inside_the_window_refuses_the_widening() -> 
 
         assert store.raced == 1
         assert answered is not None
-        assert answered.reach is PlacementReach.OWNER
+        assert answered.reach == PeopleSet.owner()
         assert answered.set_by is PlacementSetter.DERIVED
         assert await _standing(store) == _DERIVED
 
@@ -425,7 +425,7 @@ async def test_a_racing_writer_that_is_not_a_derivation_still_costs_only_one_ret
 
         assert store.raced == 1
         assert lifted is not None
-        assert lifted.reach is PlacementReach.OWNER
+        assert lifted.reach == PeopleSet.owner()
         assert lifted.set_by is PlacementSetter.OWNER_ACT
         assert await _standing(store) == lifted
 

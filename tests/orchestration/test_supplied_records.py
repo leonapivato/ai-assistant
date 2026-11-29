@@ -16,8 +16,8 @@ from ai_assistant.core.types import (
     Attestation,
     BeliefBand,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
     SemanticMemory,
@@ -35,7 +35,7 @@ _CALENDAR: Final = "calendar"
 _SOURCES: Final = frozenset({_CALENDAR})
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=_SOURCES)
 _UNBOUNDED: Final = UnboundedAudienceSupply(speakable_attested_sources=_SOURCES)
-_STAMPED: Final = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT)
+_STAMPED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT)
 
 
 def _record(  # noqa: PLR0913 — one knob per recorded-origin field a case varies
@@ -85,9 +85,7 @@ _WITHHELD: Final = {
         "mem-sam", "Sam is allergic to nuts", subjects=("Sam",)
     ),
     "placed for the owner by the owner": _record(
-        placement=Placement(
-            reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_AT
-        )
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_AT)
     ),
 }
 

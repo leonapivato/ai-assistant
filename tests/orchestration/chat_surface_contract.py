@@ -48,8 +48,8 @@ from ai_assistant.core.types import (
     MemorySource,
     MessageAddedChange,
     MessageAuthor,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -159,7 +159,7 @@ def conversation_episode(
             understanding_omitted=None if running else UnderstandingOmission.NOT_REACHED,
             stages=() if running or rule is None else ended_pass(at, rule),
         ),
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=at)
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
         if running
         else Placement(),
     )

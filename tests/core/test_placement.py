@@ -23,8 +23,8 @@ from pydantic import ValidationError
 from ai_assistant.core.types import (
     EpisodicMemory,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
 )
@@ -45,7 +45,7 @@ def _placement(**fields: object) -> dict[str, object]:
     ("fields", "because"),
     [
         pytest.param(
-            _placement(reach=PlacementReach.OWNER),
+            _placement(reach=PeopleSet.owner()),
             "a narrowing no setter is accountable for",
             id="reach OWNER with no setter",
         ),
@@ -55,13 +55,13 @@ def _placement(**fields: object) -> dict[str, object]:
             id="an instant with no setter",
         ),
         pytest.param(
-            _placement(reach=PlacementReach.ANYONE, set_by=PlacementSetter.DERIVED),
+            _placement(reach=PeopleSet.anyone(), set_by=PlacementSetter.DERIVED),
             "the laundering ADR-0204 §5 exists to stop, by construction",
             id="reach ANYONE set by DERIVED",
         ),
         pytest.param(
             _placement(
-                reach=PlacementReach.ANYONE,
+                reach=PeopleSet.anyone(),
                 set_by=PlacementSetter.PROPOSED,
                 set_at=_LATER,
             ),
@@ -69,12 +69,12 @@ def _placement(**fields: object) -> dict[str, object]:
             id="reach ANYONE set by PROPOSED",
         ),
         pytest.param(
-            _placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED),
+            _placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED),
             "§4 owes a model-proposed-and-when stamp",
             id="PROPOSED with no instant",
         ),
         pytest.param(
-            _placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT),
+            _placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT),
             "§7's acts each write the instant of the act",
             id="OWNER_ACT with no instant",
         ),
@@ -128,23 +128,23 @@ def test_a_state_outside_the_table_is_refused_on_deserialisation(
     [
         pytest.param(Placement(), id="no setter, reach ANYONE, no instant"),
         pytest.param(
-            Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED),
+            Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
             id="DERIVED without an instant, which §9's decode produces",
         ),
         pytest.param(
-            Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_LATER),
+            Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_LATER),
             id="DERIVED with an instant, which every derivation writes",
         ),
         pytest.param(
-            Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=_LATER),
+            Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_LATER),
             id="PROPOSED, whose instant is required",
         ),
         pytest.param(
-            Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_LATER),
+            Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_LATER),
             id="OWNER_ACT narrowing",
         ),
         pytest.param(
-            Placement(reach=PlacementReach.ANYONE, set_by=PlacementSetter.OWNER_ACT, set_at=_LATER),
+            Placement(reach=PeopleSet.anyone(), set_by=PlacementSetter.OWNER_ACT, set_at=_LATER),
             id="OWNER_ACT widening — the one act that may write reach ANYONE",
         ),
     ],
@@ -161,7 +161,7 @@ def test_every_row_of_the_table_is_constructible_and_round_trips(placement: Plac
 
 def test_the_default_is_the_widest_reach_and_no_setter() -> None:
     """§6: the default is ADR-0199 §3's placement and this ADR adds narrowing only."""
-    assert Placement() == Placement(reach=PlacementReach.ANYONE, set_by=None, set_at=None)
+    assert Placement() == Placement(reach=PeopleSet.anyone(), set_by=None, set_at=None)
 
 
 def test_the_setter_enumeration_is_exhaustive() -> None:
@@ -182,17 +182,11 @@ def test_the_setter_enumeration_is_exhaustive() -> None:
 # --- §3: the meet, over a fold's eligible sides ------------------------------
 
 
-_ANYONE_ACT = Placement(
-    reach=PlacementReach.ANYONE, set_by=PlacementSetter.OWNER_ACT, set_at=_EARLIER
-)
-_OWNER_PROPOSED = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=_LATER
-)
-_OWNER_DERIVED = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_LATER
-)
-_OWNER_ACT = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_LATER)
-_LEGACY = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+_ANYONE_ACT = Placement(reach=PeopleSet.anyone(), set_by=PlacementSetter.OWNER_ACT, set_at=_EARLIER)
+_OWNER_PROPOSED = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_LATER)
+_OWNER_DERIVED = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_LATER)
+_OWNER_ACT = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_LATER)
+_LEGACY = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
 
 
 @pytest.mark.parametrize(
@@ -266,7 +260,7 @@ def test_two_like_sides_carry_the_earlier_instant(setter: PlacementSetter) -> No
     the fold, and never the later one, which would move a stamp forward on the
     accident of a duplicate arriving.
     """
-    reach = PlacementReach.ANYONE if setter is PlacementSetter.OWNER_ACT else PlacementReach.OWNER
+    reach = PeopleSet.anyone() if setter is PlacementSetter.OWNER_ACT else PeopleSet.owner()
     early = Placement(reach=reach, set_by=setter, set_at=_EARLIER)
     late = Placement(reach=reach, set_by=setter, set_at=_LATER)
 
@@ -354,20 +348,26 @@ def test_a_record_stamped_before_the_field_existed_decodes_narrowed() -> None:
     """
     record = EpisodicMemory.model_validate(_stored_episode(withheld=True))
 
-    assert record.placement == Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    assert record.placement == Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     assert record.placement.set_at is None
 
 
-def test_a_record_the_old_field_left_false_decodes_to_the_default() -> None:
-    """The mapping is total and one-directional: ``false`` or absent is the default."""
-    stamped = EpisodicMemory.model_validate(_stored_episode(withheld=False))
+def test_a_record_with_no_score_and_no_legacy_mark_is_refused() -> None:
+    """The mapping is one-directional, and since ADR-0393 §4:2 the score is required.
+
+    ``false`` or absent decodes to no placement at all, and a stored record with none is
+    refused rather than read as anyone's: the default ADR-0393 removed. Every record from
+    before is scored by the memory store's upgrade (§4:6), never by this decode.
+    """
+    stamped = _stored_episode(withheld=False)
     absent = _stored_episode(withheld=False)
     provenance = absent["provenance"]
     assert isinstance(provenance, dict)
     del provenance["supplied_withheld_content"]
 
-    assert stamped.placement == Placement()
-    assert EpisodicMemory.model_validate(absent).placement == Placement()
+    for stored in (stamped, absent):
+        with pytest.raises(ValidationError, match="placement"):
+            EpisodicMemory.model_validate(stored)
 
 
 def test_the_legacy_member_never_widens_a_placement_the_record_carries() -> None:
@@ -377,10 +377,10 @@ def test_the_legacy_member_never_widens_a_placement_the_record_carries() -> None
     beside it — a hand-edited row, or a peer that kept emitting one — decides nothing.
     """
     stored = _stored_episode(withheld=False)
-    stored["placement"] = {"reach": "owner", "set_by": "derived"}
+    stored["placement"] = {"reach": PeopleSet.owner().model_dump(mode="json"), "set_by": "derived"}
 
     assert EpisodicMemory.model_validate(stored).placement == Placement(
-        reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED
     )
 
 

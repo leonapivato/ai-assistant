@@ -32,7 +32,7 @@ from typing import Any, Final
 
 import pytest
 from memory_facts_carry import episode_without_facts
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.types import (
@@ -206,7 +206,7 @@ async def test_every_record_reopens_whole_with_what_the_rule_said_of_it(legacy: 
         stored = json.loads(before[record_id][1])
         stored.pop("revision", None)
         read = exported[record_id].model_dump(mode="json", exclude={"revision"})
-        _holds(episode_without_facts(read), stored)
+        _holds(episode_without_facts(read), scored(stored))
 
     chat = _processing(exported["mem-chat"])
     assert chat.trigger.senders == (_OWNER,)

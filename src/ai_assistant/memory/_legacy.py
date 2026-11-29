@@ -24,16 +24,16 @@ from ai_assistant.core.types import (
     MemorySupport,
     MemoryWriterName,
     Placement,
-    PlacementReach,
-    PlacementSetter,
     Provenance,
     RecordHome,
     SupportDirection,
     SupportHolder,
     SupportOrigin,
+    home_people,
     rests_on_recorded_external_content,
 )
 from ai_assistant.memory._placed_upgrade import topic_labels
+from ai_assistant.memory._scores_upgrade import legacy_placement
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -73,14 +73,13 @@ def legacy_wording(record: Mapping[str, Any]) -> str:
 
 
 def _placement(record: Mapping[str, Any]) -> Placement:
-    """The record's placement, as its envelope decoded it (ADR-0217 §9)."""
-    stored = record.get("placement")
-    if stored is not None:
-        return Placement.model_validate(stored)
-    provenance = record.get("provenance") or {}
-    if provenance.get("supplied_withheld_content", False):
-        return Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
-    return Placement()
+    """The record's score, its home's people as ADR-0393 §4:6's upgrade writes it.
+
+    A legacy record becomes a memory in the owner's domain, so its score is the owner's
+    domain's people: with the setter and instant it had where its stored reach was
+    ``owner``, and set by derivation with no instant otherwise.
+    """
+    return legacy_placement(record.get("placement"), people=home_people(RecordHome.owners()))
 
 
 def legacy_support_when(

@@ -32,8 +32,8 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     JoinedInput,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningRound,
     Provenance,
@@ -136,7 +136,7 @@ def _episode(state: ActivationState, activation_id: str) -> EpisodicMemory:
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
         processing_record=state.open_processing(),
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
     )
 
 

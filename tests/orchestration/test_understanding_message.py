@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     JoinedInput,
     MemorySource,
     MessageAuthor,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     Profile,
@@ -202,6 +203,7 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
         )
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=episode_id,
         content=text,

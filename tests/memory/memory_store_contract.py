@@ -92,8 +92,8 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     Modality,
     NewConversation,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     PlanningRound,
@@ -334,6 +334,7 @@ def _episode(
 ) -> MemoryRecord:
     """An episode at ``occurred_at``, carrying no participant, topic or subject."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,
@@ -409,6 +410,7 @@ def _episodic(record_id: str, content: str) -> EpisodicMemory:
     ``MemoryBase`` (ADR-0221 §5).
     """
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,
@@ -1000,6 +1002,7 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
 def _activation_episode(record_id: str, *, completed: bool = True) -> EpisodicMemory:
     channel = ChannelIdentity(channel_type="informational_event", instance_id="source")
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=_ANY,
@@ -1072,7 +1075,7 @@ async def _numbers(store: MemoryStore, channel: ChannelIdentity) -> dict[str, in
 #: The placement an open episode carries until it freezes (ADR-0286 §1): reach
 #: ``OWNER``, set by derivation, stamped with the admission write's reading.
 _ADMITTED_PLACEMENT = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_OCCURRED
+    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_OCCURRED
 )
 #: A second conversation, so a case can move an episode from one to another.
 _CONVERSATION_B = ChannelIdentity(channel_type="conversation", instance_id="b")
@@ -2005,7 +2008,7 @@ class MemoryStoreContract:
         # the setter would leave `unguard` unable to tell a derivation it may not lift
         # from a proposal it may (ADR-0217 §3, §7).
         narrowed = Placement(
-            reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_NARROWED_AT
+            reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NARROWED_AT
         )
         stamped = _preference("stamped", "prefers concise replies")
         await store.add(stamped.model_copy(update={"placement": narrowed}))
@@ -4938,6 +4941,83 @@ class MemoryStoreContract:
 
         assert await store.export() == before
 
+    # --- ADR-0393 §2:3, §4:2: every score is one a write may carry ---------------------
+
+    @pytest.mark.parametrize(
+        "reach",
+        [PeopleSet.named(groups=("group:household",)), PeopleSet.named(people=("person:sam",))],
+        ids=["group", "another-person"],
+    )
+    async def test_a_score_no_write_may_carry_is_refused_by_add(
+        self, store: MemoryStore, reach: PeopleSet
+    ) -> None:
+        """ADR-0393 §2:3: a score naming a group or another person is refused, with nothing
+        written, an episode's and a memory's alike."""
+        score = Placement(reach=reach, set_by=PlacementSetter.DERIVED, set_at=_REVISED)
+        for record in (_semantic("t", "distinctive"), _episode("e", "distinctive episode")):
+            with pytest.raises(MemoryStoreError):
+                await store.add(record.model_copy(update={"placement": score}))
+
+        assert await store.export() == []
+
+    @pytest.mark.parametrize("mode", list(MemoryWriteMode))
+    async def test_a_score_no_write_may_carry_is_refused_by_a_batch(
+        self, store: MemoryStore, mode: MemoryWriteMode
+    ) -> None:
+        """ADR-0393 §2:3: one element whose score no write may carry fails the whole batch,
+        whatever its mode, and nothing of it is written."""
+        await store.add(_semantic("held", "distinctive, held"))
+        held = await store.get("held")
+        assert held is not None
+        before = await store.export()
+        score = Placement(
+            reach=PeopleSet.named(people=("person:sam",)),
+            set_by=PlacementSetter.OWNER_ACT,
+            set_at=_REVISED,
+        )
+        refused = (
+            held.model_copy(update={"placement": score, "content": "distinctive, rewritten"})
+            if mode is MemoryWriteMode.IF_UNCHANGED
+            else _semantic("new", "distinctive, new").model_copy(update={"placement": score})
+        )
+
+        with pytest.raises(MemoryStoreError):
+            await store.write_atomic(
+                [
+                    MemoryWrite(record=_semantic("other", "distinctive, other")),
+                    MemoryWrite(
+                        record=refused,
+                        mode=mode,
+                        expected_revision=(
+                            held.revision if mode is MemoryWriteMode.IF_UNCHANGED else None
+                        ),
+                    ),
+                ]
+            )
+
+        assert await store.export() == before
+
+    async def test_each_score_a_write_may_carry_is_written_and_read_back(
+        self, store: MemoryStore
+    ) -> None:
+        """ADR-0393 §2:3, §4:1: anyone, the owner and no one, each kept as written."""
+        scores = {
+            "anyone": Placement(),
+            "owner": Placement(
+                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_REVISED
+            ),
+            "no-one": Placement(
+                reach=PeopleSet.no_one(), set_by=PlacementSetter.OWNER_ACT, set_at=_REVISED
+            ),
+        }
+        for key, score in scores.items():
+            await store.add(
+                _semantic(key, f"distinctive, {key}").model_copy(update={"placement": score})
+            )
+
+        held = {record.id: record.placement for record in await store.export()}
+        assert held == scores
+
     async def test_the_shared_things_and_the_owners_domain_are_written(
         self, store: MemoryStore
     ) -> None:
@@ -7352,7 +7432,7 @@ class MemoryStoreContract:
         placed = frozen.model_copy(
             update={
                 "placement": Placement(
-                    reach=PlacementReach.OWNER,
+                    reach=PeopleSet.owner(),
                     set_by=PlacementSetter.OWNER_ACT,
                     set_at=_NARROWED_AT,
                 )

@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     MemoryDecisionKind,
     MemorySource,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     RecordHome,
 )
@@ -167,6 +168,7 @@ async def _store(*episodes: str) -> InMemoryMemoryStore:
     for episode in episodes:
         await store.add(
             EpisodicMemory(
+                placement=Placement(),
                 home=RecordHome.owners(),
                 id=episode,
                 content=f"the exchange {episode} records",

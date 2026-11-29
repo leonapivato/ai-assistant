@@ -2,7 +2,7 @@
 
 Advanced by ADRs 0276, 0280, 0281, 0283, 0284, 0286, 0307, 0308 and 0315; since then,
 each store's own label by ADRs 0328, 0332, 0338, 0345, 0349, 0350, 0352, 0351, 0353,
-0356, 0358, 0368, 0374, 0378 and 0383, and by ADR-0379's record of the check.
+0356, 0358, 0368, 0374, 0378, 0383 and 0393, and by ADR-0379's record of the check.
 """
 
 from __future__ import annotations
@@ -213,7 +213,7 @@ CAME_THROUGH_RECORD_FORMAT: Final[int] = 27
 #: 12 to 27, refuses a file at 28, whose records it would not read (ADR-0326 §5:3).
 HOME_RECORD_FORMAT: Final[int] = 28
 
-#: The memory store's own label, the one this build writes. It advances to 29 for the
+#: The memory store's label for the home's columns. It advances to 29 for the
 #: ``home_kind`` and ``home_id`` columns of its ``records`` table: each row's home, as
 #: the record stored in the row carries it, written by the statement that writes the
 #: row, so a bound store's statements compare columns and decode no row to apply a
@@ -223,7 +223,30 @@ HOME_RECORD_FORMAT: Final[int] = 28
 #: read, is left with none, which withholds it from every sight (ADR-0383 §5:3). An
 #: older build, which serves 12 to 28, refuses a file at 29, whose rows it would write
 #: without the columns (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 29
+HOME_COLUMNS_RECORD_FORMAT: Final[int] = 29
+
+#: The memory store's own label, the one this build writes: ADR-0393 §8:1's one step for
+#: the memory store. It advances to 30 for ADR-0393 §4 and §5's record: each
+#: ``Placement``'s ``reach``, on ``EpisodicMemory`` and ``Memory``, is a ``PeopleSet``
+#: carrying the closed ``PeopleSetKind``, and the score is required (§4:1, §4:2); each
+#: ``RecordedChannelTrigger`` and each ``JoinedInput`` gains ``labels``, its messages'
+#: audience labels (§5:2); and the processing record gains ``floor`` and ``mark`` (§5:3):
+#: fields of ``core`` models the store serialises in every record, and members of a
+#: closed enumeration a stored record names (ADR-0326 §2:3). A file at 29 is upgraded in
+#: place: every record takes its home's people as its score, with the setter and
+#: instant it had where its reach was ``owner`` and set by derivation with no instant
+#: otherwise, so none is anyone's (§4:6); every episode's inputs take the home's people
+#: as their label and its processing record as its floor, and no mark is written
+#: (:func:`~ai_assistant.memory._scores_upgrade.scored_record`). An older build, which
+#: serves 12 to 29, refuses a file at 30, whose records it would not read (§5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 30
+
+#: The two names ADR-0393 §8:1 reserves beside each score and each input's label, the
+#: **say** and the **level**: this build writes nothing into either and gives neither a
+#: meaning (§8:1, ADR-0395 §4). No record this store writes carries a member of either
+#: name beside its score or its labels; a later build that fills them steps the format
+#: itself (ADR-0393 §8's note, ADR-0326).
+SCORE_RESERVED_NAMES: Final[tuple[str, str]] = ("say", "level")
 
 #: The memory store's labels a build opens: its own, and each it upgrades from, in
 #: order (ADR-0326 §4:5, §5:1).
@@ -246,6 +269,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         CHECKED_RECORD_FORMAT,
         CAME_THROUGH_RECORD_FORMAT,
         HOME_RECORD_FORMAT,
+        HOME_COLUMNS_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

@@ -208,6 +208,7 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     OpenQuestion,
     OpenQuestionKind,
+    Placement,
     Provenance,
     QuestionPart,
     RecordHome,
@@ -448,6 +449,7 @@ def _episodic(record_id: str, content: str) -> MemoryRecord:
     mints) purely to prove a ``SUPERSEDE`` does not clobber it.
     """
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,

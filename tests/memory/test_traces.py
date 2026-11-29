@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     MemoryRetirement,
     MemorySource,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     RecordHome,
     TraceKind,
@@ -184,6 +185,7 @@ def _semantic(
 def _episode(record_id: str, content: str) -> EpisodicMemory:
     """An episode: since ADR-0328 the one other kind the store holds (§2:1)."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,

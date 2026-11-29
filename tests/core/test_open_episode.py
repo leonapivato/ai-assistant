@@ -25,8 +25,8 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemorySource,
     NewConversation,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -52,7 +52,7 @@ from ai_assistant.testing.parties import (
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
 _CONVERSATION = ChannelIdentity(channel_type="conversation", instance_id="c1")
-_OWNER_ONLY = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_NOW)
+_OWNER_ONLY = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NOW)
 
 
 def _trigger(*, channel: ChannelIdentity | None = None) -> RecordedChannelTrigger:
@@ -211,7 +211,7 @@ def test_an_open_record_round_trips() -> None:
 def test_an_open_episode_is_bare_and_owner_only() -> None:
     episode = _episode(_open())
     assert episode.content == ""
-    assert episode.placement.reach is PlacementReach.OWNER
+    assert episode.placement.reach == PeopleSet.owner()
 
 
 def test_an_open_episode_carries_no_content() -> None:
@@ -223,12 +223,12 @@ def test_an_open_episode_carries_no_content() -> None:
     "placement",
     [
         Placement(),
-        Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_NOW),
-        Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=_NOW),
+        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_NOW),
+        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_NOW),
     ],
 )
 def test_an_open_episode_is_placed_owner_only_by_derivation(placement: Placement) -> None:
-    with pytest.raises(ValidationError, match="reach owner, set by derivation"):
+    with pytest.raises(ValidationError, match="narrower than anyone, set by derivation"):
         _episode(_open(), placement=placement)
 
 
@@ -381,6 +381,7 @@ def test_another_activations_record_does_not_extend() -> None:
 
 def test_an_episode_without_a_processing_record_neither_extends_nor_is_extended() -> None:
     bare = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="activation:activation",
         content="",

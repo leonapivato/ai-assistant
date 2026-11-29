@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
+    Placement,
     PlanningLabel,
     PlanningRound,
     ProposedCall,
@@ -154,6 +155,7 @@ def _owners_work() -> Iterator[None]:
 
 def _episode(episode_id: str) -> EpisodicMemory:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=episode_id,
         content="",

@@ -19,8 +19,8 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     NewConversation,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -54,7 +54,7 @@ CONVERSATION: Final = ChannelIdentity(channel_type="conversation", instance_id="
 EVENTS: Final = ChannelIdentity(channel_type="informational_event", instance_id="parks")
 
 #: The reach that keeps a record for the owner alone (ADR-0217 §1).
-OWNER_ONLY: Final = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT)
+OWNER_ONLY: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
 
 
 #: The activation of the work :func:`work_of` and :func:`owners_work` run.

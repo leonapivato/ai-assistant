@@ -35,8 +35,8 @@ from ai_assistant.core.types import (
     ObservationRecord,
     ObservationState,
     ObservationWrite,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
 )
 from ai_assistant.planning import SqlitePlanStore
@@ -190,7 +190,7 @@ async def test_the_upgraded_file_behaves_as_the_previous_release_left_it(legacy:
 async def test_the_upgraded_file_takes_a_findings_carry_and_keeps_it(legacy: Path) -> None:
     """A pending finding gains its carry at once, and a reopen neither re-upgrades nor loses it."""
     narrowed = Placement(
-        reach=PlacementReach.OWNER,
+        reach=PeopleSet.owner(),
         set_by=PlacementSetter.DERIVED,
         set_at=_NOW - timedelta(minutes=1),
     )

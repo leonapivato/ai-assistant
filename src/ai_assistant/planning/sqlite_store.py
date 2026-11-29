@@ -70,6 +70,7 @@ from ai_assistant.core.types import (
     ApprovalRequestWrite,
     ApprovalWriteAnswer,
     ObservationRecord,
+    PeopleSet,
     PlanExport,
     RecordHome,
     ScheduledTask,
@@ -1873,6 +1874,9 @@ class SqlitePlanStore:
             )
             decide_observation_home(held, record)
             stored = stamped(record, self._last_issued(conn) + 1)
+            # Encoded before anything is written, so a score the stored shape cannot spell
+            # is refused with nothing written.
+            data = _observation_json(stored)
             conn.execute(
                 "INSERT INTO meta(key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -1887,7 +1891,7 @@ class SqlitePlanStore:
                     stored.episode,
                     stored.revision,
                     _last_call_us(stored),
-                    stored.model_dump_json(),
+                    data,
                     stored.home.kind.value,
                     stored.home.id,
                 ),
@@ -3270,6 +3274,88 @@ def _last_call_us(record: ObservationRecord) -> int | None:
     return None if last is None else _micros(last)
 
 
+#: How a score's reach is spelled in an observation record as this store keeps it: the
+#: two words the record was written with before ADR-0393 (the coordinator's ruling under
+#: the owner's delegation, 2026-11-29). The plan store's own format step for ADR-0393
+#: (§8:1, §8:2) is a later lane's, which retires these and rewrites the rows; until then
+#: what this store writes for an observation record is, in shape, what the build before
+#: ADR-0393 wrote, and what it reads is translated to the people set on the way in.
+_STORED_REACHES: Final[dict[str, PeopleSet]] = {
+    "anyone": PeopleSet.anyone(),
+    "owner": PeopleSet.owner(),
+}
+
+
+def _stored_reach(reach: object) -> object:
+    """A score's reach, dumped, as the stored observation record spells it.
+
+    Raises:
+        PlanningError: If the reach is a set the stored words cannot spell, as no write
+            of this build makes: refused, never dropped, with nothing written.
+    """
+    for word, people in _STORED_REACHES.items():
+        if reach == people.model_dump(mode="json"):
+            return word
+    msg = (
+        "an observation record carries a score the plan store keeps no word for: only "
+        "anyone and the owner are written until its own format step (ADR-0393 §8:1)"
+    )
+    raise PlanningError(msg)
+
+
+def _held_reach(reach: object) -> object:
+    """A stored observation record's reach, as this build's people set reads it."""
+    people = _STORED_REACHES.get(reach) if isinstance(reach, str) else None
+    return reach if people is None else people.model_dump(mode="json")
+
+
+def _observation_placements(data: dict[str, Any], spell: Callable[[object], object]) -> None:
+    """Respell, in place, every score an observation record carries, by ``spell``.
+
+    Each finding's ``supply`` and each framed memory's ``placement``: the record's only
+    scores (an annotation's narrowing keeps its one word in both builds).
+    """
+    for finding in data.get("findings") or ():
+        if not isinstance(finding, dict):
+            continue
+        supply = finding.get("supply")
+        if isinstance(supply, dict):
+            supply["reach"] = spell(supply.get("reach"))
+        for framed in finding.get("framed") or ():
+            memory = framed.get("memory") if isinstance(framed, dict) else None
+            placement = memory.get("placement") if isinstance(memory, dict) else None
+            if isinstance(placement, dict):
+                placement["reach"] = spell(placement.get("reach"))
+
+
+def _observation_json(record: ObservationRecord) -> str:
+    """An observation record as this store writes it: each reach as its stored word.
+
+    Raises:
+        PlanningError: If it carries a score the stored words cannot spell.
+    """
+    data = record.model_dump(mode="json")
+    _observation_placements(data, _stored_reach)
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def _observation_from_json(text: str) -> ObservationRecord:
+    """A stored observation record, each reach's word read as its people set.
+
+    Raises:
+        ValidationError: If it does not validate once read so.
+    """
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return ObservationRecord.model_validate_json(text)
+    if isinstance(data, dict):
+        _observation_placements(data, _held_reach)
+    return ObservationRecord.model_validate_json(
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    )
+
+
 def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
     """Decode one observation record and refuse a blob that disagrees with its columns.
 
@@ -3288,7 +3374,7 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        record = ObservationRecord.model_validate_json(str(row[3]))
+        record = _observation_from_json(str(row[3]))
     except ValidationError as exc:
         msg = f"the plan store holds an observation record that no longer validates: {exc}"
         raise PlanningError(msg) from exc

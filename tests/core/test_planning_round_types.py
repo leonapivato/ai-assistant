@@ -32,8 +32,8 @@ from ai_assistant.core.types import (
     MemorySource,
     NewConversation,
     OfferedTool,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningExchange,
     PlanningLabel,
@@ -67,7 +67,7 @@ from ai_assistant.testing.parties import (
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
-_OWNER_ONLY = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_NOW)
+_OWNER_ONLY = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NOW)
 
 if TYPE_CHECKING:
     from pydantic import BaseModel

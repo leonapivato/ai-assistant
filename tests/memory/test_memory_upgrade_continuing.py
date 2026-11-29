@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 from memory_parties_carry import origin_recorded, parties_carried
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
@@ -200,7 +200,9 @@ async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
         stored: dict[str, Any] = json.loads(data)
         stored.pop("revision", None)
         continuing_episode(stored)
-        _holds(record.model_dump(mode="json", exclude={"revision"}), parties_carried(stored))
+        _holds(
+            record.model_dump(mode="json", exclude={"revision"}), scored(parties_carried(stored))
+        )
 
 
 async def test_the_walk_resumes_and_the_open_episode_stays_open(legacy: Path) -> None:

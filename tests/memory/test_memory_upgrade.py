@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from memory_home_carry import without_home
+from memory_home_carry import scored, without_home
 
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
@@ -38,7 +38,7 @@ from ai_assistant.core.types import (
     MemoryStanding,
     MemoryStatus,
     MemoryWriterName,
-    PlacementReach,
+    PeopleSet,
     PlacementSetter,
     SupportDirection,
     SupportHolder,
@@ -207,9 +207,9 @@ async def test_no_episode_is_rewritten(legacy: Path) -> None:
         # §7:2's ``joined`` and ADR-0347 §4:1's ``stories_position`` on the processing
         # record.
         # ADR-0383 §5:1's home, set by the chain's end, is held by its own test.
-        assert without_home(
-            episode.model_dump(mode="json", exclude={"revision"})
-        ) == _with_later_defaults(before[record_id][1])
+        assert without_home(episode.model_dump(mode="json", exclude={"revision"})) == scored(
+            _with_later_defaults(before[record_id][1])
+        )
 
 
 async def test_each_legacy_record_becomes_a_memory_at_its_id(legacy: Path) -> None:
@@ -228,8 +228,11 @@ async def test_each_legacy_record_becomes_a_memory_at_its_id(legacy: Path) -> No
         assert upgraded.content == wording
         # §16:2: the envelope's fields, unchanged; ``about_person`` and ``topics`` are
         # carried as ADR-0345 §13:1 and §10:2 carry them.
-        for field in ("validity", "expires_at", "placement"):
+        for field in ("validity", "expires_at"):
             assert upgraded.model_dump(mode="json")[field] == stored[field], (record_id, field)
+        # ADR-0393 §4:6: its score, its home's people, as the chain carries it.
+        expected = scored({"placement": stored["placement"]})["placement"]
+        assert upgraded.model_dump(mode="json")["placement"] == expected, record_id
         about = stored.get("about_person")
         assert upgraded.subjects == (None if about is None else (about,)), record_id
         assert [label.text for label in upgraded.labels] == list(stored.get("topics") or ())
@@ -328,7 +331,7 @@ async def test_the_envelope_survives_as_it_was(legacy: Path) -> None:
         ("family", MemoryWriterName.MIGRATION)
     ]
     placement = exported["semantic-inferred"].placement
-    assert placement.reach is PlacementReach.OWNER
+    assert placement.reach == PeopleSet.owner()
     assert placement.set_by is PlacementSetter.DERIVED
     assert exported["semantic-external"].expires_at == datetime(2026, 10, 31, 12, tzinfo=UTC)
 

@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     MemoryDecisionKind,
     MemorySource,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     RecordHome,
 )
@@ -109,6 +110,7 @@ async def _seeded(*memories: Memory, now: Clock = _fixed_now) -> InMemoryMemoryS
     store = InMemoryMemoryStore(now=now)
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=_EPISODE,
             content="the exchange the memories rest on",

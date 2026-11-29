@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from memory_home_carry import OWNERS_HOME, homed_row
+from memory_home_carry import OWNERS_HOME, homed_row, scored
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -208,7 +208,7 @@ async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
         stored = json.loads(row[1])
         read = exported[record_id].model_dump(mode="json", exclude={"revision"})
         assert read.pop("home") == OWNERS_HOME
-        _holds(read, stored)
+        _holds(read, scored(stored))
         assert exported[record_id].revision == row[2]
     for record_id, record in fetched.items():
         assert record == exported[record_id]

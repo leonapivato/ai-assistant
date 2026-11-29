@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     ObservationAttemptEnd,
     ObservationState,
     ObserverStep,
+    Placement,
     Provenance,
     RecordHome,
     ReplyFailure,
@@ -453,6 +454,7 @@ async def test_an_episode_with_no_processing_record_writes_nothing() -> None:
     harness = Harness()
     await harness.hold(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id="harness:bare",
             content="the user said they like tea",

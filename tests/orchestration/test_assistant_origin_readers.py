@@ -24,6 +24,7 @@ from ai_assistant.core.types import (
     EpisodeProjection,
     EpisodicMemory,
     MemorySource,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     Provenance,
@@ -48,6 +49,7 @@ _USERS = "the user just sent"
 def _scheduled_episode() -> EpisodicMemory:
     """A frozen episode of an activation the Task Scheduler started."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="activation:step",
         content="",

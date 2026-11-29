@@ -133,7 +133,6 @@ from ai_assistant.core.types import (
     PersonModelAct,
     PinPart,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -507,6 +506,8 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
         content="The user asked when the dentist appointment is.",
         provenance=_provenance(moment),
         occurred_at=ended,
+        # ADR-0393 §4:2: the score, required, so a later build reads one back.
+        placement=_scored(moment),
         processing_record=EpisodeProcessingRecord(
             activation_id="act-upgrade-1",
             started_at=moment.ago(minutes=21),
@@ -520,7 +521,11 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
                 # ADR-0368 §2:6: who sent it, so a later build reads a sender back.
                 senders=(_SENDER,),
+                # ADR-0393 §5:2: its message's label, so a later build reads one back.
+                labels=(PeopleSet.owner(),),
             ),
+            # ADR-0393 §5:3: the work's floor, its input's label.
+            floor=PeopleSet.owner(),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
@@ -536,6 +541,13 @@ _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="upgrade-lin
 
 #: The owner, whose words every message the check records carries (ADR-0351 §3:2).
 _OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
+
+
+def _scored(moment: Moment) -> Placement:
+    """A record's score as a work writes it while ADR-0393 §4:4 holds: the home's people."""
+    return Placement(
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=moment.ago(minutes=30)
+    )
 
 
 def _stage(stage: ControllerStage, due: ControllerRule, at: datetime) -> StageEntry:
@@ -566,6 +578,7 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
     return EpisodicMemory(
         home=RecordHome.owners(),
         id="mem-episode-joined",
+        placement=_scored(moment),
         content="The user booked Riverside for Saturday, for four.",
         provenance=_provenance(moment),
         occurred_at=ended,
@@ -641,6 +654,7 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
     return EpisodicMemory(
         home=RecordHome.owners(),
         id="mem-episode-taken-over",
+        placement=_scored(moment),
         content="The user asked for Saturday, which the booking took in.",
         provenance=_provenance(moment),
         occurred_at=ended,
@@ -694,6 +708,11 @@ def _memory_record(
     return Memory.model_validate(
         {
             "home": RecordHome.owners(),
+            "placement": Placement(
+                reach=PeopleSet.owner(),
+                set_by=PlacementSetter.DERIVED,
+                set_at=support.added_at,
+            ),
             **envelope,
             "id": record_id,
             "content": content,
@@ -792,6 +811,7 @@ async def _write_memory(directory: Path, moment: Moment) -> None:
                 content="The user moved to Lisbon.",
                 provenance=_provenance(moment),
                 occurred_at=moment.ago(days=2),
+                placement=_scored(moment),
             )
         )
         await store.add(episode)
@@ -1062,6 +1082,61 @@ def _memory_called_carry(records: Records) -> Records:
             carried[key] = value
             continue
         carried[key] = value | {"processing_record": processing | {"schema_version": 12}}
+    return carried
+
+
+#: A record's home's people as the head reads a score back, for each home a record of the
+#: check is written in (ADR-0393 §2, ADR-0369 §7:1): the owner, for the owner's domain and
+#: the hub's shared things alike.
+_HOME_PEOPLE: Final[Json] = to_json(PeopleSet.owner())
+
+
+def _scored_back(placement: Json) -> Json:
+    """A placement the base read back, as ADR-0393 §4:6's upgrade carries it.
+
+    Its home's people, by name: with the setter and instant it had where its reach was
+    ``owner``, and set by derivation with no instant otherwise, so none is anyone's.
+    """
+    if not isinstance(placement, dict) or isinstance(placement.get("reach"), dict):
+        return placement
+    if placement.get("reach") == "owner":
+        return {**placement, "reach": _HOME_PEOPLE}
+    return {"reach": _HOME_PEOPLE, "set_by": "derived", "set_at": None}
+
+
+def _labelled_back(value: Json) -> Json:
+    """A trigger or joined input the base read back, carrying the home's people's label."""
+    return {**value, "labels": [_HOME_PEOPLE]} if isinstance(value, dict) else value
+
+
+def _memory_scored_carry(records: Records) -> Records:
+    """What a memory store read back before ADR-0393 reads back after it (§4:6, §8:1).
+
+    Every episode and memory reads back its home's people as its score, as
+    :func:`_scored_back` says; every episode's trigger and each joined input read back the
+    home's people as their one label, and its processing record as its floor, with no
+    mark. Nothing else moves: the walk, the channel's episodes, the nearest hits and what
+    each home's bound store gives back.
+    """
+    carried: Records = {}
+    for key, value in records.items():
+        if not key.startswith("record/") or not isinstance(value, dict):
+            carried[key] = value
+            continue
+        record: dict[str, Json] = {**value, "placement": _scored_back(value.get("placement"))}
+        processing = record.get("processing_record")
+        if isinstance(processing, dict):
+            joined = processing.get("joined")
+            carried_processing: dict[str, Json] = {
+                **processing,
+                "trigger": _labelled_back(processing.get("trigger")),
+                "floor": _HOME_PEOPLE,
+                "mark": None,
+            }
+            if isinstance(joined, list):
+                carried_processing["joined"] = [_labelled_back(one) for one in joined]
+            record["processing_record"] = carried_processing
+        carried[key] = record
     return carried
 
 
@@ -1367,7 +1442,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                         claim="The user's sister is called Ada.",
                         rests_on=(InputPart(episode="activation:act-upgrade-1", message=0),),
                         supply=Placement(
-                            reach=PlacementReach.OWNER,
+                            reach=PeopleSet.owner(),
                             set_by=PlacementSetter.DERIVED,
                             set_at=moment.ago(minutes=10),
                         ),
@@ -1388,9 +1463,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                             subjects=("Ada", OWNER_PERSON_ID),
                             why="The user mentions Ada often.",
                             situations=("planning a family visit",),
-                            narrowing=ProposedNarrowing(
-                                reach=PlacementReach.OWNER, note="Family matters."
-                            ),
+                            narrowing=ProposedNarrowing(reach="owner", note="Family matters."),
                         ),
                     ),
                 ),
@@ -1815,6 +1888,66 @@ def _plans_home_carry(records: Records) -> Records:
             {**one, "home": home} if isinstance(one, dict) else one for one in observations
         ]
     return carried
+
+
+def _people_back(reach: Json) -> Json:
+    """A reach the base read back as a word, as the head's people set reads it back."""
+    if reach == "owner":
+        return _HOME_PEOPLE
+    if reach == "anyone":
+        return to_json(PeopleSet.anyone())
+    return reach
+
+
+def _respelled_back(placement: Json) -> Json:
+    """A score the base read back, its reach as the head's people set reads it back."""
+    if not isinstance(placement, dict):
+        return placement
+    return {**placement, "reach": _people_back(placement.get("reach"))}
+
+
+def _framed_back(framed: Json) -> Json:
+    """A framed memory the base read back, its memory's score respelled."""
+    if not isinstance(framed, dict):
+        return framed
+    memory = framed.get("memory")
+    if not isinstance(memory, dict):
+        return framed
+    return {**framed, "memory": {**memory, "placement": _respelled_back(memory.get("placement"))}}
+
+
+def _finding_back(finding: Json) -> Json:
+    """A finding the base read back, its supply and each framed memory's score respelled."""
+    if not isinstance(finding, dict):
+        return finding
+    carried: dict[str, Json] = dict(finding)
+    if "supply" in finding:
+        carried["supply"] = _respelled_back(finding.get("supply"))
+    framed = finding.get("framed")
+    if isinstance(framed, list):
+        carried["framed"] = [_framed_back(one) for one in framed]
+    return carried
+
+
+def _plans_reach_carry(records: Records) -> Records:
+    """What a plan store read back before ADR-0393 §4:1 reads back after it.
+
+    The store keeps each observation record's bytes as the base wrote them (the
+    coordinator's ruling under the owner's delegation), and reads each score's reach, a
+    finding's supply and a framed memory's placement, back as the people set its word
+    names. Nothing else moves: an annotation's narrowing reads back its one word.
+    """
+    observations = records.get("observations")
+    if not isinstance(observations, list):
+        return records
+    carried: list[Json] = []
+    for one in observations:
+        findings = one.get("findings") if isinstance(one, dict) else None
+        if not isinstance(one, dict) or not isinstance(findings, list):
+            carried.append(one)
+            continue
+        carried.append({**one, "findings": [_finding_back(each) for each in findings]})
+    return {**records, "observations": carried}
 
 
 # --- conversations.db -----------------------------------------------------------------
@@ -2552,7 +2685,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("memory.db",),
         _write_memory,
         _read_memory,
-        shape=8,
+        shape=9,
         carries={
             1: _memory_record_carry,
             2: _memory_placed_carry,
@@ -2561,6 +2694,7 @@ STORES: Final[tuple[Store, ...]] = (
             5: _memory_understood_carry,
             6: _memory_called_carry,
             7: _memory_seen_carry,
+            8: _memory_scored_carry,
         },
     ),
     Store(
@@ -2577,7 +2711,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("plans.db",),
         _write_plans,
         _read_plans,
-        shape=8,
+        shape=9,
         carries={
             1: _plans_observations_carry,
             2: _plans_finding_carry,
@@ -2586,6 +2720,7 @@ STORES: Final[tuple[Store, ...]] = (
             5: _plans_setter_carry,
             6: _plans_tapper_carry,
             7: _plans_home_carry,
+            8: _plans_reach_carry,
         },
     ),
     Store("conversations", ("conversations.db",), _write_conversations, _read_conversations),

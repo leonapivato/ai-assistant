@@ -985,6 +985,14 @@ class MemoryStore(Protocol):
     that deadline is treated as already forgotten: ``get`` and ``search`` never
     return it, whether or not ``purge_expired`` has reclaimed it yet (ADR-0007).
 
+    **Every record it holds carries its score** (ADR-0393 §4:1, §4:2): its
+    :attr:`~ai_assistant.core.types.RecordEnvelope.placement`, a required field of each
+    record :meth:`add` and :meth:`write_atomic` take, so no write can leave it out. Each
+    member that mints a record takes it whole, the score with it: none defaults one. A
+    write is refused where the score, or an episode's inputs' labels, floor or mark, name
+    a set :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow
+    (§2:3), with nothing written.
+
     Records also carry a ``validity`` window — the valid-time axis of ADR-0045.
     ``get`` and ``search`` return only records *live at now* (both ends of the
     window enforced: past ``valid_until`` or before ``valid_from`` are hidden),
@@ -1154,7 +1162,9 @@ class MemoryStore(Protocol):
                 record or response other than by extending an open one, or change or
                 drop its channel (ADR-0286 §12), or the record carries a home
                 :func:`~ai_assistant.core.types.home_may_be_written` does not allow
-                (ADR-0383 §2:3, §4:7) — nothing is written — or the write fails.
+                (ADR-0383 §2:3, §4:7), or a score, an input's label, a floor or a mark
+                naming a set :func:`~ai_assistant.core.types.people_set_may_be_written`
+                does not allow (ADR-0393 §2:3) — nothing is written — or the write fails.
             CrossHomeWriteError: ``record.id`` names a stored record of another home,
                 or the record names a record of another home this store holds, as a
                 lineage or an evidence pointer (ADR-0383 §4:6, §4:7; this Protocol's
@@ -1229,9 +1239,11 @@ class MemoryStore(Protocol):
                 response other than by extending an open one, or change or drop its
                 channel (ADR-0286 §12; this Protocol's docstring), an element's record
                 carries a home :func:`~ai_assistant.core.types.home_may_be_written`
-                does not allow (ADR-0383 §2:3, §4:7), any other backend failure, or a
-                malformed batch (two writes to the same id, ADR-0046 §3). Nothing is
-                written.
+                does not allow (ADR-0383 §2:3, §4:7), or a score, an input's label, a
+                floor or a mark naming a set
+                :func:`~ai_assistant.core.types.people_set_may_be_written` does not
+                allow (ADR-0393 §2:3), any other backend failure, or a malformed batch
+                (two writes to the same id, ADR-0046 §3). Nothing is written.
             CrossHomeWriteError: an ``UPSERT`` or ``IF_UNCHANGED`` element's id names a
                 stored record of another home, or the records the batch would leave name
                 a record of another home this store holds, as a lineage or an evidence
@@ -2316,6 +2328,14 @@ class MemoryWriter(Protocol):
     longer one, than the bounds admit is refused, and a label within their distance
     of a label it already carries is not added and is named in the result's
     ``refused_labels`` (§7:3, §7:5).
+
+    **Every memory a writer mints carries its score** (ADR-0393 §4:2, §11): the
+    proposal's memory carries it as a required field, so no member that mints a record
+    can leave it out, and a write whose score names a set
+    :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow is refused
+    by the store with nothing written (§2:3). A write that changes or folds a memory
+    gives it the meet of the score it had and the score its own rule gives
+    (:meth:`~ai_assistant.core.types.Placement.folded_with`, §4:5).
 
     **An observer's inference** (ADR-0329 §9:7) is admitted only as that clause has
     it: ``for`` and backing the claim as worded only on a memory whose other supports

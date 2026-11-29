@@ -46,7 +46,6 @@ from ai_assistant.core.types import (
     FindingAnnotations,
     Message,
     ObservationFinding,
-    PlacementReach,
     ProfileField,
     ProposedNarrowing,
     ProposedSuggestion,
@@ -361,7 +360,7 @@ def _annotations(proposed_: _ProposedFinding) -> FindingAnnotations:
         held = proposed_.narrowing
         note = held.get("note") if isinstance(held, dict) else None
         narrowing = ProposedNarrowing(
-            reach=PlacementReach.OWNER,
+            reach="owner",
             note=note.strip() if isinstance(note, str) and note.strip() else _NARROWING_NOTE,
         )
     return FindingAnnotations(

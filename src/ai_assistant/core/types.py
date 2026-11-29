@@ -1963,40 +1963,11 @@ class Validity(BaseModel):
         return self.valid_until is None or now < self.valid_until
 
 
-class PlacementReach(StrEnum):
-    """The set of people a record may be received by (ADR-0217 §1).
-
-    A **denotation of a set of people**, and the two members below are the two sets
-    this system can denote today: ``ANYONE`` denotes every person, ``OWNER`` the set
-    whose one member is the owner. The enumeration is *the vocabulary as it stands,
-    not a cardinality* ADR-0217 fixes — a later decision giving it further
-    denotations (named people, circles, #1718) **adds** them under ADR-0082 §1 and
-    changes no clause of §1, because every clause there is written over *a* reach
-    rather than over the pair.
-
-    **Ordered by narrowness, and the order is total today** (§1). ``OWNER`` is the
-    narrower, so the meet of the pair is ``OWNER`` wherever either side carries
-    it — which is ADR-0204 §5's disjunction member for member, so no producer's
-    arithmetic changed when the boolean became this. A later ADR adding denotations
-    **not** totally ordered with these two owes the meet for every pair it makes
-    reachable, and a representation for a meet that is empty, before either can be
-    folded.
-
-    **Never read as a channel placement** (§1's vocabulary clause). ADR-0199 §3
-    *places a class* as speakable **on a channel**; this *places a record* **for a
-    set of people**, and §2's read rule is the conjunction of the two. Neither
-    renames the other and neither is read as the other.
-    """
-
-    ANYONE = "anyone"
-    OWNER = "owner"
-
-
 class PlacementSetter(StrEnum):
     """Who narrowed a record's placement (ADR-0217 §3).
 
-    **Exactly three, and that enumeration is exhaustive** — unlike
-    :class:`PlacementReach`, whose members are the vocabulary of the day. No
+    **Exactly three, and that enumeration is exhaustive** — unlike a placement's
+    reach, a :class:`PeopleSet`, which may name any people (ADR-0393 §4:1). No
     implementation or later ADR adds a fourth without superseding §3's first
     clause.
 
@@ -2026,14 +1997,6 @@ class PlacementSetter(StrEnum):
     PROPOSED = "proposed"
 
 
-#: Narrowness order on :class:`PlacementReach` — higher is narrower (ADR-0217 §1).
-#: The meet is the maximum of this, which on the two members shipped is ``OWNER``
-#: wherever either side carries it.
-_REACH_NARROWNESS: Final[dict[PlacementReach, int]] = {
-    PlacementReach.ANYONE: 0,
-    PlacementReach.OWNER: 1,
-}
-
 #: ADR-0217 §3's total order over the setters, strongest first, with the absent
 #: setter weakest of all: a placement nothing narrowed supplies no narrowing, so it
 #: can never out-rank one that did.
@@ -2061,6 +2024,15 @@ class Placement(BaseModel):
     further setters may write it. A record ADR-0204 §2 or §5 would have stamped
     ``True`` carries reach ``OWNER`` with setter ``DERIVED``; one it would have
     stamped ``False`` carries the default.
+
+    **It is the score** (ADR-0393 §4:1, ADR-0390 §2): its reach is a
+    :class:`PeopleSet`, widened from the two-member enumeration it replaces. ``ANYONE``
+    below is anyone, and ``OWNER`` the record's home's people, by name
+    (:func:`home_people`): wherever this text says reach ``OWNER``, read *a named set*,
+    narrower than anyone. Its setter and its instant stand as ADR-0217 §3 orders them,
+    and a score narrower than anyone that a write's rule sets is ``DERIVED`` (§4:1). Which
+    sets a write may carry is :func:`people_set_may_be_written`'s (§2:3), and each writer
+    asks it: the type holds any set, so a stored record is read whatever it names.
 
     **One field rather than two, which is the safer shape** (§1). Two recorded
     values in front of one read invite the failure where one is written and the
@@ -2119,14 +2091,16 @@ class Placement(BaseModel):
     decode or later lane can represent a combination ADR-0217 does not mean. The
     table is total:
 
-    ==============  ====================  ==============
-    ``set_by``      permitted ``reach``   ``set_at``
-    ==============  ====================  ==============
-    ``None``        ``ANYONE`` only       ``None`` only
-    ``DERIVED``     ``OWNER`` only        set, or ``None``
-    ``PROPOSED``    ``OWNER`` only        **required**
-    ``OWNER_ACT``   ``ANYONE`` or ``OWNER``  **required**
-    ==============  ====================  ==============
+    ==============  ============================  ==============
+    ``set_by``      permitted ``reach``           ``set_at``
+    ==============  ============================  ==============
+    ``None``        anyone only                   ``None`` only
+    ``DERIVED``     a named set only              set, or ``None``
+    ``PROPOSED``    a named set only              **required**
+    ``OWNER_ACT``   anyone or a named set         **required**
+    ==============  ============================  ==============
+
+    A named set is any set but anyone: the owner, other people, groups, or no one.
 
     **Of the five refusals the two that matter most are the two that are otherwise
     silent** (§1). ``reach=ANYONE`` with ``set_by=DERIVED`` would be a record the
@@ -2165,13 +2139,15 @@ class Placement(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    reach: PlacementReach = Field(
-        default=PlacementReach.ANYONE,
+    reach: PeopleSet = Field(
+        # Late-bound: the people set is defined below this model.
+        default_factory=lambda: PeopleSet.anyone(),  # noqa: PLW0108
         description=(
-            "Who may receive this record (ADR-0217 §1). A record is emitted on an "
+            "Who may receive this record (ADR-0217 §1, ADR-0393 §4:1): a people set, "
+            "anyone or the people it names. A record is emitted on an "
             "output channel only if every person who can perceive that channel's "
             "emission is a member of this set (§2) — which today reduces to "
-            "ADR-0199 §1's two audiences: an ``OWNER`` record is withheld from a "
+            "ADR-0199 §1's two audiences: a record of a named set is withheld from a "
             "channel of unbounded audience and nothing is withheld from a bounded "
             "one. A conjunct beside ADR-0199 §3's placements, never a replacement "
             "for them: no reach makes speakable anything §3 withholds."
@@ -2209,11 +2185,11 @@ class Placement(BaseModel):
         of the table.
         """
         if self.set_by is None:
-            if self.reach is not PlacementReach.ANYONE:
+            if not self.reach.is_anyone:
                 msg = (
-                    f"a placement of reach {self.reach.name} carries no setter: a narrowing "
-                    f"nobody is accountable for is a state ADR-0217 §3's precedence cannot "
-                    f"rule on (ADR-0217 §1)"
+                    "a placement of a named reach carries no setter: a narrowing "
+                    "nobody is accountable for is a state ADR-0217 §3's precedence cannot "
+                    "rule on (ADR-0217 §1)"
                 )
                 raise ValueError(msg)
             if self.set_at is not None:
@@ -2223,7 +2199,7 @@ class Placement(BaseModel):
                 )
                 raise ValueError(msg)
             return self
-        if self.reach is PlacementReach.ANYONE and self.set_by is not PlacementSetter.OWNER_ACT:
+        if self.reach.is_anyone and self.set_by is not PlacementSetter.OWNER_ACT:
             msg = (
                 f"a placement set by {self.set_by.name} carries reach ANYONE: a record the "
                 f"derivation or a model narrowed would be speakable on a channel of unbounded "
@@ -2323,12 +2299,16 @@ class Placement(BaseModel):
 
 
 def _meet(sides: Sequence[Placement]) -> Placement:
-    """ADR-0217 §3's meet over already-eligible sides, in one place.
+    """ADR-0217 §3's meet over already-eligible sides, in one place (ADR-0393 §4:5).
 
-    The narrowest reach; among the sides carrying it, the strongest setter; among
-    those, the earliest instant with an absent one absorbing. Written once and
-    called by both :meth:`Placement.folded_with` and :meth:`Placement.narrowest_of`,
-    because a meet stated in two places is a meet that can drift between them.
+    The reach is the people sets' meet, :func:`people_meet`'s (ADR-0393 §2:2); the
+    setter, the strongest among the sides that supplied the narrowing, and among those
+    the earliest instant with an absent one absorbing. A side supplied the narrowing
+    where it carries the meet's reach, or, where no side does (two named sets meeting in
+    a narrower one), where its reach is narrower than anyone: each of those took part in
+    narrowing it. Written once and called by both :meth:`Placement.folded_with` and
+    :meth:`Placement.narrowest_of`, because a meet stated in two places is a meet that
+    can drift between them.
 
     Args:
         sides: The eligible placements. Empty yields the default.
@@ -2338,8 +2318,12 @@ def _meet(sides: Sequence[Placement]) -> Placement:
     """
     if not sides:
         return Placement()
-    reach = max((side.reach for side in sides), key=_REACH_NARROWNESS.__getitem__)
-    narrowing = [side for side in sides if side.reach is reach]
+    reach = sides[0].reach
+    for side in sides[1:]:
+        reach = people_meet(reach, side.reach)
+    narrowing = [side for side in sides if side.reach == reach] or [
+        side for side in sides if not side.reach.is_anyone
+    ]
     setter = max((side.set_by for side in narrowing), key=_SETTER_STRENGTH.__getitem__)
     winners = [side for side in narrowing if side.set_by is setter]
     instants = [side.set_at for side in winners]
@@ -2463,14 +2447,13 @@ class RecordEnvelope(BaseModel):
         ),
     )
     placement: Placement = Field(
-        default_factory=Placement,
         description=(
-            "Who may receive this record (ADR-0217 §1), and who narrowed it. "
-            "Defaults to reach ANYONE with no setter, which is ADR-0199 §3's own "
-            "placement of the record's class and subtracts nothing (§6). A record "
-            "whose reach is OWNER is withheld from a channel of unbounded audience "
-            "wherever in a turn's supply it stood, and from a bounded channel "
-            "nothing is withheld on this field's account (§2)."
+            "The record's score: who may receive it (ADR-0217 §1, ADR-0393 §4:1), and "
+            "who narrowed it. Required, with no default, so no write can leave it out "
+            "(ADR-0393 §4:2); a minted SemanticMemory, which no store holds, declares "
+            "its own. A record whose reach is narrower than anyone is withheld from a "
+            "channel of unbounded audience wherever in a turn's supply it stood, and "
+            "from a bounded channel nothing is withheld on this field's account (§2)."
         ),
     )
 
@@ -2513,7 +2496,7 @@ class RecordEnvelope(BaseModel):
             return data
         return {
             **data,
-            "placement": Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED),
+            "placement": Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
         }
 
 
@@ -3705,6 +3688,27 @@ def people_set_may_be_written(people: PeopleSet) -> bool:
     }
 
 
+def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]:
+    """Every people set a record the memory store holds carries (ADR-0393 §4, §5).
+
+    Its score's reach and, on an episode with a processing record, each of its inputs'
+    labels, its floor and its mark where set: each a set a write must judge by
+    :func:`people_set_may_be_written` before it stores the record (§2:3).
+
+    Args:
+        record: The record a write would store.
+
+    Returns:
+        Each set it carries, its score's first.
+    """
+    held = [record.placement.reach]
+    processing = record.processing_record if isinstance(record, EpisodicMemory) else None
+    if processing is not None:
+        held.extend(processing.inputs_labels)
+        held.extend(one for one in (processing.floor, processing.mark) if one is not None)
+    return tuple(held)
+
+
 def _people_exactly(
     people: PeopleSet,
 ) -> tuple[PeopleSetKind, tuple[str, ...], tuple[str, ...]] | None:
@@ -4635,6 +4639,39 @@ class RecordedMessageDevices(BaseModel):
         return self.came_through != self.device_id
 
 
+def _labels_once_each(value: tuple[PeopleSet, ...]) -> tuple[PeopleSet, ...]:
+    """Each label once, in one order, so one input's labels have one spelling.
+
+    A set of labels has no order and no repetition, so both are dropped: the labels are
+    held in the order of their stored fields, each once.
+    """
+    held = {(one.kind.value, one.people, one.groups): one for one in value}
+    return tuple(held[key] for key in sorted(held))
+
+
+type InputLabels = Annotated[tuple[PeopleSet, ...], AfterValidator(_labels_once_each)]
+"""An input's messages' audience labels (ADR-0393 §5:2), each once, in one order."""
+
+
+def labels_floor(labels: Iterable[PeopleSet]) -> PeopleSet | None:
+    """The meet of ``labels`` (ADR-0372 §5:1, ADR-0393 §5:2), or ``None`` where none is.
+
+    An input's floor is its messages' labels' meet, and a work's the meet of its inputs'
+    floors (§5:3), each by :func:`people_meet`: so a floor is never wider than any label
+    it was met from.
+
+    Args:
+        labels: The labels.
+
+    Returns:
+        Their meet, or ``None`` for none.
+    """
+    floor: PeopleSet | None = None
+    for one in labels:
+        floor = one if floor is None else people_meet(floor, one)
+    return floor
+
+
 class RecordedChannelTrigger(BaseModel):
     """One admitted channel envelope after transient audio has been discarded.
 
@@ -4676,6 +4713,16 @@ class RecordedChannelTrigger(BaseModel):
     is written from (ADR-0378 §8:2). A trigger that records messages records the two
     devices on each of them instead.
 
+    **Its messages' labels** (ADR-0393 §5:1, §5:2): each message's audience label, fixed
+    once by code when the hub first took it in, the hub chat's transcript write or the
+    line's intake, as its place's start level then; for an input no person sent, its
+    place's start level when it arrived (ADR-0372 §3:1). Held as a set, each label once
+    (:data:`InputLabels`), since a message's label is read by no one apart from its
+    input's floor, their meet (:func:`labels_floor`). Empty only on a trigger built
+    without them, as a test's: every trigger admission records carries them, and the
+    memory store's upgrade wrote the home's people into every trigger from before them
+    (ADR-0393 §4:6, §8:1). Nothing reads them to decide anything yet.
+
     **It checks no combination per channel type** (§3:2). Which payloads, reply
     shapes and options a channel accepts is checked at admission, by
     :mod:`ai_assistant.core.channel_validation`'s one dispatch table; the trigger
@@ -4706,6 +4753,12 @@ class RecordedChannelTrigger(BaseModel):
     message_devices: tuple[RecordedMessageDevices, ...] = Field(
         default=(), exclude_if=lambda held: not held
     )
+    labels: InputLabels = ()
+
+    @property
+    def floor(self) -> PeopleSet | None:
+        """The input's floor: its messages' labels' meet (ADR-0393 §5:2), or ``None``."""
+        return labels_floor(self.labels)
 
     @model_validator(mode="after")
     def _the_devices_are_one_per_message(self) -> Self:
@@ -6320,6 +6373,10 @@ class JoinedInput(BaseModel):
     were recorded, as for an activation built without them. Each message records its
     sender as a trigger's does (§2:6).
 
+    ``labels`` are its messages' audience labels, as a trigger's (ADR-0393 §5:2): fixed
+    when the hub first took each in and carried with the input wherever it joins, so an
+    input taken from another activation keeps the labels it arrived with.
+
     Raises:
         ValueError: If it carries no message, or some of its messages carry a party and
             others none, or some record their sender and others none.
@@ -6332,6 +6389,12 @@ class JoinedInput(BaseModel):
     taken_over_from: Identifier | None = None
     relayed: bool = False
     facts: WorkFacts | None = None
+    labels: InputLabels = ()
+
+    @property
+    def floor(self) -> PeopleSet | None:
+        """The input's floor: its messages' labels' meet (ADR-0393 §5:2), or ``None``."""
+        return labels_floor(self.labels)
 
     @property
     def senders(self) -> tuple[InputSender, ...]:
@@ -6836,6 +6899,17 @@ class EpisodeProcessingRecord(BaseModel):
     what the rule of its day said of it (ADR-0326 §4). ``schema_version`` does not move
     for it, as ``joined`` was added.
 
+    ``floor`` is the work's floor (ADR-0393 §5:3): the meet of its inputs' floors, its
+    trigger's and each joined input's (ADR-0372 §5:1), written when the admission write
+    records the facts and met again at each join, so it is exactly the meet of every
+    label its inputs record and never wider than an earlier version's (§5:5). ``None``
+    where no input records a label: a record built without them. ``mark`` is the work's
+    mark, **absent until the send decision's keeping writes it** (§5:3, §4:4): no write
+    of this build sets one, and the extension rule lets it only narrow once set. The
+    memory store's upgrade wrote the home's people as the floor of every record from
+    before them, and no mark (ADR-0393 §8:1). ``schema_version`` does not move for
+    either, as ``joined`` was added.
+
     ``schema_version`` is 12 because the record gains ``call_records`` (ADR-0356 §13),
     which a version-11 record does not carry; the episode store's upgrade carries every
     stored record to 12 with ``call_records`` empty (§13:5). Version 11 was the record
@@ -6870,6 +6944,22 @@ class EpisodeProcessingRecord(BaseModel):
     taken_over_by: Identifier | None = None
     call_records: tuple[RecordedCall, ...] = ()
     facts: WorkFacts | None = None
+    floor: PeopleSet | None = None
+    mark: PeopleSet | None = None
+
+    @property
+    def inputs_labels(self) -> tuple[PeopleSet, ...]:
+        """Every label its inputs record: its trigger's, then each joined input's."""
+        return (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
+
+    @model_validator(mode="after")
+    def _the_floor_is_its_inputs_meet(self) -> Self:
+        # ADR-0393 §5:3: the meet of its inputs' floors, met again at each join, so it is
+        # exactly the meet of every label they record, and absent where none records one.
+        if self.floor != labels_floor(self.inputs_labels):
+            msg = "a work's floor is the meet of its inputs' labels (ADR-0393 §5:3)"
+            raise ValueError(msg)
+        return self
 
     @property
     def facts_now(self) -> WorkFacts | None:
@@ -7158,18 +7248,16 @@ class EpisodicMemory(MemoryBase):
     @model_validator(mode="after")
     def _open_episode_is_bare_and_owner_only(self) -> Self:
         # ADR-0286 §1, §6: until it freezes, an episode carries no search text and is
-        # placed owner-only by derivation, whatever the evaluation will find.
+        # placed narrower than anyone by derivation, whatever the evaluation will find:
+        # for its home's people, while ADR-0393 §4:4 holds.
         processing = self.processing_record
         if processing is None or not processing.is_open:
             return self
         if self.content:
             msg = "an open episode carries an empty content"
             raise ValueError(msg)
-        if (
-            self.placement.reach is not PlacementReach.OWNER
-            or self.placement.set_by is not PlacementSetter.DERIVED
-        ):
-            msg = "an open episode is placed reach owner, set by derivation"
+        if self.placement.reach.is_anyone or self.placement.set_by is not PlacementSetter.DERIVED:
+            msg = "an open episode is placed narrower than anyone, set by derivation"
             raise ValueError(msg)
         return self
 
@@ -9146,9 +9234,23 @@ class SemanticMemory(MemoryBase):
     What a search, a forecast, a fetch or a reader mints: ``EXTERNAL``-sourced, with an
     :class:`Attestation`. It keeps exactly the fields it carried before ADR-0328, and no
     store holds one, so it carries no home (ADR-0383 §3).
+
+    **It declares its own score, anyone with no setter, as before ADR-0393** (the
+    coordinator's ruling under the owner's delegation, 2026-11-29): §4:2 makes the score
+    required on the records the stores hold, and a minted record is held by none and
+    has no home whose people it could be scored for. What a minted record's block counts
+    as for the cut is ADR-0394 §2's, built by a later lane. Where one becomes a stored
+    memory, the write that stores it scores it (§4:4).
     """
 
     kind: Literal["semantic"] = "semantic"
+    placement: Placement = Field(
+        default_factory=Placement,
+        description=(
+            "Who may receive this minted record (ADR-0217 §1): anyone with no setter "
+            "unless its producer narrowed it. No store holds one (ADR-0328 §2:4)."
+        ),
+    )
     fact: EncodableText
     valid_until: UtcInstant | None = Field(
         default=None,
@@ -12576,21 +12678,20 @@ class ProposedNarrowing(BaseModel):
     framed memories carry it as a proposal at their create, within ADR-0217 §4's bounds,
     so it only ever narrows a placement no one has narrowed (§4:4, §5:7).
 
+    **Its reach is one word, ``owner``**: the record's home's people (ADR-0393 §4:1), the
+    one narrowing a model proposes (§4:6). It keeps the spelling the scout replies with
+    and the plan store holds, so retiring ``PlacementReach`` into the people set moved no
+    byte a model sees or the plan store writes (the coordinator's ruling under the
+    owner's delegation, 2026-11-29); a framed memory takes it as its home's people.
+
     Attributes:
-        reach: The narrower reach proposed, never ``anyone``.
+        reach: The narrower reach proposed: ``owner``, never ``anyone``.
         note: Why, in words.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    reach: PlacementReach
+    reach: Literal["owner"]
     note: NonBlankEncodableText
-
-    @model_validator(mode="after")
-    def _narrows(self) -> Self:
-        if self.reach is PlacementReach.ANYONE:
-            msg = "a proposed narrowing names a reach narrower than anyone (ADR-0217 §4)"
-            raise ValueError(msg)
-        return self
 
 
 class FindingAnnotations(BaseModel):

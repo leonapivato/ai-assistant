@@ -27,8 +27,8 @@ from ai_assistant.core.types import (
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -105,11 +105,12 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
             occurred_at=_AT,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
             placement=Placement(
-                reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT
+                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
             ),
             processing_record=processing,
         )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=f"activation:{activation_id}",
         content="what happened",
@@ -131,6 +132,7 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
 def _bare_episode(record_id: str) -> EpisodicMemory:
     """An episode with no processing record, so no activation a story could hold."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content="captured",

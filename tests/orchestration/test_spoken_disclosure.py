@@ -18,8 +18,8 @@ from ai_assistant.core.types import (
     Attestation,
     BeliefBand,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
     SemanticMemory,
@@ -37,7 +37,7 @@ _AT: Final = datetime(2026, 8, 27, 12, 0, tzinfo=UTC)
 #: The placement ADR-0217 §3's derivation writes for a record ADR-0204 §2 or §5
 #: would have stamped ``True``: reach ``OWNER``, setter ``DERIVED``, at the instant
 #: of the narrowing. Every *fixture* below that "carries the stamp" carries this.
-_NARROWED: Final = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT)
+_NARROWED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT)
 
 
 _CALENDAR: Final = "calendar"
@@ -321,9 +321,7 @@ def test_what_survives_keeps_the_order_it_arrived_in() -> None:
 #: The narrowing the **owner** made by their own act (ADR-0217 §3) — the placement
 #: ADR-0246 §11's Arms D and H are both stated over, and the one that decision admits
 #: to a search supply built for a destination the user chose.
-_GUARDED: Final = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_AT
-)
+_GUARDED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_AT)
 
 
 def test_a_guarded_record_is_withheld_from_a_channel_wider_than_the_owner() -> None:
@@ -351,7 +349,7 @@ def test_a_guarded_record_is_withheld_from_a_channel_wider_than_the_owner() -> N
     for placement in (
         _GUARDED,
         _NARROWED,
-        Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=_AT),
+        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_AT),
     ):
         guarded = _belief("rec-2", _WITHHELD_CONTENT).model_copy(update={"placement": placement})
 

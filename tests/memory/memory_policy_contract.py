@@ -64,6 +64,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryStanding,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     QuestionPart,
     RecordHome,
@@ -132,6 +133,7 @@ def _conflict(record_id: str, origin: SupportOrigin | None) -> MemoryRecord:
     """
     if origin is None:
         return EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=record_id,
             content=record_id,

@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     MemoryStanding,
     MemoryStatus,
     MemorySupport,
+    Placement,
     PlanningRound,
     Provenance,
     ProvisioningState,
@@ -116,6 +117,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import (
         DiagnosticSink,
         IdentityStore,
+        PlaceSettingsStore,
         SourceReadTrail,
         StoryStore,
         ThingRecordStore,
@@ -361,6 +363,10 @@ class Harness:
         # ADR-0381's store of whose each thing is, which the engine writes an event's
         # place into (§4:2). `None` is every other case's deployment: nothing is written.
         things: ThingRecordStore | None = None,
+        # ADR-0393 §3:1's store of place settings, which intake reads each message's
+        # label from (§5:1). `None` is every other case's deployment: every place reads
+        # as having no record, its audience.
+        place_settings: PlaceSettingsStore | None = None,
     ) -> None:
         # ADR-0200's two seams, wired **together** or not at all — the engine refuses
         # half a pipeline. Defaulted to the canonical fakes, and kept on the harness so
@@ -503,6 +509,7 @@ class Harness:
             approvals=approvals,
             identities=owners_identities() if isinstance(identities, _Default) else identities,
             things=things,
+            place_settings=place_settings,
         )
 
 
@@ -1426,6 +1433,7 @@ def _episode_record(
 ) -> EpisodicMemory:
     """One captured episode, optionally with a retention deadline already passed."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=episode_id,
         content=content,
@@ -1727,6 +1735,7 @@ async def test_the_batch_shows_gone_where_the_singles_would() -> None:
     )
     await harness.memory.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id="ep-future",
             content="not yet",

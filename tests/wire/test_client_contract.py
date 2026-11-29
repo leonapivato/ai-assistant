@@ -111,8 +111,8 @@ from story_surface_contract import STORY_LIMIT, STORY_SURFACE_AT, StorySurfaceSu
 
 from ai_assistant.core.types import (
     GrantScope,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
@@ -682,7 +682,7 @@ class TestHubEngineClientContract(AssistantEngineContract):
             "rec-derived",
             content="the user's consultant said the merger is off",
             placement=Placement(
-                reach=PlacementReach.OWNER,
+                reach=PeopleSet.owner(),
                 set_by=PlacementSetter.DERIVED,
                 set_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
             ),

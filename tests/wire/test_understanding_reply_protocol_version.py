@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     MemoryKind,
     MemorySource,
     NewConversation,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     Provenance,
@@ -141,6 +142,7 @@ def _episode() -> EpisodicMemory:
         ),
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="activation:act-u1",
         content="make it Saturday",

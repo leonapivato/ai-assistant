@@ -29,7 +29,7 @@ from ai_assistant.core.types import (
     ChannelResult,
     EpisodeProcessingRecord,
     EpisodicMemory,
-    PlacementReach,
+    PeopleSet,
     PlacementSetter,
     TextChannelPayload,
 )
@@ -150,7 +150,7 @@ def _open(record: EpisodicMemory | None) -> EpisodeProcessingRecord:
     assert processing is not None
     assert processing.is_open, "the episode is open"
     assert record.content == ""
-    assert record.placement.reach is PlacementReach.OWNER
+    assert record.placement.reach == PeopleSet.owner()
     assert record.placement.set_by is PlacementSetter.DERIVED
     return processing
 

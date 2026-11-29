@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemorySource,
     Modality,
+    Placement,
     Provenance,
     RecordHome,
 )
@@ -63,7 +64,7 @@ def _episode(**overrides: Any) -> EpisodicMemory:
         content="The user asked: where did we land on the flights?",
         provenance=_provenance(),
         occurred_at=_WHEN,
-        **overrides,
+        **({"placement": Placement()} | overrides),
     )
 
 

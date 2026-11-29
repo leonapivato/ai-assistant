@@ -67,11 +67,11 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     MessageCallPart,
     OpenQuestionKind,
+    PeopleSet,
     PlacedAnswer,
     PlacedPair,
     PlacedRelation,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningRound,
     ProcessingReason,
@@ -157,6 +157,7 @@ def _address(name: str) -> str:
 def _episode(name: str, text: str = "") -> EpisodicMemory:
     """An episode the store holds, so a support pointing into it resolves (ADR-0328 §4:7)."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=_address(name),
         content=text or f"what was said in {name}",
@@ -179,6 +180,7 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
         )
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=_address(name),
         content="forwarded",
@@ -214,6 +216,7 @@ def _scheduled(name: str) -> EpisodicMemory:
     schedule = ChannelIdentity(channel_type="task_scheduler", instance_id="schedule")
     parties, _ = declared_input(schedule, carries_outside_mark=True)
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=_address(name),
         content="checked the listing",
@@ -260,6 +263,7 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
         parties = (by,)
         messages = tuple(one.model_copy(update={"party": by}) for one in messages)
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=_address(name),
         content=" ".join(said),
@@ -1852,7 +1856,7 @@ class PlacedWriterContract:
             make_placed_writer, store, memory("m-porto", "Ana lives in Porto", _said("tom", _TOM))
         )
         narrow = Placement(
-            reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=_SAID_AT
+            reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_SAID_AT
         )
 
         await self._write(
@@ -1865,7 +1869,7 @@ class PlacedWriterContract:
         )
 
         assert (await _all(store))["m-porto"].placement == porto.placement.folded_with(narrow)
-        assert (await _all(store))["m-porto"].placement.reach is PlacementReach.OWNER
+        assert (await _all(store))["m-porto"].placement.reach == PeopleSet.owner()
 
     async def test_a_confirmed_supersede_on_a_stale_placement_writes_nothing(
         self, make_placed_writer: PlacedWriterFactory

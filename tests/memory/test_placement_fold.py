@@ -45,8 +45,8 @@ from ai_assistant.core.types import (
     MemoryDecisionKind,
     MemorySource,
     MemoryUpdateProposal,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
     RecordHome,
@@ -82,21 +82,15 @@ _CORRECTION: Final = "corrected"
 #: The four placements every case below is built out of, one per row of ADR-0217
 #: §1's table that a *stored* record can carry.
 _DEFAULT: Final = Placement()
-_DERIVED: Final = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_EARLY
-)
-_PROPOSED: Final = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.PROPOSED, set_at=_LATE
-)
-_GUARDED: Final = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_LATE
-)
+_DERIVED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_EARLY)
+_PROPOSED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_LATE)
+_GUARDED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_LATE)
 _UNGUARDED: Final = Placement(
-    reach=PlacementReach.ANYONE, set_by=PlacementSetter.OWNER_ACT, set_at=_LATE
+    reach=PeopleSet.anyone(), set_by=PlacementSetter.OWNER_ACT, set_at=_LATE
 )
 #: What ADR-0217 §9's decode produces for a record written under ADR-0204: narrowed,
 #: by the derivation, at an instant nobody recorded.
-_LEGACY: Final = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+_LEGACY: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
 
 #: The band each arm's target stands in, and therefore the discriminator that says
 #: which arm a case actually took. Since ADR-0328 there is one fold — the proposal's
@@ -179,6 +173,7 @@ async def _seeded(target: Memory) -> InMemoryMemoryStore:
     store = InMemoryMemoryStore(now=_fixed_now)
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=_EPISODE,
             content="the exchange the proposal stands on",
@@ -254,7 +249,7 @@ async def test_a_fold_combining_a_narrowed_side_is_narrowed(
     """
     survivor = await _fold(make_writer, target=target, incoming=incoming, arm=arm)
 
-    assert survivor.placement.reach is PlacementReach.OWNER
+    assert survivor.placement.reach == PeopleSet.owner()
     assert survivor.placement.set_by is PlacementSetter.DERIVED
 
 

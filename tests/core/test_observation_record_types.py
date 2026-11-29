@@ -34,8 +34,8 @@ from ai_assistant.core.types import (
     ObservationWrite,
     ObserverCall,
     ObserverStep,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     QuestionPart,
     RecordHome,
@@ -137,7 +137,7 @@ def test_a_track_record_entry_belongs_to_a_reliance_finding_on_its_memory() -> N
 
 #: A supply narrowed by the derivation, as a finding's scout may have read one.
 _NARROWED = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT - timedelta(hours=1)
+    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT - timedelta(hours=1)
 )
 
 

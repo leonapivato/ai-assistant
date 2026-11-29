@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 from memory_parties_carry import holds, origin_recorded, parties_carried
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
@@ -277,7 +277,7 @@ async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
     for record_id, (_, data, revision, _, _) in before.items():
         record = exported[record_id]
         assert record.revision == revision
-        stored: dict[str, Any] = parties_carried(json.loads(data))
+        stored: dict[str, Any] = scored(parties_carried(json.loads(data)))
         stored.pop("revision", None)
         holds(record.model_dump(mode="json", exclude={"revision"}), stored)
 

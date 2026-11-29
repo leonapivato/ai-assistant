@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     ObservationRecord,
     ObservationState,
     PendingCandidate,
+    Placement,
     PlanningRound,
     ProcessingReason,
     ProcessingStatus,
@@ -164,6 +165,7 @@ async def _hold(
     )
     await subject.memory.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=episode,
             content="",

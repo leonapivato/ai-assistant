@@ -91,10 +91,10 @@ from ai_assistant.core.types import (
     PlacedPair,
     PlacedRelation,
     Placement,
-    PlacementReach,
     PlacementSetter,
     SupportOrigin,
     UnclearPlacement,
+    home_people,
 )
 from ai_assistant.orchestration.observer.person import PIN_NOTE
 from ai_assistant.orchestration.observer.placement import (
@@ -115,6 +115,7 @@ if TYPE_CHECKING:
         Memory,
         MemoryIngestResult,
         ProposedNarrowing,
+        RecordHome,
         SupportPart,
     )
     from ai_assistant.orchestration.bound_stores import Bound
@@ -321,7 +322,9 @@ class FindingWriter:
         framed from the same finding, ``siblings``, is retrieved for it (#3401).
         """
         for _ in range(self._limits.stale_retries + 1):
-            base = self._base(_carried(supply, record.memory.placement), narrowing)
+            base = self._base(
+                _carried(supply, record.memory.placement), narrowing, record.memory.home
+            )
             if self._pins is not None:
                 await self._pins.confirm(strict=True)
             found = await retrieved(
@@ -400,15 +403,19 @@ class FindingWriter:
             return None
         return await self._ruled(index, record, result, keep, ledger)
 
-    def _base(self, supply: Placement, narrowing: ProposedNarrowing | None) -> Placement:
-        """The finding's supply, narrowed by the scout's proposal where nothing narrowed it."""
-        if (
-            narrowing is not None
-            and supply.reach is PlacementReach.ANYONE
-            and supply.set_by is None
-        ):
+    def _base(
+        self, supply: Placement, narrowing: ProposedNarrowing | None, home: RecordHome
+    ) -> Placement:
+        """The finding's supply, narrowed by the scout's proposal where nothing narrowed it.
+
+        The observer is a producer, so its memory's score is the meet of the scores of
+        what it was written from (ADR-0393 §4:3, ADR-0390 §3:3), which the supply is; the
+        scout's proposal narrows it, setter ``PROPOSED``, to the memory's home's people
+        (ADR-0393 §4:1), and only where nothing narrowed it (ADR-0217 §4).
+        """
+        if narrowing is not None and supply.reach.is_anyone and supply.set_by is None:
             return Placement(
-                reach=narrowing.reach, set_by=PlacementSetter.PROPOSED, set_at=self._now()
+                reach=home_people(home), set_by=PlacementSetter.PROPOSED, set_at=self._now()
             )
         return supply
 
@@ -473,7 +480,7 @@ class FindingWriter:
             named, memory=self._memory, plans=self._plans, recent=self._limits.recent
         )
         sent_for = record.memory.placement
-        base = self._base(_carried(supply, sent_for), narrowing)
+        base = self._base(_carried(supply, sent_for), narrowing, record.memory.home)
         placeable, now = _placeable(base, shown)
         if len(placeable) != len(shown) or (now.reach, now.set_by) != (
             sent_for.reach,

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
+from memory_home_carry import scored_json
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import OWNER_PERSON_ID, MemoryRecord, RecordHome, SightMode
@@ -107,6 +108,27 @@ def _data(row: tuple[object, ...]) -> str:
     data = row[2]
     assert isinstance(data, bytes)
     return data.decode()
+
+
+def _scored_rows(rows: dict[str, tuple[object, ...]]) -> dict[str, tuple[object, ...]]:
+    """Every row as the chain on to ADR-0393's score leaves it (ADR-0393 §4:6).
+
+    A row whose record is readable JSON with a readable home is scored
+    (:func:`~memory_home_carry.scored_json`); every other row, and every other column,
+    is left exactly as it was.
+    """
+    carried: dict[str, tuple[object, ...]] = {}
+    for key, row in rows.items():
+        data = row[2]
+        try:
+            text = data.decode() if isinstance(data, bytes) else str(data)
+            record = json.loads(text)
+            RecordHome.model_validate(record["home"])
+        except ValueError, KeyError, TypeError:
+            carried[key] = row
+            continue
+        carried[key] = (*row[:2], scored_json(text).encode(), *row[3:])
+    return carried
 
 
 def _homes(path: Path) -> dict[str, tuple[object, object]]:
@@ -191,14 +213,14 @@ async def test_each_rows_columns_take_its_records_home(legacy: Path) -> None:
 
 
 async def test_the_upgrade_moves_nothing_else(legacy: Path) -> None:
-    """ADR-0326 §4:4: every row is kept byte for byte, with its vector; only the two
-    columns are added."""
+    """ADR-0326 §4:4: every row is kept byte for byte, with its vector, but for the score
+    the chain on writes (ADR-0393 §4:6); only the two columns are added."""
     before = _rows(legacy)
     vectors = _vectors(legacy)
 
     await _exported(legacy)
 
-    assert _rows(legacy) == before
+    assert _rows(legacy) == _scored_rows(before)
     assert _vectors(legacy) == vectors
     assert _columns(legacy)[-2:] == ["home_kind", "home_id"]
 
@@ -215,7 +237,7 @@ async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
         store.close()
 
     for record_id, row in before.items():
-        stored = SqliteMemoryStore._decode(_data(row))
+        stored = SqliteMemoryStore._decode(scored_json(_data(row)))
         assert exported[record_id] == stored.model_copy(update={"revision": row[7]})
         assert fetched[record_id] == exported[record_id]
 
@@ -258,7 +280,7 @@ async def test_a_row_whose_home_cannot_be_read_gets_none_and_the_upgrade_does_no
     store = _open(legacy)
     try:
         assert _label(legacy) == MEMORY_RECORD_FORMAT
-        assert _rows(legacy) == before
+        assert _rows(legacy) == _scored_rows(before)
         homes = _homes(legacy)
         assert {key: homes[key] for key in _UNREADABLE} == dict.fromkeys(_UNREADABLE, _NONE)
         assert all(homes[key] != _NONE for key in _IDS - set(_UNREADABLE))

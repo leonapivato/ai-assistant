@@ -276,8 +276,10 @@ def test_the_plan_stores_cascade_carry_is_what_its_upgrade_does(
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[4](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
 
-    assert plans.shape == 8
+    assert plans.shape == 9
     assert carried == head
     assert upgrade_check.compare_records("plans", carried, head) == []
     assert upgrade_check.compare_records("plans", base, head) != []
@@ -557,8 +559,10 @@ def test_the_memory_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> Non
             memory.carries[4](memory.carries[3](memory.carries[2](memory.carries[1](base))))
         )
     )
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
-    assert memory.shape == 8
+    assert memory.shape == 9
     assert set(carried) == set(head)
     assert {
         key: first_difference(value, head[key]) for key, value in carried.items()
@@ -614,8 +618,10 @@ def test_the_memory_stores_carry_from_shape_7_is_what_its_upgrade_does(tmp_path:
     (memory,) = [one for one in STORES if one.name == "memory"]
 
     carried = memory.carries[7](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
-    assert memory.shape == 8
+    assert memory.shape == 9
     assert carried["seen/shared"] == ["mem-shared"]
     assert set(carried) == set(head)
     assert {
@@ -667,6 +673,8 @@ def test_the_memory_stores_carry_from_shape_2_is_what_its_upgrade_does(tmp_path:
     carried = memory.carries[6](
         memory.carries[5](memory.carries[4](memory.carries[3](memory.carries[2](base))))
     )
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
     assert set(carried) == set(head)
     assert {
@@ -718,6 +726,8 @@ def test_the_memory_stores_carry_from_shape_3_is_what_its_upgrade_does(tmp_path:
     # upgrades reach next.
     # And ADR-0356 §13:5's, which carries every processing record to version 12.
     carried = memory.carries[6](memory.carries[5](memory.carries[4](memory.carries[3](base))))
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
     assert set(carried) == set(head)
     assert {
@@ -780,6 +790,8 @@ def test_the_memory_stores_carry_from_shape_4_is_what_its_upgrade_does(tmp_path:
     # Carried on through ADR-0353 §9:6's shape, which the head's upgrade reaches next.
     # And ADR-0356 §13:5's, which carries every processing record to version 12.
     carried = memory.carries[6](memory.carries[5](memory.carries[4](base)))
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
     assert set(carried) == set(head)
     assert {
@@ -839,6 +851,8 @@ def test_the_memory_stores_carry_from_shape_5_is_what_its_upgrade_does(tmp_path:
 
     # And ADR-0356 §13:5's, which carries every processing record to version 12.
     carried = memory.carries[6](memory.carries[5](base))
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
     assert set(carried) == set(head)
     assert {
@@ -901,6 +915,8 @@ def test_the_memory_stores_carry_from_shape_6_is_what_its_upgrade_does(tmp_path:
     (memory,) = [one for one in STORES if one.name == "memory"]
 
     carried = memory.carries[6](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = memory.carries[8](carried)
 
     assert set(carried) == set(head)
     assert {
@@ -953,9 +969,11 @@ def test_the_plan_stores_setter_carry_is_what_its_upgrade_does(tmp_path: Path) -
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[5](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 8
+    assert plans.shape == 9
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # these values: carried to another level, the head reads back other than it says.
@@ -1007,9 +1025,11 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[6](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 8
+    assert plans.shape == 9
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # these values: carried to a recorded level, the head reads back other than it says.
@@ -1083,9 +1103,11 @@ def test_the_plan_stores_home_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[7](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 8
+    assert plans.shape == 9
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # the owner's domain: carried to the shared things, the head reads back other.
@@ -1136,9 +1158,11 @@ def test_the_plan_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[2](plans.carries[1](base))
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 8
+    assert plans.shape == 9
     assert carried["observations"] == []
     assert upgrade_check.compare_records("plans", carried, head) == []
 
@@ -1175,6 +1199,8 @@ def test_the_plan_stores_finding_carry_is_what_its_upgrade_does(tmp_path: Path) 
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[2](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
     observations = carried["observations"]
@@ -1227,6 +1253,8 @@ def test_the_plan_stores_annotation_carry_is_what_its_upgrade_does(tmp_path: Pat
     (plans,) = [one for one in STORES if one.name == "plans"]
 
     carried = plans.carries[3](base)
+    # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
+    carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
     observations = carried["observations"]
@@ -1244,7 +1272,8 @@ def test_the_plan_stores_annotation_carry_is_what_its_upgrade_does(tmp_path: Pat
     # The carry holds the head to empty values: a head inventing a decline differs.
     invented = json.loads(json.dumps(head))
     invented["observations"][0]["declines"] = [{"candidate": "effect-x", "reason": "x"}]
-    assert upgrade_check.compare_records("plans", base, invented) == []
+    # Read with each score respelled (ADR-0393 §4:1), the base admits the invention.
+    assert upgrade_check.compare_records("plans", plans.carries[8](base), invented) == []
     assert upgrade_check.compare_records("plans", carried, invented) != []
 
 

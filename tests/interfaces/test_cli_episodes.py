@@ -28,8 +28,8 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemoryKind,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -79,6 +79,7 @@ def _record(
     elided: int = 0,
 ) -> EpisodicMemory:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=_CONTENT * 100,
@@ -892,7 +893,7 @@ def _open_record(record_id: str, **fields: object) -> EpisodicMemory:
         content="",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=processing,
     )
 

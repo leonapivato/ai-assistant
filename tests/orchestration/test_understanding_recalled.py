@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryWrite,
     MemoryWriteMode,
+    Placement,
     Provenance,
     RecallCue,
     RecalledItem,
@@ -82,6 +83,7 @@ def _fact(
 
 def _episode(episode_id: str, at: datetime = EARLIER) -> EpisodicMemory:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=episode_id,
         content="The user asked to book the dentist.",

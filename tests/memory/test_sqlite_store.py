@@ -67,8 +67,8 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     MemoryWriterName,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Provenance,
     RecordHome,
@@ -186,6 +186,7 @@ def _semantic(  # noqa: PLR0913 — one keyword per record axis a case may need 
 def _episode(record_id: str, content: str, *, about_person: str | None = None) -> MemoryRecord:
     """An episode, the store's other kind (ADR-0328 §2:1), stating a subject or none."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,
@@ -1589,6 +1590,7 @@ async def test_purge_expired_removes_only_expired_and_returns_count(
 def _captured_episode(record_id: str, content: str = "coffee") -> MemoryRecord:
     """An episode at :data:`_MARCH`, carrying the labels the retired index once held."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,
@@ -2904,6 +2906,7 @@ async def test_a_confirming_instant_survives_the_stores_round_trip(
     confirmed_at = datetime(2025, 7, 4, 8, 30, tzinfo=UTC)
     store = make_store()
     record = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="s1",
         content="the office moved to Lisbon",
@@ -3009,20 +3012,20 @@ async def test_a_blob_written_under_adr_0204_decodes_narrowed_on_the_first_read(
     got = await make_store().get("p1")
 
     assert got is not None
-    assert got.placement == Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    assert got.placement == Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     assert got.placement.set_at is None
 
 
-async def test_a_blob_the_old_field_left_false_decodes_to_the_default(
+async def test_a_blob_with_no_score_and_no_legacy_mark_is_refused(
     tmp_path: Path, make_store: Callable[..., SqliteMemoryStore]
 ) -> None:
     """The negative control, and the mapping's one direction (ADR-0217 §9).
 
-    Without it a store that read every legacy row as narrowed would pass the case
-    above and empty ADR-0199 §3's speakable set on the day of the upgrade, which is
-    milestone 19's exit test failing by the other route (ADR-0217 §6). ``false`` and
-    an **absent** member are both taken, because a build older still than ADR-0204
-    wrote neither key.
+    ``false`` and an **absent** member are both taken, because a build older still than
+    ADR-0204 wrote neither key. Since ADR-0393 §4:2 the score is required with no
+    default, and the upgrade scored every record from before (§4:6), so a row at this
+    build's label carrying neither is no record a build wrote: it is refused rather than
+    read as anyone's, which would be the default ADR-0393 removed.
     """
     database = tmp_path / "memory.db"
     store = make_store()
@@ -3048,9 +3051,8 @@ async def test_a_blob_the_old_field_left_false_decodes_to_the_default(
     reopened = make_store()
 
     for record_id in ("p1", "p2"):
-        got = await reopened.get(record_id)
-        assert got is not None
-        assert got.placement == Placement()
+        with pytest.raises(MemoryStoreError):
+            await reopened.get(record_id)
 
 
 # --- the revision issuer, where its guarantees actually live (ADR-0219 §7) ------
@@ -3247,7 +3249,7 @@ async def test_pre_m36_stores_are_refused_without_modification(tmp_path: Path, s
     assert db.stat().st_mode == mode
 
 
-@pytest.mark.parametrize("marker", [None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 30, 0])
+@pytest.mark.parametrize("marker", [None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 31, 0])
 def test_current_shape_with_missing_or_unsupported_marker_is_refused(
     tmp_path: Path, marker: int | None
 ) -> None:

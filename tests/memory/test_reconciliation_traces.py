@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     MemoryDecisionKind,
     MemorySource,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     RecordHome,
     TraceKind,
@@ -104,6 +105,7 @@ async def _plant_episode(store: MemoryStore) -> None:
     """
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=_EPISODE,
             content="the exchange the proposals cite",

@@ -36,7 +36,6 @@ from ai_assistant.core.types import (
     ConfirmationPart,
     InputPart,
     ObservationAttemptEnd,
-    PlacementReach,
     QuestionPart,
     Role,
     SupportOrigin,
@@ -270,9 +269,9 @@ def test_any_narrowing_proposed_is_read_as_the_narrower_reach() -> None:
     assert first is not None
     assert second is not None
     assert first.narrowing is not None
-    assert (first.narrowing.reach, first.narrowing.note) == (PlacementReach.OWNER, "Between us.")
+    assert (first.narrowing.reach, first.narrowing.note) == ("owner", "Between us.")
     assert second.narrowing is not None
-    assert second.narrowing.reach is PlacementReach.OWNER
+    assert second.narrowing.reach == "owner"
     assert second.narrowing.note
 
 
