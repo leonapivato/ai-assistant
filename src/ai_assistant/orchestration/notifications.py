@@ -57,7 +57,12 @@ import structlog
 
 from ai_assistant.core.errors import NotificationStoreError, PersonModelStoreError
 from ai_assistant.core.protocols import NotificationPolicy
-from ai_assistant.core.types import OWNER_PERSON_ID, NotificationDispositionKind, home_score
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    NotificationDispositionKind,
+    Placement,
+    home_score,
+)
 from ai_assistant.orchestration.person_block import person_zone
 from ai_assistant.orchestration.upkeep import upkeep_run
 from ai_assistant.orchestration.work_facts import source_home
@@ -133,7 +138,29 @@ class RulingPolicy:
         return self._default
 
     async def pick_through(self, people: Bound[PersonModelStore] | None) -> NotificationPolicy:
-        """The policy the next ruling is handed, the zone read through ``people``.
+        """The policy the next ruling is handed, as :meth:`pick_scored_through` picks it.
+
+        Args:
+            people: As :meth:`pick_scored_through` takes it.
+
+        Returns:
+            The policy.
+
+        Raises:
+            NotificationStoreError: As :meth:`pick_scored_through` raises it.
+        """
+        policy, _ = await self.pick_scored_through(people)
+        return policy
+
+    async def pick_scored_through(
+        self, people: Bound[PersonModelStore] | None
+    ) -> tuple[NotificationPolicy, Placement | None]:
+        """The policy the next ruling is handed, the zone read through ``people``, and its score.
+
+        The profile the zone is read from is a record the ruling is written from: what it
+        rules, and when the record falls due, turn on it. So the record the ruling writes
+        or changes takes the meet with that profile's score (ADR-0393 §4:3, §4:5), which
+        this gives back beside the policy, from the one reading that gave the zone.
 
         Args:
             people: The person-model store the owner's zone is read through, the one
@@ -142,7 +169,8 @@ class RulingPolicy:
 
         Returns:
             A policy built for the owner's zone where their profile sets one that
-            resolves, and the hub's policy otherwise, or where nothing is wired.
+            resolves, and the hub's policy otherwise, or where nothing is wired; and the
+            score of the profile read, or ``None`` where none was read.
 
         Raises:
             NotificationStoreError: If the person-model store cannot be read, chained to
@@ -150,7 +178,7 @@ class RulingPolicy:
                 rules nothing.
         """
         if people is None or self._policy_for is None:
-            return self._default
+            return self._default, None
         try:
             model = await people.read(OWNER_PERSON_ID)
         except PersonModelStoreError as exc:
@@ -160,8 +188,10 @@ class RulingPolicy:
                 "person-model store, so nothing was ruled (ADR-0338 §3:6)"
             )
             raise NotificationStoreError(msg) from exc
-        zone = person_zone(None if model is None else model.profile, stage="notifications")
-        return self._default if zone is None else self._policy_for(zone)
+        profile = None if model is None else model.profile
+        zone = person_zone(profile, stage="notifications")
+        policy = self._default if zone is None else self._policy_for(zone)
+        return policy, None if profile is None else profile.placement
 
 
 async def hand_off(
@@ -226,7 +256,8 @@ class NotificationWriteStage:
     §4:3). The candidate carries none.
 
     **It supplies the record's score beside its home** (ADR-0393 §4:2): the home's people
-    (§4:3, §4:4), set by derivation at the instant the candidate was noticed.
+    (§4:3, §4:4), set by derivation at the instant the candidate was noticed, met with the
+    score of the profile the ruling's zone was read from, where one was read.
 
     **It reads and writes by the run of that home's domain** (ADR-0388 §7:1; module
     docstring): it holds the composition root's holder and no store, and asks it for the
@@ -304,12 +335,15 @@ class NotificationWriteStage:
         # where every run's is, and both stores bound to it.
         run = upkeep_run(home)
         people = self._stores.people(run.sight) if self._read_zone else None
-        policy = await self._policies.pick_through(people)
+        policy, zone_score = await self._policies.pick_scored_through(people)
         store = self._stores.notifications(run.sight)
         # ADR-0393 §4:3, §4:4: a notification is brought in outside any work, so its record
         # is scored for its home's people, set by the write's rule at the one instant this
-        # path holds, when its producer noticed it.
+        # path holds, when its producer noticed it; met with the score of the profile its
+        # ruling's zone was read from, where one was.
         score = home_score(home, at=candidate.noticed_at)
+        if zone_score is not None:
+            score = Placement.narrowest_of((score, zone_score))
         ruling = await store.admit(candidate, home=home, placement=score, policy=policy)
         await hand_off(self._outbox, ruling, candidate)
         return ruling

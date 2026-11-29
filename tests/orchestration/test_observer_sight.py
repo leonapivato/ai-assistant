@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     ObservationState,
     ObserverCall,
     ObserverStep,
+    Placement,
     PlanningLabel,
     RecordHome,
     Sight,
@@ -149,6 +150,11 @@ async def _run(
     harness = Harness(sight_mode=mode)
     await _seeded(harness, stranger=stranger)
     people = FakePersonModelStore(now=harness.clock, sight_mode=mode)
+    # The steps are shown the profile, so what they write takes its score (ADR-0393 §4:3).
+    # On a hub every episode and profile is its home's people's (§4:4, §4:6); here the
+    # seeded episodes are anyone's, so the profile is held alike, which no write may make.
+    held = people._people[OWNER_PERSON_ID]
+    held.profile = held.profile.model_copy(update={"placement": Placement()})
     scout, commit = _routes()
     observer = harness.observer(scout=scout, commit=commit, person_model=people)
     with structlog.testing.capture_logs() as logs:

@@ -17,7 +17,7 @@ imports a subsystem concrete (CLAUDE.md golden rule 1).
 from __future__ import annotations
 
 from datetime import time, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -42,8 +42,11 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
+    PeopleSet,
     PersonActHow,
     PersonModelAct,
+    Placement,
+    PlacementSetter,
     Profile,
     ProfileField,
     QuietWindow,
@@ -442,3 +445,59 @@ def test_a_factory_with_no_policy_beside_it_is_refused() -> None:
             notification_policy_for=_Factory(),
             now=lambda: AT,
         )
+
+
+# --- the zone's profile scores what its ruling writes (ADR-0393 §4:3, §4:5) -------------
+
+_NO_ONES: Final = Placement(
+    reach=PeopleSet.no_one(), set_by=PlacementSetter.DERIVED, set_at=AT - timedelta(days=1)
+)
+
+
+async def _narrowed_people(zone: str) -> FakePersonModelStore:
+    """The owner's zone, set by a write scored for no one, which narrows the profile."""
+    people = FakePersonModelStore(now=lambda: AT)
+    await people.set_field(
+        OWNER_PERSON_ID, ProfileField.TIME_ZONE, zone, act=_PANEL, placement=_NO_ONES
+    )
+    return people
+
+
+async def test_the_pick_gives_the_score_of_the_profile_it_read_the_zone_from() -> None:
+    people = await _narrowed_people(_TOKYO)
+    pick = RulingPolicy(default=FakeNotificationPolicy(timezone="UTC"), policy_for=_Factory())
+
+    _, score = await pick.pick_scored_through(people)
+    _, unread = await RulingPolicy(default=FakeNotificationPolicy()).pick_scored_through(people)
+
+    assert score is not None
+    assert score.reach.is_no_one
+    assert unread is None
+
+
+async def test_a_fresh_candidate_ruled_in_the_owners_zone_takes_the_profile_s_score() -> None:
+    store = await _store(NotificationReach.INTERRUPT)
+    stage = _stage(
+        store, await _narrowed_people(_TOKYO), FakeNotificationOutbox(records=store, now=lambda: AT)
+    )
+
+    ruling = await stage.offer(_candidate())
+
+    assert ruling.notification_id is not None
+    record = await store.get(ruling.notification_id)
+    assert record is not None
+    assert record.placement.reach.is_no_one
+
+
+async def test_a_reconsideration_ruled_in_the_owners_zone_takes_the_profile_s_score() -> None:
+    store = await _store(NotificationReach.HOLD)
+    record = await _held(store)
+    engine = _engine(Harness(), store, people=await _narrowed_people(_TOKYO), factory=_Factory())
+    await _raise_the_class(engine)
+
+    assert await engine.reconsider_notifications() == 1
+
+    ruled = await store.get(record)
+    assert ruled is not None
+    assert ruled.reason is NotificationCondition.QUIET_WINDOW
+    assert ruled.placement.reach.is_no_one

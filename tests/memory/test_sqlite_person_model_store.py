@@ -20,7 +20,7 @@ import sqlite3
 import stat
 import threading
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from person_model_store_contract import (
@@ -437,26 +437,47 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         await store.export()
 
 
+#: A valid score, as JSON text, bound as ``:score`` into the rows below that are corrupt in
+#: another column.
+_SCORE_JSON: Final = OWNERS_SCORE.model_dump_json()
+
+
 @pytest.mark.parametrize(
     "statement",
     [
         "UPDATE persons SET role = 'stranger'",
         "INSERT INTO fields(person_id, field, value) VALUES ('person:owner', 'pronouns', 'x')",
-        "INSERT INTO pins(id, person_id, memory_id, pinned_at, act) "
-        "VALUES ('pin:x', 'person:owner', 'm', 'not-an-instant', '{\"how\": \"panel\"}')",
-        "INSERT INTO marks(id, person_id, memory_id, marked_at) "
-        "VALUES ('mark:x', 'person:owner', 'm', '2026-10-21T09:00:00')",
-        "INSERT INTO suggestions(id, person_id, kind, proposed, recorded_at, state) "
+        "INSERT INTO pins(id, person_id, memory_id, pinned_at, act, placement) "
+        "VALUES ('pin:x', 'person:owner', 'm', 'not-an-instant', '{\"how\": \"panel\"}', "
+        ":score)",
+        "INSERT INTO marks(id, person_id, memory_id, marked_at, placement) "
+        "VALUES ('mark:x', 'person:owner', 'm', '2026-10-21T09:00:00', :score)",
+        "INSERT INTO suggestions(id, person_id, kind, proposed, recorded_at, state, placement) "
         "VALUES ('suggestion:x', 'person:owner', 'pin', 'not json', "
-        "'2026-10-21T09:00:00+00:00', 'pending')",
+        "'2026-10-21T09:00:00+00:00', 'pending', :score)",
+        # ADR-0393 §4:2: a missing score, and one that is no score, are corrupt too.
+        "INSERT INTO marks(id, person_id, memory_id, marked_at) "
+        "VALUES ('mark:x', 'person:owner', 'm', '2026-10-21T09:00:00+00:00')",
+        "INSERT INTO marks(id, person_id, memory_id, marked_at, placement) "
+        "VALUES ('mark:x', 'person:owner', 'm', '2026-10-21T09:00:00+00:00', '\"owner\"')",
+        "UPDATE persons SET profile_placement = NULL",
     ],
-    ids=["unknown-role", "unknown-field", "pin-instant", "naive-mark", "suggestion-json"],
+    ids=[
+        "unknown-role",
+        "unknown-field",
+        "pin-instant",
+        "naive-mark",
+        "suggestion-json",
+        "mark-with-no-score",
+        "mark-with-no-score-it-reads",
+        "profile-with-no-score",
+    ],
 )
 async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) -> None:
     path = tmp_path / "person_model.db"
     _open(path).close()
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        conn.execute(statement)
+        conn.execute(statement, {"score": _SCORE_JSON})
         conn.commit()
 
     store = _open(path)

@@ -66,6 +66,10 @@ _SCORED: Final = (
 )
 
 
+#: The file's triggers, each by its name and its text.
+_TRIGGERS: Final = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'"
+
+
 @pytest.fixture
 def legacy(tmp_path: Path) -> Path:
     """A copy of the file the base build wrote, so the fixture itself never changes."""
@@ -242,22 +246,39 @@ async def test_a_record_whose_person_reads_as_no_home_is_left_unscored_and_refus
 
 
 async def test_an_upgrade_that_fails_leaves_the_file_as_it_was(legacy: Path) -> None:
-    """ADR-0326 §4:3: the upgrade completes or leaves the file as it found it."""
+    """ADR-0326 §4:3: the upgrade completes or leaves the file as it found it.
+
+    Every table before the suggestions is given its column and scored, and the change
+    log's guard lifted, before the last suggestion's score is refused: only a rollback of
+    the whole step leaves the file as it was. Once nothing refuses, a later open
+    completes it.
+    """
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
-        # A column of the score's name already on one table: the step's own ALTER fails.
-        conn.execute("ALTER TABLE marks ADD COLUMN placement TEXT")
+        conn.execute(
+            "CREATE TRIGGER refuse_the_last_score BEFORE UPDATE ON suggestions "
+            "WHEN OLD.id = 'suggestion-before-22' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
         conn.commit()
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
         before = [conn.execute(f"SELECT * FROM {table}").fetchall() for table, _ in _SCORED]  # noqa: S608 — names are this test's constants
+        triggers = sorted(conn.execute(_TRIGGERS))
 
     with pytest.raises(PersonModelStoreError):
         _open(legacy)
 
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
         after = [conn.execute(f"SELECT * FROM {table}").fetchall() for table, _ in _SCORED]  # noqa: S608 — names are this test's constants
-        assert "profile_placement" not in _columns(legacy, "persons")
+        assert sorted(conn.execute(_TRIGGERS)) == triggers
+    for table, column in _SCORED:
+        assert column not in _columns(legacy, table), table
     assert after == before
     assert _label(legacy) == UNSCORED_PERSON_MODEL_SCHEMA_VERSION
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        conn.execute("DROP TRIGGER refuse_the_last_score")
+        conn.commit()
+    _open(legacy).close()
+    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION
+    assert set(_scores(legacy, "suggestions", "placement")) == {_UPGRADED.model_dump_json()}
 
 
 def test_a_build_at_the_earlier_label_refuses_the_upgraded_file(legacy: Path) -> None:

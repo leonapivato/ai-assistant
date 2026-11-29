@@ -5092,12 +5092,16 @@ class Engine:
                 if record.home != run.tends:
                     passed += 1
                     continue
-                # A run re-rules the record from itself and the standing settings, which
-                # carry no score, so its rule's score is the record's own (ADR-0390 §3:3).
+                # A run re-rules the record from itself, the standing settings, which carry
+                # no score, and the profile its zone was read from, so its rule's score is
+                # the meet of the record's own and that profile's (ADR-0390 §3:3).
+                policy, zone_score = await policies.pick_scored_through(people)
                 ruling = await store.reconsider(
                     record.id,
-                    policy=await policies.pick_through(people),
-                    placement=record.placement,
+                    policy=policy,
+                    placement=Placement.narrowest_of(
+                        (record.placement, *(() if zone_score is None else (zone_score,)))
+                    ),
                 )
                 if ruling is not None:
                     ruled += 1

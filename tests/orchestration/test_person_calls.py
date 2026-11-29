@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     PersonActHow,
     PersonModelAct,
     PersonModelWriteKind,
+    Placement,
     PlacementSetter,
     ProfileField,
     ProposedSuggestion,
@@ -73,7 +74,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         PersonModel,
         PersonModelWrite,
-        Placement,
         Sight,
         ToolDefinition,
         ToolResult,
@@ -750,11 +750,17 @@ async def test_a_ticket_with_no_request_reader_or_a_failing_one_changes_nothing(
 async def test_what_a_work_s_call_writes_is_scored_for_its_home_s_people(owners: None) -> None:
     """ADR-0393 §4:4: a change and a pin a work writes are its person's domain's people's.
 
-    Set by derivation, as the work's own records are, and never anyone's; what an unpin
-    meets into the pin it removes is the same.
+    Set by derivation, as the work's own records are, and never anyone's; and an unpin
+    meets the same score into the pin it removes, so one held for anyone is narrowed.
     """
     world = _World()
-    await world.held(_fact("m:diet", "Eats no meat."))
+    await world.held(_fact("m:diet", "Eats no meat."), _fact("m:tea", "Drinks tea."))
+    await world.people.add_pin(
+        OWNER_PERSON_ID,
+        "m:tea",
+        act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+        placement=Placement(),
+    )
     for request in (
         _request(SET_PROFILE, field="address", value="Robin"),
         _request(PIN, memory="m:diet"),
@@ -762,11 +768,13 @@ async def test_what_a_work_s_call_writes_is_scored_for_its_home_s_people(owners:
         await PersonModelCalls(blocks=world.blocks, requests=_Requests(request)).run(
             _ticketed(request)
         )
-    await _run(world, UNPIN, memory="m:diet")
+    await _run(world, UNPIN, memory="m:tea")
 
     model = await world.people.read(OWNER_PERSON_ID)
     assert model is not None
-    scores = [model.changes[0].placement, model.pins[0].placement]
-    assert model.pins[0].removed_at is not None
+    unpinned, pinned = model.pins
+    assert unpinned.memory_id == "m:tea"
+    assert unpinned.removed_at is not None
+    scores = [model.changes[0].placement, pinned.placement, unpinned.placement]
     assert {one.reach for one in scores} == {PeopleSet.owner()}
     assert {one.set_by for one in scores} == {PlacementSetter.DERIVED}
