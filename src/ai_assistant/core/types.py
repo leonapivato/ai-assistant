@@ -3519,6 +3519,267 @@ def _exactly(home: RecordHome) -> frozenset[tuple[str, type, object]] | None:
 _HOME_FIELD_TYPES: Final = frozenset({RecordHomeKind, str, type(None)})
 
 
+# --- the people set, and a place's settings (ADR-0393 §2, §3) -------------------------
+
+
+class PeopleSetKind(StrEnum):
+    """Which form a people set takes (ADR-0393 §2:1). Closed, **added to and never renamed**."""
+
+    ANYONE = "anyone"
+    """Anyone: every person, the set ``anyone`` denotes (ADR-0369 §7:2)."""
+    NAMED = "named"
+    """The people and groups it names, each by its identity id: none, one or several."""
+
+
+def _distinct_ids(value: tuple[str, ...]) -> tuple[str, ...]:
+    """The ids named, each once and in code-point order, so one set has one spelling.
+
+    Each id is held verbatim; only their order and repetition, which a set does not have,
+    are dropped. The built-in group every person is in is refused: anyone is the set's own
+    form, so a set naming :data:`ANYONE_GROUP_ID` would be a second spelling of it, and a
+    meet by name would read the two as different sets.
+
+    Raises:
+        ValueError: If it names :data:`ANYONE_GROUP_ID`.
+    """
+    if ANYONE_GROUP_ID in value:
+        msg = "a people set is anyone by its own form, never by naming the anyone group"
+        raise ValueError(msg)
+    return tuple(sorted(set(value)))
+
+
+type _NamedIds = Annotated[tuple[NonBlankEncodableText, ...], AfterValidator(_distinct_ids)]
+
+
+class PeopleSet(BaseModel):
+    """A set of people: anyone, or named people and groups (ADR-0393 §2:1).
+
+    One value for a place's audience, its start level, a score, a floor and a mark alike.
+    **Anyone** names no one, and is every person. **Named** names each person and each
+    group by its identity id, none, one or several, a group denoting its members when the
+    set is read (ADR-0369 §7:2); naming no one is a value, **no one** (§2:2). The ids are
+    held each once in code-point order, so two sets naming the same people are equal and
+    store alike. Naming a group or another person later changes no stored shape (ADR-0383
+    §2:2).
+
+    Its meet is :func:`people_meet`'s alone (§2:2); which sets a write may carry,
+    :func:`people_set_may_be_written`'s alone (§2:3).
+
+    Attributes:
+        kind: Whether it is anyone or the people and groups it names.
+        people: The people it names, by identity id; none for anyone.
+        groups: The groups it names, by identity id; none for anyone.
+
+    Raises:
+        ValueError: If anyone names a person or a group, or a set names the anyone group.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: PeopleSetKind
+    people: _NamedIds = ()
+    groups: _NamedIds = ()
+
+    @model_validator(mode="after")
+    def _anyone_names_no_one(self) -> Self:
+        if self.kind is PeopleSetKind.ANYONE and (self.people or self.groups):
+            msg = "anyone names no person and no group"
+            raise ValueError(msg)
+        return self
+
+    @classmethod
+    def anyone(cls) -> PeopleSet:
+        """Anyone: every person."""
+        return cls(kind=PeopleSetKind.ANYONE)
+
+    @classmethod
+    def named(cls, *, people: Iterable[str] = (), groups: Iterable[str] = ()) -> PeopleSet:
+        """The people and groups named, by identity id; no one where none is named.
+
+        Raises:
+            ValueError: If either is given as one text rather than ids, which would
+                otherwise name each of its characters.
+        """
+        if isinstance(people, str) or isinstance(groups, str):
+            msg = "a people set names ids, each its own text, never one text's characters"
+            raise ValueError(msg)  # a malformed argument is a ValueError here
+        return cls(kind=PeopleSetKind.NAMED, people=tuple(people), groups=tuple(groups))
+
+    @classmethod
+    def owner(cls) -> PeopleSet:
+        """The owner alone, by :data:`OWNER_PERSON_ID`."""
+        return cls.named(people=(OWNER_PERSON_ID,))
+
+    @classmethod
+    def no_one(cls) -> PeopleSet:
+        """No one: a set naming no person and no group (ADR-0393 §2:2)."""
+        return cls.named()
+
+    @property
+    def is_anyone(self) -> bool:
+        """Whether it is anyone."""
+        return self.kind is PeopleSetKind.ANYONE
+
+    @property
+    def is_no_one(self) -> bool:
+        """Whether it names no person and no group."""
+        return self.kind is PeopleSetKind.NAMED and not (self.people or self.groups)
+
+
+def people_meet(first: PeopleSet, second: PeopleSet) -> PeopleSet:
+    """The meet of two people sets, ADR-0369 §7:3's, as ADR-0393 §2:2 states it.
+
+    Anyone met with any set is that set. Otherwise the meet names each group both name and
+    each person both name, and where they name no one in common it is no one, which is a
+    value. It is taken by name alone, as §2:2 has it: a person one side names and the other
+    takes in only through a group is not named by the meet, which may so be narrower than
+    who both denote and is never wider. No meet is rounded up (ADR-0369 §7:4).
+
+    Args:
+        first: One set.
+        second: The other.
+
+    Returns:
+        Their meet.
+    """
+    if first.is_anyone:
+        return second
+    if second.is_anyone:
+        return first
+    return PeopleSet.named(
+        people=set(first.people) & set(second.people),
+        groups=set(first.groups) & set(second.groups),
+    )
+
+
+def home_people(home: RecordHome) -> PeopleSet:
+    """A record's home's people, written by name (ADR-0393 §2, ADR-0369 §7:1).
+
+    A person's domain names that person; a group's, the group, whose members it denotes;
+    and the hub's shared things, the owner, as for the owner's domain. Whether a write may
+    then carry the set is :func:`people_set_may_be_written`'s.
+
+    Args:
+        home: The record's home.
+
+    Returns:
+        The people of that home.
+
+    Raises:
+        ValueError: If a person's or a group's home names no id, as only a value built
+            round its validation can.
+    """
+    if home.kind is RecordHomeKind.SHARED:
+        return PeopleSet.owner()
+    if home.id is None:
+        msg = "a person's or a group's home names its id"
+        raise ValueError(msg)
+    if home.kind is RecordHomeKind.GROUP:
+        return PeopleSet.named(groups=(home.id,))
+    return PeopleSet.named(people=(home.id,))
+
+
+def people_set_may_be_written(people: PeopleSet) -> bool:
+    """Whether a write may carry ``people`` (ADR-0393 §2:3): the one place that decides it.
+
+    In this milestone the hub admits the owner alone (§1:2), so every writer refuses a set
+    naming a group, or any person but the owner, as ADR-0383 §2:3 refuses a home; the sets
+    written are anyone, the owner (:data:`OWNER_PERSON_ID`) and no one. The value is judged
+    by its stored fields alone, each of exactly the type a valid set holds, so a value
+    built round the type's validation (a field missing, added or of another type, a kind
+    given as bare text or a list for a tuple among them) is refused rather than read or
+    compared equal to one of the three.
+
+    Args:
+        people: The set a write would carry.
+
+    Returns:
+        Whether the write may carry it.
+    """
+    if type(people) is not PeopleSet:
+        return False
+    held = _people_exactly(people)
+    return held is not None and held in {
+        (PeopleSetKind.ANYONE, (), ()),
+        (PeopleSetKind.NAMED, (OWNER_PERSON_ID,), ()),
+        (PeopleSetKind.NAMED, (), ()),
+    }
+
+
+def _people_exactly(
+    people: PeopleSet,
+) -> tuple[PeopleSetKind, tuple[str, ...], tuple[str, ...]] | None:
+    """A set's stored fields, each of exactly the type a valid set holds, or ``None``.
+
+    ``None`` where the instance holds no field dictionary, holds other fields, or holds a
+    value of a type no valid set holds, as only a value built round validation can: so
+    nothing of the caller's own is hashed or compared.
+    """
+    fields = getattr(people, "__dict__", None)
+    if type(fields) is not dict or set(fields) != {"kind", "people", "groups"}:
+        return None
+    kind, named, groups = fields["kind"], fields["people"], fields["groups"]
+    if type(kind) is not PeopleSetKind:
+        return None
+    for ids in (named, groups):
+        if type(ids) is not tuple or not all(type(one) is str for one in ids):
+            return None
+    return kind, named, groups
+
+
+#: What separates a place string's kind from its name.
+_PLACE_SEPARATOR: Final = ":"
+
+
+def _place_string(value: str) -> str:
+    """Refuse what is not a place string, returning it **unchanged** (ADR-0393 §3:1).
+
+    A place string is ``<channel type>:<instance id>`` (ADR-0306 §6), such as
+    ``conversation:<id>`` or ``telegram:<instance>``, or ``account:`` and its reference for
+    an account (ADR-0364 §3:6), as the system already spells each, so a place's settings
+    and a call's place compare as text. Held verbatim, never normalised: a kind or a name
+    carrying surrounding whitespace is refused rather than stripped, since a stripped
+    spelling would name a place the caller did not. Whether the hub has the place named is
+    not the type's to say.
+
+    Raises:
+        ValueError: If it is not ``<kind>:<name>`` with neither part blank nor carrying
+            surrounding whitespace.
+    """
+    kind, separator, name = value.partition(_PLACE_SEPARATOR)
+    if not separator or not kind.strip() or not name.strip():
+        msg = "a place string is <channel type>:<instance id>, or account:<reference>"
+        raise ValueError(msg)
+    if kind != kind.strip() or name != name.strip():
+        msg = "a place string carries no surrounding whitespace in its kind or its name"
+        raise ValueError(msg)
+    return value
+
+
+type PlaceString = Annotated[NonBlankEncodableText, AfterValidator(_place_string)]
+"""A place, as its settings are keyed (ADR-0393 §3:1): ``<channel type>:<instance id>``
+(ADR-0306 §6), or ``account:<reference>`` for an account (ADR-0364 §3:6). Compared as
+given."""
+
+
+class PlaceSettings(BaseModel):
+    """One place's settings, as the store of place settings keeps them (ADR-0393 §3:1).
+
+    Keyed by its place string and holding its start level alone (ADR-0372 §2): no audience,
+    which is what the place's kind declares and nothing derives (§3:2), and no lapse,
+    which no build of this milestone writes (§3:5). A place with no record has its
+    audience as its start level (ADR-0372 §2:2); that reading is its reader's, not this
+    record's.
+
+    Attributes:
+        place: The place, by its place string.
+        start_level: Its start level.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    place: PlaceString
+    start_level: PeopleSet
+
+
 class AuthorityKind(StrEnum):
     """Whose authority a work carries (ADR-0368 §2:2). Closed, **added to, never renamed**."""
 

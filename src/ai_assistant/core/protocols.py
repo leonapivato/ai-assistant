@@ -210,6 +210,7 @@ if TYPE_CHECKING:
         OccurrenceState,
         OfferedTool,
         PendingCandidate,
+        PeopleSet,
         PermissionDecision,
         PermissionLine,
         PermissionLineEntry,
@@ -222,6 +223,7 @@ if TYPE_CHECKING:
         PersonModelView,
         PersonModelWrite,
         Placement,
+        PlaceSettings,
         PlanExport,
         PlanningExchange,
         ProcessingStatus,
@@ -16008,5 +16010,96 @@ class ThingRecordStore(Protocol):
         Raises:
             ThingRecordStoreError: If the store cannot be read, or a stored row is
                 corrupt.
+        """
+        ...
+
+
+@runtime_checkable
+class PlaceSettingsStore(Protocol):
+    """Each place's settings, one record per place, keyed by its place string (ADR-0393 §3:1).
+
+    **What it holds**: at most one record per place, a
+    :class:`~ai_assistant.core.types.PlaceSettings`, holding the place's start level alone
+    (ADR-0372 §2). It records; it does not decide. Nothing here holds or derives a place's
+    audience, which is what its kind declares (§3:2), writes a lapse (§3:5), says which
+    places the hub has, or judges whether a level takes in the place's audience: those
+    are its readers' and its writer's, the engine's ``set_start_level`` among them (§3:6).
+
+    **A place with no record has none here** (§3:2): :meth:`settings` answers ``None`` for
+    it, never a record holding the place's audience in its place, which the reader reads
+    as its start level (ADR-0372 §2:2). A stored row that is not a place's settings is a
+    store fault, raised rather than skipped.
+
+    **Only anyone, the owner and no one are written in this milestone** (§2:3): a level
+    naming a group, or any person but the owner, is refused as a malformed argument,
+    through :func:`~ai_assistant.core.types.people_set_may_be_written`, before anything is
+    read; so is a place string that is not one.
+
+    **A write sets the level and nothing else**, in one atomic step, observing and writing
+    against every other member, across processes as well as coroutines: it writes the
+    place's record where it has none and replaces its level where it has one. **No fault
+    changes a place's settings** (§3:5): a write that fails leaves the record as it stood.
+    Nothing here removes a record. **Every read returns a detached snapshot**: the
+    exchanged types are frozen pydantic models.
+
+    Every member raises :class:`~ai_assistant.core.errors.PlaceSettingsStoreError` for a
+    store fault. A malformed argument is a ``ValueError``, raised before anything is read;
+    a model argument is judged by its stored fields, since ``model_copy`` and
+    ``model_construct`` skip validation. Cancelling any member is governed by this
+    module's cancellation clause (ADR-0060). Every argument is immutable, so input
+    observation (ADR-0065) asks nothing further of it.
+
+    **A BREAKING contract change under golden rule 5**, named by ADR-0393 §11, landing with
+    its conformance suite, its canonical fake in :mod:`ai_assistant.testing` and its store
+    (``CONTRIBUTING.md`` → "Adding a Protocol", ADR-0137 §2).
+    """
+
+    async def settings(self, place: str) -> PlaceSettings | None:
+        """Read the settings of the place ``place`` names (ADR-0393 §3:1).
+
+        Args:
+            place: The place, by its place string, matched exactly.
+
+        Returns:
+            Its settings; ``None`` where it has no record, whose start level is its
+            audience (§3:2).
+
+        Raises:
+            ValueError: If ``place`` is not a place string.
+            PlaceSettingsStoreError: If the store cannot be read, or the stored row is
+                corrupt.
+        """
+        ...
+
+    async def export(self) -> tuple[PlaceSettings, ...]:
+        """Every place's settings the store holds, each once, ordered by place string.
+
+        The order is by code point, which is SQLite's binary text order, so every
+        implementation lists alike (ADR-0004 §6).
+
+        Returns:
+            The records; none on a store that holds none.
+
+        Raises:
+            PlaceSettingsStoreError: If the store cannot be read, or a stored row is
+                corrupt.
+        """
+        ...
+
+    async def set_start_level(self, place: str, level: PeopleSet) -> PlaceSettings:
+        """Set the start level of the place ``place`` names, and nothing else (§3:1, §3:6).
+
+        Args:
+            place: The place, by its place string.
+            level: Its start level: anyone, the owner or no one, in this milestone (§2:3).
+
+        Returns:
+            The place's settings as now held.
+
+        Raises:
+            ValueError: If ``place`` is not a place string, or ``level`` is not a people
+                set ADR-0393 §2:3 lets a write carry.
+            PlaceSettingsStoreError: If the store cannot be read or written; the place's
+                settings are then as they stood (§3:5).
         """
         ...
