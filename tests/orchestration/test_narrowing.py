@@ -531,3 +531,27 @@ async def test_a_reading_no_score_can_carry_is_not_done_and_writes_nothing(
 
     assert _not_done(answer) == "the memory could not be read or written"
     assert (await _held(store)).placement == OPEN
+
+
+class _ClockDownError(RuntimeError):
+    """The clock's own failure, which is not a reading to refuse."""
+
+
+@pytest.mark.parametrize("whose", ["the-runners", "the-works"])
+async def test_a_failure_of_the_clock_itself_propagates_and_writes_nothing(whose: str) -> None:
+    """ADR-0026 §2: the guard covers the reading, not the invocation."""
+
+    def broken() -> datetime:
+        raise _ClockDownError
+
+    store = await _stored(OPEN)
+    calls = KeepPrivateCalls(
+        stores=holder(memory=store), now=broken if whose == "the-runners" else (lambda: AT)
+    )
+
+    with in_a_work(at=AT) as state:
+        state.clock = None if whose == "the-runners" else broken
+        with pytest.raises(_ClockDownError):
+            await calls.run(_call(memory=MEMORY_ID))
+
+    assert (await _held(store)).placement == OPEN
