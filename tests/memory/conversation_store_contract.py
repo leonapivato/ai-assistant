@@ -1141,6 +1141,17 @@ class ConversationStoreContract:
             got = await store.get(one)
             assert got is not None
             assert got.placement == OWNERS_SCORE
+        # A meet, never an overwrite: a wider score handed leaves the narrower one.
+        widened = await store.mark_active(opened.id, placement=Placement())
+        assert widened.placement == OWNERS_SCORE
+        again = await store.record_turn(
+            turned.id,
+            episode_id="activation:a2",
+            occurred_at=datetime(2026, 1, 2, tzinfo=UTC),
+            placement=Placement(),
+        )
+        assert again is not None
+        assert again.placement == OWNERS_SCORE
 
     async def test_a_reply_is_met_with_the_score_of_the_message_it_replies_to(
         self, store: ConversationStore
