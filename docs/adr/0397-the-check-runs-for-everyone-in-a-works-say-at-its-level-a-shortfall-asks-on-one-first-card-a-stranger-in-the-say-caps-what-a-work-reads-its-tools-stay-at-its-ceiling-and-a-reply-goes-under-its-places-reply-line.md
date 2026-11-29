@@ -84,10 +84,11 @@ of it before it decides.
 > call of that round. A call run under a ticket reads neither: it is checked for its tapper alone,
 > at the tap's level (ADR-0367 §5:5, ADR-0392 §2:3).
 
-> **Normative.** The check runs, for each call, for each person whose authority the work carries
-> (ADR-0368 §2:2), at the level of the work's context (ADR-0371 §6:2), and, where its say holds a
-> stranger whose authority the work does not carry, also for a member of anyone alone, at none
-> (ADR-0391 §3:2, ADR-0368 §7:2).
+> **Normative.** The check runs, for each call, for each one whose authority the work carries
+> (ADR-0368 §2:2), a person at the level of the work's context (ADR-0371 §6:2) and an unidentified
+> sender as a member of anyone alone at none (ADR-0368 §7:2), and, where its say holds a stranger
+> whose authority the work does not carry, also for a member of anyone alone, at none (ADR-0391
+> §3:2).
 
 > **Normative.** A forward's input, and one holding words no medium establishes, carries the
 > authority ADR-0392 §6:4 gives its author: `started` and `joined` in `orchestration/work_facts.py`
@@ -102,8 +103,8 @@ of it before it decides.
 > asking no one, where a limit covers it, or no grant covers it, for one whose authority the work
 > carries (ADR-0367 §4:2, ADR-0392 §3:1); the **first card** (§3), where any run is a shortfall
 > (ADR-0379 §2:5) or a run for another in the say is not done (ADR-0391 §3:3, ADR-0392 §2:2,
-> §2:3); the second card, where a grant that asks applies for any run (ADR-0392 §2:4); and allowed
-> otherwise.
+> §2:3); the second card, where any run's outcome is *needs a yes: a grant allows with approval*
+> (ADR-0379 §2:4, ADR-0392 §2:4); and allowed otherwise.
 
 > **Normative.** A ruling names a made grant only where the check ran for one alone (ADR-0379
 > §4:1), as built, so ADR-0021 §5's floor still sends a disclosing call to its person's yes in a
@@ -120,7 +121,8 @@ For one owner the work kinds come to this:
 | A task's | Its instruction's | Its instruction's | Its author, and anyone where its say holds a stranger | The first card, to its author |
 
 At none only grants to anyone apply (ADR-0367 §5:2), so in a forward's work the owner's own run
-falls short of every grant naming them, and its first card's bar is weak. §2:5 joins several runs,
+falls short of every grant naming them, and its first card's bar is §3:2's: at least weak, and
+normal for a call whose covering grants all sit at normal. §2:5 joins several runs,
 which ADR-0379 §8 left open: a limit or a missing grant for the work's own person is never carded,
 a stranger's shortfall is, and a second card comes on the first card's ticket (ADR-0392 §2:5).
 
@@ -188,8 +190,8 @@ reads from then on as such a sender's does (ADR-0391 §12, ADR-0392 §6's note).
 
 > **Normative.** The capabilities offered to a work, its Connections section and its People
 > section (ADR-0368 §8:1 to §8:3) are weighed for the work's ceiling (ADR-0392 §4:1): for each
-> person whose authority it carries, as §2:3 records it, at its sureness, with no one else in its
-> say counted; never for the check's subject.
+> one whose authority it carries, as §2:3 records it, at its sureness, with no one else in its say
+> counted; never for the check's subject.
 
 > **Normative.** They are fixed when its first round is briefed and do not change for the work
 > (ADR-0368 §8:1): a fall in its level or its say hides nothing and shows nothing (ADR-0392 §4:3).
