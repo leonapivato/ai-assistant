@@ -1,0 +1,1378 @@
+{
+ "awaiting": [
+  "conv-shared"
+ ],
+ "changes": {
+  "changes": [
+   {
+    "conversation_id": null,
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     },
+     {
+      "access": "read",
+      "device_id": "watch"
+     }
+    ],
+    "kind": "devices_changed",
+    "seq": 1
+   },
+   {
+    "conversation_id": "conv-owners",
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     },
+     {
+      "access": "read",
+      "device_id": "watch"
+     }
+    ],
+    "kind": "conversation_started",
+    "seq": 2
+   },
+   {
+    "conversation_id": "conv-shared",
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     },
+     {
+      "access": "read",
+      "device_id": "watch"
+     }
+    ],
+    "kind": "conversation_started",
+    "seq": 3
+   },
+   {
+    "conversation_id": "conv-empty",
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     },
+     {
+      "access": "read",
+      "device_id": "watch"
+     }
+    ],
+    "kind": "conversation_started",
+    "seq": 5
+   },
+   {
+    "conversation_id": "conv-owners",
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "laptop"
+     },
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     },
+     {
+      "access": "read",
+      "device_id": "watch"
+     }
+    ],
+    "kind": "devices_changed",
+    "seq": 6
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "user",
+     "came_through": "laptop",
+     "conversation_id": "conv-owners",
+     "cut_off": false,
+     "device_id": "phone",
+     "home": {
+      "id": "person:owner",
+      "kind": "person"
+     },
+     "message_id": "m-1",
+     "options": [],
+     "position": 1,
+     "replies_to": null,
+     "text": "What's on Saturday?",
+     "written_at": "2026-11-29T06:04:00Z"
+    },
+    "seq": 7
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "assistant",
+     "conversation_id": "conv-owners",
+     "cut_off": false,
+     "device_id": null,
+     "home": {
+      "id": "person:owner",
+      "kind": "person"
+     },
+     "message_id": null,
+     "options": [
+      "The market",
+      "The hike"
+     ],
+     "position": 2,
+     "replies_to": 1,
+     "text": "Which would you like: the market or the hike?",
+     "written_at": "2026-11-29T06:05:00Z"
+    },
+    "seq": 8
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "user",
+     "conversation_id": "conv-owners",
+     "cut_off": false,
+     "device_id": "phone",
+     "home": {
+      "id": "person:owner",
+      "kind": "person"
+     },
+     "message_id": "m-2",
+     "options": [],
+     "position": 3,
+     "replies_to": 2,
+     "text": "The hike",
+     "written_at": "2026-11-29T06:06:00Z"
+    },
+    "seq": 9
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "assistant",
+     "conversation_id": "conv-owners",
+     "cut_off": true,
+     "device_id": null,
+     "home": {
+      "id": "person:owner",
+      "kind": "person"
+     },
+     "message_id": null,
+     "options": [],
+     "position": 4,
+     "replies_to": null,
+     "text": "Booked for nine",
+     "written_at": "2026-11-29T06:07:00Z"
+    },
+    "seq": 10
+   },
+   {
+    "kind": "message_deleted",
+    "marker": {
+     "conversation_id": "conv-owners",
+     "deleted": true,
+     "position": 5
+    },
+    "seq": 12
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "user",
+     "conversation_id": "conv-shared",
+     "cut_off": false,
+     "device_id": "phone",
+     "home": {
+      "id": null,
+      "kind": "shared"
+     },
+     "message_id": "m-4",
+     "options": [],
+     "position": 1,
+     "replies_to": null,
+     "text": "Bins go out Tuesday",
+     "written_at": "2026-11-29T06:09:00Z"
+    },
+    "seq": 13
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "assistant",
+     "conversation_id": "conv-shared",
+     "cut_off": false,
+     "device_id": null,
+     "home": {
+      "id": null,
+      "kind": "shared"
+     },
+     "message_id": null,
+     "options": [],
+     "position": 2,
+     "replies_to": null,
+     "text": "Noted for the house.",
+     "written_at": "2026-11-29T06:10:00Z"
+    },
+    "seq": 14
+   },
+   {
+    "conversation_id": "conv-gone",
+    "kind": "conversation_deleted",
+    "seq": 16
+   }
+  ],
+  "next_after": 16
+ },
+ "device_changes/laptop": {
+  "changes": [
+   {
+    "change": {
+     "conversation_id": "conv-owners",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "laptop"
+      },
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "devices_changed",
+     "seq": 6
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "came_through": "laptop",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": "m-1",
+      "options": [],
+      "position": 1,
+      "replies_to": null,
+      "text": "What's on Saturday?",
+      "written_at": "2026-11-29T06:04:00Z"
+     },
+     "seq": 7
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": null,
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": null,
+      "options": [
+       "The market",
+       "The hike"
+      ],
+      "position": 2,
+      "replies_to": 1,
+      "text": "Which would you like: the market or the hike?",
+      "written_at": "2026-11-29T06:05:00Z"
+     },
+     "seq": 8
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": "m-2",
+      "options": [],
+      "position": 3,
+      "replies_to": 2,
+      "text": "The hike",
+      "written_at": "2026-11-29T06:06:00Z"
+     },
+     "seq": 9
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-owners",
+      "cut_off": true,
+      "device_id": null,
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": null,
+      "options": [],
+      "position": 4,
+      "replies_to": null,
+      "text": "Booked for nine",
+      "written_at": "2026-11-29T06:07:00Z"
+     },
+     "seq": 10
+    }
+   },
+   {
+    "change": {
+     "kind": "message_deleted",
+     "marker": {
+      "conversation_id": "conv-owners",
+      "deleted": true,
+      "position": 5
+     },
+     "seq": 12
+    }
+   }
+  ],
+  "next_after": 16
+ },
+ "device_changes/phone": {
+  "changes": [
+   {
+    "change": {
+     "conversation_id": null,
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "devices_changed",
+     "seq": 1
+    }
+   },
+   {
+    "change": {
+     "conversation_id": "conv-owners",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "conversation_started",
+     "seq": 2
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "conversation_id": "conv-shared",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "conversation_started",
+     "seq": 3
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "conversation_id": "conv-empty",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "conversation_started",
+     "seq": 5
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "conversation_id": "conv-owners",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "laptop"
+      },
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "devices_changed",
+     "seq": 6
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "came_through": "laptop",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": "m-1",
+      "options": [],
+      "position": 1,
+      "replies_to": null,
+      "text": "What's on Saturday?",
+      "written_at": "2026-11-29T06:04:00Z"
+     },
+     "seq": 7
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": null,
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": null,
+      "options": [
+       "The market",
+       "The hike"
+      ],
+      "position": 2,
+      "replies_to": 1,
+      "text": "Which would you like: the market or the hike?",
+      "written_at": "2026-11-29T06:05:00Z"
+     },
+     "seq": 8
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": "m-2",
+      "options": [],
+      "position": 3,
+      "replies_to": 2,
+      "text": "The hike",
+      "written_at": "2026-11-29T06:06:00Z"
+     },
+     "seq": 9
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-owners",
+      "cut_off": true,
+      "device_id": null,
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": null,
+      "options": [],
+      "position": 4,
+      "replies_to": null,
+      "text": "Booked for nine",
+      "written_at": "2026-11-29T06:07:00Z"
+     },
+     "seq": 10
+    }
+   },
+   {
+    "change": {
+     "kind": "message_deleted",
+     "marker": {
+      "conversation_id": "conv-owners",
+      "deleted": true,
+      "position": 5
+     },
+     "seq": 12
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "conversation_id": "conv-shared",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": null,
+       "kind": "shared"
+      },
+      "message_id": "m-4",
+      "options": [],
+      "position": 1,
+      "replies_to": null,
+      "text": "Bins go out Tuesday",
+      "written_at": "2026-11-29T06:09:00Z"
+     },
+     "seq": 13
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-shared",
+      "cut_off": false,
+      "device_id": null,
+      "home": {
+       "id": null,
+       "kind": "shared"
+      },
+      "message_id": null,
+      "options": [],
+      "position": 2,
+      "replies_to": null,
+      "text": "Noted for the house.",
+      "written_at": "2026-11-29T06:10:00Z"
+     },
+     "seq": 14
+    }
+   },
+   {
+    "change": {
+     "conversation_id": "conv-gone",
+     "kind": "conversation_deleted",
+     "seq": 16
+    }
+   }
+  ],
+  "next_after": 16
+ },
+ "device_changes/watch": {
+  "changes": [
+   {
+    "change": {
+     "conversation_id": null,
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "devices_changed",
+     "seq": 1
+    }
+   },
+   {
+    "change": {
+     "conversation_id": "conv-owners",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "conversation_started",
+     "seq": 2
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "conversation_id": "conv-shared",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "conversation_started",
+     "seq": 3
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "conversation_id": "conv-empty",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "conversation_started",
+     "seq": 5
+    },
+    "snapshot": []
+   },
+   {
+    "change": {
+     "conversation_id": "conv-owners",
+     "devices": [
+      {
+       "access": "read_write",
+       "device_id": "laptop"
+      },
+      {
+       "access": "read_write",
+       "device_id": "phone"
+      },
+      {
+       "access": "read",
+       "device_id": "watch"
+      }
+     ],
+     "kind": "devices_changed",
+     "seq": 6
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "came_through": "laptop",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": "m-1",
+      "options": [],
+      "position": 1,
+      "replies_to": null,
+      "text": "What's on Saturday?",
+      "written_at": "2026-11-29T06:04:00Z"
+     },
+     "seq": 7
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": null,
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": null,
+      "options": [
+       "The market",
+       "The hike"
+      ],
+      "position": 2,
+      "replies_to": 1,
+      "text": "Which would you like: the market or the hike?",
+      "written_at": "2026-11-29T06:05:00Z"
+     },
+     "seq": 8
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "conversation_id": "conv-owners",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": "m-2",
+      "options": [],
+      "position": 3,
+      "replies_to": 2,
+      "text": "The hike",
+      "written_at": "2026-11-29T06:06:00Z"
+     },
+     "seq": 9
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-owners",
+      "cut_off": true,
+      "device_id": null,
+      "home": {
+       "id": "person:owner",
+       "kind": "person"
+      },
+      "message_id": null,
+      "options": [],
+      "position": 4,
+      "replies_to": null,
+      "text": "Booked for nine",
+      "written_at": "2026-11-29T06:07:00Z"
+     },
+     "seq": 10
+    }
+   },
+   {
+    "change": {
+     "kind": "message_deleted",
+     "marker": {
+      "conversation_id": "conv-owners",
+      "deleted": true,
+      "position": 5
+     },
+     "seq": 12
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "user",
+      "conversation_id": "conv-shared",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+       "id": null,
+       "kind": "shared"
+      },
+      "message_id": "m-4",
+      "options": [],
+      "position": 1,
+      "replies_to": null,
+      "text": "Bins go out Tuesday",
+      "written_at": "2026-11-29T06:09:00Z"
+     },
+     "seq": 13
+    }
+   },
+   {
+    "change": {
+     "kind": "message_added",
+     "message": {
+      "author": "assistant",
+      "conversation_id": "conv-shared",
+      "cut_off": false,
+      "device_id": null,
+      "home": {
+       "id": null,
+       "kind": "shared"
+      },
+      "message_id": null,
+      "options": [],
+      "position": 2,
+      "replies_to": null,
+      "text": "Noted for the house.",
+      "written_at": "2026-11-29T06:10:00Z"
+     },
+     "seq": 14
+    }
+   },
+   {
+    "change": {
+     "conversation_id": "conv-gone",
+     "kind": "conversation_deleted",
+     "seq": 16
+    }
+   }
+  ],
+  "next_after": 16
+ },
+ "device_conversations/laptop": [
+  {
+   "access": "read_write",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-owners",
+    "last_active_at": "2026-11-29T06:00:00Z",
+    "last_turn_at": "2026-11-29T06:00:00Z",
+    "started_at": "2026-11-29T06:00:00Z"
+   }
+  }
+ ],
+ "device_conversations/phone": [
+  {
+   "access": "read_write",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-empty",
+    "last_active_at": "2026-11-29T06:03:00Z",
+    "last_turn_at": null,
+    "started_at": "2026-11-29T06:03:00Z"
+   }
+  },
+  {
+   "access": "read_write",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "id": "conv-shared",
+    "last_active_at": "2026-11-29T06:01:00Z",
+    "last_turn_at": null,
+    "started_at": "2026-11-29T06:01:00Z"
+   }
+  },
+  {
+   "access": "read_write",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-owners",
+    "last_active_at": "2026-11-29T06:00:00Z",
+    "last_turn_at": "2026-11-29T06:00:00Z",
+    "started_at": "2026-11-29T06:00:00Z"
+   }
+  }
+ ],
+ "device_conversations/watch": [
+  {
+   "access": "read",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-empty",
+    "last_active_at": "2026-11-29T06:03:00Z",
+    "last_turn_at": null,
+    "started_at": "2026-11-29T06:03:00Z"
+   }
+  },
+  {
+   "access": "read",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "id": "conv-shared",
+    "last_active_at": "2026-11-29T06:01:00Z",
+    "last_turn_at": null,
+    "started_at": "2026-11-29T06:01:00Z"
+   }
+  },
+  {
+   "access": "read",
+   "conversation": {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-owners",
+    "last_active_at": "2026-11-29T06:00:00Z",
+    "last_turn_at": "2026-11-29T06:00:00Z",
+    "started_at": "2026-11-29T06:00:00Z"
+   }
+  }
+ ],
+ "devices/conv-empty": [
+  {
+   "access": "read_write",
+   "device_id": "phone"
+  },
+  {
+   "access": "read",
+   "device_id": "watch"
+  }
+ ],
+ "devices/conv-gone": null,
+ "devices/conv-owners": [
+  {
+   "access": "read_write",
+   "device_id": "laptop"
+  },
+  {
+   "access": "read_write",
+   "device_id": "phone"
+  },
+  {
+   "access": "read",
+   "device_id": "watch"
+  }
+ ],
+ "devices/conv-shared": [
+  {
+   "access": "read_write",
+   "device_id": "phone"
+  },
+  {
+   "access": "read",
+   "device_id": "watch"
+  }
+ ],
+ "export": {
+  "conversations": [
+   {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-empty",
+    "last_active_at": "2026-11-29T06:03:00Z",
+    "last_turn_at": null,
+    "started_at": "2026-11-29T06:03:00Z"
+   },
+   {
+    "deleted_at": null,
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "id": "conv-shared",
+    "last_active_at": "2026-11-29T06:01:00Z",
+    "last_turn_at": null,
+    "started_at": "2026-11-29T06:01:00Z"
+   },
+   {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "conv-owners",
+    "last_active_at": "2026-11-29T06:00:00Z",
+    "last_turn_at": "2026-11-29T06:00:00Z",
+    "started_at": "2026-11-29T06:00:00Z"
+   }
+  ],
+  "exported_at": "2026-11-29T09:00:00Z",
+  "messages": [
+   {
+    "author": "user",
+    "conversation_id": "conv-shared",
+    "cut_off": false,
+    "device_id": "phone",
+    "effect_id": null,
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "message_id": "m-4",
+    "options": [],
+    "position": 1,
+    "replies_to": null,
+    "text": "Bins go out Tuesday",
+    "written_at": "2026-11-29T06:09:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "conv-shared",
+    "cut_off": false,
+    "device_id": null,
+    "effect_id": null,
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "message_id": null,
+    "options": [],
+    "position": 2,
+    "replies_to": null,
+    "text": "Noted for the house.",
+    "written_at": "2026-11-29T06:10:00Z"
+   },
+   {
+    "author": "user",
+    "came_through": "laptop",
+    "conversation_id": "conv-owners",
+    "cut_off": false,
+    "device_id": "phone",
+    "effect_id": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": "m-1",
+    "options": [],
+    "position": 1,
+    "replies_to": null,
+    "text": "What's on Saturday?",
+    "written_at": "2026-11-29T06:04:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "conv-owners",
+    "cut_off": false,
+    "device_id": null,
+    "effect_id": "effect-1",
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": null,
+    "options": [
+     "The market",
+     "The hike"
+    ],
+    "position": 2,
+    "replies_to": 1,
+    "text": "Which would you like: the market or the hike?",
+    "written_at": "2026-11-29T06:05:00Z"
+   },
+   {
+    "author": "user",
+    "conversation_id": "conv-owners",
+    "cut_off": false,
+    "device_id": "phone",
+    "effect_id": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": "m-2",
+    "options": [],
+    "position": 3,
+    "replies_to": 2,
+    "text": "The hike",
+    "written_at": "2026-11-29T06:06:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "conv-owners",
+    "cut_off": true,
+    "device_id": null,
+    "effect_id": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": null,
+    "options": [],
+    "position": 4,
+    "replies_to": null,
+    "text": "Booked for nine",
+    "written_at": "2026-11-29T06:07:00Z"
+   }
+  ],
+  "schema_version": 8
+ },
+ "get/conv-empty": {
+  "deleted_at": null,
+  "home": {
+   "id": "person:owner",
+   "kind": "person"
+  },
+  "id": "conv-empty",
+  "last_active_at": "2026-11-29T06:03:00Z",
+  "last_turn_at": null,
+  "started_at": "2026-11-29T06:03:00Z"
+ },
+ "get/conv-gone": null,
+ "get/conv-owners": {
+  "deleted_at": null,
+  "home": {
+   "id": "person:owner",
+   "kind": "person"
+  },
+  "id": "conv-owners",
+  "last_active_at": "2026-11-29T06:00:00Z",
+  "last_turn_at": "2026-11-29T06:00:00Z",
+  "started_at": "2026-11-29T06:00:00Z"
+ },
+ "get/conv-shared": {
+  "deleted_at": null,
+  "home": {
+   "id": null,
+   "kind": "shared"
+  },
+  "id": "conv-shared",
+  "last_active_at": "2026-11-29T06:01:00Z",
+  "last_turn_at": null,
+  "started_at": "2026-11-29T06:01:00Z"
+ },
+ "my_devices": [
+  {
+   "access": "read_write",
+   "device_id": "phone"
+  },
+  {
+   "access": "read",
+   "device_id": "watch"
+  }
+ ],
+ "recent": [
+  {
+   "deleted_at": null,
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "conv-empty",
+   "last_active_at": "2026-11-29T06:03:00Z",
+   "last_turn_at": null,
+   "started_at": "2026-11-29T06:03:00Z"
+  },
+  {
+   "deleted_at": null,
+   "home": {
+    "id": null,
+    "kind": "shared"
+   },
+   "id": "conv-shared",
+   "last_active_at": "2026-11-29T06:01:00Z",
+   "last_turn_at": null,
+   "started_at": "2026-11-29T06:01:00Z"
+  },
+  {
+   "deleted_at": null,
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "conv-owners",
+   "last_active_at": "2026-11-29T06:00:00Z",
+   "last_turn_at": "2026-11-29T06:00:00Z",
+   "started_at": "2026-11-29T06:00:00Z"
+  }
+ ],
+ "stamped": [
+  "conv-gone"
+ ],
+ "taken_in/conv-empty": {},
+ "taken_in/conv-gone": {},
+ "taken_in/conv-owners": {
+  "1": "act-1",
+  "3": "act-1"
+ },
+ "taken_in/conv-shared": {},
+ "transcript/conv-empty": {
+  "as_of": 16,
+  "conversation_id": "conv-empty",
+  "entries": []
+ },
+ "transcript/conv-gone": null,
+ "transcript/conv-owners": {
+  "as_of": 16,
+  "conversation_id": "conv-owners",
+  "entries": [
+   {
+    "author": "user",
+    "came_through": "laptop",
+    "conversation_id": "conv-owners",
+    "cut_off": false,
+    "device_id": "phone",
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": "m-1",
+    "options": [],
+    "position": 1,
+    "replies_to": null,
+    "text": "What's on Saturday?",
+    "written_at": "2026-11-29T06:04:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "conv-owners",
+    "cut_off": false,
+    "device_id": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": null,
+    "options": [
+     "The market",
+     "The hike"
+    ],
+    "position": 2,
+    "replies_to": 1,
+    "text": "Which would you like: the market or the hike?",
+    "written_at": "2026-11-29T06:05:00Z"
+   },
+   {
+    "author": "user",
+    "conversation_id": "conv-owners",
+    "cut_off": false,
+    "device_id": "phone",
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": "m-2",
+    "options": [],
+    "position": 3,
+    "replies_to": 2,
+    "text": "The hike",
+    "written_at": "2026-11-29T06:06:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "conv-owners",
+    "cut_off": true,
+    "device_id": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "message_id": null,
+    "options": [],
+    "position": 4,
+    "replies_to": null,
+    "text": "Booked for nine",
+    "written_at": "2026-11-29T06:07:00Z"
+   },
+   {
+    "conversation_id": "conv-owners",
+    "deleted": true,
+    "position": 5
+   }
+  ]
+ },
+ "transcript/conv-shared": {
+  "as_of": 16,
+  "conversation_id": "conv-shared",
+  "entries": [
+   {
+    "author": "user",
+    "conversation_id": "conv-shared",
+    "cut_off": false,
+    "device_id": "phone",
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "message_id": "m-4",
+    "options": [],
+    "position": 1,
+    "replies_to": null,
+    "text": "Bins go out Tuesday",
+    "written_at": "2026-11-29T06:09:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "conv-shared",
+    "cut_off": false,
+    "device_id": null,
+    "home": {
+     "id": null,
+     "kind": "shared"
+    },
+    "message_id": null,
+    "options": [],
+    "position": 2,
+    "replies_to": null,
+    "text": "Noted for the house.",
+    "written_at": "2026-11-29T06:10:00Z"
+   }
+  ]
+ },
+ "untaken/conv-empty": [],
+ "untaken/conv-gone": [],
+ "untaken/conv-owners": [],
+ "untaken/conv-shared": [
+  {
+   "author": "user",
+   "conversation_id": "conv-shared",
+   "cut_off": false,
+   "device_id": "phone",
+   "home": {
+    "id": null,
+    "kind": "shared"
+   },
+   "message_id": "m-4",
+   "options": [],
+   "position": 1,
+   "replies_to": null,
+   "text": "Bins go out Tuesday",
+   "written_at": "2026-11-29T06:09:00Z"
+  }
+ ]
+}
