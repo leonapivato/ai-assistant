@@ -253,14 +253,15 @@ async def test_stories_are_grouped_under_a_new_story_holding_them() -> None:
     ]
 
 
+@pytest.mark.parametrize("decision", ["group", "merge"])
 @pytest.mark.parametrize("narrowed", ["none", "note", "episode", "summary"])
 async def test_a_story_a_run_mints_is_scored_for_the_meet_of_what_it_was_shown(
-    narrowed: str,
+    narrowed: str, decision: str
 ) -> None:
-    """ADR-0393 §4:3, ADR-0390 §3:3, ADR-0217 §3: a run's record is scored for the meet of
-    the scores of every record its completion was shown: each story, the version that
-    wrote the summary shown of it, each note and each episode, though every story's own
-    header is scored for anyone."""
+    """ADR-0393 §4:3, §4:5, ADR-0390 §3:3, ADR-0217 §3: a story a run mints is scored for,
+    and a story it merges into met with, the meet of the scores of every record its
+    completion was shown: each story, the version that wrote the summary shown of it, each
+    note and each episode, though every story's own header is scored for anyone."""
 
     def score(which: str) -> Placement:
         return OWNERS_SCORE if narrowed == which else Placement()
@@ -300,12 +301,19 @@ async def test_a_story_a_run_mints_is_scored_for_the_meet_of_what_it_was_shown(
     )
     model = FakeModelProvider(
         json.dumps({"decision": "group", "stories": ["S1", "S2"], "under": None})
+        if decision == "group"
+        else json.dumps({"decision": "merge", "story": "S2", "into": "S1"})
     )
 
     report = await _pass(model, stories, memory).run()
 
     assert report.decided == 1
-    (header,) = await stories.stories_of(story(trip.story_id))
+    if decision == "group":
+        (header,) = await stories.stories_of(story(trip.story_id))
+    else:
+        merged = await stories.header(trip.story_id)
+        assert merged is not None
+        header = merged
     assert header.placement == (Placement() if narrowed == "none" else OWNERS_SCORE)
 
 

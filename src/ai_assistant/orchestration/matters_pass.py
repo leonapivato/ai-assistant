@@ -1206,18 +1206,26 @@ async def _apply(
     one a split mints takes the home of the story it was split from, in the store
     (ADR-0386 §2:3).
 
-    **Each is a run's record, so its score is the meet of the scores of what it was
-    written from** (ADR-0393 §4:3, ADR-0390 §3:3, ADR-0217 §3): every record the run's
-    completion was shown, each story with its summary's version, each note and each
-    episode (:meth:`_Reading.written_from`). The store meets in again, as they stand at
-    the write, the story a split mints from and the stories a grouping names.
+    **Each is a run's write, so the score its rule gives is the meet of the scores of
+    what it was written from** (ADR-0393 §4:3, ADR-0390 §3:3, ADR-0217 §3): every record
+    the run's completion was shown, each story with its summary's version, each note and
+    each episode (:meth:`_Reading.written_from`). A story a split or a grouping mints
+    takes it, and every story a merge, a move, a split or a grouping under a story
+    changes is met with it (§4:5, ADR-0390 §3:2). The store meets in again, as they stand
+    at the write, the story a split mints from and the stories a grouping names.
     """
     stories = run.stories
     match choice.decision:
         case "merge":
             assert choice.story is not None  # noqa: S101 — _checked's own rule
             assert choice.to is not None  # noqa: S101 — _checked's own rule
-            return await stories.merge(choice.story, choice.to, actor=_ACTOR, answers=flag)
+            return await stories.merge(
+                choice.story,
+                choice.to,
+                actor=_ACTOR,
+                answers=flag,
+                placement=reading.written_from(),
+            )
         case "split":
             assert choice.story is not None  # noqa: S101 — _checked's own rule
             return await stories.split(
@@ -1238,6 +1246,7 @@ async def _apply(
                 actor=_ACTOR,
                 notes=choice.notes,
                 answers=flag,
+                placement=reading.written_from(),
             )
         case "group":
             members = [
@@ -1251,7 +1260,9 @@ async def _apply(
                     actor=_ACTOR,
                     answers=flag,
                 )
-            return await stories.link(choice.to, members, actor=_ACTOR, answers=flag)
+            return await stories.link(
+                choice.to, members, actor=_ACTOR, answers=flag, placement=reading.written_from()
+            )
     return await stories.leave_flag(flag, actor=_ACTOR)
 
 

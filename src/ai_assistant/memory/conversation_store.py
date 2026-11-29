@@ -2418,7 +2418,8 @@ class SqliteConversationStore:
                     conversation_id=conversation_id,
                     position=position,
                     written_at=self._now(),
-                    **message.model_dump(exclude={"effect_id"}),
+                    **message.model_dump(exclude={"effect_id", "placement"}),
+                    placement=self._reply_score(conn, conversation_id, message),
                 )
             except ValidationError as exc:
                 msg = f"the message could not be placed at position {position}: {exc}"
@@ -2486,6 +2487,38 @@ class SqliteConversationStore:
             if target and tuple(target[0]) != home:
                 return SendOutcome.ANOTHER_HOME
         return None
+
+    def _reply_score(
+        self, conn: sqlite3.Connection, conversation_id: str, message: NewMessage
+    ) -> Placement:
+        """The score a message is recorded with: its own, met with the one it replies to.
+
+        ADR-0390 §5:5: a reply names the message it replies to, and the write that adds a
+        name gives the naming record the meet of its score and the named one's. A deleted
+        message is no longer held, so its marker bounds nothing; a message that replies to
+        nothing carries the score it was handed.
+
+        Raises:
+            ConversationStoreError: If the message replied to cannot be read, or its
+                stored score does not decode.
+        """
+        if message.replies_to is None:
+            return message.placement
+        rows = self._fetch(
+            conn,
+            "read the score of the message replied to",
+            "SELECT placement FROM messages WHERE conversation_id = ? AND position = ? "
+            "AND deleted = 0",
+            (conversation_id, message.replies_to),
+        )
+        if not rows:
+            return message.placement
+        try:
+            replied = _placement_from(rows[0][0])
+        except ValueError as exc:
+            msg = f"a stored message's score could not be decoded: {exc}"
+            raise ConversationStoreError(msg) from exc
+        return Placement.narrowest_of((message.placement, replied))
 
     async def delete_message(self, conversation_id: str, position: int) -> bool:
         """Delete one message, leaving its marker, in one ``IMMEDIATE`` transaction.

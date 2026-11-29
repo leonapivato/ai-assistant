@@ -7068,11 +7068,12 @@ class ConversationStore(Protocol):
     **A conversation and each message carry a score** (ADR-0393 §4:1, §4:2): its
     ``placement``, who may receive it. :meth:`start` takes the conversation's as a required
     input, and each message carries its own as a required field of the ``NewMessage``
-    :meth:`append_message` is handed; the store records each as it is given, and no write
-    changes one: marking active, recording a turn, stamping deleted and deleting a message
-    leave every score as it was. The caller sets each by §4:3 and §5:1, never a model.
-    Every read that gives back a conversation or a message gives its score, and a deleted
-    message's marker carries none. A score
+    :meth:`append_message` is handed; the store records each as it is given, save that a
+    reply's is met with the score of the standing message it replies to, which it names
+    (ADR-0390 §5:5), and no write changes one: marking active, recording a turn, stamping
+    deleted and deleting a message leave every score as it was. The caller sets each by
+    §4:3 and §5:1, never a model. Every read that gives back a conversation or a message
+    gives its score, and a deleted message's marker carries none. A score
     :func:`~ai_assistant.core.types.checked_score` refuses, a set
     :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow among them
     (§2:3), is a malformed argument, refused by :meth:`start` and :meth:`append_message`
@@ -7580,8 +7581,10 @@ class ConversationStore(Protocol):
         **A home or a score no write may carry is refused first**, with ``ValueError``
         before any I/O, so not even an unknown conversation is reported for it
         (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0283 §6:3). The message's home is the
-        caller's, set by ADR-0383 §4, and its score too, set by ADR-0393 §4:3 and §5:1.
-        A repeat records nothing, so the score of the message it repeats stands.
+        caller's, set by ADR-0383 §4, and its score too, set by ADR-0393 §4:3 and §5:1,
+        recorded met with the score of the standing message it replies to, where it
+        replies to one (ADR-0390 §5:5); a deleted message bounds nothing. A repeat records
+        nothing, so the score of the message it repeats stands.
 
         **The message's id is unique per conversation and device here.** ADR-0293
         §4:1 has a device choose an id unique per device; a repeat is a send of the
@@ -8174,10 +8177,14 @@ class StoryStore(Protocol):
     write that gives a story a story member, a create, a link, a split or a merge, gives it
     the meet of its score and the member's; a merge gives the story merged into the meet
     of its score and the absorbed story's, every side kept; and a write that narrows a
-    story narrows, in the same step, each story holding it, and so on up. No other write
-    changes a score: a note carried by a merge, a split or a move keeps its own, and an
-    activation member, whose episode another store holds, bounds no story's score here. A
-    log line carries its story's score, as it carries its home. A score
+    story narrows, in the same step, each story holding it, and so on up. A write that
+    changes a story gives it the meet of its score and the score the write's own rule
+    gives (§4:5): a split, the score it is handed, into the story split; a link, a merge
+    and a move, the ``placement`` they are handed, where one is, into each story they
+    change. No other write changes a score: a note carried by a merge, a split or a move
+    keeps its own, and an activation member, whose episode another store holds, bounds no
+    story's score here. A log line carries its story's score, as it carries its home. A
+    score
     :func:`~ai_assistant.core.types.checked_score` refuses, a set
     :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow among them
     (§2:3), is a malformed argument, refused with ``ValueError`` before any check or
@@ -8380,7 +8387,7 @@ class StoryStore(Protocol):
         """
         ...
 
-    async def link(
+    async def link(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
         self,
         story_id: Identifier,
         members: Sequence[StoryMember],
@@ -8388,6 +8395,7 @@ class StoryStore(Protocol):
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Add ``members`` to a story, each logged as ``added`` (ADR-0289 §3).
 
@@ -8401,6 +8409,9 @@ class StoryStore(Protocol):
             actor: Who is linking.
             trigger: The activation that triggered it, where there was one.
             answers: The flag this link decides, where it decides one.
+            placement: The score the writer's own rule gives the story it changes, met
+                into it (ADR-0393 §4:5); ``None`` where that rule gives nothing narrower
+                than the story holds.
 
         Returns:
             The story's id with the count of lines appended, or a refusal:
@@ -8414,7 +8425,8 @@ class StoryStore(Protocol):
 
         Raises:
             ValueError: If an argument is malformed, including an activation member
-                named by a link answering a flag (ADR-0302 §4:3).
+                named by a link answering a flag (ADR-0302 §4:3) and a ``placement``
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -8449,7 +8461,7 @@ class StoryStore(Protocol):
         """
         ...
 
-    async def merge(
+    async def merge(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
         self,
         story_id: Identifier,
         into: Identifier,
@@ -8457,6 +8469,7 @@ class StoryStore(Protocol):
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Merge story A (``story_id``) into story B (``into``) (ADR-0289 §3).
 
@@ -8482,6 +8495,8 @@ class StoryStore(Protocol):
             actor: Who is merging.
             trigger: The activation that triggered it, where there was one.
             answers: The flag this merge decides, where it decides one.
+            placement: The score the writer's own rule gives the two stories it changes,
+                met into each (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
 
         Returns:
             B's id with the count of lines appended, or a refusal: ``unknown_story``
@@ -8533,7 +8548,8 @@ class StoryStore(Protocol):
             story_id: The story split, A.
             members: The members to move, every one a current member of A.
             placement: The score the caller's rule gives C (ADR-0393 §4:3), met with
-                A's. Required, with no default.
+                A's, and met into A, which the split changes too (§4:5). Required, with
+                no default.
             actor: Who is splitting.
             trigger: The activation that triggered it, where there was one.
             notes: The notes that go with the split; none by default.
@@ -8565,6 +8581,7 @@ class StoryStore(Protocol):
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Move activation members, notes, or both, from one story to another.
 
@@ -8595,6 +8612,8 @@ class StoryStore(Protocol):
             trigger: The activation that triggered it, where there was one.
             notes: The notes that go with the move; none by default.
             answers: The flag this move decides, where it decides one.
+            placement: The score the writer's own rule gives the two stories it changes,
+                met into each (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
 
         Returns:
             The second story's id with the count of lines appended, or a refusal:

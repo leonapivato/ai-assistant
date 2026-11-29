@@ -724,6 +724,18 @@ def _checked_home(home: object) -> RecordHome:
     return checked
 
 
+def _changing_score(placement: object) -> Placement | None:
+    """The score a changing write's own rule gives, checked, or ``None`` where it gives none.
+
+    ADR-0393 §4:5: a write that changes a story gives it the meet of the score it had and
+    the one this names; ``None`` names none narrower than what each story holds.
+
+    Raises:
+        ValueError: If it is neither ``None`` nor a score a write may carry (§2:3).
+    """
+    return None if placement is None else checked_score(placement)
+
+
 def _unique[T](items: Sequence[T]) -> list[T]:
     """The items in the order given, each once."""
     return list(dict.fromkeys(items))
@@ -1524,6 +1536,14 @@ class SqliteStoryStore:
             )
             pending.extend((holder, met) for holder in self._holders(conn, current))
 
+    def _narrow_each(
+        self, conn: sqlite3.Connection, score: Placement | None, *stories: str
+    ) -> None:
+        """Meet ``score``, where a changing write's rule gives one, into each story named."""
+        if score is not None:
+            for story_id in stories:
+                self._narrow(conn, story_id, score)
+
     def _remove(
         self, conn: sqlite3.Connection, story_id: str, member: StoryMember, stamp: _Stamp
     ) -> None:
@@ -1676,7 +1696,7 @@ class SqliteStoryStore:
                 )
         return StoryOutcome(story_id=story_id, logged=1 + len(unique) + len(decided))
 
-    async def link(
+    async def link(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
         self,
         story_id: Identifier,
         members: Sequence[StoryMember],
@@ -1684,24 +1704,27 @@ class SqliteStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
-        """Add ``members`` to a story (ADR-0289 §3, ADR-0302 §4)."""
+        """Add ``members`` to a story (ADR-0289 §3, ADR-0302 §4, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
         _grouping(named, flag)
+        score = _changing_score(placement)
         return await self._locked(
-            self._link_sync, target, named, checked_actor, checked_trigger, flag
+            self._link_sync, target, named, checked_actor, checked_trigger, flag, score
         )
 
-    def _link_sync(
+    def _link_sync(  # noqa: PLR0913 — the story, its members, the stamp's parts, flag, score
         self,
         story_id: str,
         members: tuple[StoryMember, ...],
         actor: StoryActor,
         trigger: str | None,
         flag: StoryFlagName | None,
+        score: Placement | None,
     ) -> StoryOutcome:
         if not members:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
@@ -1735,6 +1758,7 @@ class SqliteStoryStore:
                 return StoryOutcome(refusal=refused)
             for member in fresh:
                 self._add(conn, story_id, member, stamp)
+            self._narrow_each(conn, score, story_id)
             decided = [] if flag is None else self._decide(conn, flag, StoryDecision.GROUPED, stamp)
         return StoryOutcome(story_id=story_id, logged=len(fresh) + len(decided))
 
@@ -1772,7 +1796,7 @@ class SqliteStoryStore:
                 self._remove(conn, story_id, member, stamp)
         return StoryOutcome(story_id=story_id, logged=len(held))
 
-    async def merge(
+    async def merge(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
         self,
         story_id: Identifier,
         into: Identifier,
@@ -1780,23 +1804,26 @@ class SqliteStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into`` (ADR-0289 §3, ADR-0300 §3)."""
         absorbed = _checked_id(story_id)
         target = _checked_id(into)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
+        score = _changing_score(placement)
         return await self._locked(
-            self._merge_sync, absorbed, target, checked_actor, checked_trigger, flag
+            self._merge_sync, absorbed, target, checked_actor, checked_trigger, flag, score
         )
 
-    def _merge_sync(
+    def _merge_sync(  # noqa: PLR0913 — both stories, the stamp's parts, flag, score
         self,
         absorbed: str,
         target: str,
         actor: StoryActor,
         trigger: str | None,
         flag: StoryFlagName | None,
+        score: Placement | None,
     ) -> StoryOutcome:
         stamp = self._stamp(actor, trigger)
         try:
@@ -1826,6 +1853,9 @@ class SqliteStoryStore:
                     else self._answer_refusal(conn, flag, self._home_of(conn, target))
                 )
                 logged = self._merge_writes(conn, absorbed, target, stamp)
+                # ADR-0393 §4:5: each story the write changes takes the meet of its
+                # score and the one the write's own rule gives.
+                self._narrow_each(conn, score, target, absorbed)
                 # Every edge the merge added touches the target — it gained the
                 # absorbed story's members, and the absorbed story's holders gained
                 # it — so any loop the merge closed runs through the target.
@@ -1970,6 +2000,9 @@ class SqliteStoryStore:
             split_off = self._mint(
                 conn, stamp, source.home, Placement.narrowest_of((placement, source.placement))
             )
+            # ADR-0393 §4:5: the story split is changed by the write too, so it takes the
+            # meet of its score and the one the write's rule gives.
+            self._narrow(conn, story_id, placement)
             self._append(conn, story_id, StoryChange.SPLIT_OFF, stamp, other=split_off)
             self._append(conn, split_off, StoryChange.SPLIT_OFF, stamp, other=story_id)
             for member in moved:
@@ -1989,6 +2022,7 @@ class SqliteStoryStore:
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Move activation members, notes, or both (ADR-0300 §3, ADR-0303 §6, ADR-0304 §9)."""
         source = _checked_id(story_id)
@@ -1997,6 +2031,7 @@ class SqliteStoryStore:
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         named_notes = story_note_ids(notes)
         flag = _answers(answers)
+        score = _changing_score(placement)
         return await self._locked(
             self._move_sync,
             source,
@@ -2006,9 +2041,10 @@ class SqliteStoryStore:
             checked_trigger,
             named_notes,
             flag,
+            score,
         )
 
-    def _move_sync(  # noqa: PLR0913 — both stories, the members, the stamp's parts, notes, flag
+    def _move_sync(  # noqa: PLR0913 — both stories, the members, the stamp's parts, notes, flag, score
         self,
         source: str,
         target: str,
@@ -2017,6 +2053,7 @@ class SqliteStoryStore:
         trigger: str | None,
         notes: tuple[int, ...],
         flag: StoryFlagName | None,
+        score: Placement | None,
     ) -> StoryOutcome:
         # A move naming no member is a note move where it names a note (ADR-0304 §9:1-§9:2).
         if not members and not notes:
@@ -2057,6 +2094,8 @@ class SqliteStoryStore:
                 self._add(conn, target, member, stamp)
                 logged += 1
             logged += self._carry_logged(conn, carried, source, target, stamp)
+            # ADR-0393 §4:5: each story the write changes takes the meet.
+            self._narrow_each(conn, score, source, target)
             if flag is not None:
                 logged += len(self._decide(conn, flag, StoryDecision.MOVED, stamp))
         return StoryOutcome(story_id=target, logged=logged)

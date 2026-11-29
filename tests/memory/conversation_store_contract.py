@@ -1115,6 +1115,33 @@ class ConversationStoreContract:
         assert isinstance(stored, TranscriptMessage)
         assert stored.placement == OWNERS_SCORE
 
+    async def test_a_reply_is_met_with_the_score_of_the_message_it_replies_to(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0390 §5:5: a reply names the message it replies to, so the write that adds
+        the name gives it the meet of its score and that message's; a deleted message is
+        no longer held, and bounds nothing."""
+        conversation_id = await _chat(store)
+        await store.append_message(conversation_id, _answered("Narrow."))
+        open_reply = _said("Open.", message_id="m-1", replies_to=1).model_copy(
+            update={"placement": Placement()}
+        )
+        await store.append_message(conversation_id, open_reply)
+        await store.append_message(conversation_id, _said("Open too.", message_id="m-2"))
+        assert await store.delete_message(conversation_id, 1)
+        late = _said("Late.", message_id="m-3", replies_to=1).model_copy(
+            update={"placement": Placement()}
+        )
+        await store.append_message(conversation_id, late)
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        scores = {
+            one.position: one.placement
+            for one in page.entries
+            if isinstance(one, TranscriptMessage)
+        }
+        assert scores == {2: OWNERS_SCORE, 3: OWNERS_SCORE, 4: Placement()}
+
     @pytest.mark.parametrize(
         "people",
         [PeopleSet.named(people=("person:other",)), PeopleSet.named(groups=("group:house",))],

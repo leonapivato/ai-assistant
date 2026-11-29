@@ -1214,11 +1214,19 @@ class FakeConversationStore:
             position = max(held, default=0) + 1
             if refused := self._names_refusal(conversation_id, message, position):
                 return MessageReceipt(conversation_id=conversation_id, outcome=refused)
+            replied = None if message.replies_to is None else held.get(message.replies_to)
             recorded = TranscriptMessage(
                 conversation_id=conversation_id,
                 position=position,
                 written_at=self._now(),
-                **message.model_dump(exclude={"effect_id"}),
+                **message.model_dump(exclude={"effect_id", "placement"}),
+                # ADR-0390 §5:5: a reply's score is met with the message it replies to,
+                # where that message stands, as the durable store meets it.
+                placement=(
+                    Placement.narrowest_of((message.placement, replied.placement))
+                    if isinstance(replied, TranscriptMessage)
+                    else message.placement
+                ),
             )
             held[position] = recorded
             if recorded.device_id is not None and recorded.message_id is not None:
