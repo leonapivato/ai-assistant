@@ -98,10 +98,11 @@ of it before it decides.
 
 > **Normative.** A call's runs decide it in this order, the first that applies deciding: not done,
 > asking no one, where a limit covers it, or no grant covers it, for one whose authority the work
-> carries (ADR-0367 §4:2, ADR-0392 §3:1); the **first card** (§3), where any run is a shortfall
-> (ADR-0379 §2:5) or a run for another in the say is not done (ADR-0391 §3:3, ADR-0392 §2:2,
-> §2:3); the second card, where any run's outcome is *needs a yes: a grant allows with approval*
-> (ADR-0379 §2:4, ADR-0392 §2:4); and allowed otherwise.
+> carries (ADR-0367 §4:2, ADR-0392 §3:1); the **first card** (§3), where a run for one whose
+> authority the work carries is a shortfall (ADR-0379 §2:5), or a run for another in the say is
+> not done or needs a yes (ADR-0391 §3:3, ADR-0392 §2:2, §2:3); the second card, where a run for
+> one whose authority the work carries is *needs a yes: a grant allows with approval* (ADR-0379
+> §2:4, ADR-0392 §2:4); and allowed otherwise.
 
 > **Normative.** A ruling names a made grant only where the check ran for one alone (ADR-0379
 > §4:1), as built, so ADR-0021 §5's floor still sends a disclosing call to its person's yes in a
@@ -126,7 +127,8 @@ At none only grants to anyone apply (ADR-0367 §5:2), so in a forward's work the
 falls short of every grant naming them, and its first card's bar is §3:2's: at least weak, and
 normal for a call whose covering grants all sit at normal. §2:5 joins several runs,
 which ADR-0379 §8 left open: a limit or a missing grant for the work's own person is never carded,
-a stranger's shortfall is, and a second card comes on the first card's ticket (ADR-0392 §2:5).
+another's shortfall or asking grant is (ADR-0391 §3:3), and a second card is for the work's own
+person's asking grant, coming on the first card's ticket where both are needed (ADR-0392 §2:5).
 §2:7 changes one thing a person sees: today a task a forward's or relayed work sets has no author,
 as that work carries none; from §7's switch its author is the owner and its instruction's say holds
 the stranger (ADR-0395 §3), so a reminder it sends asks the first card when it fires.
