@@ -6,11 +6,12 @@
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
   [#3800](https://github.com/leonapivato/ai-assistant/issues/3800)), the first of the two decisions
   that finish its authority half: the check. For a hub that admits the owner alone, it decides the
-  check for everyone in a work's say at the level of its context (§2); the first card, and its
-  joining with ADR-0396's request (§3); the read ceiling (§4); the tool list at the ceiling (§5);
-  the reply line (§6); and its count and switch (§7). §8 says where the retiring decision joins, §9
-  what this decision does to earlier ones, §10 the `core` changes, §11 a build cut, §12 the open
-  issues on this ground, §13 what it leaves, and §14 whose each point is.
+  check for everyone in a work's say at the level of its context, and the authority a forward's or
+  relayed work carries for every reader of it (§2); the first card, and its joining with ADR-0396's
+  request (§3); the read ceiling, and the sight made again after a re-run (§4); the tool list at
+  the ceiling (§5); the reply line (§6); and its count and switch (§7). §8 says where ADR-0398
+  joins, §9 what this decision does to earlier ones, §10 the `core` changes, §11 a build cut, §12
+  the open issues on this ground, §13 what it leaves, and §14 whose each point is.
 - Authorization: the owner's words, verbatim. On 2026-11-29, "Yes, agreed", to "Do you agree this
   scope for milestone 23?", the scope being what #3798 records, put with seven picks of the
   coordinator's, which that answer accepted and nothing more. On 2026-11-29, "continue through m23
@@ -36,7 +37,7 @@ two things of a call in order and sends a shortfall on the first to one card, §
 work is shown at its ceiling, and §6 gives words no one is established for a stranger's say.
 ADR-0395 put a say and a level on every text and on the activation's state, and left to this half's
 checking decision what code then does with them (ADR-0395 §7). That ground is two decisions: this
-one, and the retiring decision.
+one, and ADR-0398, which retires the stand-in, adds the re-run's grounds and decides a task's fetch.
 
 **The code today** (`origin/main` at `d2112ad9b`). `check_runs_for` in
 `orchestration/work_facts.py` runs the check for the work's facts at its sureness, and for no one
@@ -52,11 +53,8 @@ subject, and `Sight.of_work` makes a sight from a work's facts and senders.
 card and a work's ceiling ADR-0392's; a level, the level of a work's context and the stand-in
 ADR-0371's; a line, a grant, a limit, a bar, the check and a card ADR-0367's; an outcome ADR-0379's;
 a sight and a bound ADR-0383's; a request and a ticket ADR-0361's; the mark and a send ADR-0370's
-and ADR-0396's. A **run** of the check is its outcome for one it runs for (ADR-0379 §3:2). The
-**retiring decision** is milestone 23's other authority decision, written beside this one: the
-stand-in's retirement and every reader of today's outside-content and relay marks, the re-run's
-grounds from the say and the level, and a task's fetch. A bare section reference, such as §2:4, is
-to this decision.
+and ADR-0396's. A **run** of the check is its outcome for one it runs for (ADR-0379 §3:2). A bare
+section reference, such as §2:4, is to this decision.
 
 ## Decision
 
@@ -110,6 +108,11 @@ of it before it decides.
 > §4:1), as built, so ADR-0021 §5's floor still sends a disclosing call to its person's yes in a
 > work whose say holds a stranger.
 
+> **Normative.** `persons_authority` in `orchestration/work_facts.py`, and every reader built on
+> it, reads a forward's or a relayed input's work as carrying the authority ADR-0392 §6:4 gives its
+> author, and a task such a work sets takes that author as its author (ADR-0368 §6:1); the stranger
+> such words add reaches each of them through the say alone (ADR-0395 §5:1, §5:4).
+
 For one owner the work kinds come to this:
 
 | Work | Say | Level of context | The check runs for | A call that falls short |
@@ -125,6 +128,9 @@ falls short of every grant naming them, and its first card's bar is §3:2's: at 
 normal for a call whose covering grants all sit at normal. §2:5 joins several runs,
 which ADR-0379 §8 left open: a limit or a missing grant for the work's own person is never carded,
 a stranger's shortfall is, and a second card comes on the first card's ticket (ADR-0392 §2:5).
+§2:7 changes one thing a person sees: today a task a forward's or relayed work sets has no author,
+as that work carries none; from §7's switch its author is the owner and its instruction's say holds
+the stranger (ADR-0395 §3), so a reminder it sends asks the first card when it fires.
 
 ### 3. The first card
 
@@ -180,6 +186,10 @@ mark's yes and ADR-0021 §5's floor ride one request.
 
 > **Normative.** A producer reading for an ended work, and a run of upkeep, read by the sights
 > ADR-0383 §6:7 and §6:8 give, which this decision does not change.
+
+> **Normative.** Where a work re-ran, its sight is made again from its inputs and the say its
+> second pass counts, not met with the sight its first pass held (ADR-0391 §8:4, ADR-0383 §6:6), at
+> ADR-0398 §4:6's second pass.
 
 An unidentified sender's work already has an anyone bound for its sender (ADR-0383 §6:4), so
 nothing changes for it: in a chat set to anyone it is shown what was said there (ADR-0393 §6:2),
@@ -278,24 +288,24 @@ into an input's place as the reply line covers it. With §6:6, no message is out
 > none.
 
 > **Normative.** The switch makes §2 to §6 decide together and changes nothing else. It lands in
-> one build with the retiring decision's switch, since ADR-0371 §10:1 retires the stand-in only
-> once this check runs, and in a build that holds ADR-0394 §6's switch, so a re-run sheds what a
-> work's story does not need before a fall in its level or say asks (ADR-0391 §8:3).
+> one build with ADR-0398's switch (ADR-0398 §2:1, §6:1), since ADR-0371 §10:1 retires the
+> stand-in only once this check runs, and in a build that holds ADR-0394 §6's switch, so a re-run
+> sheds what a work's story does not need before a fall in its level or say asks (ADR-0391 §8:3).
 
 The evidence before the switch: no event of a work in a chat at the owner's own level that read no
 outside content and holds no forward. An event after a search, a forward or a relay mark is what
 the switch will newly ask, and the freezing event how much a capped sight would have kept back.
 
-### 8. Where the retiring decision joins
+### 8. Where ADR-0398 joins
 
-> **Normative.** This decision decides none of the following, each the retiring decision's, and
-> each joins at the place named: the stand-in's retirement (ADR-0371 §10), at §2:1's check, which
-> runs at the level of the work's context for every call the stand-in reaches; every reader of
-> today's outside-content and relay marks, and every reader of a work's carried authority but the
-> check (ADR-0368 §9:1), at the facts §2:3 records; the re-run's grounds from the say and the level
-> (ADR-0391 §8:3, ADR-0372 §6:11) and the sight made after a re-run (ADR-0391 §8:4), at §4:2's
-> remaking; a task's fetch (ADR-0391 §7), at §4:1's sight; and the card's line for a work that read
-> outside content (ADR-0361 §2:11), on §3:3's card.
+> **Normative.** This decision decides none of the following, each ADR-0398's, and each joins at
+> the place named: the stand-in's retirement and what it takes with it (ADR-0398 §2), at §2:1's
+> check, which runs at the level of the work's context for every call the stand-in reaches, and at
+> §7's switch; what becomes of each built reader and writer of today's outside-content and relay
+> marks but the readers for authority §2:2, §2:3 and §2:7 name (ADR-0398 §3), the card's line for a
+> work that read outside content among them, on §3:3's card; the re-run's grounds from the say and
+> the level (ADR-0398 §4), at the say and level §2:1 reads and at §4:6's sight; a task's fetch and
+> an approval's work's (ADR-0398 §5), at §4:1's sight; and its count, beside §7's (ADR-0398 §6).
 
 ### 9. Relationship to earlier decisions
 
@@ -344,19 +354,19 @@ An outline, in order, each with what it touches in `core`; the coordinator redra
    level, the join, the first card's bar, the reply lines weighed, the sight a stranger would cap,
    the ceiling's offer, and §7's events. After ADR-0395's keeping lane and ADR-0396's check.
 3. Deploy, counting; read the events.
-4. The switch (`orchestration/`, `app/`; no `core` change), with the retiring decision's, in a
+4. The switch (`orchestration/`, `app/`; no `core` change), with ADR-0398's, in a
    build holding ADR-0394's switch. Deploy.
 
 ### 12. Open issues on this ground
 
 **#3796** is taken whole (§6:6); nothing changes for one owner, since every place it reaches is a
 chat at a reply line's bar of none. **#2798, #2856, #2846, #2878, #3055, #3453, #3514, #3515,
-#3516, #3560** are the retiring decision's: each reads today's outside-content or relay mark, and
+#3516, #3560** are ADR-0398's: each reads today's outside-content or relay mark, and
 none is settled by who the check runs for. **#3707** and **#3801** are no part of the check.
 
 ### 13. What this decision leaves to others
 
-- **The retiring decision:** each point §8 names.
+- **ADR-0398:** each point §8 names.
 - **The owner:** every bar (ADR-0367 §4:4), among them the look-ups' and the search's, which decide
   how often a searching or a forward's work asks; a card that shows which text lowered the work
   (ADR-0392 §11); a member that changes a reply line in place (ADR-0376 §3:4).
@@ -384,9 +394,10 @@ that it can only grow to the lowest write-time authority of all of its inputs." 
 that work." On a reply, §6: "I think the rule that a work can always answer its own sender where
 the requied arrived is just wrong"; then "Yes, replace it". **Everything else is this decision's,
 the coordinator's proposal under delegated ratification, not an owner ruling:** what the check
-reads, a forward's facts, the join and the ruling's grant (§2); the card's bar, what it shows, a
-text asked and where the second card joins (§3); the sight's bounds, its remaking and the producer
-left as built (§4); the ceiling's reading (§5); the reply line's form and kinds, the round's
+reads, a forward's facts, the join, the ruling's grant, and the readers for authority and a task's
+author a forward's work sets (§2); the card's bar, what it shows, a text asked and where the second
+card joins (§3); the sight's bounds, its remaking, the producer left as built and the sight after
+a re-run (§4); the ceiling's reading (§5); the reply line's form and kinds, the round's
 message checked, #3796 and the listing (§6); the mode, the events and the switch's order (§7); and
 §8 to §13.
 
@@ -415,4 +426,4 @@ message checked, #3796 and the listing (§6); the mode, the events and the switc
   card every call its author may make; how often that asks is where the owner sets the bars.
 - **Counting a capped read record by record.** Set aside: every store would read twice, and
   ADR-0393 §7's count already says what an anyone bound sees.
-- **Switching apart from the retiring decision.** Set aside (§7:6).
+- **Switching apart from ADR-0398.** Set aside (§7:6).
