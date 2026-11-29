@@ -1,6 +1,6 @@
 # 376. A line names the owner or anyone, one capability and at most one connection, and the owner lists, makes and removes lines through four engine members
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0397 (§3:1, §3:2, §4:2 and §5:1, each in the addition alone: a kind of connection also declares a default line, its reply line, which covers a reply into a place of that kind alone and is listed with its kind)
 - Date: 2026-11-24
 - Scope: the first decision lane, D1, of milestone 21, "Every call checked" (acceptance
   [#3678](https://github.com/leonapivato/ai-assistant/issues/3678), lanes
@@ -33,6 +33,7 @@
   [ADR-0298](0298-the-gateway-names-a-browser-device-on-each-request-and-the-hub-checks-every-request-by-one-table.md)
   (§5:1's table, in the addition alone: the four members in the command-or-query row), as §8
   records.
+- Partially superseded: 2026-11-29 by [ADR-0397](0397-the-check-runs-for-everyone-in-a-works-say-at-its-level-a-shortfall-asks-on-one-first-card-a-stranger-in-the-say-caps-what-a-work-reads-its-tools-stay-at-its-ceiling-and-a-reply-goes-under-its-places-reply-line.md) — §3:1 and §3:2, each in the addition alone: a kind of connection also declares a default line, its reply line, held by the kind's declaration, which covers only a reply into a place of that kind, whichever call makes it (ADR-0397 §6:1 to §6:3). §4:2 and §5:1, each in the addition alone: `permission_lines` also lists each kind's reply line, its entry carrying that kind in place of a tool's id (ADR-0397 §6:7). Every other clause stands. This replacement takes effect on ratification of ADR-0397. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

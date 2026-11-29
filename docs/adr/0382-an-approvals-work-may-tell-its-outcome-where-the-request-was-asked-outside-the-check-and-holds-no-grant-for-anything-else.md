@@ -1,6 +1,6 @@
 # 382. An approval's work may tell its outcome where the request was asked, outside the check, and holds no grant for anything else
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0397 (§2:1, in *stays outside the check*: such a message is a reply, checked as ADR-0391 §6:4 has it, its place check standing)
 - Date: 2026-11-24
 - Scope: decision D7 of milestone 21, "Every call checked" (acceptance
   [#3678](https://github.com/leonapivato/ai-assistant/issues/3678), lanes
@@ -28,6 +28,7 @@
   (§7:5, in the addition alone) and
   [ADR-0370](0370-every-work-carries-a-mark-of-who-may-see-all-it-has-seen-which-starts-at-its-places-audience-and-only-shrinks-and-a-send-reaching-anyone-outside-it-needs-a-yes.md)
   (§5:7 and §5:8, each in the addition alone).
+- Partially superseded: 2026-11-29 by [ADR-0397](0397-the-check-runs-for-everyone-in-a-works-say-at-its-level-a-shortfall-asks-on-one-first-card-a-stranger-in-the-say-caps-what-a-work-reads-its-tools-stay-at-its-ceiling-and-a-reply-goes-under-its-places-reply-line.md) — §2:1, in *stays outside the check* alone: in an approval's work, a message into a place an input of the asking activation came from is a reply under the reply line, checked as ADR-0391 §6:4 has it, and its place is still checked (ADR-0397 §6:6). §2:2 to §2:5 and every other clause stand. This replacement takes effect on ratification of ADR-0397. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
