@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Final
 
 import structlog
 
+from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import MemoryStoreError, MemoryStoreStaleError
 from ai_assistant.core.types import (
     CapabilityEffect,
@@ -195,10 +196,11 @@ class KeepPrivateCalls:
             stores: The holder giving the memory store, bound to the calling work's sight
                 (ADR-0383 §7:7).
             now: The clock a narrowing is stamped by where the work carries none of its
-                own; the work's clock otherwise.
+                own; the work's clock otherwise. Either is read through
+                :func:`~ai_assistant.core.clock.checked_clock` (ADR-0026 §2).
         """
         self._stores = stores
-        self._now = now
+        self._now = checked_clock(now, owner="KeepPrivateCalls")
 
     async def run(self, call: ToolCall) -> ToolResult | NotDone:
         """Narrow the named memory's score to its home's people, or say why not.
@@ -229,6 +231,11 @@ class KeepPrivateCalls:
         except MemoryStoreError:
             _log.warning("keep_private_not_done", stage="acting", reason="store_fault")
             return NotDone(reason=_STORE_FAULT)
+        except ClockReadingError:
+            # ADR-0026 §4: a reading no score can carry is translated here, before any
+            # write, so nothing is written for it.
+            _log.warning("keep_private_not_done", stage="acting", reason="clock")
+            return NotDone(reason=_STORE_FAULT)
 
     async def _narrowed(
         self, memory: Bound[MemoryStore], memory_id: str, state: ActivationState
@@ -241,7 +248,11 @@ class KeepPrivateCalls:
         if record.home != state.home:
             return _not_done(_OTHER_HOME, "another_home")
         held = record.placement
-        clock = self._now if state.clock is None else state.clock
+        clock = (
+            self._now
+            if state.clock is None
+            else checked_clock(state.clock, owner="KeepPrivateCalls")
+        )
         proposed = Placement(
             reach=home_people(record.home), set_by=PlacementSetter.PROPOSED, set_at=clock()
         )
