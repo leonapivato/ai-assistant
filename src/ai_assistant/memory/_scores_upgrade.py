@@ -26,33 +26,67 @@ from ai_assistant.core.types import PeopleSet, Placement, PlacementSetter, Recor
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["legacy_placement", "scored_record"]
+__all__ = ["ABSENT", "legacy_placement", "scored_record"]
 
-#: The reach a placement stored before ADR-0393 spelled narrower than anyone.
-_OWNER: Final = "owner"
+#: The two words a placement's reach was stored as before ADR-0393, and the set each
+#: reads as under the table the placement was written by (ADR-0217 §1).
+_STORED_REACHES: Final[dict[str, PeopleSet]] = {
+    "anyone": PeopleSet.anyone(),
+    "owner": PeopleSet.owner(),
+}
+
+#: A record carrying no placement at all, as one written before ADR-0217 does.
+ABSENT: Final = object()
 
 
 def legacy_placement(stored: object, *, people: PeopleSet) -> Placement:
     """The score of a record whose placement was stored before ADR-0393 (§4:6).
 
     ``stored`` is its placement as stored, a reach of ``anyone`` or ``owner`` with its
-    setter and instant, or absent on a record from before ADR-0217. A reach of
-    ``owner`` becomes ``people`` with the setter and instant it had; any other, and
+    setter and instant, or :data:`ABSENT` on a record from before ADR-0217. A reach of
+    ``owner`` becomes ``people`` with the setter and instant it had; ``anyone``, and
     none, ``people`` with setter ``derived`` and no instant. A record ADR-0217 §9's
     legacy mark narrowed, which decodes to ``owner`` set by derivation and untimed,
     takes the same score as one it did not, so the mark is not read.
 
+    A stored placement is read only where it is one the build that wrote it could
+    decode: an object whose reach is one of the two words, absent reading as anyone,
+    with a setter and an instant ADR-0217 §1's table admits for it, any other member
+    ignored as that build's decoder ignored it. Anything else is refused, so the record
+    is kept as it was for the decoder to refuse, never rewritten into a score.
+
     Args:
-        stored: The stored placement, or ``None`` where the record carries none.
+        stored: The stored placement, or :data:`ABSENT` where the record carries none.
         people: The record's home's people.
 
     Returns:
         Its score.
+
+    Raises:
+        ValueError: If ``stored`` is no placement the build that wrote it could decode.
     """
-    if isinstance(stored, dict) and stored.get("reach") == _OWNER:
-        setter = PlacementSetter(stored.get("set_by") or PlacementSetter.DERIVED)
-        return Placement(reach=people, set_by=setter, set_at=stored.get("set_at"))
-    return Placement(reach=people, set_by=PlacementSetter.DERIVED)
+    if stored is ABSENT:
+        return Placement(reach=people, set_by=PlacementSetter.DERIVED)
+    if not isinstance(stored, dict):
+        msg = "a stored placement is an object of a reach, a setter and an instant"
+        raise ValueError(msg)
+    word = stored.get("reach", "anyone")
+    if not isinstance(word, str) or word not in _STORED_REACHES:
+        msg = "a stored placement's reach is anyone or owner"
+        raise ValueError(msg)
+    # Validated under the table it was written by: the same refusals, read on the set
+    # its word names.
+    # Any other member was ignored by that build's decoder, and is here.
+    held = Placement.model_validate(
+        {
+            "reach": _STORED_REACHES[word],
+            "set_by": stored.get("set_by"),
+            "set_at": stored.get("set_at"),
+        }
+    )
+    if held.reach.is_anyone:
+        return Placement(reach=people, set_by=PlacementSetter.DERIVED)
+    return Placement(reach=people, set_by=held.set_by, set_at=held.set_at)
 
 
 def scored_record(record: dict[str, Any]) -> bool:
@@ -68,7 +102,7 @@ def scored_record(record: dict[str, Any]) -> bool:
         which the decoder refuses as before, and for one already carrying a people set
         as its reach. Nothing is raised: an unreadable record is left as it is.
     """
-    stored = record.get("placement")
+    stored = record.get("placement", ABSENT)
     if isinstance(stored, dict) and isinstance(stored.get("reach"), dict):
         return False
     processing = record.get("processing_record")
