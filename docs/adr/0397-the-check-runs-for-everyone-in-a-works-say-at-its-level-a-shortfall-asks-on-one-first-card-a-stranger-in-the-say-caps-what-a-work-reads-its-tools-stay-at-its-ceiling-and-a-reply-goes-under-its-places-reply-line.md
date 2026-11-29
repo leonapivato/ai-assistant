@@ -22,9 +22,9 @@
   coordinator's proposal under delegated ratification, not an owner ruling** (§14). The coordinator
   assigned 0397 and ratifies it, under that delegation, once its reviews are green.
 - **Contract-surface decision; a decision only.** This document changes no Protocol, type, field
-  or code. It decides a `core` constructor, a wire-carried entry and a member's documented listing
-  (§10), so it takes the adversarial and the architecture review. Building it is a breaking change
-  under golden rule 5.
+  or code. It decides a `core` constructor, a check run's value, a wire-carried entry and a
+  member's documented listing (§10), so it takes the adversarial and the architecture review.
+  Building it is a breaking change under golden rule 5.
 - **Partially supersedes** ADR-0376 (§3:1, §3:2, §4:2 and §5:1, each in the addition alone),
   ADR-0382 (§2:1, in *stays outside the check*) and ADR-0368 (§7:5, in the exception ADR-0382 added
   to it), as §9 records.
@@ -82,11 +82,10 @@ of it before it decides.
 > call of that round. A call run under a ticket reads neither: it is checked for its tapper alone,
 > at the tap's level (ADR-0367 §5:5, ADR-0392 §2:3).
 
-> **Normative.** The check runs, for each call, for each one whose authority the work carries
-> (ADR-0368 §2:2), a person at the level of the work's context (ADR-0371 §6:2) and an unidentified
-> sender as a member of anyone alone at none (ADR-0368 §7:2), and, where its say holds a stranger
-> whose authority the work does not carry, also for a member of anyone alone, at none (ADR-0391
-> §3:2).
+> **Normative.** The check runs for each call, at the level of the work's context (ADR-0371
+> §6:2, ADR-0391 §3:2), once for each of these: each person whose authority the work carries
+> (ADR-0368 §2:2) and each other person its say names; and a member of anyone alone, where the work
+> carries an unidentified sender's authority (ADR-0368 §7:2) or its say holds a stranger.
 
 > **Normative.** A forward's input, and one holding words no medium establishes, carries the
 > authority ADR-0392 §6:4 gives its author: `started` and `joined` in `orchestration/work_facts.py`
@@ -335,8 +334,10 @@ Named so the build is scoped, and made by none of this decision. Golden rule 5 m
 
 - **`core/types.py`:** `Sight.of_work` taking the work's say (§4:1); `PermissionLineEntry`
   carrying a reply line's kind in place of a tool's id (§6:7). The say, and the say and level on the
-  activation's state, are ADR-0395's. `WorkFacts`, `CheckedFor` and `CallCheck` are unchanged, and
-  `CallCheckKind.OUTSIDE` stays a value, written by no build from the switch.
+  activation's state, are ADR-0395's. `CheckedFor` admits a member of anyone at a level above none,
+  so §2:2 runs it at the level of the work's context (its validator refuses that today); `WorkFacts`
+  and `CallCheck` are unchanged, and `CallCheckKind.OUTSIDE` stays a value, written by no build from
+  the switch.
 - **`core/protocols.py`:** `AssistantEngine.permission_lines`'s documented listing gaining the reply
   lines (§6:7), with its conformance suite. No new Protocol and no new member.
 - **Labels:** `PROTOCOL_VERSION` once, for the entry (ADR-0124 §9:2). No store's format steps.
@@ -347,9 +348,9 @@ The rest is `orchestration/`'s, the mode's value fixed in `app/`. Every other na
 
 An outline, in order, each with what it touches in `core`; the coordinator redraws it.
 
-1. The entry and the constructor (`types`: `PermissionLineEntry`, `Sight.of_work`; `protocols`:
-   `permission_lines`'s documentation; the wire step), after ADR-0395's first lane. Nothing lists a
-   reply line or reads a say until the switch.
+1. The entry, the constructor and the run (`types`: `PermissionLineEntry`, `Sight.of_work`,
+   `CheckedFor`; `protocols`: `permission_lines`'s documentation; the wire step), after ADR-0395's
+   first lane. Nothing lists a reply line or reads a say until the switch.
 2. The check, counting (`orchestration/`, `app/`; no `core` change): the subject from the say and
    level, the join, the first card's bar, the reply lines weighed, the sight a stranger would cap,
    the ceiling's offer, and §7's events. After ADR-0395's keeping lane and ADR-0396's check.
