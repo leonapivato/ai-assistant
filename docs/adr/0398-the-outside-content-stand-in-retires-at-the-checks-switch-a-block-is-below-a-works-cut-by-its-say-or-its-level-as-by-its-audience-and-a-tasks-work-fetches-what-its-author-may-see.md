@@ -1,6 +1,6 @@
 # 398. The outside-content stand-in retires at the check's switch, a block is below a work's cut by its say or its level as by its audience, and a task's work fetches what its author may see
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: decision D5 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
