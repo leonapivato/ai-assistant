@@ -1,6 +1,6 @@
 # 395. Every text carries the say and the level it was written under, set by code when it is written or arrives, and a work keeps both from what each of its models is shown
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: decision D3 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
