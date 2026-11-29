@@ -36,7 +36,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.interfaces import cli, person_inspection
 from ai_assistant.orchestration.person_block import PersonBlocks
-from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -154,15 +154,19 @@ def test_show_renders_every_part_of_the_model_with_the_ids_its_commands_take(
     )
     asyncio.run(engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin"))
     asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet"))
-    asyncio.run(people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL))
-    asyncio.run(people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL))
-    mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief"))
+    asyncio.run(people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, placement=OWNERS_SCORE))
+    asyncio.run(people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, placement=OWNERS_SCORE))
+    mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE))
     suggestion = asyncio.run(
         people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.LANGUAGE, "Português")
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.LANGUAGE, "Português"),
+            placement=OWNERS_SCORE,
         )
     )
-    asyncio.run(people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:brief")))
+    asyncio.run(
+        people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:brief"), placement=OWNERS_SCORE)
+    )
     _wire(monkeypatch, engine)
 
     assert _invoke("show") == 0
@@ -221,8 +225,16 @@ def test_a_yes_on_a_card_names_its_request_and_a_yes_to_a_question_keeps_its_wor
     """ADR-0362 §2:1: a change a ticket ran is said as a yes on that request's card, and a
     stored act of the question form is said as it always was (ADR-0361 §8:5)."""
     engine, people, _ = _on()
-    asyncio.run(people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Rob", act=_QUESTION_YES))
-    asyncio.run(people.set_field(OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=_CARD_YES))
+    asyncio.run(
+        people.set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Rob", act=_QUESTION_YES, placement=OWNERS_SCORE
+        )
+    )
+    asyncio.run(
+        people.set_field(
+            OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=_CARD_YES, placement=OWNERS_SCORE
+        )
+    )
     _wire(monkeypatch, engine)
 
     assert _invoke("log") == 0
@@ -319,12 +331,16 @@ def test_unpin_remove_style_accept_and_dismiss_each_say_what_they_did(
 ) -> None:
     engine, people, _ = _on(fact("m:diet", "Eats no meat."), fact("m:brief", "Short."))
     asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet"))
-    mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief"))
+    mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE))
     taken = asyncio.run(
-        people.record_suggestion(OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"))
+        people.record_suggestion(
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), placement=OWNERS_SCORE
+        )
     )
     declined = asyncio.run(
-        people.record_suggestion(OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Bob"))
+        people.record_suggestion(
+            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Bob"), placement=OWNERS_SCORE
+        )
     )
     assert mark.record_id is not None
     assert taken.record_id is not None

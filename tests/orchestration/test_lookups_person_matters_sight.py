@@ -135,8 +135,10 @@ class _World:
     async def seed(self) -> None:
         await self.memory.add(_FACT)
         await self.memory.add(episode(_EARLIER, text=_TEXT))
-        await self.people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL)
-        await self.people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL)
+        await self.people.set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, placement=OWNERS_SCORE
+        )
+        await self.people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, placement=OWNERS_SCORE)
         chat = await self.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         earlier = await self.chat.append_message(
             chat.id,
@@ -271,12 +273,14 @@ async def test_the_owners_work_is_given_its_block_and_writes_as_today(
     assert [one.id for one in block.pinned] == [_FACT.id]
     assert await world.blocks.still_held(block, sight=sight) == block
     written = await world.blocks.people(sight).set_field(
-        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=_PANEL
+        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=_PANEL, placement=OWNERS_SCORE
     )
     assert written.kind is PersonModelWriteKind.WRITTEN
     unpinned = await world.blocks.unpin(OWNER_PERSON_ID, _FACT.id, sight=sight)
     assert (unpinned.showing, unpinned.removed) == (1, 1)
-    pinned = await world.blocks.pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, sight=sight)
+    pinned = await world.blocks.pin(
+        OWNER_PERSON_ID, _FACT.id, act=_PANEL, sight=sight, placement=OWNERS_SCORE
+    )
     assert pinned.write is not None
     assert pinned.write.kind is PersonModelWriteKind.WRITTEN
 
@@ -317,9 +321,11 @@ async def test_an_unidentified_senders_person_model_calls_answer_as_for_none_wri
 
     async def calls(blocks: PersonBlocks, at: Sight) -> tuple[object, ...]:
         written = await blocks.people(at).set_field(
-            OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=_PANEL
+            OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=_PANEL, placement=OWNERS_SCORE
         )
-        pinned = await blocks.pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, sight=at)
+        pinned = await blocks.pin(
+            OWNER_PERSON_ID, _FACT.id, act=_PANEL, sight=at, placement=OWNERS_SCORE
+        )
         unpinned = await blocks.unpin(OWNER_PERSON_ID, _FACT.id, sight=at)
         ends = await blocks.current_ends([_FACT.id], sight=at)
         return written.kind, written.refusal, pinned, unpinned, ends
@@ -426,7 +432,7 @@ async def test_the_engines_pass_assembles_the_block_by_its_admitted_works_sight(
     memory_store = FakeMemoryStore(now=lambda: HARNESS_AT)
     await memory_store.add(_FACT)
     people = FakePersonModelStore()
-    await people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL)
+    await people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, placement=OWNERS_SCORE)
     blocks = PersonBlocks(store=people, memory=memory_store)
     harness = phases_harness(memory=memory_store, person_blocks=blocks)
     with capture_logs() as logs:

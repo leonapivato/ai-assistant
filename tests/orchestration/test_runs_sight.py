@@ -49,6 +49,7 @@ from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.upkeep import PERSON_DOMAINS
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeNotificationPolicy,
     FakeNotificationStore,
@@ -83,7 +84,7 @@ def _run_sight_codes() -> tuple[str, ...]:
 
 async def _pinned(harness: Harness, people: FakePersonModelStore, held: Memory) -> str:
     await harness.hold(held)
-    written = await people.add_pin(OWNER_PERSON_ID, held.id, act=_PANEL)
+    written = await people.add_pin(OWNER_PERSON_ID, held.id, act=_PANEL, placement=OWNERS_SCORE)
     assert written.record_id is not None
     return written.record_id
 
@@ -273,7 +274,10 @@ async def _notifications(mode: SightMode, *, cap: int = 10) -> FakeNotificationS
 async def _of_the_shared_things(store: FakeNotificationStore, key: str) -> None:
     """A held notification of another home than the owner's, written as a store holds one."""
     ruled = await store.admit(
-        _candidate(key), home=RecordHome.shared(), policy=FakeNotificationPolicy()
+        _candidate(key),
+        home=RecordHome.shared(),
+        policy=FakeNotificationPolicy(),
+        placement=OWNERS_SCORE,
     )
     assert ruled.kind is NotificationDispositionKind.INTERRUPT
 

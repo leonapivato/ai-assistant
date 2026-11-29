@@ -83,6 +83,7 @@ async def _people(zone: str | None = "America/New_York") -> FakePersonModelStore
             ProfileField.TIME_ZONE,
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+            placement=OWNERS_SCORE,
         )
     return people
 

@@ -35,6 +35,7 @@ from ai_assistant.orchestration.task_rules import (
     rule_text,
     successor,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.person_model import FakePersonModelStore
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -338,6 +339,7 @@ async def _people(zone: str | None) -> FakePersonModelStore:
             ProfileField.TIME_ZONE,
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+            placement=OWNERS_SCORE,
         )
     return people
 
@@ -388,6 +390,7 @@ async def test_a_works_read_of_the_zone_is_bound_to_its_sight_and_the_store_is_n
         ProfileField.TIME_ZONE,
         "Asia/Tokyo",
         act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+        placement=OWNERS_SCORE,
     )
     zones = _zones(withholding)
 

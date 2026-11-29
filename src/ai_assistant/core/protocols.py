@@ -9537,6 +9537,20 @@ class NotificationStore(Protocol):
     ``ValueError`` before the atomic act, so no record and no unit of budget (ADR-0386
     §6:2): not a ``DROP``, which names a §5 condition, and not a store fault.
 
+    **So is its score** (ADR-0393 §4:2): :meth:`admit` takes it beside the home, as
+    ``placement``, required with no default (§11), and writes it on the record it may
+    write; the writer hands the score its rule gives, the home's people (§4:3, §4:4).
+    :meth:`reconsider`, :meth:`dismiss` and :meth:`set_preferences`, each of which
+    changes a held record, take the score their own rule gives as an optional
+    ``placement`` and give each record they change the meet of the score it had and that
+    one (§4:5, :meth:`~ai_assistant.core.types.Placement.folded_with`); ``None`` is a
+    rule giving nothing narrower. No other write moves a score. A score
+    :func:`~ai_assistant.core.types.checked_score` refuses, a set
+    :func:`~ai_assistant.core.types.people_set_may_be_written` refuses among them
+    (§2:3), is refused with ``ValueError`` before the atomic act, as a home is. **Nothing
+    reads a score to decide anything**: no ruling, read or sight here consults one, so
+    which notification is delivered, held or dropped does not turn on it.
+
     **An id it mints is fresh, and a collision is a fault rather than an
     overwrite.** Because ids are this store's own, a repeat is its own defect and
     not a caller's — but the consequence of absorbing one is still a record lost
@@ -9587,6 +9601,7 @@ class NotificationStore(Protocol):
         candidate: NotificationCandidate,
         *,
         home: RecordHome,
+        placement: Placement,
         policy: NotificationPolicy,
     ) -> NotificationDisposition:
         """Rule on an offered candidate and record the ruling — atomically (§3).
@@ -9624,13 +9639,15 @@ class NotificationStore(Protocol):
         returned for one carries no ``notification_id``: there is no record to
         name. A ``HOLD`` and an ``INTERRUPT`` each write one, stamped with this
         store's ``admitted_at`` and its constructed retention, and carrying ``home``
-        (ADR-0386 §3:2).
+        (ADR-0386 §3:2) and ``placement`` (ADR-0393 §4:2).
 
         Args:
             candidate: What was noticed. Refused before this store is reached if
                 its sensitivity is Tier 0 or its expiry has already passed (§2).
             home: The domain the record it may write lands in, set by ADR-0383 §4.
                 Required, with no default.
+            placement: The score of the record it may write, the score the writer's
+                rule gives (ADR-0393 §4:3, §4:4). Required, with no default.
             policy: The ruling, asked inside this store's critical section.
 
         Returns:
@@ -9638,15 +9655,20 @@ class NotificationStore(Protocol):
 
         Raises:
             ValueError: If ``home`` is one
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow.
-                Raised before the atomic act: the policy is not asked, and no record
-                and no unit of budget is written (ADR-0386 §6:2).
+                :func:`~ai_assistant.core.types.home_may_be_written` does not allow,
+                or ``placement`` one :func:`~ai_assistant.core.types.checked_score`
+                refuses. Raised before the atomic act: the policy is not asked, and
+                no record and no unit of budget is written (ADR-0386 §6:2).
             NotificationStoreError: If the store cannot be read or written.
         """
         ...
 
     async def reconsider(
-        self, notification_id: str, *, policy: NotificationPolicy
+        self,
+        notification_id: str,
+        *,
+        policy: NotificationPolicy,
+        placement: Placement | None = None,
     ) -> NotificationDisposition | None:
         """Re-rule one held record that has fallen due, in place (§5).
 
@@ -9667,11 +9689,15 @@ class NotificationStore(Protocol):
         the same rule. **It never deletes a record and never writes a second
         one**: ruled ``DROP`` — by expiry, or by a reach level lowered to ``off``
         since the hold — it records that disposition, the record ceases to be
-        actionable, and §7's retention is what removes it.
+        actionable, and §7's retention is what removes it. The record re-ruled takes the
+        meet of its score and ``placement`` (ADR-0393 §4:5).
 
         Args:
             notification_id: The record to re-rule.
             policy: The ruling, asked inside this store's critical section.
+            placement: The score the re-ruling's rule gives, or ``None`` for none
+                narrower. Refused with ``ValueError`` before the atomic act where
+                :func:`~ai_assistant.core.types.checked_score` refuses it.
 
         Returns:
             The fresh disposition, or ``None`` where the id named nothing, or
@@ -9758,12 +9784,13 @@ class NotificationStore(Protocol):
         """
         ...
 
-    async def dismiss(self, notification_id: str) -> bool:
+    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
         """End one record's actionability, leaving it readable (§7, §9).
 
         **A dismissal is not a deletion.** The record stays enumerable and stays
         in :meth:`export`; what ends is its actionability, which frees a slot
-        under the cap **at once**.
+        under the cap **at once**. The record dismissed takes the meet of its score and
+        ``placement`` (ADR-0393 §4:5); one not dismissed is left as it is.
 
         **It does not free the record's key** (ADR-0215 §§1-2, replacing the rule
         §7 stated here). The record goes on suppressing candidates carrying that
@@ -9786,12 +9813,16 @@ class NotificationStore(Protocol):
 
         Args:
             notification_id: The record to dismiss.
+            placement: The score the dismissal's rule gives, or ``None`` for none
+                narrower.
 
         Returns:
             ``True`` if an actionable record was dismissed, ``False`` if the id
             named nothing or named a record that was already not actionable.
 
         Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             NotificationStoreError: If the store cannot be written.
         """
         ...
@@ -9815,7 +9846,9 @@ class NotificationStore(Protocol):
         """
         ...
 
-    async def set_preferences(self, preferences: NotificationPreferences) -> int:
+    async def set_preferences(
+        self, preferences: NotificationPreferences, *, placement: Placement | None = None
+    ) -> int:
         """Write the standing settings, and re-arm what the change reaches (§6).
 
         **The write and the re-arming are one atomic act.** Writing a standing
@@ -9863,12 +9896,18 @@ class NotificationStore(Protocol):
 
         Args:
             preferences: The settings to hold from now on, **replacing** what is
-                held rather than merging into it.
+                held rather than merging into it. They are no domain's record and
+                carry no score.
+            placement: The score the write's rule gives, or ``None`` for none
+                narrower: each record it re-arms takes the meet of its score and this
+                one (ADR-0393 §4:5).
 
         Returns:
             How many records the write made due for reconsideration.
 
         Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             NotificationStoreError: If the store cannot be written.
         """
         ...
@@ -15543,6 +15582,26 @@ class PersonModelStore(Protocol):
     observer writes only suggestions and style marks. The store records the act it is
     handed and judges only what it holds.
 
+    **Every record carries its score** (ADR-0393 §4:2): the profile, each change, pin,
+    style mark and suggestion. Every member that mints one takes its score, as
+    ``placement``, required with no default (§11), the score the writer's rule gives:
+    the home's people for a work's write and for the owner's own act, and the meet of
+    what it was written from for the observer's (§4:3, §4:4). Each member that changes a
+    held record takes the score its own rule gives as an optional ``placement`` and gives
+    that record the meet of the score it had and that one (§4:5,
+    :meth:`~ai_assistant.core.types.Placement.folded_with`); ``None`` is a rule giving
+    nothing narrower. A write that changes a field gives the profile that meet with the
+    score its change carries. The change an accepted field suggestion makes names that
+    suggestion, so it takes the suggestion's score as the acceptance leaves it, the meet
+    of the score it had and the acceptance's (ADR-0390 §5:5); no write changes a decided
+    suggestion, so nothing narrows one after a change names it. A pin and a style
+    mark name a memory, which bounds neither (ADR-0392 §7:1). The person's first profile
+    is scored for its home's people when the store first holds them. A score
+    :func:`~ai_assistant.core.types.checked_score` refuses, a set
+    :func:`~ai_assistant.core.types.people_set_may_be_written` refuses among them
+    (§2:3), is a ``ValueError`` raised before anything is read. **Nothing reads a score
+    to decide anything**: no read, refusal or sight here consults one.
+
     **Every read returns a detached snapshot**: the exchanged types are frozen pydantic
     models.
 
@@ -15584,6 +15643,7 @@ class PersonModelStore(Protocol):
         value: str | None,
         *,
         act: PersonModelAct,
+        placement: Placement,
     ) -> PersonModelWrite:
         """Set one field to ``value``, or clear it with ``None`` (ADR-0338 §3:2-§3:5).
 
@@ -15591,10 +15651,12 @@ class PersonModelStore(Protocol):
         other value is text with a UTF-8 encoding, not blank, within the store's bound
         on a field's length, which a composition-root constant holds, and for a time
         zone a name ``zoneinfo`` resolves; the field is written; its
-        change-log entry is appended with the old value, the new, the act and the
-        instant; and every pending field suggestion of that field and value is marked
-        accepted (§8:9). A value equal to the one held changes and logs nothing
-        (§3:3), and still marks such a suggestion accepted.
+        change-log entry is appended with the old value, the new, the act, the
+        instant and ``placement``; the profile takes the meet of its score and that
+        one (ADR-0393 §4:5); and every pending field suggestion of that field and value
+        is marked accepted (§8:9), each taking the meet of its score and ``placement``.
+        A value equal to the one held changes and logs nothing (§3:3), and still marks
+        such a suggestion accepted.
 
         Args:
             person_id: Whose field.
@@ -15603,60 +15665,77 @@ class PersonModelStore(Protocol):
             act: Who made the change, and how; never a suggestion's, which only
                 :meth:`accept_suggestion` writes. A yes's act names the question part
                 it spent or the request whose ticket ran the call (ADR-0362 §2:1).
+            placement: The change's score, the score the writer's rule gives (ADR-0393
+                §4:3, §4:4). Required with no default.
 
         Returns:
             ``written``; ``unchanged``; or ``refused`` with ``unknown_person``,
             ``invalid_value`` and its reason, or ``invalid_act``.
 
         Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
     async def add_pin(
-        self, person_id: str, memory_id: str, *, act: PersonModelAct
+        self, person_id: str, memory_id: str, *, act: PersonModelAct, placement: Placement
     ) -> PersonModelWrite:
         """Pin ``memory_id`` for ``person_id`` (ADR-0338 §4:1-§4:2).
 
         The caller has checked that the memory is current and that the slot's budget
         holds it (§4:2, §6:3). Pinning a memory the person already has a standing pin
         on changes nothing (§4:2). A pin marks every pending pin suggestion of that
-        memory accepted in the same step (§8:9).
+        memory accepted in the same step (§8:9), each taking the meet of its score and
+        ``placement`` (ADR-0393 §4:5).
 
         Args:
             person_id: Whose pin.
             memory_id: The memory, by id.
             act: Who pinned it, and how: on the panel, or by a yes, naming the question
                 part it spent or the request whose ticket ran the call (ADR-0362 §2:1).
+            placement: The new pin's score, the score the writer's rule gives (ADR-0393
+                §4:3, §4:4). Required with no default.
 
         Returns:
             ``written`` with the new pin's id; ``unchanged`` with the standing pin's;
             or ``refused`` with ``unknown_person`` or ``invalid_act``.
 
         Raises:
-            ValueError: If ``memory_id`` is blank.
+            ValueError: If ``memory_id`` is blank, or ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
-    async def remove_pin(self, person_id: str, pin_id: str) -> PersonModelWrite:
+    async def remove_pin(
+        self, person_id: str, pin_id: str, *, placement: Placement | None = None
+    ) -> PersonModelWrite:
         """Unpin: mark the pin removed, erasing nothing (ADR-0338 §4:7).
+
+        The pin removed takes the meet of its score and ``placement`` (ADR-0393 §4:5); a
+        pin already removed is left as it is.
 
         Args:
             person_id: Whose pin.
             pin_id: The pin.
+            placement: The score the writer's rule gives, or ``None`` for none narrower.
 
         Returns:
             ``written``; ``unchanged`` where it was already removed; or ``refused`` with
             ``unknown_person`` or ``unknown_record``.
 
         Raises:
-            ValueError: If ``pin_id`` is blank.
+            ValueError: If ``pin_id`` is blank, or ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
-    async def add_style_mark(self, person_id: str, memory_id: str) -> PersonModelWrite:
+    async def add_style_mark(
+        self, person_id: str, memory_id: str, *, placement: Placement
+    ) -> PersonModelWrite:
         """Mark ``memory_id`` as stating how the person wants Aether to speak (§5:3, §9:4).
 
         A memory already marked, or whose mark the person removed, is not marked again
@@ -15665,36 +15744,46 @@ class PersonModelStore(Protocol):
         Args:
             person_id: Whose.
             memory_id: The memory, by id.
+            placement: The new mark's score: the observer's, the meet of what it was
+                written from (ADR-0393 §4:3). Required with no default.
 
         Returns:
             ``written`` with the mark's id; ``unchanged`` with the existing mark's; or
             ``refused`` with ``unknown_person``.
 
         Raises:
-            ValueError: If ``memory_id`` is blank.
+            ValueError: If ``memory_id`` is blank, or ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
-    async def remove_style_mark(self, person_id: str, mark_id: str) -> PersonModelWrite:
+    async def remove_style_mark(
+        self, person_id: str, mark_id: str, *, placement: Placement | None = None
+    ) -> PersonModelWrite:
         """Remove a style mark, keeping it as removed so it is never made again (§5:3).
+
+        The mark removed takes the meet of its score and ``placement`` (ADR-0393 §4:5); a
+        mark already removed is left as it is.
 
         Args:
             person_id: Whose.
             mark_id: The mark.
+            placement: The score the writer's rule gives, or ``None`` for none narrower.
 
         Returns:
             ``written``; ``unchanged`` where it was already removed; or ``refused`` with
             ``unknown_person`` or ``unknown_record``.
 
         Raises:
-            ValueError: If ``mark_id`` is blank.
+            ValueError: If ``mark_id`` is blank, or ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
     async def record_suggestion(
-        self, person_id: str, suggestion: ProposedSuggestion
+        self, person_id: str, suggestion: ProposedSuggestion, *, placement: Placement
     ) -> PersonModelWrite:
         """Record a suggestion as pending (ADR-0338 §9:2, §9:5).
 
@@ -15706,25 +15795,32 @@ class PersonModelStore(Protocol):
         Args:
             person_id: Whose.
             suggestion: What it proposes, and what it rests on.
+            placement: Its score: the observer's, the meet of what it was written from
+                (ADR-0393 §4:3). Required with no default.
 
         Returns:
             ``written`` with its id; ``unchanged`` with the equal suggestion's id where
             one stopped it; or ``refused`` with ``unknown_person`` or ``invalid_value``.
 
         Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
     async def accept_suggestion(
-        self, person_id: str, suggestion_id: str, *, by: str
+        self, person_id: str, suggestion_id: str, *, by: str, placement: Placement
     ) -> PersonModelWrite:
         """Accept a pending suggestion: take its field to its value, or pin its memory.
 
         In one step. A field suggestion writes its field as an accepted suggestion,
         naming the episode it rests on, and logs the change; a pin suggestion pins its
         memory as made on the panel (ADR-0338 §4:1). Either marks the suggestion, and
-        every pending one equal to it, accepted (§8:9). The caller has checked a pin's
+        every pending one equal to it, accepted (§8:9), each taking the meet of its
+        score and ``placement`` (ADR-0393 §4:5); the change a field suggestion makes
+        names it and so takes its score as it then stands (ADR-0390 §5:5), and the pin a
+        pin suggestion makes takes ``placement``. The caller has checked a pin's
         memory as :meth:`add_pin` requires. A field suggestion's value is validated
         again, as every field write is (§3:2), against the bound the store holds now,
         which may be tighter than the one it was recorded under: a value that fails is
@@ -15735,6 +15831,9 @@ class PersonModelStore(Protocol):
             person_id: Whose.
             suggestion_id: The suggestion.
             by: The person accepting it, by id.
+            placement: The score the acceptance's rule gives, the owner's act's: its
+                home's people (ADR-0393 §4:3). Required with no default, as the
+                acceptance mints a change or a pin.
 
         Returns:
             ``written`` with the suggestion's id; or ``refused`` with
@@ -15742,24 +15841,32 @@ class PersonModelStore(Protocol):
             ``invalid_value`` and its reason.
 
         Raises:
-            ValueError: If ``suggestion_id`` or ``by`` is blank.
+            ValueError: If ``suggestion_id`` or ``by`` is blank, or ``placement`` is a
+                score :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
-    async def dismiss_suggestion(self, person_id: str, suggestion_id: str) -> PersonModelWrite:
+    async def dismiss_suggestion(
+        self, person_id: str, suggestion_id: str, *, placement: Placement | None = None
+    ) -> PersonModelWrite:
         """Dismiss a pending suggestion, so an equal one is never recorded again (§9:2).
+
+        The suggestion dismissed takes the meet of its score and ``placement`` (ADR-0393
+        §4:5).
 
         Args:
             person_id: Whose.
             suggestion_id: The suggestion.
+            placement: The score the writer's rule gives, or ``None`` for none narrower.
 
         Returns:
             ``written``; or ``refused`` with ``unknown_person``, ``unknown_record`` or
             ``already_decided``.
 
         Raises:
-            ValueError: If ``suggestion_id`` is blank.
+            ValueError: If ``suggestion_id`` is blank, or ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...

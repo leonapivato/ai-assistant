@@ -224,7 +224,7 @@ from ai_assistant.orchestration.work_facts import held_senders
 from ai_assistant.orchestration.writes import MemoryWriteStage
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from pydantic import BaseModel
 
@@ -1083,7 +1083,11 @@ class Observer:
             proposals = person_proposals(reply_read, reading, numbered_from=numbered_from)
             restating = frozenset(proposals.restating)
             await self._suggested(
-                person, proposals.to_record, home=attempt.record.home, seen=attempt.seen
+                person,
+                proposals.to_record,
+                home=attempt.record.home,
+                seen=attempt.seen,
+                score=_person_write_score(person, attempt.supplied, at=self._now()),
             )
             not_kept = FindingOutcome(at=self._now(), unwritten=FindingUnwritten.NOT_KEPT)
             findings = tuple(
@@ -1112,6 +1116,7 @@ class Observer:
         *,
         home: RecordHome,
         seen: _Seen,
+        score: Placement,
     ) -> None:
         """Record each suggestion as pending, unless the store says it changes nothing.
 
@@ -1133,6 +1138,8 @@ class Observer:
             home: The leaving episode's home.
             seen: The stores bound to the episode's sight, which every read and write
                 here goes through (ADR-0383 §7:5, §7:7).
+            score: Each suggestion's score: the observer's, the meet of what it was
+                written from (ADR-0393 §4:3, :func:`_person_write_score`).
 
         Raises:
             PersonModelStoreError: If the store cannot be written: the attempt fails, and
@@ -1155,7 +1162,7 @@ class Observer:
             if one.memory_id in foreign:
                 _not_written(stage="suggestion", count=1)
                 continue
-            written = await people.record_suggestion(person.person_id, one)
+            written = await people.record_suggestion(person.person_id, one, placement=score)
             _refusal_logged(written, stage="suggestion")
 
     async def _committed(
@@ -1271,12 +1278,18 @@ class Observer:
             # On the memory each write left, before the outcome is recorded: a store that
             # fails fails the attempt, and the retry resumes from the record, every
             # memory done, and marks again, which the store keeps once.
+            # ADR-0393 §4:3: each mark and pin suggestion is scored for the meet of what
+            # it was written from: what the attempt read, the framed memories and every
+            # score the record's findings carry, the person's profile, its home's people.
+            framed_scores = (one.memory.placement for one in written.framed)
+            from_ = (*attempt.supplied, *framed_scores, *_findings_scores(attempt.record.findings))
             await self._marked(
                 person,
                 written.framed,
                 episode=attempt.record.episode,
                 home=attempt.record.home,
                 seen=attempt.seen,
+                score=_person_write_score(person, from_, at=self._now()),
             )
         outcome = outcome_of(written.framed, _joined(earlier, written.writes), at=self._now())
         return _Decided(outcome=outcome, decided=_decided(framing, written, set_aside))
@@ -1315,7 +1328,7 @@ class Observer:
             person=person is not None,
         )
 
-    async def _marked(
+    async def _marked(  # noqa: PLR0913 — the person, the memories, where, and their score
         self,
         person: PersonFields,
         framed_memories: Sequence[FramedMemory],
@@ -1323,6 +1336,7 @@ class Observer:
         episode: str,
         home: RecordHome,
         seen: _Seen,
+        score: Placement,
     ) -> None:
         """The style marks and pin suggestions framing asked for (ADR-0338 §9:4-§9:5).
 
@@ -1343,6 +1357,8 @@ class Observer:
             episode: The leaving episode, which a pin suggestion rests on.
             home: The leaving episode's home.
             seen: The stores bound to the episode's sight (ADR-0383 §7:5, §7:7).
+            score: Each mark's and pin suggestion's score: the observer's, the meet of
+                what it was written from (ADR-0393 §4:3, :func:`_person_write_score`).
 
         Raises:
             PersonModelStoreError: If the store cannot be written: the attempt fails, and
@@ -1362,13 +1378,15 @@ class Observer:
                 if one.style and memory_id in foreign:
                     _not_written(stage="mark", count=1)
                 elif one.style:
-                    marked = await people.add_style_mark(person.person_id, memory_id)
+                    marked = await people.add_style_mark(
+                        person.person_id, memory_id, placement=score
+                    )
                     _refusal_logged(marked, stage="mark")
                 if one.pin:
                     suggestion = ProposedSuggestion(
                         kind=SuggestionKind.PIN, memory_id=memory_id, episode_id=episode
                     )
-                    await self._suggested(person, [suggestion], home=home, seen=seen)
+                    await self._suggested(person, [suggestion], home=home, seen=seen, score=score)
 
     async def _call[T: BaseModel](  # noqa: PLR0913 — step, route, request, shape, finding, flag
         self,
@@ -1690,6 +1708,21 @@ def _refusal_logged(written: PersonModelWrite, *, stage: str) -> None:
             result="refused",
             reason=None if written.refusal is None else written.refusal.value,
         )
+
+
+def _person_write_score(
+    person: PersonFields, written_from: Iterable[Placement], *, at: datetime
+) -> Placement:
+    """A suggestion's or a style mark's score, as the observer writes it (ADR-0393 §4:3).
+
+    The observer is a producer, so what it writes to the person model is scored for the
+    meet of what it was written from: the person's domain's people, set by the write's rule
+    at ``at``; the profile it was shown the person's fields from; and each score
+    ``written_from`` holds, the records the attempt read and, for a mark, what it framed.
+    """
+    return Placement.narrowest_of(
+        (home_score(_domain(person), at=at), person.profile.placement, *written_from)
+    )
 
 
 def _domain(person: PersonFields) -> RecordHome:

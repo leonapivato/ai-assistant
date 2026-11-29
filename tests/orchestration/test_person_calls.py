@@ -32,12 +32,14 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     InputPart,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
     PersonActHow,
     PersonModelAct,
     PersonModelWriteKind,
+    PlacementSetter,
     ProfileField,
     ProposedSuggestion,
     QuestionPart,
@@ -71,6 +73,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         PersonModel,
         PersonModelWrite,
+        Placement,
         Sight,
         ToolDefinition,
         ToolResult,
@@ -212,7 +215,9 @@ async def test_a_field_is_cleared_with_null_and_set_again_to_its_value_changes_n
     owners: None,
 ) -> None:
     world = _World()
-    await world.people.set_field(OWNER_PERSON_ID, ProfileField.LANGUAGE, "English", act=_PANEL)
+    await world.people.set_field(
+        OWNER_PERSON_ID, ProfileField.LANGUAGE, "English", act=_PANEL, placement=OWNERS_SCORE
+    )
 
     again = await _run(world, SET_PROFILE, field="language", value="English")
     cleared = await _run(world, SET_PROFILE, field="language", value=None)
@@ -251,6 +256,7 @@ async def test_a_field_suggestion_is_accepted_in_the_same_write(owners: None) ->
             part=InputPart(episode="activation:a1"),
             origin=SupportOrigin.USER_MESSAGE,
         ),
+        placement=OWNERS_SCORE,
     )
 
     answer = await _run(world, SET_PROFILE, field="time_zone", value="Europe/Lisbon")
@@ -376,6 +382,7 @@ async def test_a_pin_suggestion_is_accepted_in_the_same_write(owners: None) -> N
     await world.people.record_suggestion(
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id="m:diet", episode_id="activation:a1"),
+        placement=OWNERS_SCORE,
     )
 
     await _run(world, PIN, memory="m:diet")
@@ -492,12 +499,14 @@ class _FailingSecondRemoval(_Wrapped):
 
     removals = 0
 
-    async def remove_pin(self, person_id: str, pin_id: str) -> PersonModelWrite:
+    async def remove_pin(
+        self, person_id: str, pin_id: str, *, placement: Placement | None = None
+    ) -> PersonModelWrite:
         self.removals += 1
         if self.removals == 2:
             msg = "test: the store failed"
             raise PersonModelStoreError(msg)
-        return await self.store.remove_pin(person_id, pin_id)
+        return await self.store.remove_pin(person_id, pin_id, placement=placement)
 
 
 async def test_an_unpin_left_part_done_says_so_and_is_not_done(owners: None) -> None:
@@ -545,9 +554,9 @@ async def test_the_panel_pins_through_the_same_checks() -> None:
     world = _World(budget=20)
     await world.held(_fact("m:diet", "Eats no meat."), _fact("m:sister", "Has a sister, Ada."))
 
-    first = await world.blocks.pin(OWNER_PERSON_ID, "m:diet", act=_PANEL)
-    second = await world.blocks.pin(OWNER_PERSON_ID, "m:sister", act=_PANEL)
-    gone = await world.blocks.pin(OWNER_PERSON_ID, "m:none", act=_PANEL)
+    first = await world.blocks.pin(OWNER_PERSON_ID, "m:diet", act=_PANEL, placement=OWNERS_SCORE)
+    second = await world.blocks.pin(OWNER_PERSON_ID, "m:sister", act=_PANEL, placement=OWNERS_SCORE)
+    gone = await world.blocks.pin(OWNER_PERSON_ID, "m:none", act=_PANEL, placement=OWNERS_SCORE)
 
     assert first.write is not None
     assert first.write.kind is PersonModelWriteKind.WRITTEN
@@ -736,3 +745,28 @@ async def test_a_ticket_with_no_request_reader_or_a_failing_one_changes_nothing(
     model = await world.people.read(OWNER_PERSON_ID)
     assert model is not None
     assert model.profile.address is None
+
+
+async def test_what_a_work_s_call_writes_is_scored_for_its_home_s_people(owners: None) -> None:
+    """ADR-0393 §4:4: a change and a pin a work writes are its person's domain's people's.
+
+    Set by derivation, as the work's own records are, and never anyone's; what an unpin
+    meets into the pin it removes is the same.
+    """
+    world = _World()
+    await world.held(_fact("m:diet", "Eats no meat."))
+    for request in (
+        _request(SET_PROFILE, field="address", value="Robin"),
+        _request(PIN, memory="m:diet"),
+    ):
+        await PersonModelCalls(blocks=world.blocks, requests=_Requests(request)).run(
+            _ticketed(request)
+        )
+    await _run(world, UNPIN, memory="m:diet")
+
+    model = await world.people.read(OWNER_PERSON_ID)
+    assert model is not None
+    scores = [model.changes[0].placement, model.pins[0].placement]
+    assert model.pins[0].removed_at is not None
+    assert {one.reach for one in scores} == {PeopleSet.owner()}
+    assert {one.set_by for one in scores} == {PlacementSetter.DERIVED}

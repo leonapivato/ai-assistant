@@ -3799,8 +3799,9 @@ def home_score(home: RecordHome, *, at: datetime | None) -> Placement:
 def checked_score(score: object) -> Placement:
     """The score a write carries, re-validated, or a refusal (ADR-0393 §2:3, §4:2).
 
-    Shared by every writer of the story and the conversation stores, so each refuses
-    exactly the same scores, before anything is written: one that is not a
+    Shared by every writer of the story, the conversation, the person-model and the
+    notification stores, so each refuses exactly the same scores, before anything is
+    written: one that is not a
     :class:`Placement`, one that does not validate from its own dump (a value built round
     validation), and one whose reach :func:`people_set_may_be_written` refuses.
 
@@ -23864,6 +23865,11 @@ class HeldNotification(BaseModel):
     in, handed to the store's admission beside the candidate and never on it, since the
     outbox holds candidates and no home (ADR-0386 §3:2). A reconsideration, a dismissal
     and every other write leave it as it was (ADR-0383 §4:6).
+
+    **The record carries its score** (ADR-0393 §4:2, its table's notifications row): who
+    may see it, handed to the admission beside the home by the writer that sets it, and
+    met at each later write with the score that write's rule gives (§4:5). Nothing reads
+    it to decide whether a notification is delivered, held or dropped.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -23874,6 +23880,13 @@ class HeldNotification(BaseModel):
             "The domain the record landed in (ADR-0383 §2:2, §3), set by code from whoever "
             "the source it was noticed from belongs to (§4:3) and never changed by a later "
             "write (§4:6). Required, so no write can leave it out (§5:4)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The record's score (ADR-0393 §4:1): set by code at its admission, and met "
+            "with the score a later write's rule gives, so it only narrows (§4:5). "
+            "Required with no default, so no write can leave it out (§4:2)."
         ),
     )
     candidate: NotificationCandidate = Field(
@@ -27081,11 +27094,20 @@ DEFAULT_ASSISTANT_NAME: Final = "Aether"
 
 
 class Profile(BaseModel):
-    """A person's five fields, each set or empty (ADR-0338 §3:1).
+    """A person's five fields, each set or empty (ADR-0338 §3:1), and the profile's score.
 
     Each is the source of truth for itself: no memory holds it and nothing derives it.
     ``None`` is a field that is not set, which reaches the models as not set and never
     as a default presented as the person's own (§3:9).
+
+    **The profile carries one score** (ADR-0393 §4:2, its table's person-model row): who
+    may see it, set by code when its person is first held and met, at each write that
+    changes a field, with the score that write's rule gives (§4:5). Required with no
+    default, so no write can leave it out. It is no field: nothing reads it to decide what
+    a model is told or a page shows, and :meth:`value` reads the five fields alone.
+
+    Attributes:
+        placement: The profile's score (ADR-0393 §4:1).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27094,6 +27116,7 @@ class Profile(BaseModel):
     assistant_name: EncodableText | None = None
     time_zone: EncodableText | None = None
     language: EncodableText | None = None
+    placement: Placement
 
     def value(self, field: ProfileField) -> str | None:
         """The value ``field`` holds, or ``None`` where it is not set.
@@ -27208,6 +27231,10 @@ class ProfileChange(BaseModel):
         at: When.
         act: Who made it, and how.
         suggestion_id: The suggestion whose acceptance made it, where one did.
+        placement: Its score (ADR-0393 §4:1, §4:2), set by code at the write that logs
+            it, and never changed after: the log is append-only. Where a suggestion's
+            acceptance made it, it lies inside that suggestion's score, the name it
+            carries (ADR-0390 §5:5). Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27218,6 +27245,7 @@ class ProfileChange(BaseModel):
     at: UtcInstant
     act: PersonModelAct
     suggestion_id: NonBlankEncodableText | None = None
+    placement: Placement
 
     @model_validator(mode="after")
     def _a_change_changes(self) -> Self:
@@ -27244,6 +27272,9 @@ class Pin(BaseModel):
         pinned_at: When it was made.
         act: Who made it, and how: on the panel, or by a yes.
         removed_at: When it was removed, or ``None`` while it stands.
+        placement: Its score (ADR-0393 §4:1, §4:2), set by code when it is made and met
+            with the score the rule of a later write gives (§4:5). The memory it names
+            bounds none of it (ADR-0392 §7:1). Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27253,6 +27284,7 @@ class Pin(BaseModel):
     pinned_at: UtcInstant
     act: PersonModelAct
     removed_at: UtcInstant | None = None
+    placement: Placement
 
     @model_validator(mode="after")
     def _made_on_the_panel_or_by_a_yes(self) -> Self:
@@ -27274,6 +27306,9 @@ class StyleMark(BaseModel):
         memory_id: The memory marked.
         marked_at: When.
         removed_at: When the person removed it, or ``None`` while it stands.
+        placement: Its score (ADR-0393 §4:1, §4:2), set by code when it is made and met
+            with the score the rule of a later write gives (§4:5). The memory it names
+            bounds none of it (ADR-0392 §7:1). Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27282,6 +27317,7 @@ class StyleMark(BaseModel):
     memory_id: NonBlankEncodableText
     marked_at: UtcInstant
     removed_at: UtcInstant | None = None
+    placement: Placement
 
 
 class SuggestionKind(StrEnum):
@@ -27375,6 +27411,10 @@ class PersonSuggestion(BaseModel):
         recorded_at: When it was recorded.
         state: Where it stands.
         decided_at: When it was accepted or dismissed, or ``None`` while pending.
+        placement: Its score (ADR-0393 §4:1, §4:2): the score its recorder hands, the
+            observer's being the meet of what it was written from (§4:3), and met with
+            the score the rule of the write that decides it gives (§4:5). Required with
+            no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27384,6 +27424,7 @@ class PersonSuggestion(BaseModel):
     recorded_at: UtcInstant
     state: SuggestionState = SuggestionState.PENDING
     decided_at: UtcInstant | None = None
+    placement: Placement
 
     @model_validator(mode="after")
     def _decided_when_not_pending(self) -> Self:
@@ -27407,7 +27448,7 @@ class PersonModel(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     person: Person
-    profile: Profile = Field(default_factory=Profile)
+    profile: Profile
     changes: tuple[ProfileChange, ...] = ()
     pins: tuple[Pin, ...] = ()
     style_marks: tuple[StyleMark, ...] = ()

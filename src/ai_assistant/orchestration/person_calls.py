@@ -83,6 +83,7 @@ from ai_assistant.core.types import (
     PersonModelRefusal,
     PersonModelWriteKind,
     ProfileField,
+    RecordHome,
     Reversibility,
     RiskLevel,
     Sureness,
@@ -104,6 +105,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         FrozenJson,
         PersonModelWrite,
+        Placement,
         RequestedCall,
         Sight,
         ToolCall,
@@ -445,13 +447,16 @@ class PersonModelCalls:
         state = active_state()
         # ADR-0368 §9:5: the work is a person's, read from its facts.
         person = None if state is None else persons_work(state.work_facts, state.held_senders)
-        if person is None:
+        if state is None or person is None:
             return _not_done(_NO_PERSON, "no_person")
         # ADR-0383 §7:5, §7:7: every read and write is bound to the work's sight.
         sight = work_sight()
+        # ADR-0393 §4:4: what a work writes is scored for the home's people of the record
+        # written, the person's domain, at the work's clock.
+        score = state.score_for(RecordHome.person(person))
         capability = str(call.request.tool.capability)
         if capability == UNPIN_CAPABILITY:
-            return await self._unpin(person, _memory_id(call.request.parameters), sight)
+            return await self._unpin(person, _memory_id(call.request.parameters), sight, score)
         if self._requests is None:
             return _not_done(_UNAPPROVED, "no_request_reader")
         found = await self._requests([str(tap.request)])
@@ -471,20 +476,20 @@ class PersonModelCalls:
             request=request.id,
             episode_id=episode_address(str(request.pushed_to)),
         )
-        return await self._ran(call, person, act, sight)
+        return await self._ran(call, person, act, sight, score)
 
     async def _ran(
-        self, call: ToolCall, person: str, act: PersonModelAct, sight: Sight
+        self, call: ToolCall, person: str, act: PersonModelAct, sight: Sight, score: Placement
     ) -> ToolResult | NotDone:
         """The call run against the stores bound to ``sight``, by its capability."""
         capability = str(call.request.tool.capability)
         parameters = call.request.parameters
         if capability == SET_PROFILE_CAPABILITY:
-            return await self._set(person, parameters, act, sight)
+            return await self._set(person, parameters, act, sight, score)
         if capability == PIN_CAPABILITY:
-            return await self._pin(person, _memory_id(parameters), act, sight)
+            return await self._pin(person, _memory_id(parameters), act, sight, score)
         if capability == UNPIN_CAPABILITY:
-            return await self._unpin(person, _memory_id(parameters), sight)
+            return await self._unpin(person, _memory_id(parameters), sight, score)
         return _not_done(_MALFORMED, "not_a_person_model_call")
 
     async def _set(
@@ -493,6 +498,7 @@ class PersonModelCalls:
         parameters: Mapping[str, FrozenJson],
         act: PersonModelAct,
         sight: Sight,
+        score: Placement,
     ) -> ToolResult | NotDone:
         """Set one field, or clear it; the store validates the value (ADR-0338 §3:2-§3:3).
 
@@ -504,7 +510,9 @@ class PersonModelCalls:
         if value is not None and not isinstance(value, str):
             msg = "a field's value is text, or null to clear it"
             raise ValueError(msg)
-        written = await self._blocks.people(sight).set_field(person, field, value, act=act)
+        written = await self._blocks.people(sight).set_field(
+            person, field, value, act=act, placement=score
+        )
         if written.kind is PersonModelWriteKind.REFUSED:
             return _refused(written)
         if written.kind is PersonModelWriteKind.UNCHANGED:
@@ -512,13 +520,13 @@ class PersonModelCalls:
         return _done(_CLEARED if value is None else _SET)
 
     async def _pin(
-        self, person: str, memory_id: str, act: PersonModelAct, sight: Sight
+        self, person: str, memory_id: str, act: PersonModelAct, sight: Sight, score: Placement
     ) -> ToolResult | NotDone:
         """Pin through the person block's assembly, which checks and writes it (§4:2, §6:3).
 
         Bound to the work's ``sight`` (ADR-0383 §7:5, §7:7).
         """
-        pinned = await self._blocks.pin(person, memory_id, act=act, sight=sight)
+        pinned = await self._blocks.pin(person, memory_id, act=act, placement=score, sight=sight)
         if pinned.refused is PinRefusal.NOT_CURRENT:
             return _not_done(_NOT_CURRENT, "not_current")
         if pinned.refused is PinRefusal.OVER_BUDGET:
@@ -532,7 +540,9 @@ class PersonModelCalls:
             return _done(_ALREADY_PINNED)
         return _done(_PINNED)
 
-    async def _unpin(self, person: str, memory_id: str, sight: Sight) -> ToolResult | NotDone:
+    async def _unpin(
+        self, person: str, memory_id: str, sight: Sight, score: Placement
+    ) -> ToolResult | NotDone:
         """Unpin through the person block's assembly, which finds every pin showing it (§4:7).
 
         Where more than one pin shows it and one cannot be removed after another was, the
@@ -540,7 +550,7 @@ class PersonModelCalls:
         some were removed; an unpin is safe to repeat, so asking again finishes it. Bound
         to the work's ``sight`` (ADR-0383 §7:5, §7:7).
         """
-        unpinned = await self._blocks.unpin(person, memory_id, sight=sight)
+        unpinned = await self._blocks.unpin(person, memory_id, placement=score, sight=sight)
         if unpinned.unknown_person:
             return _not_done(_UNKNOWN_PERSON, "unknown_person")
         if unpinned.removed < unpinned.showing:

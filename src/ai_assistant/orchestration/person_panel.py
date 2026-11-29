@@ -67,11 +67,13 @@ from ai_assistant.core.types import (
     PersonModelView,
     PersonModelWrite,
     PersonModelWriteKind,
+    RecordHome,
     StalePinView,
     StyleMarkView,
     SuggestionKind,
     SuggestionState,
     SuggestionView,
+    home_score,
 )
 from ai_assistant.orchestration.person_block import PinRefusal
 
@@ -84,6 +86,7 @@ if TYPE_CHECKING:
         PersonModel,
         PersonSuggestion,
         Pin,
+        Placement,
         ProfileChange,
         ProfileField,
         StyleMark,
@@ -94,6 +97,7 @@ __all__ = [
     "PANEL_ACT",
     "accept_suggestion",
     "dismiss_suggestion",
+    "panel_score",
     "person_model_view",
     "pin_memory",
     "profile_changes",
@@ -107,6 +111,25 @@ __all__ = [
 #: serves (ADR-0338 §3:4, §4:2, §8:3). On today's one-person hub that is the person's
 #: own act on their own model (§2:1).
 PANEL_ACT: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
+
+
+def panel_score(at: datetime) -> Placement:
+    """The score a panel write's rule gives what it writes, at ``at`` (ADR-0393 §4:3).
+
+    The owner's own act, outside any work, gives a record its home's people. Every record
+    the panel can write is the owner's own: the hub holds the owner alone, and the panel
+    reads and writes through stores bound to the owner's sight, so a write naming anyone
+    else is refused ``unknown_person`` (ADR-0338 §2:1, ADR-0385 §3:1). So its home's people
+    are the owner, set by the write's rule at the engine's reading of its clock.
+
+    Args:
+        at: The engine's reading of its clock for the act.
+
+    Returns:
+        The score.
+    """
+    return home_score(RecordHome.owners(), at=at)
+
 
 _OFF: Final = (
     "the person model is not switched on on this hub: no person-model store is wired "
@@ -342,26 +365,34 @@ def _suggestions(
 
 
 async def set_profile_field(
-    blocks: PersonBlocks, person_id: str, field: ProfileField, value: str | None
+    blocks: PersonBlocks, person_id: str, field: ProfileField, value: str | None, *, at: datetime
 ) -> PersonModelEdit:
     """Set or clear one field on the panel, through the store's one-step write (§3, §8:8).
+
+    Scored as :func:`panel_score` gives, at ``at``.
 
     Raises:
         PersonModelStoreError: If the store cannot be read or written.
     """
     return PersonModelEdit(
-        write=await blocks.store.set_field(person_id, field, value, act=PANEL_ACT)
+        write=await blocks.store.set_field(
+            person_id, field, value, act=PANEL_ACT, placement=panel_score(at)
+        )
     )
 
 
-async def pin_memory(blocks: PersonBlocks, person_id: str, memory_id: str) -> PersonModelEdit:
+async def pin_memory(
+    blocks: PersonBlocks, person_id: str, memory_id: str, *, at: datetime
+) -> PersonModelEdit:
     """Pin a memory on the panel, through the person block's one checked pin (§4:2, §6:3).
+
+    Scored as :func:`panel_score` gives, at ``at``.
 
     Raises:
         PersonModelStoreError: If the person-model store cannot be read or written.
         MemoryStoreError: If the memory store cannot be read.
     """
-    return _edit(await blocks.pin(person_id, memory_id, act=PANEL_ACT))
+    return _edit(await blocks.pin(person_id, memory_id, act=PANEL_ACT, placement=panel_score(at)))
 
 
 def _edit(pinned: Pinned) -> PersonModelEdit:
@@ -379,15 +410,19 @@ def _edit(pinned: Pinned) -> PersonModelEdit:
             return PersonModelEdit(write=_refused(PersonModelRefusal.UNKNOWN_PERSON))
 
 
-async def unpin_memory(blocks: PersonBlocks, person_id: str, memory_id: str) -> PersonModelEdit:
+async def unpin_memory(
+    blocks: PersonBlocks, person_id: str, memory_id: str, *, at: datetime
+) -> PersonModelEdit:
     """Unpin a memory on the panel, through the person block's one unpin (§4:7).
+
+    Each pin removed takes the meet of its score and :func:`panel_score`'s, at ``at``.
 
     Raises:
         PersonModelStoreError: If the person-model store cannot be read or written,
             including after a first pin was removed.
         MemoryStoreError: If the memory store cannot be read.
     """
-    unpinned = await blocks.unpin(person_id, memory_id)
+    unpinned = await blocks.unpin(person_id, memory_id, placement=panel_score(at))
     if unpinned.unknown_person:
         return PersonModelEdit(write=_refused(PersonModelRefusal.UNKNOWN_PERSON))
     if unpinned.faulted:
@@ -402,17 +437,23 @@ async def unpin_memory(blocks: PersonBlocks, person_id: str, memory_id: str) -> 
     return PersonModelEdit(write=PersonModelWrite(kind=kind))
 
 
-async def remove_style_mark(blocks: PersonBlocks, person_id: str, mark_id: str) -> PersonModelEdit:
+async def remove_style_mark(
+    blocks: PersonBlocks, person_id: str, mark_id: str, *, at: datetime
+) -> PersonModelEdit:
     """Remove a style mark on the panel (§5:3).
+
+    The mark takes the meet of its score and :func:`panel_score`'s, at ``at``.
 
     Raises:
         PersonModelStoreError: If the store cannot be read or written.
     """
-    return PersonModelEdit(write=await blocks.store.remove_style_mark(person_id, mark_id))
+    return PersonModelEdit(
+        write=await blocks.store.remove_style_mark(person_id, mark_id, placement=panel_score(at))
+    )
 
 
 async def accept_suggestion(
-    blocks: PersonBlocks, person_id: str, suggestion_id: str
+    blocks: PersonBlocks, person_id: str, suggestion_id: str, *, at: datetime
 ) -> PersonModelEdit:
     """Accept a pending suggestion on the panel (ADR-0338 §8:8, §9:2, §9:5).
 
@@ -424,12 +465,14 @@ async def accept_suggestion(
     the store's own accept, which writes the field as the suggestion's. An id not
     pending when the model is read is looked up in the store's export, which writes
     nothing: unknown, it is refused ``unknown_record``; decided, ``already_decided``;
-    recorded since the read, it is accepted by its kind as above.
+    recorded since the read, it is accepted by its kind as above. What it writes is scored
+    as :func:`panel_score` gives, at ``at``.
 
     Raises:
         PersonModelStoreError: If the person-model store cannot be read or written.
         MemoryStoreError: If the memory store cannot be read.
     """
+    score = panel_score(at)
     model = await blocks.store.read(person_id)
     if model is None:
         return PersonModelEdit(write=_refused(PersonModelRefusal.UNKNOWN_PERSON))
@@ -456,23 +499,31 @@ async def accept_suggestion(
     if found.proposed.kind is SuggestionKind.PIN:
         memory_id = found.proposed.memory_id
         assert memory_id is not None  # noqa: S101 — a pin suggestion names its memory
-        return _edit(await blocks.pin(person_id, memory_id, act=PANEL_ACT))
+        return _edit(await blocks.pin(person_id, memory_id, act=PANEL_ACT, placement=score))
     # A field suggestion, by its id; a suggestion's kind never changes, so the store's
     # accept writes a field and never a pin.
     return PersonModelEdit(
-        write=await blocks.store.accept_suggestion(person_id, suggestion_id, by=OWNER_PERSON_ID)
+        write=await blocks.store.accept_suggestion(
+            person_id, suggestion_id, by=OWNER_PERSON_ID, placement=score
+        )
     )
 
 
 async def dismiss_suggestion(
-    blocks: PersonBlocks, person_id: str, suggestion_id: str
+    blocks: PersonBlocks, person_id: str, suggestion_id: str, *, at: datetime
 ) -> PersonModelEdit:
     """Dismiss a pending suggestion on the panel (§9:2, §12).
+
+    The suggestion takes the meet of its score and :func:`panel_score`'s, at ``at``.
 
     Raises:
         PersonModelStoreError: If the store cannot be read or written.
     """
-    return PersonModelEdit(write=await blocks.store.dismiss_suggestion(person_id, suggestion_id))
+    return PersonModelEdit(
+        write=await blocks.store.dismiss_suggestion(
+            person_id, suggestion_id, placement=panel_score(at)
+        )
+    )
 
 
 def _pending(model: PersonModel, suggestion_id: str) -> PersonSuggestion | None:

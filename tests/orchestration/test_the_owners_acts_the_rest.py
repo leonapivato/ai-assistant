@@ -68,6 +68,7 @@ from ai_assistant.core.types import (
     SightMode,
     SuggestionKind,
     ToolOutcome,
+    home_score,
 )
 from ai_assistant.memory.notification_store import SqliteNotificationStore
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
@@ -81,6 +82,7 @@ from ai_assistant.orchestration.task_manager import TaskManager, TaskManagerLimi
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAuditTrail,
     FakeConversationStore,
     FakeMemoryStore,
@@ -268,7 +270,7 @@ def _candidate(key: str) -> NotificationCandidate:
 async def _held(world: _World, key: str, home: RecordHome) -> str:
     """A held notification of ``home``'s, offered to the outbox, by its id."""
     ruled = await world.notifications.admit(
-        _candidate(key), home=home, policy=FakeNotificationPolicy()
+        _candidate(key), home=home, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
     )
     assert ruled.notification_id is not None
     await world.outbox.offer(_candidate(key))
@@ -295,14 +297,17 @@ async def _seed_the_owners(world: _World) -> None:
         rests_on = "activation:act-shared" if home == shared else "activation:act-ask"
         await world.memory.add(memory(one, words, said_support(rests_on), home=home))
     people = world.people
-    await people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL)
-    await people.add_pin(OWNER_PERSON_ID, "m-pinned", act=_PANEL)
-    await people.add_style_mark(OWNER_PERSON_ID, "m-own")
+    await people.set_field(
+        OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, placement=OWNERS_SCORE
+    )
+    await people.add_pin(OWNER_PERSON_ID, "m-pinned", act=_PANEL, placement=OWNERS_SCORE)
+    await people.add_style_mark(OWNER_PERSON_ID, "m-own", placement=OWNERS_SCORE)
     await people.record_suggestion(
         OWNER_PERSON_ID,
         ProposedSuggestion(
             kind=SuggestionKind.PIN, memory_id="m-suggested", episode_id="activation:act-ask"
         ),
+        placement=OWNERS_SCORE,
     )
     await _held(world, "k-own", RecordHome.owners())
     await _held(world, "k-shared", shared)
@@ -322,13 +327,17 @@ async def _seed_the_others(world: _World) -> None:
     is Sam's.
     """
     conn = world.people._conn
-    conn.execute("INSERT INTO persons(id, role, created_at) VALUES (?, 'owner', 0)", (_SAM,))
+    # Sam's profile is scored for Sam's domain, as the upgrade scores a held person's.
+    conn.execute(
+        "INSERT INTO persons(id, role, created_at, profile_placement) VALUES (?, 'owner', 0, ?)",
+        (_SAM, home_score(RecordHome.person(_SAM), at=None).model_dump_json()),
+    )
     conn.commit()
-    await world.people.set_field(_SAM, ProfileField.NAME, "Sam", act=_PANEL)
+    await world.people.set_field(_SAM, ProfileField.NAME, "Sam", act=_PANEL, placement=OWNERS_SCORE)
     for one, home in (("m-sam", _SAMS), ("m-nobody", _NOBODYS)):
         await world.memory.add(memory(one, f"about {one}", said_support("activation:act-ask")))
-        await world.people.add_pin(OWNER_PERSON_ID, one, act=_PANEL)
-        await world.people.add_style_mark(OWNER_PERSON_ID, one)
+        await world.people.add_pin(OWNER_PERSON_ID, one, act=_PANEL, placement=OWNERS_SCORE)
+        await world.people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
         world.alter("memory", "records", "id", [one], home)
     for key, home in (("k-sam", _SAMS), ("k-nobody", _NOBODYS)):
         held = await _held(world, key, RecordHome.owners())
@@ -553,7 +562,7 @@ async def test_unpinning_a_memory_the_sight_does_not_see_removes_the_owners_pin_
     worlds.append(world)
     forgotten = await _opened(mode)
     worlds.append(forgotten)
-    await forgotten.people.add_pin(OWNER_PERSON_ID, "m-own", act=_PANEL)
+    await forgotten.people.add_pin(OWNER_PERSON_ID, "m-own", act=_PANEL, placement=OWNERS_SCORE)
     await forgotten.memory.delete("m-own")
     records = world.rows()["records"]
 

@@ -35,6 +35,7 @@ from ai_assistant.interfaces.gateway.http import Request
 from ai_assistant.interfaces.gateway.records import RequestClass
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAssistantEngine,
     FakeNotificationOutbox,
     FakeNotificationStore,
@@ -115,7 +116,10 @@ def _candidate(*, at: datetime = _INSTANT, **overrides: Any) -> NotificationCand
 async def _hold(engine: FakeAssistantEngine, *, at: datetime = _INSTANT, **overrides: Any) -> str:
     """Admit one candidate and return the id of the record it wrote."""
     ruling = await engine.notification_store.admit(
-        _candidate(at=at, **overrides), home=RecordHome.owners(), policy=engine.notification_policy
+        _candidate(at=at, **overrides),
+        home=RecordHome.owners(),
+        policy=engine.notification_policy,
+        placement=OWNERS_SCORE,
     )
     assert ruling.notification_id is not None
     return ruling.notification_id

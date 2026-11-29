@@ -47,7 +47,7 @@ from ai_assistant.core.types import (
     Validity,
 )
 from ai_assistant.orchestration.person_panel import PANEL_ACT
-from ai_assistant.testing import FakeMemoryStore, FakePersonModelStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 
 if TYPE_CHECKING:
@@ -295,7 +295,7 @@ class PersonModelContract:
                 None,
             )
         for one in ("m:brief", "m:dry", "m:diet"):
-            await subject.people.add_style_mark(OWNER_PERSON_ID, one)
+            await subject.people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
 
         view = await _read(subject)
 
@@ -325,7 +325,7 @@ class PersonModelContract:
         )
         await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
         for one in ("m:tiny", "m:wide"):
-            await subject.people.add_style_mark(OWNER_PERSON_ID, one)
+            await subject.people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
 
         view = await _read(subject)
 
@@ -376,7 +376,9 @@ class PersonModelContract:
             fact("m:new", "Lives in Lisbon."),
         )
         # Pinned while current, and ended since: the pin is seeded as it stands then.
-        await subject.people.add_pin(OWNER_PERSON_ID, "m:old", act=PANEL_ACT)
+        await subject.people.add_pin(
+            OWNER_PERSON_ID, "m:old", act=PANEL_ACT, placement=OWNERS_SCORE
+        )
 
         view = await _read(subject)
 
@@ -396,8 +398,12 @@ class PersonModelContract:
             fact("m:short", "Likes short answers."),
             ended("m:jokes", "Likes puns.", successor=None),
         )
-        followed = await subject.people.add_style_mark(OWNER_PERSON_ID, "m:long")
-        ended_mark = await subject.people.add_style_mark(OWNER_PERSON_ID, "m:jokes")
+        followed = await subject.people.add_style_mark(
+            OWNER_PERSON_ID, "m:long", placement=OWNERS_SCORE
+        )
+        ended_mark = await subject.people.add_style_mark(
+            OWNER_PERSON_ID, "m:jokes", placement=OWNERS_SCORE
+        )
 
         view = await _read(subject)
 
@@ -413,7 +419,9 @@ class PersonModelContract:
         """§4:8: shown in no block, and on the panel as no longer current; unpin removes it."""
         subject = person_model_subject
         await _held(subject, ended("m:old", "Lives in Porto.", successor=None))
-        await subject.people.add_pin(OWNER_PERSON_ID, "m:old", act=PANEL_ACT)
+        await subject.people.add_pin(
+            OWNER_PERSON_ID, "m:old", act=PANEL_ACT, placement=OWNERS_SCORE
+        )
 
         view = await _read(subject)
 
@@ -435,7 +443,7 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."), fact("m:brief", "Short answers."))
         await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
-        await subject.people.add_style_mark(OWNER_PERSON_ID, "m:brief")
+        await subject.people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE)
         await subject.memory.delete("m:diet")
         await subject.memory.delete("m:brief")
 
@@ -467,7 +475,9 @@ class PersonModelContract:
             pin_suggestion("m:old"),
             pin_suggestion("m:gone"),
         ):
-            await subject.people.record_suggestion(OWNER_PERSON_ID, proposed)
+            await subject.people.record_suggestion(
+                OWNER_PERSON_ID, proposed, placement=OWNERS_SCORE
+            )
 
         view = await _read(subject)
 
@@ -493,7 +503,7 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact(" m:diet ", "Eats no meat."), fact("m:diet", "Eats meat."))
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion(" m:diet ")
+            OWNER_PERSON_ID, pin_suggestion(" m:diet "), placement=OWNERS_SCORE
         )
         assert recorded.record_id is not None
 
@@ -515,7 +525,9 @@ class PersonModelContract:
         many = 30
         for index in range(many):
             await subject.people.record_suggestion(
-                OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, f"Robin {index}")
+                OWNER_PERSON_ID,
+                field_suggestion(ProfileField.NAME, f"Robin {index}"),
+                placement=OWNERS_SCORE,
             )
 
         seen: list[str] = []
@@ -772,7 +784,9 @@ class PersonModelContract:
             fact("m:new", "Lives in Lisbon."),
         )
         # Pinned while current, and ended since: the pin is seeded as it stands then.
-        await subject.people.add_pin(OWNER_PERSON_ID, "m:old", act=PANEL_ACT)
+        await subject.people.add_pin(
+            OWNER_PERSON_ID, "m:old", act=PANEL_ACT, placement=OWNERS_SCORE
+        )
 
         edit = await subject.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m:new")
 
@@ -799,7 +813,9 @@ class PersonModelContract:
     ) -> None:
         subject = person_model_subject
         await _held(subject, fact("m:brief", "Short answers."))
-        marked = await subject.people.add_style_mark(OWNER_PERSON_ID, "m:brief")
+        marked = await subject.people.add_style_mark(
+            OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE
+        )
         assert marked.record_id is not None
 
         removed = await subject.engine.remove_style_mark(OWNER_PERSON_ID, mark_id=marked.record_id)
@@ -820,7 +836,7 @@ class PersonModelContract:
         """§3:5: logged as an accepted suggestion, naming the episode it rests on."""
         subject = person_model_subject
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin")
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
         )
         assert recorded.record_id is not None
 
@@ -845,7 +861,9 @@ class PersonModelContract:
         """§8:8: the pin accepts the suggestion in the same write; the pin is the panel's."""
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."))
-        recorded = await subject.people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:diet"))
+        recorded = await subject.people.record_suggestion(
+            OWNER_PERSON_ID, pin_suggestion("m:diet"), placement=OWNERS_SCORE
+        )
         assert recorded.record_id is not None
 
         edit = await subject.engine.accept_person_suggestion(
@@ -864,7 +882,9 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
         await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
-        recorded = await subject.people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:more"))
+        recorded = await subject.people.record_suggestion(
+            OWNER_PERSON_ID, pin_suggestion("m:more"), placement=OWNERS_SCORE
+        )
         assert recorded.record_id is not None
 
         edit = await subject.engine.accept_person_suggestion(
@@ -881,7 +901,7 @@ class PersonModelContract:
         """§9:2, §12: dismissed, it is no longer shown, and neither act can decide it again."""
         subject = person_model_subject
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Rob")
+            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Rob"), placement=OWNERS_SCORE
         )
         assert recorded.record_id is not None
         engine = subject.engine
@@ -949,7 +969,7 @@ class PersonModelContract:
             subject, fact("m:older", "o" * PERSON_BUDGET), fact("m:newer", "n" * PERSON_BUDGET)
         )
         for one in ("m:older", "m:newer"):
-            await subject.people.add_style_mark(OWNER_PERSON_ID, one)
+            await subject.people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
 
         first = await subject.engine.person_model(OWNER_PERSON_ID, limit=1)
         second = await subject.engine.person_model(OWNER_PERSON_ID, limit=1, offset=1)
@@ -970,9 +990,9 @@ class PersonModelContract:
         subject = person_model_subject
         long = "w" * (PERSON_LIMIT * 5 // 8)
         await _held(subject, fact("m:long", long))
-        await subject.people.add_style_mark(OWNER_PERSON_ID, "m:long")
+        await subject.people.add_style_mark(OWNER_PERSON_ID, "m:long", placement=OWNERS_SCORE)
         await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Robin")
+            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Robin"), placement=OWNERS_SCORE
         )
 
         with pytest.raises(OversizedValueError):
@@ -1018,7 +1038,9 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
         await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
-        recorded = await subject.people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:more"))
+        recorded = await subject.people.record_suggestion(
+            OWNER_PERSON_ID, pin_suggestion("m:more"), placement=OWNERS_SCORE
+        )
         assert recorded.record_id is not None
         await subject.people.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id)
         before = await subject.people.export()
@@ -1036,7 +1058,7 @@ class PersonModelContract:
         """§8:8: accepted by any route, in the same write."""
         subject = person_model_subject
         await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin")
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
         )
 
         await subject.engine.set_profile_field(

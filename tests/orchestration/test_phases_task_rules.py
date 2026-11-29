@@ -102,6 +102,7 @@ async def _harness_with_people(
             ProfileField.TIME_ZONE,
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+            placement=OWNERS_SCORE,
         )
     # The harness's own clock is another instant: this case's is ``AT``, everywhere.
     return phases_harness(

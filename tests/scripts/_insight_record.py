@@ -60,7 +60,7 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     UnderstandingStage,
 )
-from ai_assistant.testing import default_prompt
+from ai_assistant.testing import OWNERS_SCORE, default_prompt
 from ai_assistant.testing.diagnostics import FakeDiagnosticSink
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
@@ -107,7 +107,7 @@ def _person() -> PersonBlock:
     pinned = memory("mem-ana", PINNED, said_support(when=ARRIVED, added_at=ARRIVED))
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Maren", time_zone="America/New_York"),
+        profile=Profile(name="Maren", time_zone="America/New_York", placement=OWNERS_SCORE),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
 

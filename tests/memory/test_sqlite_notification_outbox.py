@@ -28,11 +28,12 @@ from ai_assistant.core.types import (
     NotificationEnqueue,
     NotificationPreferences,
     NotificationReach,
+    Placement,
     RecordHome,
 )
 from ai_assistant.memory import SqliteNotificationOutbox
 from ai_assistant.memory.notification_outbox import _run_to_completion
-from ai_assistant.testing import FakeNotificationPolicy, FakeNotificationStore
+from ai_assistant.testing import OWNERS_SCORE, FakeNotificationPolicy, FakeNotificationStore
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -113,7 +114,9 @@ async def interrupting(
         )
     )
     subject = candidate(key=key, expires_at=NOW + timedelta(hours=2))
-    ruled = await records.admit(subject, home=RecordHome.owners(), policy=FakeNotificationPolicy())
+    ruled = await records.admit(
+        subject, home=RecordHome.owners(), policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+    )
     assert ruled.notification_id is not None
     return ruled.notification_id, subject
 
@@ -848,12 +851,12 @@ class _RefusingStore(FakeNotificationStore):
         super().__init__(now=lambda: NOW)
         self.refuse = False
 
-    async def dismiss(self, notification_id: str) -> bool:
+    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
         """Refuse when armed, so a caller's post-commit path can be exercised."""
         if self.refuse:
             msg = "the notification store is unavailable"
             raise NotificationStoreError(msg)
-        return await super().dismiss(notification_id)
+        return await super().dismiss(notification_id, placement=placement)
 
 
 class TestCleanupNeverTakesAReplacement:

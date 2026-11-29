@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     ToolOutcome,
     UserMessage,
+    home_score,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.notification_store import SqliteNotificationStore
@@ -313,7 +314,7 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
         expected_revision=0,
     )
     ruled = await world.notifications.admit(
-        _candidate(f"k-{name}"), home=home, policy=FakeNotificationPolicy()
+        _candidate(f"k-{name}"), home=home, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
     )
     assert ruled.notification_id is not None
     return {
@@ -353,7 +354,9 @@ async def _seed_the_owners(world: _World) -> None:
     )
     assert written.answer is TaskWriteAnswer.WRITTEN, written
     await hold_request(cast("Any", world.plans), "approval:own", activation="act-own")
-    await world.people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL)
+    await world.people.set_field(
+        OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, placement=OWNERS_SCORE
+    )
     await world.plans.record_stop("act-stopped")
 
 
@@ -373,9 +376,13 @@ async def _seed_the_others(world: _World) -> None:
         world.alter("plans", "observations", "episode_id = ?", [f"activation:act-{name}"], home)
         world.alter("notifications", "notifications", "id = ?", [made["notification"]], home)
     conn = world.people._conn
-    conn.execute("INSERT INTO persons(id, role, created_at) VALUES (?, 'owner', 0)", (_SAM,))
+    # Sam's profile is scored for Sam's domain, as the upgrade scores a held person's.
+    conn.execute(
+        "INSERT INTO persons(id, role, created_at, profile_placement) VALUES (?, 'owner', 0, ?)",
+        (_SAM, home_score(RecordHome.person(_SAM), at=None).model_dump_json()),
+    )
     conn.commit()
-    await world.people.set_field(_SAM, ProfileField.NAME, "Sam", act=_PANEL)
+    await world.people.set_field(_SAM, ProfileField.NAME, "Sam", act=_PANEL, placement=OWNERS_SCORE)
     await hold_request(cast("Any", world.plans), "approval:sam", activation="act-sam", person=_SAM)
     # The helper writes the request's effect record in the owner's home; Sam's here.
     world.alter("plans", "activation_effects", "id = ?", ["effect:approval:sam"], _SAMS)

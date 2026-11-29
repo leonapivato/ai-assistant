@@ -41,6 +41,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.understanding import UNDERSTANDING_PROMPT, UnderstandingStage
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeMemoryStore,
     FakeModelProvider,
@@ -90,8 +91,10 @@ async def _wired(pinned: Memory = DIET) -> tuple[FakeMemoryStore, _Counting, Per
     memory_store = FakeMemoryStore(now=lambda: HARNESS_AT)
     await memory_store.add(pinned)
     people = FakePersonModelStore()
-    await people.set_field(OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL)
-    await people.add_pin(OWNER_PERSON_ID, pinned.id, act=PANEL)
+    await people.set_field(
+        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, placement=OWNERS_SCORE
+    )
+    await people.add_pin(OWNER_PERSON_ID, pinned.id, act=PANEL, placement=OWNERS_SCORE)
     counting = _Counting(people)
     blocks = PersonBlocks(store=cast("PersonModelStore", counting), memory=memory_store)
     return memory_store, counting, blocks

@@ -103,7 +103,7 @@ from ai_assistant.permissions import (
 from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.readers import CALENDAR_READER_NAME
 from ai_assistant.secret_store import backend as secret_store_module
-from ai_assistant.testing import FakeMemoryStore, FakeTraceSink, evaluation_trace
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeTraceSink, evaluation_trace
 from ai_assistant.testing.memories import HELD_EPISODE, memory
 from ai_assistant.tools import InMemoryToolRegistry
 from ai_assistant.tools.egress import SmtpEgressTransport, StreamOutboundTransport
@@ -1671,6 +1671,7 @@ async def test_the_store_takes_its_cap_and_retention_from_settings(
             _a_candidate(),
             home=RecordHome.owners(),
             policy=DefaultNotificationPolicy(timezone=settings.timezone),
+            placement=OWNERS_SCORE,
         )
         assert ruling.notification_id is not None
         record = await store.get(ruling.notification_id)

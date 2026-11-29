@@ -30,9 +30,11 @@ from ai_assistant.core.types import (
     NotificationEnqueue,
     NotificationPreferences,
     NotificationReach,
+    Placement,
     RecordHome,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
     FakeNotificationStore,
@@ -358,7 +360,9 @@ async def test_the_fakes_withdrawal_reports_the_stores_answer() -> None:
         )
     )
     subject = candidate(key="k1", expires_at=NOW + timedelta(hours=2))
-    ruled = await records.admit(subject, home=RecordHome.owners(), policy=FakeNotificationPolicy())
+    ruled = await records.admit(
+        subject, home=RecordHome.owners(), policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+    )
     assert ruled.notification_id is not None
     outbox = FakeNotificationOutbox(records=records, now=lambda: NOW)
     await outbox.offer(subject)
@@ -377,7 +381,9 @@ async def test_the_fakes_withdrawal_reports_a_dismissal_it_performed() -> None:
         )
     )
     subject = candidate(key="k1", expires_at=NOW + timedelta(hours=2))
-    ruled = await records.admit(subject, home=RecordHome.owners(), policy=FakeNotificationPolicy())
+    ruled = await records.admit(
+        subject, home=RecordHome.owners(), policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+    )
     assert ruled.notification_id is not None
     outbox = FakeNotificationOutbox(records=records, now=lambda: NOW)
     await outbox.offer(subject)
@@ -417,7 +423,9 @@ async def _ruled(records: FakeNotificationStore) -> tuple[str, NotificationCandi
         )
     )
     subject = candidate(key="k1", expires_at=NOW + timedelta(hours=2))
-    ruled = await records.admit(subject, home=RecordHome.owners(), policy=FakeNotificationPolicy())
+    ruled = await records.admit(
+        subject, home=RecordHome.owners(), policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+    )
     assert ruled.notification_id is not None
     return ruled.notification_id, subject
 
@@ -486,6 +494,7 @@ async def test_the_fakes_sweep_reads_every_record_and_not_one_page_of_them() -> 
             candidate(key=f"k{index}", expires_at=NOW + timedelta(hours=2)),
             home=RecordHome.owners(),
             policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruled.notification_id is not None
     outbox = FakeNotificationOutbox(
@@ -519,12 +528,12 @@ class _FailingStore(FakeNotificationStore):
         self.refuse_dismiss = False
         self.refuse_held = False
 
-    async def dismiss(self, notification_id: str) -> bool:
+    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
         """Refuse when armed, so a post-commit path can be exercised."""
         if self.refuse_dismiss:
             msg = "the notification store is unavailable"
             raise NotificationStoreError(msg)
-        return await super().dismiss(notification_id)
+        return await super().dismiss(notification_id, placement=placement)
 
     async def held(self, *, limit: int = 50, offset: int = 0) -> list[HeldNotification]:
         """Refuse when armed, so the read path's translation is reachable."""

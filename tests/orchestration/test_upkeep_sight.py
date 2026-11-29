@@ -453,7 +453,7 @@ async def test_the_reconsideration_pages_through_the_owners_records_alone(
     store.seen = []
     policy = FakeNotificationPolicy()
     for key, home in (("k1", _SHARED), ("k2", _SHARED), ("k3", _OWNERS), ("k4", _OWNERS)):
-        await store.admit(_notification(key), home=home, policy=policy)
+        await store.admit(_notification(key), home=home, policy=policy, placement=OWNERS_SCORE)
     engine = _engine(Harness(), store, people=None, factory=None)
     await engine.set_notification_preferences(
         NotificationPreferences(
@@ -479,7 +479,9 @@ async def test_the_reconsideration_pages_through_the_owners_records_alone(
 async def test_the_reconsideration_reads_the_owners_zone_through_its_run_s_sight() -> None:
     """ADR-0338 §3:6 through the holder: the zone read is counted as the run's."""
     store = FakeNotificationStore(now=lambda: ENGINE_AT)
-    await store.admit(_notification("k1"), home=_OWNERS, policy=FakeNotificationPolicy())
+    await store.admit(
+        _notification("k1"), home=_OWNERS, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+    )
     factory = _Factory()
     engine = _engine(Harness(), store, people=await _people(_TOKYO), factory=factory)
     await engine.set_notification_preferences(

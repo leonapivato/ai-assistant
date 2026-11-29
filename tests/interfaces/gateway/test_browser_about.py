@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     ProfileField,
     QuestionPart,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory, pinned_support
 
 if TYPE_CHECKING:
@@ -101,16 +102,20 @@ async def _seed(drive: Drive) -> tuple[FakePersonModelStore, dict[str, str]]:
     )
     await drive.engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin")
     await drive.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
-    await people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL)
-    await people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL)
-    mark = await people.add_style_mark(OWNER_PERSON_ID, "m:style")
+    await people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, placement=OWNERS_SCORE)
+    await people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, placement=OWNERS_SCORE)
+    mark = await people.add_style_mark(OWNER_PERSON_ID, "m:style", placement=OWNERS_SCORE)
     language = await people.record_suggestion(
-        OWNER_PERSON_ID, field_suggestion(ProfileField.LANGUAGE, "Português")
+        OWNER_PERSON_ID,
+        field_suggestion(ProfileField.LANGUAGE, "Português"),
+        placement=OWNERS_SCORE,
     )
     address = await people.record_suggestion(
-        OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob")
+        OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), placement=OWNERS_SCORE
     )
-    ada = await people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:ada"))
+    ada = await people.record_suggestion(
+        OWNER_PERSON_ID, pin_suggestion("m:ada"), placement=OWNERS_SCORE
+    )
     ids = {
         "mark": mark.record_id,
         "language": language.record_id,
@@ -268,8 +273,12 @@ async def test_a_yes_on_a_card_is_logged_by_its_request_and_a_yes_to_a_question_
             request=request,
             episode_id="episode:approval",
         )
-        await people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Rob", act=asked)
-        await people.set_field(OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=tapped)
+        await people.set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Rob", act=asked, placement=OWNERS_SCORE
+        )
+        await people.set_field(
+            OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=tapped, placement=OWNERS_SCORE
+        )
 
         await _open(drive)
 
@@ -391,7 +400,7 @@ async def test_a_list_past_a_page_offers_the_rest_and_reads_that_list_alone(
         records = [fact(f"m:{index:02}", f"Style {index:02}.") for index in range(27)]
         await hold(drive.engine, memory, *records)
         for record in records:
-            await people.add_style_mark(OWNER_PERSON_ID, record.id)
+            await people.add_style_mark(OWNER_PERSON_ID, record.id, placement=OWNERS_SCORE)
         await _open(drive)
         page = drive.page
 

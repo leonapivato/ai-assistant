@@ -64,10 +64,13 @@ from ai_assistant.core.types import (
     NotificationEnqueue,
     NotificationPreferences,
     NotificationReach,
+    Placement,
     RecordHome,
     SightMode,
+    checked_score,
     describe_untrusted,
     home_may_be_written,
+    home_score,
     minute_of_day,
 )
 from ai_assistant.testing._home_count import count_homes
@@ -123,6 +126,16 @@ class _Standing:
 
     preferences: NotificationPreferences = field(default_factory=NotificationPreferences)
     spent: list[datetime] = field(default_factory=list)
+
+
+def _checked_rule_score(placement: object) -> Placement | None:
+    """A changing write's score: ``None``, or one :func:`checked_score` admits."""
+    return None if placement is None else checked_score(placement)
+
+
+def _met(held: Placement, score: Placement | None) -> Placement:
+    """A changed record's score: the meet of the one it had and ``score`` (ADR-0393 §4:5)."""
+    return held if score is None else Placement.narrowest_of((held, score))
 
 
 def _checked_home(home: object) -> RecordHome:
@@ -610,6 +623,7 @@ class FakeNotificationStore:
         candidate: NotificationCandidate,
         *,
         home: RecordHome,
+        placement: Placement,
         policy: NotificationPolicy,
     ) -> NotificationDisposition:
         """Rule on an offered candidate and record the ruling atomically (§3).
@@ -617,6 +631,7 @@ class FakeNotificationStore:
         Args:
             candidate: What was noticed.
             home: The domain the record it may write lands in (ADR-0386 §3:2).
+            placement: The score of the record it may write (ADR-0393 §4:2).
             policy: The ruling, asked inside the critical section.
 
         Returns:
@@ -624,10 +639,12 @@ class FakeNotificationStore:
             ``DROP`` — §8 wrote no record for one.
 
         Raises:
-            ValueError: If ``home`` is no ``RecordHome`` or one no write may carry,
-                before the critical section: nothing is ruled or written (§6:2).
+            ValueError: If ``home`` is no ``RecordHome`` or one no write may carry, or
+                ``placement`` a score :func:`~ai_assistant.core.types.checked_score`
+                refuses, before the critical section: nothing is ruled or written (§6:2).
         """
         checked_home = _checked_home(home)
+        score = checked_score(placement)
         async with self._lock:
             await asyncio.sleep(0)  # the suspension a real store's I/O has anyway
             now = self._now()
@@ -650,6 +667,7 @@ class FakeNotificationStore:
             record = HeldNotification(
                 id=record_id,
                 home=checked_home,
+                placement=score,
                 candidate=candidate,
                 kind=ruling.kind,
                 reason=ruling.reason,
@@ -664,18 +682,29 @@ class FakeNotificationStore:
             return ruling
 
     async def reconsider(
-        self, notification_id: str, *, policy: NotificationPolicy
+        self,
+        notification_id: str,
+        *,
+        policy: NotificationPolicy,
+        placement: Placement | None = None,
     ) -> NotificationDisposition | None:
         """Re-rule one due record in place, atomically (§5).
 
         Args:
             notification_id: The record to re-rule.
             policy: The ruling, asked inside the critical section.
+            placement: The score the re-ruling's rule gives, met into the record's
+                (ADR-0393 §4:5), or ``None`` for none narrower.
 
         Returns:
             The fresh disposition, or ``None`` where nothing was due under that
             id.
+
+        Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
         """
+        score = _checked_rule_score(placement)
         async with self._lock:
             await asyncio.sleep(0)
             now = self._now()
@@ -698,6 +727,7 @@ class FakeNotificationStore:
             ruled = HeldNotification(
                 id=record.id,
                 home=record.home,
+                placement=_met(record.placement, score),
                 candidate=record.candidate,
                 kind=ruling.kind,
                 reason=ruling.reason,
@@ -773,7 +803,7 @@ class FakeNotificationStore:
         self._counted("get", () if found is None else (found,))
         return found
 
-    async def dismiss(self, notification_id: str) -> bool:
+    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
         """End one record's actionability, leaving it readable (§7).
 
         It frees a slot under the cap at once and does **not** free the record's
@@ -783,17 +813,26 @@ class FakeNotificationStore:
 
         Args:
             notification_id: The record to dismiss.
+            placement: The score the dismissal's rule gives, met into the record's
+                (ADR-0393 §4:5), or ``None`` for none narrower.
 
         Returns:
             Whether an actionable record was dismissed.
+
+        Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
         """
+        score = _checked_rule_score(placement)
         async with self._lock:
             await asyncio.sleep(0)
             now = self._now()
             record = self._held_one(notification_id)
             if record is None or not record.is_actionable_at(now):
                 return False
-            self._records[record.id] = record.model_copy(update={"dismissed_at": now})
+            self._records[record.id] = record.model_copy(
+                update={"dismissed_at": now, "placement": _met(record.placement, score)}
+            )
             return True
 
     async def preferences(self) -> NotificationPreferences:
@@ -806,15 +845,24 @@ class FakeNotificationStore:
         self._counted("preferences", ())
         return self._preferences
 
-    async def set_preferences(self, preferences: NotificationPreferences) -> int:
+    async def set_preferences(
+        self, preferences: NotificationPreferences, *, placement: Placement | None = None
+    ) -> int:
         """Write the settings and re-arm what the change reaches (§6).
 
         Args:
             preferences: The settings to hold from now on.
+            placement: The score the write's rule gives, met into each record it
+                re-arms (ADR-0393 §4:5), or ``None`` for none narrower.
 
         Returns:
             How many records the write made due for reconsideration.
+
+        Raises:
+            ValueError: If ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses.
         """
+        score = _checked_rule_score(placement)
         async with self._lock:
             await asyncio.sleep(0)
             now = self._now()
@@ -838,7 +886,9 @@ class FakeNotificationStore:
                     or bool(set(record.failed) & removable)
                 )
                 if reaches:
-                    self._records[record.id] = record.model_copy(update={"reconsider_at": now})
+                    self._records[record.id] = record.model_copy(
+                        update={"reconsider_at": now, "placement": _met(record.placement, score)}
+                    )
                     touched += 1
             self._standing.preferences = preferences
             return touched
@@ -1137,7 +1187,12 @@ class FakeNotificationWriter:
         Returns:
             The ruling, naming the condition that decided it.
         """
-        return await self._store.admit(candidate, home=self._home, policy=self._policy)
+        # A record brought in outside any work: its home's people (ADR-0393 §4:3, §4:4),
+        # set by derivation at the instant its producer noticed it.
+        score = home_score(self._home, at=candidate.noticed_at)
+        return await self._store.admit(
+            candidate, home=self._home, placement=score, policy=self._policy
+        )
 
 
 def _check_outbox_bounds(*, lease: timedelta, max_entries: int) -> None:

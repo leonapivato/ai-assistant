@@ -19,22 +19,28 @@ from understanding_support import OWNERS_SIGHT
 from ai_assistant.core.errors import PersonModelOffError, PersonModelStoreError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    InputPart,
     LeftOutReason,
     MemoryOperation,
     MemoryOperationKind,
     MemoryStatus,
     MemoryWriterName,
+    PeopleSet,
     PersonModelEdit,
     PersonModelEditRefusal,
     PersonModelWriteKind,
+    Placement,
+    PlacementSetter,
+    ProfileField,
     ProposedSuggestion,
     SuggestionKind,
+    SupportOrigin,
     Validity,
 )
 from ai_assistant.orchestration import person_panel
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import PersonBlocks
-from ai_assistant.testing import FakeMemoryStore, FakePersonModelStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 
 if TYPE_CHECKING:
@@ -47,6 +53,9 @@ pytestmark = pytest.mark.anyio
 
 NOW: Final = datetime(2026, 10, 21, 9, 0, tzinfo=UTC)
 BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
+
+#: The instant each panel act's score is set at (ADR-0393 §4:3).
+_AT = datetime(2026, 1, 1, 12, tzinfo=UTC)
 
 
 def _fact(record_id: str, content: str) -> Memory:
@@ -104,9 +113,11 @@ async def _scenario(world: _World) -> None:
         _fact("m:tiny", "z"),
     )
     for one in ("m:diet", "m:old", "m:stale", "m:out", "m:new"):
-        await world.people.add_pin(OWNER_PERSON_ID, one, act=person_panel.PANEL_ACT)
+        await world.people.add_pin(
+            OWNER_PERSON_ID, one, act=person_panel.PANEL_ACT, placement=OWNERS_SCORE
+        )
     for one in ("m:tiny", "m:brief", "m:long", "m:diet", "m:gone"):
-        await world.people.add_style_mark(OWNER_PERSON_ID, one)
+        await world.people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
 
 
 @pytest.mark.parametrize("budget", [1, 13, 29, 30, 60, 1600])
@@ -181,10 +192,12 @@ async def test_a_memory_forgotten_while_the_chains_are_walked_is_shown_nowhere(
     world.blocks = PersonBlocks(store=world.people, memory=world.memory, budget_chars=60)
     await world.held(_fact("m:diet", "Eats no meat."), _fact("m:brief", "Short answers."))
     if pinned:
-        await world.people.add_pin(OWNER_PERSON_ID, "m:diet", act=person_panel.PANEL_ACT)
+        await world.people.add_pin(
+            OWNER_PERSON_ID, "m:diet", act=person_panel.PANEL_ACT, placement=OWNERS_SCORE
+        )
     else:
-        await world.people.add_style_mark(OWNER_PERSON_ID, "m:diet")
-    await world.people.add_style_mark(OWNER_PERSON_ID, "m:brief")
+        await world.people.add_style_mark(OWNER_PERSON_ID, "m:diet", placement=OWNERS_SCORE)
+    await world.people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE)
 
     view = await person_panel.person_model_view(world.blocks, OWNER_PERSON_ID, limit=100, offset=0)
 
@@ -219,12 +232,14 @@ class _FailingSecondRemoval:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._store, name)
 
-    async def remove_pin(self, person_id: str, pin_id: str) -> PersonModelWrite:
+    async def remove_pin(
+        self, person_id: str, pin_id: str, *, placement: Placement | None = None
+    ) -> PersonModelWrite:
         self.removals += 1
         if self.removals == 2:
             msg = "the disk went away"
             raise PersonModelStoreError(msg)
-        return await self._store.remove_pin(person_id, pin_id)
+        return await self._store.remove_pin(person_id, pin_id, placement=placement)
 
 
 async def test_an_unpin_stopped_part_way_raises_rather_than_reporting_done() -> None:
@@ -237,10 +252,12 @@ async def test_an_unpin_stopped_part_way_raises_rather_than_reporting_done() -> 
         _ended("m:old", "Lives in Porto.", successor="m:new"), _fact("m:new", "Lives in Lisbon.")
     )
     for one in ("m:old", "m:new"):
-        await people.add_pin(OWNER_PERSON_ID, one, act=person_panel.PANEL_ACT)
+        await people.add_pin(
+            OWNER_PERSON_ID, one, act=person_panel.PANEL_ACT, placement=OWNERS_SCORE
+        )
 
     with pytest.raises(PersonModelStoreError, match="1 of 2"):
-        await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:new")
+        await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:new", at=_AT)
 
     held = await people.read(OWNER_PERSON_ID)
     assert held is not None
@@ -269,6 +286,7 @@ class _RecordingAfterTheRead:
                 ProposedSuggestion(
                     kind=SuggestionKind.PIN, memory_id="m:more", episode_id="activation:a1"
                 ),
+                placement=OWNERS_SCORE,
             )
             self.landed = written.record_id
         return model
@@ -284,9 +302,13 @@ async def test_a_pin_suggestion_recorded_after_the_read_is_still_checked() -> No
     racing = _RecordingAfterTheRead(people)
     world = _World(budget=20, store=cast("PersonModelStore", racing))
     await world.held(_fact("m:long", "x" * 15), _fact("m:more", "y" * 10))
-    await people.add_pin(OWNER_PERSON_ID, "m:long", act=person_panel.PANEL_ACT)
+    await people.add_pin(
+        OWNER_PERSON_ID, "m:long", act=person_panel.PANEL_ACT, placement=OWNERS_SCORE
+    )
 
-    edit = await person_panel.accept_suggestion(world.blocks, OWNER_PERSON_ID, "suggestion:next")
+    edit = await person_panel.accept_suggestion(
+        world.blocks, OWNER_PERSON_ID, "suggestion:next", at=_AT
+    )
 
     assert racing.landed == "suggestion:next"
     assert edit == PersonModelEdit(refused=PersonModelEditRefusal.OVER_BUDGET)
@@ -298,7 +320,52 @@ async def test_a_pin_suggestion_recorded_after_the_read_is_still_checked() -> No
 async def test_an_unpin_where_nothing_shows_the_memory_changes_nothing() -> None:
     world = _World()
 
-    edit = await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:none")
+    edit = await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:none", at=_AT)
 
     assert edit.write is not None
     assert edit.write.kind is PersonModelWriteKind.UNCHANGED
+
+
+async def test_each_panel_act_is_scored_for_the_owner_s_people_at_the_engine_s_instant() -> None:
+    """ADR-0393 §4:3: the owner's own act gives what it writes its home's people.
+
+    A field and its change, a pin, and what a removal, an acceptance and a dismissal
+    meet into the records they change: the owner, set by derivation at the act's instant.
+    """
+    world = _World()
+    await world.held(_fact("m:diet", "Eats no meat."), _fact("m:style", "Short answers."))
+    people = world.people
+    await people.add_style_mark(OWNER_PERSON_ID, "m:style", placement=Placement())
+    for one in ("Rob", "Bob"):
+        await people.record_suggestion(
+            OWNER_PERSON_ID,
+            ProposedSuggestion(
+                kind=SuggestionKind.FIELD,
+                field=ProfileField.ADDRESS,
+                value=one,
+                episode_id="activation:a1",
+                part=InputPart(episode="activation:a1"),
+                origin=SupportOrigin.USER_MESSAGE,
+            ),
+            placement=Placement(),
+        )
+    model = await people.read(OWNER_PERSON_ID)
+    assert model is not None
+    accepted, dismissed = (one.id for one in model.suggestions)
+    (mark,) = model.style_marks
+
+    await person_panel.set_profile_field(
+        world.blocks, OWNER_PERSON_ID, ProfileField.NAME, "Robin", at=_AT
+    )
+    await person_panel.pin_memory(world.blocks, OWNER_PERSON_ID, "m:diet", at=_AT)
+    await person_panel.remove_style_mark(world.blocks, OWNER_PERSON_ID, mark.id, at=_AT)
+    await person_panel.accept_suggestion(world.blocks, OWNER_PERSON_ID, accepted, at=_AT)
+    await person_panel.dismiss_suggestion(world.blocks, OWNER_PERSON_ID, dismissed, at=_AT)
+
+    owners = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT)
+    assert person_panel.panel_score(_AT) == owners
+    exported = await people.export()
+    assert [one.placement for one in exported.changes] == [owners, owners]
+    assert [one.placement for one in exported.pins] == [owners]
+    assert [one.placement for one in exported.style_marks] == [owners]
+    assert [one.placement for one in exported.suggestions] == [owners, owners]

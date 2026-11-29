@@ -59,6 +59,7 @@ from ai_assistant.orchestration.person_block import (
 )
 from ai_assistant.orchestration.upkeep import RECONSIDERED, upkeep_run
 from ai_assistant.service.purge import _destroy
+from ai_assistant.testing import OWNERS_SCORE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -139,7 +140,7 @@ async def test_the_switch_reaches_planning_only_where_it_is_on(
     on = build_phased(tmp_path / "on", monkeypatch, person_model=True)
     try:
         written = await _store(on.engine).set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=_PANEL
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=_PANEL, placement=OWNERS_SCORE
         )
         assert written.kind is PersonModelWriteKind.WRITTEN
         await on.say("hello")
@@ -318,7 +319,13 @@ async def test_both_ruling_paths_pick_from_the_one_store_with_the_one_factory(
             return
         store = _store(engine)
         assert engine._stores._people is store
-        await store.set_field(OWNER_PERSON_ID, ProfileField.TIME_ZONE, "Asia/Kolkata", act=_PANEL)
+        await store.set_field(
+            OWNER_PERSON_ID,
+            ProfileField.TIME_ZONE,
+            "Asia/Kolkata",
+            act=_PANEL,
+            placement=OWNERS_SCORE,
+        )
         through = engine._stores.people(upkeep_run(RECONSIDERED).sight)
         for picked in (await picks[0].pick_through(through), await picks[1].pick_through(through)):
             assert isinstance(picked, DefaultNotificationPolicy)
@@ -348,7 +355,11 @@ async def test_a_held_record_is_reconsidered_in_the_owners_quiet_window(
     try:
         if on:
             await _store(engine).set_field(
-                OWNER_PERSON_ID, ProfileField.TIME_ZONE, "Asia/Kolkata", act=_PANEL
+                OWNER_PERSON_ID,
+                ProfileField.TIME_ZONE,
+                "Asia/Kolkata",
+                act=_PANEL,
+                placement=OWNERS_SCORE,
             )
         notifications = engine._notifications
         assert notifications is not None
@@ -366,6 +377,7 @@ async def test_a_held_record_is_reconsidered_in_the_owners_quiet_window(
             ),
             home=RecordHome.owners(),
             policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert held.kind is NotificationDispositionKind.HOLD, "every class holds by default"
         await engine.set_notification_preferences(
@@ -403,7 +415,9 @@ async def test_deleting_the_owners_data_destroys_the_store_with_the_directory(
         data_dir=tmp_path,
     )
     try:
-        await _store(engine).set_field(OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=_PANEL)
+        await _store(engine).set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=_PANEL, placement=OWNERS_SCORE
+        )
     finally:
         await engine.aclose()
     assert (tmp_path / PERSON_MODEL_FILENAME).is_file()

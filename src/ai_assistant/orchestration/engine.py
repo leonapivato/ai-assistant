@@ -1033,7 +1033,7 @@ async def _newest_recorded_first(
 
 
 async def _written_preferences(
-    store: Bound[NotificationStore], preferences: NotificationPreferences
+    store: Bound[NotificationStore], preferences: NotificationPreferences, *, at: datetime
 ) -> NotificationPreferences:
     """Write the standing settings and read back what the store now holds.
 
@@ -1046,11 +1046,14 @@ async def _written_preferences(
             settings are no domain's record and read alike bound or not; the write's
             re-arming reaches the held notifications that sight sees.
         preferences: What to hold from now on.
+        at: The engine's reading of its clock for the act.
 
     Returns:
         The settings in force.
     """
-    await store.set_preferences(preferences)
+    # The owner's act: each record it re-arms takes the meet with its home's people, the
+    # owner's for every record the owner's sight sees (ADR-0393 §4:3, §4:5, ADR-0369 §7:1).
+    await store.set_preferences(preferences, placement=home_score(RecordHome.owners(), at=at))
     return await store.preferences()
 
 
@@ -4377,7 +4380,7 @@ class Engine:
         )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.set_profile_field(blocks, named, which, held),
+            person_panel.set_profile_field(blocks, named, which, held, at=self._now()),
             "set_profile_field",
             checked=True,
         )
@@ -4397,7 +4400,9 @@ class Engine:
         named, memory = self._person_ids("pin_memory", person_id, memory_id=memory_id)
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.pin_memory(blocks, named, memory), "pin_memory", checked=True
+            person_panel.pin_memory(blocks, named, memory, at=self._now()),
+            "pin_memory",
+            checked=True,
         )
 
     async def unpin_memory(
@@ -4415,7 +4420,9 @@ class Engine:
         named, memory = self._person_ids("unpin_memory", person_id, memory_id=memory_id)
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.unpin_memory(blocks, named, memory), "unpin_memory", checked=True
+            person_panel.unpin_memory(blocks, named, memory, at=self._now()),
+            "unpin_memory",
+            checked=True,
         )
 
     async def remove_style_mark(
@@ -4432,7 +4439,9 @@ class Engine:
         named, mark = self._person_ids("remove_style_mark", person_id, mark_id=mark_id)
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.remove_style_mark(blocks, named, mark), "remove_style_mark", checked=True
+            person_panel.remove_style_mark(blocks, named, mark, at=self._now()),
+            "remove_style_mark",
+            checked=True,
         )
 
     async def accept_person_suggestion(
@@ -4452,7 +4461,7 @@ class Engine:
         )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.accept_suggestion(blocks, named, suggestion),
+            person_panel.accept_suggestion(blocks, named, suggestion, at=self._now()),
             "accept_person_suggestion",
             checked=True,
         )
@@ -4473,7 +4482,7 @@ class Engine:
         )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.dismiss_suggestion(blocks, named, suggestion),
+            person_panel.dismiss_suggestion(blocks, named, suggestion, at=self._now()),
             "dismiss_person_suggestion",
             checked=True,
         )
@@ -4779,7 +4788,13 @@ class Engine:
             await self._delivery_surface().withdraw(notification_id)
         ):
             return True
-        return await store.dismiss(notification_id)
+        # The owner's act: the record dismissed takes the meet with its home's people, the
+        # owner's for every record the owner's sight sees (ADR-0393 §4:3, §4:5, ADR-0369
+        # §7:1). A dismissal the outbox's withdrawal makes hands none (its contract is not
+        # the store's), which changes nothing while every score lies inside its home's people.
+        return await store.dismiss(
+            notification_id, placement=home_score(RecordHome.owners(), at=self._now())
+        )
 
     async def _withdrawable(self, store: Bound[NotificationStore], notification_id: str) -> bool:
         """Whether an outbox is wired and ``store``, the owner's bound one, holds the record.
@@ -4909,7 +4924,7 @@ class Engine:
         )
         store = self._notifications_seen(self._owners_sight(None))
         return await self._tracked(
-            _written_preferences(store, preferences),
+            _written_preferences(store, preferences, at=self._now()),
             "set_notification_preferences",
             checked=True,
         )
@@ -5077,8 +5092,12 @@ class Engine:
                 if record.home != run.tends:
                     passed += 1
                     continue
+                # A run re-rules the record from itself and the standing settings, which
+                # carry no score, so its rule's score is the record's own (ADR-0390 §3:3).
                 ruling = await store.reconsider(
-                    record.id, policy=await policies.pick_through(people)
+                    record.id,
+                    policy=await policies.pick_through(people),
+                    placement=record.placement,
                 )
                 if ruling is not None:
                     ruled += 1

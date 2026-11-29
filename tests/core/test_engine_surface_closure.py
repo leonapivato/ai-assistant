@@ -2109,6 +2109,12 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     their required score, and a task and a request their mark, which a peer at 146
     refuses as extra (ADR-0124 §9:2). **The method set does not move and stays at 81.**
 
+    **148 is ADR-0393 §4 for the person model and notifications, on wire-carried core
+    types alone.** A profile, a change, a pin, a style mark, a suggestion and a held
+    notification, on every person-model view, change page, notification page and domain
+    export, gain their required score, which a peer at 147 refuses as extra (ADR-0124
+    §9:2). **The method set does not move and stays at 81.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2117,7 +2123,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 147), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 148), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

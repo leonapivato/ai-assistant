@@ -30,7 +30,7 @@ from ai_assistant.core.types import (
     RecordHome,
     Sureness,
 )
-from ai_assistant.testing import FakePersonModelStore
+from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
 
 PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
 
@@ -74,7 +74,7 @@ _LINE: Final = (
 async def _people() -> FakePersonModelStore:
     people = FakePersonModelStore()
     for one, value in PROFILE.items():
-        await people.set_field(OWNER_PERSON_ID, one, value, act=PANEL)
+        await people.set_field(OWNER_PERSON_ID, one, value, act=PANEL, placement=OWNERS_SCORE)
     return people
 
 

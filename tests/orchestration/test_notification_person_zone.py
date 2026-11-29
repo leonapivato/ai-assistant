@@ -55,6 +55,7 @@ from ai_assistant.orchestration.engine import Engine
 from ai_assistant.orchestration.notifications import RulingPolicy
 from ai_assistant.orchestration.person_block import PersonBlocks, person_zone
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
@@ -109,7 +110,9 @@ def _quiet_evening(reach: NotificationReach) -> NotificationPreferences:
 async def _people(zone: str | None) -> FakePersonModelStore:
     people = FakePersonModelStore(now=lambda: AT)
     if zone is not None:
-        await people.set_field(OWNER_PERSON_ID, ProfileField.TIME_ZONE, zone, act=_PANEL)
+        await people.set_field(
+            OWNER_PERSON_ID, ProfileField.TIME_ZONE, zone, act=_PANEL, placement=OWNERS_SCORE
+        )
     return people
 
 
@@ -194,7 +197,9 @@ async def test_a_changed_zone_governs_the_next_pick() -> None:
     pick = RulingPolicy(default=FakeNotificationPolicy(timezone="UTC"), policy_for=factory)
     await pick.pick_through(people)
 
-    await people.set_field(OWNER_PERSON_ID, ProfileField.TIME_ZONE, _LISBON, act=_PANEL)
+    await people.set_field(
+        OWNER_PERSON_ID, ProfileField.TIME_ZONE, _LISBON, act=_PANEL, placement=OWNERS_SCORE
+    )
     await pick.pick_through(people)
 
     assert factory.zones == [_TOKYO, _LISBON]
@@ -218,7 +223,9 @@ async def test_a_zone_that_does_not_resolve_picks_the_hubs_policy() -> None:
     people = await _people(None)
     # A deliberate reach-in: the store refuses such a zone on every write (§3:2), so a
     # held one can only be a defect, which no member can produce.
-    people._people[OWNER_PERSON_ID].profile = Profile(time_zone="Mars/Olympus")
+    people._people[OWNER_PERSON_ID].profile = Profile(
+        time_zone="Mars/Olympus", placement=OWNERS_SCORE
+    )
     default = FakeNotificationPolicy(timezone="UTC")
     pick = RulingPolicy(default=default, policy_for=_Factory())
 
@@ -227,9 +234,13 @@ async def test_a_zone_that_does_not_resolve_picks_the_hubs_policy() -> None:
 
 def test_the_zone_is_read_by_the_one_reading_planning_uses() -> None:
     assert person_zone(None, stage="test") is None
-    assert person_zone(Profile(), stage="test") is None
-    assert person_zone(Profile(time_zone=_TOKYO), stage="test") == ZoneInfo(_TOKYO)
-    assert person_zone(Profile(time_zone="Mars/Olympus"), stage="test") is None
+    assert person_zone(Profile(placement=OWNERS_SCORE), stage="test") is None
+    assert person_zone(Profile(time_zone=_TOKYO, placement=OWNERS_SCORE), stage="test") == ZoneInfo(
+        _TOKYO
+    )
+    assert (
+        person_zone(Profile(time_zone="Mars/Olympus", placement=OWNERS_SCORE), stage="test") is None
+    )
 
 
 # --- the live path: the write stage ---------------------------------------------------
@@ -302,7 +313,10 @@ async def test_a_store_fault_on_the_live_path_rules_and_writes_nothing() -> None
 async def _held(store: FakeNotificationStore) -> str:
     """A record held at reach ``hold``, then made due by raising the class (ADR-0130 §6:7)."""
     held = await store.admit(
-        _candidate(), home=RecordHome.owners(), policy=FakeNotificationPolicy(timezone="UTC")
+        _candidate(),
+        home=RecordHome.owners(),
+        policy=FakeNotificationPolicy(timezone="UTC"),
+        placement=OWNERS_SCORE,
     )
     assert held.kind is NotificationDispositionKind.HOLD
     assert held.notification_id is not None
@@ -367,7 +381,9 @@ async def test_a_zone_changed_while_held_governs_the_next_reconsideration() -> N
     # The owner moves to Lisbon, where 09:00 UTC is 10:00 and outside the window. The
     # record is re-ruled when it next falls due: here at the stamp a quiet-window write
     # gives it (ADR-0130 §6:7), the same evening split in two, so only the zone differs.
-    await people.set_field(OWNER_PERSON_ID, ProfileField.TIME_ZONE, _LISBON, act=_PANEL)
+    await people.set_field(
+        OWNER_PERSON_ID, ProfileField.TIME_ZONE, _LISBON, act=_PANEL, placement=OWNERS_SCORE
+    )
     await engine.set_notification_preferences(
         NotificationPreferences(
             reaches=(ClassReach(notification_class=_CLASS, reach=NotificationReach.INTERRUPT),),

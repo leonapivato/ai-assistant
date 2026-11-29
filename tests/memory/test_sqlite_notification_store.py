@@ -57,7 +57,7 @@ from ai_assistant.memory.notification_store import (
     SqliteNotificationStore,
     _run_to_completion,
 )
-from ai_assistant.testing import FakeTraceSink
+from ai_assistant.testing import OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.cancellation import ThreadSuspension
 from sight_equivalence import SIGHTS
 
@@ -304,7 +304,10 @@ async def test_the_longest_persistable_retention_round_trips(tmp_path: Path) -> 
     )
     try:
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruling.notification_id is not None
 
@@ -345,7 +348,10 @@ async def test_a_horizon_past_the_calendar_is_not_purgeable_and_does_not_raise(
     )
     try:
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruling.notification_id is not None
         assert await store.dismiss(ruling.notification_id) is True
@@ -378,7 +384,10 @@ async def test_a_record_survives_a_reopen(tmp_path: Path) -> None:
     path = tmp_path / "notifications.db"
     first = SqliteNotificationStore(traces_sink=FakeTraceSink(), path=path, now=_fixed_now)
     ruling = await first.admit(
-        candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+        candidate(key="k1"),
+        home=RecordHome.owners(),
+        policy=DefaultNotificationPolicy(),
+        placement=OWNERS_SCORE,
     )
     first.close()
     assert ruling.notification_id is not None
@@ -412,15 +421,17 @@ async def test_a_spent_unit_of_budget_survives_a_reopen(tmp_path: Path) -> None:
             interruption_budget=1,
         )
     )
-    assert (await first.admit(_perishable("k1"), home=RecordHome.owners(), policy=policy)).kind is (
-        NotificationDispositionKind.INTERRUPT
-    )
+    assert (
+        await first.admit(
+            _perishable("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
+    ).kind is (NotificationDispositionKind.INTERRUPT)
     first.close()
 
     second = SqliteNotificationStore(traces_sink=FakeTraceSink(), path=path, now=_fixed_now)
     try:
         second_ruling = await second.admit(
-            _perishable("k2"), home=RecordHome.owners(), policy=policy
+            _perishable("k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
         )
     finally:
         second.close()
@@ -443,7 +454,9 @@ async def test_a_spend_outside_the_window_is_swept_from_the_ledger(
     policy = DefaultNotificationPolicy()
     try:
         await store.set_preferences(_interrupting())
-        await store.admit(_perishable("k1"), home=RecordHome.owners(), policy=policy)
+        await store.admit(
+            _perishable("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
         clock.advance(timedelta(days=2))
 
         # Still perishable at the advanced clock, so this ruling spends a unit
@@ -452,6 +465,7 @@ async def test_a_spend_outside_the_window_is_swept_from_the_ledger(
             candidate(key="k2", expires_at=NOW + timedelta(days=5)),
             home=RecordHome.owners(),
             policy=policy,
+            placement=OWNERS_SCORE,
         )
 
         rows = store._conn.execute("SELECT COUNT(*) FROM notification_interruptions").fetchone()
@@ -498,10 +512,14 @@ async def test_a_budget_window_at_the_edge_of_the_range_still_rules(
                 budget_window=window,
             )
         )
-        first = await store.admit(_perishable("k1"), home=RecordHome.owners(), policy=policy)
+        first = await store.admit(
+            _perishable("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
         assert first.kind is NotificationDispositionKind.INTERRUPT
 
-        second = await store.admit(_perishable("k2"), home=RecordHome.owners(), policy=policy)
+        second = await store.admit(
+            _perishable("k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
 
         assert second.kind is NotificationDispositionKind.HOLD
         assert second.reason is NotificationCondition.BUDGET
@@ -522,7 +540,10 @@ async def test_the_preferences_survive_a_clear(tmp_path: Path) -> None:
     try:
         await store.set_preferences(_interrupting())
         await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
 
         assert await store.clear() == 1
@@ -543,7 +564,10 @@ async def test_a_corrupt_row_is_reported_as_this_stores_error(tmp_path: Path) ->
     )
     try:
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruling.notification_id is not None
         store._conn.execute(
@@ -563,7 +587,10 @@ async def test_a_corrupt_failed_set_is_reported_as_this_stores_error(tmp_path: P
     )
     try:
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruling.notification_id is not None
         store._conn.execute(
@@ -638,11 +665,17 @@ async def test_a_bad_clock_reaching_a_ruling_rolls_back_and_leaves_the_store_usa
     try:
         with pytest.raises(NotificationStoreError):
             await store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+                candidate(key="k1"),
+                home=RecordHome.owners(),
+                policy=DefaultNotificationPolicy(),
+                placement=OWNERS_SCORE,
             )
 
         recovered = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
 
         assert recovered.notification_id is not None
@@ -669,10 +702,14 @@ async def test_an_id_source_returning_a_present_id_raises_and_commits_nothing(
     policy = DefaultNotificationPolicy()
     try:
         await store.set_preferences(_interrupting())
-        await store.admit(_perishable("k1"), home=RecordHome.owners(), policy=policy)
+        await store.admit(
+            _perishable("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
 
         with pytest.raises(NotificationStoreError, match="already holds"):
-            await store.admit(_perishable("k2"), home=RecordHome.owners(), policy=policy)
+            await store.admit(
+                _perishable("k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            )
 
         assert len(await store.export()) == 1
         # The failed admission left no unit behind it either: the ledger still
@@ -694,7 +731,10 @@ async def test_a_blank_id_source_raises_before_anything_is_written(tmp_path: Pat
     try:
         with pytest.raises(NotificationStoreError, match="not an identifier"):
             await store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+                candidate(key="k1"),
+                home=RecordHome.owners(),
+                policy=DefaultNotificationPolicy(),
+                placement=OWNERS_SCORE,
             )
 
         assert await store.export() == []
@@ -725,7 +765,12 @@ async def test_the_ruling_runs_inside_one_write_transaction(tmp_path: Path) -> N
             return await inner.rule(subject, **facts)
 
     try:
-        await store.admit(candidate(key="k1"), home=RecordHome.owners(), policy=Observing())  # type: ignore[arg-type]
+        await store.admit(
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+            policy=Observing(),  # type: ignore[arg-type]
+        )
     finally:
         store.close()
 
@@ -752,12 +797,20 @@ async def test_a_policy_that_raises_leaves_the_store_untouched(tmp_path: Path) -
 
     try:
         with pytest.raises(RuntimeError, match="no"):
-            await store.admit(candidate(key="k1"), home=RecordHome.owners(), policy=Exploding())  # type: ignore[arg-type]
+            await store.admit(
+                candidate(key="k1"),
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+                policy=Exploding(),  # type: ignore[arg-type]
+            )
 
         assert await store.export() == []
         assert (
             await store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+                candidate(key="k1"),
+                home=RecordHome.owners(),
+                policy=DefaultNotificationPolicy(),
+                placement=OWNERS_SCORE,
             )
         ).notification_id is not None
     finally:
@@ -803,7 +856,10 @@ async def test_a_cancellation_landing_on_the_begin_leaves_no_transaction_open(
     try:
         parked = asyncio.create_task(
             store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+                candidate(key="k1"),
+                home=RecordHome.owners(),
+                policy=DefaultNotificationPolicy(),
+                placement=OWNERS_SCORE,
             )
         )
         await suspension.reached()
@@ -814,7 +870,10 @@ async def test_a_cancellation_landing_on_the_begin_leaves_no_transaction_open(
 
         assert store._conn.in_transaction is False
         recovered = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=DefaultNotificationPolicy()
+            candidate(key="k1"),
+            home=RecordHome.owners(),
+            policy=DefaultNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
 
         assert recovered.notification_id is not None
@@ -905,8 +964,12 @@ async def test_two_concurrent_offers_serialise_on_this_backend(tmp_path: Path) -
     policy = DefaultNotificationPolicy()
     try:
         rulings = await asyncio.gather(
-            store.admit(candidate(key="k1"), home=RecordHome.owners(), policy=policy),
-            store.admit(candidate(key="k2"), home=RecordHome.owners(), policy=policy),
+            store.admit(
+                candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            ),
+            store.admit(
+                candidate(key="k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            ),
         )
 
         kinds = [ruling.kind for ruling in rulings]
@@ -941,6 +1004,7 @@ async def test_a_quiet_window_is_read_in_the_configured_zone(tmp_path: Path) -> 
             _perishable("k1"),
             home=RecordHome.owners(),
             policy=DefaultNotificationPolicy(timezone="Pacific/Kiritimati"),
+            placement=OWNERS_SCORE,
         )
 
         assert ruling.kind is NotificationDispositionKind.HOLD
@@ -999,6 +1063,7 @@ async def test_a_window_ending_inside_a_spring_gap_resolves_to_the_transition(
             candidate(key="k1", noticed_at=inside, expires_at=inside + timedelta(days=1)),
             home=RecordHome.owners(),
             policy=DefaultNotificationPolicy(timezone="America/New_York"),
+            placement=OWNERS_SCORE,
         )
 
         assert ruling.kind is NotificationDispositionKind.HOLD
@@ -1124,7 +1189,10 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
         # free. Its declared expiry is moved out below, to the `late` horizon.
         early = NOW + timedelta(hours=1)
         older = await store.admit(
-            candidate(key="k1", expires_at=early), home=RecordHome.owners(), policy=policy
+            candidate(key="k1", expires_at=early),
+            home=RecordHome.owners(),
+            policy=policy,
+            placement=OWNERS_SCORE,
         )
         assert older.notification_id is not None
         assert await store.dismiss(older.notification_id) is True
@@ -1137,6 +1205,7 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
             candidate(key="k1", expires_at=early + timedelta(hours=1), noticed_at=early),
             home=RecordHome.owners(),
             policy=policy,
+            placement=OWNERS_SCORE,
         )
         assert younger.notification_id is not None
         assert younger.kind is not NotificationDispositionKind.DROP
@@ -1157,6 +1226,7 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
             candidate(key="k1", expires_at=late + timedelta(hours=1), noticed_at=clock.at),
             home=RecordHome.owners(),
             policy=policy,
+            placement=OWNERS_SCORE,
         )
 
         # A lookup narrowed to the most recently admitted row would admit this.
@@ -1200,7 +1270,9 @@ async def test_a_record_whose_home_the_store_cannot_read_is_held_by_no_sight(
     )
     policy = DefaultNotificationPolicy()
     try:
-        ruling = await store.admit(candidate(key="k1"), home=RecordHome.owners(), policy=policy)
+        ruling = await store.admit(
+            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
         odd = ruling.notification_id
         assert odd is not None
         store._conn.execute(
@@ -1215,7 +1287,9 @@ async def test_a_record_whose_home_the_store_cannot_read_is_held_by_no_sight(
             assert await bound.dismiss(odd) is False
             assert await bound.delete(odd) is False
         owners = store.bound(SIGHTS["owners-work"])
-        again = await owners.admit(candidate(key="k1"), home=RecordHome.owners(), policy=policy)
+        again = await owners.admit(
+            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
         assert again.kind is not NotificationDispositionKind.DROP, again
         with pytest.raises(NotificationStoreError):
             await store.get(odd)
@@ -1239,10 +1313,14 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
     policy = DefaultNotificationPolicy()
     try:
         odd = (
-            await store.admit(candidate(key="k1"), home=RecordHome.owners(), policy=policy)
+            await store.admit(
+                candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            )
         ).notification_id
         kept = (
-            await store.admit(candidate(key="k2"), home=RecordHome.shared(), policy=policy)
+            await store.admit(
+                candidate(key="k2"), home=RecordHome.shared(), policy=policy, placement=OWNERS_SCORE
+            )
         ).notification_id
         assert odd is not None
         assert kept is not None

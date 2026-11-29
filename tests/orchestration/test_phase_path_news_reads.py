@@ -26,6 +26,7 @@ from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.disclosure import UnboundedAudienceSupply
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.planning import NewsShown, PlanningWork
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
 
@@ -146,7 +147,9 @@ class _Blocks:
 
         async def read(person_id: str) -> object:
             del person_id
-            return SimpleNamespace(standing_pins=self.pins, profile=Profile(name="Leo"))
+            return SimpleNamespace(
+                standing_pins=self.pins, profile=Profile(name="Leo", placement=OWNERS_SCORE)
+            )
 
         return SimpleNamespace(read=read)
 

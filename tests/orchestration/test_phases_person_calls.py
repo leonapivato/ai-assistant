@@ -38,7 +38,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.person_calls import PERSON_MODEL_CAPABILITIES
 from ai_assistant.orchestration.phase_path import PhasePath
-from ai_assistant.testing import FakePersonModelStore
+from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 
 if TYPE_CHECKING:
@@ -84,6 +84,7 @@ async def _hub(held: Memory = DIET) -> tuple[_Hub, _People]:
     await people.store.record_suggestion(
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id=held.id, episode_id="activation:a0"),
+        placement=OWNERS_SCORE,
     )
     return hub, people
 

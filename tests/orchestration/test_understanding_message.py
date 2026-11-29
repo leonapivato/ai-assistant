@@ -89,7 +89,9 @@ BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
 MAREN: Final = PersonBlock(
     person_id=OWNER_PERSON_ID,
-    profile=Profile(name="Maren", assistant_name="Aether", time_zone="America/New_York"),
+    profile=Profile(
+        name="Maren", assistant_name="Aether", time_zone="America/New_York", placement=OWNERS_SCORE
+    ),
 )
 
 #: §2's sections, in their one order, as the message's headings.
@@ -338,7 +340,9 @@ async def test_a_value_is_escaped_in_a_tag_an_attribute_and_a_line() -> None:
     )
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name='Maren <the> & "co"', address="# Mare\nnew line"),
+        profile=Profile(
+            name='Maren <the> & "co"', address="# Mare\nnew line", placement=OWNERS_SCORE
+        ),
     )
 
     message = await _rendered(hostile, channel=LINE, window=window, person=person)
@@ -737,7 +741,9 @@ async def test_times_render_in_the_persons_zone_and_the_zone_is_said_once() -> N
 
 
 async def test_times_render_in_the_hubs_zone_where_the_person_set_none() -> None:
-    person = PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(name="Maren"))
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID, profile=Profile(name="Maren", placement=OWNERS_SCORE)
+    )
 
     message = await _rendered(person=person, zone=HUB, own_zone=False)
 

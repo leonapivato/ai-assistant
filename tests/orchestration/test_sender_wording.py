@@ -107,7 +107,8 @@ MAREN: Final = "Maren"
 
 def _block(person_id: str = OWNER_PERSON_ID, name: str = MAREN) -> PersonBlock:
     return PersonBlock(
-        person_id=person_id, profile=Profile(name=name, time_zone="America/New_York")
+        person_id=person_id,
+        profile=Profile(name=name, time_zone="America/New_York", placement=OWNERS_SCORE),
     )
 
 
@@ -617,7 +618,9 @@ def _facts(whom: str | None) -> WorkFacts:
 async def _people(**fields: str) -> FakePersonModelStore:
     people = FakePersonModelStore()
     for key, value in fields.items():
-        await people.set_field(OWNER_PERSON_ID, ProfileField(key), value, act=PANEL)
+        await people.set_field(
+            OWNER_PERSON_ID, ProfileField(key), value, act=PANEL, placement=OWNERS_SCORE
+        )
     return people
 
 

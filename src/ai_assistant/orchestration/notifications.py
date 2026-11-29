@@ -57,7 +57,7 @@ import structlog
 
 from ai_assistant.core.errors import NotificationStoreError, PersonModelStoreError
 from ai_assistant.core.protocols import NotificationPolicy
-from ai_assistant.core.types import OWNER_PERSON_ID, NotificationDispositionKind
+from ai_assistant.core.types import OWNER_PERSON_ID, NotificationDispositionKind, home_score
 from ai_assistant.orchestration.person_block import person_zone
 from ai_assistant.orchestration.upkeep import upkeep_run
 from ai_assistant.orchestration.work_facts import source_home
@@ -225,6 +225,9 @@ class NotificationWriteStage:
     whoever the source belongs to, by the one rule :func:`source_home` reads (ADR-0383
     §4:3). The candidate carries none.
 
+    **It supplies the record's score beside its home** (ADR-0393 §4:2): the home's people
+    (§4:3, §4:4), set by derivation at the instant the candidate was noticed.
+
     **It reads and writes by the run of that home's domain** (ADR-0388 §7:1; module
     docstring): it holds the composition root's holder and no store, and asks it for the
     notification store and the person-model store bound to the run's sight.
@@ -303,7 +306,11 @@ class NotificationWriteStage:
         people = self._stores.people(run.sight) if self._read_zone else None
         policy = await self._policies.pick_through(people)
         store = self._stores.notifications(run.sight)
-        ruling = await store.admit(candidate, home=home, policy=policy)
+        # ADR-0393 §4:3, §4:4: a notification is brought in outside any work, so its record
+        # is scored for its home's people, set by the write's rule at the one instant this
+        # path holds, when its producer noticed it.
+        score = home_score(home, at=candidate.noticed_at)
+        ruling = await store.admit(candidate, home=home, placement=score, policy=policy)
         await hand_off(self._outbox, ruling, candidate)
         return ruling
 
