@@ -73,6 +73,7 @@ __all__ = [
     "audience_of",
     "conversation_places",
     "held_places",
+    "kind_audience",
     "kind_of",
     "listing",
     "set_level",
@@ -136,7 +137,21 @@ def audience_of(place: str) -> PeopleSet:
     Returns:
         Its audience.
     """
-    kind = kind_of(place)
+    return kind_audience(kind_of(place))
+
+
+def kind_audience(kind: str) -> PeopleSet:
+    """The audience every place of ``kind`` has, as :func:`audience_of` reads it (§3:2).
+
+    What the check of a send reads for the line's chat a card is posted into (ADR-0396
+    §3:3), which is the line's kind's whichever chat the line names.
+
+    Args:
+        kind: The place's kind, as :func:`kind_of` names it.
+
+    Returns:
+        Its audience.
+    """
     declared = _DECLARED.get(kind)
     if declared is not None:
         private = declared.audience is Audience.PRIVATE

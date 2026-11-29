@@ -2496,6 +2496,12 @@ class Engine:
             self._phases.attach_matters(self._matters)
             # ADR-0364 §3: every work's connections, read at every round.
             self._phases.attach_connections(self._shown_connections)
+            # ADR-0396 §3: each send's audience, its place's as its kind declares it, and
+            # the line's chat's, which a card is posted into.
+            self._phases.attach_audiences(
+                place_acts.audience_of,
+                card_line=place_acts.kind_audience(TELEGRAM.channel_type),
+            )
         # ADR-0323 §2:2: the Telegram line's spoke in the hub, its reader and its writer,
         # wired only beside the phases, which plan every activation it starts.
         self._telegram_writer: TelegramWriter | None = None
