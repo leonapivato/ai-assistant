@@ -111,6 +111,7 @@ from ai_assistant.orchestration.story_calls import (
 from ai_assistant.orchestration.story_tidy_up import STORY_TIDY_UP_PROMPT, StoryTidyUp
 from ai_assistant.orchestration.upkeep import upkeep_run
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAuditTrail,
     FakeMemoryStore,
     FakeModelProvider,
@@ -199,6 +200,7 @@ async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
         list(members) or [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-0")],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     return str(created.story_id)
@@ -703,7 +705,11 @@ class _MergedInALoop:
         if onward is None:
             return await self.inner.header(story_id)
         return StoryHeader(
-            home=RecordHome.owners(), story_id=story_id, created_at=_AT, merged_into=onward
+            home=RecordHome.owners(),
+            story_id=story_id,
+            created_at=_AT,
+            merged_into=onward,
+            placement=OWNERS_SCORE,
         )
 
 
@@ -822,7 +828,9 @@ async def test_a_tidy_up_writes_the_story_s_version_log() -> None:
     """ADR-0307 §7:1, ADR-0300 §10:4: its outcome is the version it wrote."""
     stories, memory = await _stores()
     trip = await _story(stories)
-    await stories.append_note(trip, "A camping trip.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "A camping trip.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     tidy_up = StoryTidyUp(
         model=structured(FakeModelProvider(reply=json.dumps({"lines": ["A camping trip."]}))),
         stores=bound_stores(memory, stories),
@@ -851,7 +859,9 @@ async def test_a_tidy_up_writes_the_story_s_version_log() -> None:
 async def test_a_tidy_up_with_none_wired_or_a_refused_reply_is_not_done() -> None:
     stories, memory = await _stores()
     trip = await _story(stories)
-    await stories.append_note(trip, "A camping trip.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "A camping trip.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     unwired = _calls(stories=stories, memory=memory)
     refusing = _calls(
         stories=stories,
@@ -992,7 +1002,12 @@ def _activation_member(activation_id: str) -> StoryMember:
 
 async def _noted(stories: FakeStoryStore, story_id: str, text: str) -> int:
     written = await stories.append_note(
-        story_id, text, author=StoryNoteAuthor.PLANNING, written_during="act-0", outside=False
+        story_id,
+        text,
+        author=StoryNoteAuthor.PLANNING,
+        written_during="act-0",
+        outside=False,
+        placement=OWNERS_SCORE,
     )
     assert written.note is not None
     return int(written.note.note_id)
@@ -1645,7 +1660,10 @@ async def test_a_link_into_a_story_of_another_home_links_nothing() -> None:
     """ADR-0383 §4:7: this work's episode is the owner's, the story the shared things'."""
     stories, memory = await _stores()
     shared = await stories.create(
-        [_activation_member("act-9")], home=RecordHome.shared(), actor=StoryActor.OWNER
+        [_activation_member("act-9")],
+        home=RecordHome.shared(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert shared.story_id is not None
     calls = _calls(stories=stories, memory=memory)
@@ -1769,10 +1787,15 @@ async def test_a_tidy_up_of_a_story_of_another_domain_is_not_done_and_writes_not
     stories = FakeStoryStore(now=_now)
     memory = await story_memory_of(story_episode(_ACTIVATION), _shared(story_episode("s-1")))
     shared = await stories.create(
-        [_activation_member("s-1")], home=RecordHome.shared(), actor=StoryActor.OWNER
+        [_activation_member("s-1")],
+        home=RecordHome.shared(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert shared.story_id is not None
-    await stories.append_note(str(shared.story_id), "The boiler.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        str(shared.story_id), "The boiler.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     model = FakeModelProvider(reply=_tidy_reply(["The boiler."]))
 
     result = await _tidying(model, stories, memory).run(
@@ -1791,7 +1814,9 @@ async def test_a_tidy_up_whose_episode_is_not_held_is_not_done_and_writes_nothin
     stories = FakeStoryStore(now=_now)
     memory = await story_memory_of(story_episode("a-1"))
     trip = await _story(stories, _activation_member("a-1"))
-    await stories.append_note(trip, "A camping trip.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "A camping trip.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     model = FakeModelProvider(reply=_tidy_reply(["A camping trip."]))
 
     result = await _tidying(model, stories, memory).run(_call(TIDY_STORY, {STORY_ARGUMENT: trip}))
@@ -1857,7 +1882,10 @@ async def test_a_tidy_up_writes_no_flag_naming_a_story_of_another_domain() -> No
     memory = await story_memory_of(story_episode(_ACTIVATION), story_episode("a-1"))
     trip = await _story(stories, _activation_member("a-1"))
     other = await stories.create(
-        [_activation_member("a-1")], home=RecordHome.shared(), actor=StoryActor.OWNER
+        [_activation_member("a-1")],
+        home=RecordHome.shared(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert other.story_id is not None
     model = FakeModelProvider(
@@ -1892,11 +1920,16 @@ async def test_a_tidy_up_of_another_domain_is_not_done_while_a_run_is_on_that_st
     stories = FakeStoryStore(now=_now)
     memory = await story_memory_of(story_episode(_ACTIVATION), _shared(story_episode("s-1")))
     shared = await stories.create(
-        [_activation_member("s-1")], home=RecordHome.shared(), actor=StoryActor.OWNER
+        [_activation_member("s-1")],
+        home=RecordHome.shared(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert shared.story_id is not None
     story_id = str(shared.story_id)
-    await stories.append_note(story_id, "The boiler.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        story_id, "The boiler.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     model = _HeldModel(_tidy_reply(["The boiler."]))
     tidy_up = _tidy_up_of(model, stories, memory)
     calls = _calls(stories=stories, memory=memory, tidy_up=tidy_up)

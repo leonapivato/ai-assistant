@@ -53,7 +53,7 @@ from ai_assistant.core.types import (
 from ai_assistant.interfaces.gateway.change_stream import paced
 from ai_assistant.interfaces.gateway.refusals import refusal_detail
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS, _STREAMED_SHAPES
-from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire.errors import HubUnavailableError
 
 if TYPE_CHECKING:
@@ -175,7 +175,10 @@ async def test_a_message_written_after_opening_arrives_as_a_change() -> None:
         await engine.chat.append_message(
             started.id,
             NewMessage(
-                author=MessageAuthor.ASSISTANT, text="Pinecrest, Friday.", home=RecordHome.owners()
+                author=MessageAuthor.ASSISTANT,
+                text="Pinecrest, Friday.",
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         )
         value = await _next(values)
@@ -201,7 +204,10 @@ async def test_each_chunk_is_one_value_of_its_own_kind() -> None:
     await source.chat.append_message(
         started.id,
         NewMessage(
-            author=MessageAuthor.ASSISTANT, text="Pinecrest, Friday.", home=RecordHome.owners()
+            author=MessageAuthor.ASSISTANT,
+            text="Pinecrest, Friday.",
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     page = await source.transcript(started.id)

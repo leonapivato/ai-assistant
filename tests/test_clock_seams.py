@@ -183,6 +183,7 @@ from ai_assistant.readers.files import LocalFileFetcher
 from ai_assistant.service import configuration
 from ai_assistant.service.configuration import ConfigurationStamp
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
     FakeConnectionProvisioner,
@@ -814,7 +815,7 @@ async def _fake_audit_trail(now: Clock) -> None:
 
 async def _fake_conversation_store(now: Clock) -> None:
     """Starting a conversation stamps it from the store's own clock."""
-    await FakeConversationStore(now=now).start(home=RecordHome.owners())
+    await FakeConversationStore(now=now).start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
 
 async def _fake_notification_outbox(now: Clock) -> None:
@@ -849,7 +850,7 @@ async def _sqlite_conversation_store(now: Clock) -> None:
     with tempfile.TemporaryDirectory() as directory:
         store = SqliteConversationStore(path=Path(directory) / "conversations.db", now=now)
         try:
-            await store.start(home=RecordHome.owners())
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         finally:
             store.close()
 
@@ -860,6 +861,7 @@ async def _fake_story_store(now: Clock) -> None:
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id="a1")],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
 
 
@@ -942,6 +944,7 @@ async def _sqlite_story_store(now: Clock) -> None:
                 [StoryMember(kind=StoryMemberKind.ACTIVATION, id="a1")],
                 home=RecordHome.owners(),
                 actor=StoryActor.OWNER,
+                placement=OWNERS_SCORE,
             )
         finally:
             store.close()

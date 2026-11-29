@@ -62,6 +62,7 @@ from ai_assistant.orchestration.authorizer import (
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.understanding import WindowsStage
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
     FakeStoryStore,
@@ -186,6 +187,7 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -195,6 +197,7 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
         author=StoryNoteAuthor.PLANNING,
         written_during="past",
         outside=True,
+        placement=OWNERS_SCORE,
     )
     state = await stories.current_summary(trip)
     assert state is not None
@@ -203,6 +206,7 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
         took_in_notes=tuple(note.note_id for note in state.pending_notes),
         took_in_episodes=state.pending_episodes,
         outside=False,
+        placement=OWNERS_SCORE,
     )
     assert (await stories.write_summary(trip, draft, as_of=state.as_of)).refusal is None
     understanding = FakeModelProvider(

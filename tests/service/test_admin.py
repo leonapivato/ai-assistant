@@ -44,7 +44,7 @@ from ai_assistant.service.enrolment import (
 from ai_assistant.service.exits import EXIT_DEPLOYMENT, EXIT_OK, EXIT_RESTART
 from ai_assistant.service.overlay import MAX_OVERLAY_IDENTITY_BYTES
 from ai_assistant.service.roster import HubRoster
-from ai_assistant.testing import FakeConversationStore
+from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore
 from ai_assistant.wire.address import ADMIN_SOCKET_FILENAME, SOCKET_FILENAME
 from ai_assistant.wire.credential import is_well_formed, verifier_for
 from ai_assistant.wire.errors import ProtocolError
@@ -1245,7 +1245,7 @@ async def _sets_naming(device: str) -> FakeConversationStore:
     space = FakeConversationStore()
     named = ChatDevice(device_id=device, access=DeviceAccess.READ_WRITE)
     await space.set_my_devices((named,))
-    started = await space.start(home=RecordHome.owners())
+    started = await space.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     await space.set_conversation_devices(started.id, (named,))
     return space
 

@@ -1180,12 +1180,15 @@ def _stories(directory: Path) -> SqliteStoryStore:
 
 
 async def _write_stories(directory: Path, moment: Moment) -> None:
-    del moment  # the store stamps every change with its own clock
+    # The store stamps every change with its own clock; ``moment`` gives each score its
+    # instant (ADR-0393 §4:2), so a later build reads one back.
     store = _stories(directory)
+    score = _scored(moment)
     try:
         made = await store.create(
             (StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-upgrade-1"),),
             home=RecordHome.owners(),
+            placement=score,
             actor=StoryActor.OWNER,
         )
         story = made.story_id
@@ -1200,9 +1203,12 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
             story,
             "The appointment moved to Thursday.",
             author=StoryNoteAuthor.PLANNING,
+            placement=score,
             written_during="act-upgrade-2",
         )
-        await store.append_note(story, "Ask about the bill.", author=StoryNoteAuthor.OWNER)
+        await store.append_note(
+            story, "Ask about the bill.", author=StoryNoteAuthor.OWNER, placement=score
+        )
         # Two summaries, so the first is one a later write replaced, which this build
         # keeps (ADR-0347 §2) and a later build's upgrade check reads back.
         for lines, outside in (
@@ -1214,13 +1220,16 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
             await store.write_summary(
                 story,
                 StorySummaryDraft(
-                    lines=tuple(StorySummaryLine(text=text) for text in lines), outside=outside
+                    lines=tuple(StorySummaryLine(text=text) for text in lines),
+                    outside=outside,
+                    placement=score,
                 ),
                 as_of=state.as_of,
             )
         second = await store.create(
             (StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-upgrade-3"),),
             home=RecordHome.owners(),
+            placement=score,
             actor=StoryActor.UNDERSTANDING,
             trigger="act-upgrade-3",
         )
@@ -1967,7 +1976,10 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
     phone = ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)
     try:
         await store.set_my_devices((phone,))
-        conversation = await store.start(home=RecordHome.owners())
+        # ADR-0393 §4:2: each conversation and message carries its score, so a later build
+        # reads one back.
+        score = _scored(moment)
+        conversation = await store.start(home=RecordHome.owners(), placement=score)
         await store.set_conversation_devices(
             conversation.id, (phone, ChatDevice(device_id="laptop", access=DeviceAccess.READ))
         )
@@ -1979,6 +1991,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             NewMessage(
                 author=MessageAuthor.USER,
                 home=RecordHome.owners(),
+                placement=score,
                 text="When is the dentist?",
                 device_id="phone",
                 message_id="phone-msg-1",
@@ -1989,6 +2002,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 home=RecordHome.owners(),
+                placement=score,
                 text="Thursday at nine.",
                 replies_to=1,
                 options=("Thanks", "Move it"),
@@ -1999,6 +2013,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             NewMessage(
                 author=MessageAuthor.USER,
                 home=RecordHome.owners(),
+                placement=score,
                 text="Thanks",
                 device_id="phone",
                 message_id="phone-msg-2",
@@ -2006,13 +2021,14 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             ),
         )
         await store.take_in(conversation.id, positions=(1,), activation_id="act-upgrade-1")
-        removed = await store.start(home=RecordHome.owners())
+        removed = await store.start(home=RecordHome.owners(), placement=score)
         await store.set_conversation_devices(removed.id, (phone,))
         await store.append_message(
             removed.id,
             NewMessage(
                 author=MessageAuthor.USER,
                 home=RecordHome.owners(),
+                placement=score,
                 text="Never mind.",
                 device_id="phone",
                 message_id="phone-msg-3",

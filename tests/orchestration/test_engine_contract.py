@@ -145,6 +145,7 @@ from ai_assistant.orchestration import (
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAuditTrail,
     FakeConnectionProvisioner,
     FakeConversationStore,
@@ -1299,7 +1300,9 @@ async def test_the_owner_linking_an_episode_into_a_story_of_another_home_links_n
     memory = FakeMemoryStore(now=lambda: STORY_SURFACE_AT)
     stories = FakeStoryStore(now=lambda: STORY_SURFACE_AT)
     await memory.add(episode("a1"))
-    shared = await stories.create([act("a0")], home=RecordHome.shared(), actor=StoryActor.OWNER)
+    shared = await stories.create(
+        [act("a0")], home=RecordHome.shared(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+    )
     assert shared.story_id is not None
     built = _wire(memory=memory, max_payload_bytes=STORY_LIMIT, stories=stories)
     await built.start()

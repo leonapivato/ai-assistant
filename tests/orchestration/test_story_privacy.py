@@ -16,6 +16,7 @@ from story_support import AT, episode
 from ai_assistant.core.types import StoryNote, StoryNoteAuthor
 from ai_assistant.orchestration import story_privacy
 from ai_assistant.orchestration.story_privacy import SummaryVisibility, activation_of
+from ai_assistant.testing import OWNERS_SCORE
 
 
 def _note(note_id: int, **fields: Any) -> StoryNote:
@@ -26,6 +27,7 @@ def _note(note_id: int, **fields: Any) -> StoryNote:
         "written_during": "a-1",
         "outside": False,
         "written_at": AT,
+        "placement": OWNERS_SCORE,
     }
     return StoryNote.model_validate(values | fields)
 

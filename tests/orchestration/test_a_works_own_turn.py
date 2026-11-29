@@ -67,6 +67,7 @@ from ai_assistant.orchestration.conversations import (
 from ai_assistant.orchestration.task_manager import PlaceLists
 from ai_assistant.orchestration.work_facts import chat_account
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeConversationStore,
     FakeIdentityStore,
     FakeMemoryStore,
@@ -119,7 +120,10 @@ class _Space:
         self.stores = BoundStores(memory=self.memory, conversations=self.store)
 
     async def open(self) -> tuple[str, str, str]:
-        made = [(await self.store.start(home=RecordHome.owners())).id for _ in range(3)]
+        made = [
+            (await self.store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+            for _ in range(3)
+        ]
         here, there, beyond = made
         return here, there, beyond
 
@@ -171,7 +175,9 @@ def _running(state: ActivationState) -> Iterator[ActivationState]:
 
 
 def _reply(text: str = "the answer") -> NewMessage:
-    return NewMessage(author=MessageAuthor.ASSISTANT, text=text, home=RecordHome.owners())
+    return NewMessage(
+        author=MessageAuthor.ASSISTANT, text=text, home=RecordHome.owners(), placement=OWNERS_SCORE
+    )
 
 
 # --- which places are a work's own (§2) ----------------------------------------------------
@@ -510,8 +516,10 @@ async def test_the_connections_section_names_its_origin_and_reads_the_rest_by_it
     owner's, are read through the store bound to the work's sight."""
     harness = _engine(SightMode.WITHHOLD, identities=FakeIdentityStore())
     for _ in range(3):
-        await harness.conversation_store.start(home=RecordHome.owners())
-    origin = (await harness.conversation_store.start(home=RecordHome.owners())).id
+        await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    origin = (
+        await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    ).id
 
     with _running(_admitted(UNIDENTIFIED, came_through=origin)):
         unseen, _ = await harness.engine._shown_connections(conversation_channel(origin))

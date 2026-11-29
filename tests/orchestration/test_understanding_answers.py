@@ -52,7 +52,12 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     UnderstandingStage,
 )
-from ai_assistant.testing import FakeModelProvider, default_prompt, with_phase_declaration
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeModelProvider,
+    default_prompt,
+    with_phase_declaration,
+)
 from ai_assistant.testing.memories import memory, remembered_support
 
 #: Understanding's shipped template, as the composition root hands it the stage.
@@ -140,6 +145,7 @@ def _message(
         device_id="phone" if author is MessageAuthor.USER else None,
         message_id=f"m-{position}" if author is MessageAuthor.USER else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

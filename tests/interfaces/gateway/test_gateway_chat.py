@@ -34,7 +34,7 @@ from ai_assistant.core.types import (
     UserMessage,
 )
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS, _agent_for
-from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire.overlay import TailscaleAgent
 
 if TYPE_CHECKING:
@@ -460,6 +460,7 @@ async def test_the_transcript_carries_messages_and_markers(harness: Harness) -> 
             text="Pinecrest, Friday.",
             replies_to=1,
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     await harness.engine.delete_message(conversation, position=2)

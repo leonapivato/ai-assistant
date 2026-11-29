@@ -75,6 +75,7 @@ from ai_assistant.orchestration.remembering import candidate_of, is_remember
 from ai_assistant.orchestration.renames import Void, current_arguments, translated
 from ai_assistant.orchestration.story_calls import LINK_STORY
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
     FakeToolCallingCompleter,
@@ -450,20 +451,24 @@ async def test_an_approved_searchs_looking_for_survives_a_restart_and_reaches_it
 async def test_search_connections_finds_an_unshown_conversation_and_labels_it() -> None:
     """§3:7-§3:8: matched against its transcript, read through the store's existing reads."""
     store = FakeConversationStore()
-    plans = await store.start(home=RecordHome.owners())
-    other = await store.start(home=RecordHome.owners())
+    plans = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    other = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     await store.append_message(
         plans.id,
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="the trip to Porto in June",
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     await store.append_message(
         other.id,
         NewMessage(
-            author=MessageAuthor.ASSISTANT, text="the dentist on Tuesday", home=RecordHome.owners()
+            author=MessageAuthor.ASSISTANT,
+            text="the dentist on Tuesday",
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     search = ConnectionSearch(
@@ -740,7 +745,7 @@ def test_a_recorded_request_for_approval_shows_its_nested_call_under_the_names_n
 async def test_search_connections_matches_what_an_entry_says_it_can_do() -> None:
     """§3:8: matched against what the entry would show, what it can do included."""
     store = FakeConversationStore()
-    quiet = await store.start(home=RecordHome.owners())
+    quiet = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )

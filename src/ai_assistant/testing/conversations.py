@@ -21,7 +21,10 @@ durable store refuses it (§6:2). A deleted message's marker carries none (ADR-0
 and this double keeps it beside the marker, in a map no read gives back either. A
 message replying to a message of another home, standing or deleted, is answered
 ``another_home`` and writes nothing (ADR-0383 §4:7); one of another home than its
-conversation is recorded, as the durable store records it.
+conversation is recorded, as the durable store records it. Each carries its score
+likewise (ADR-0393 §4:2): ``start`` writes the one it is handed and ``append_message``
+the one its message carries, no write changes either, and a score ``checked_score``
+refuses is a ``ValueError`` before anything is read, as the durable store refuses it.
 
 **It can be bound to a sight** (ADR-0383 §7:1), as the store is:
 :meth:`FakeConversationStore.bound` returns a copy sharing every piece of this fake's
@@ -97,6 +100,7 @@ from ai_assistant.core.types import (
     MessageAuthor,
     MessageDeletedChange,
     MessageReceipt,
+    Placement,
     RecordHome,
     SendOutcome,
     SightMode,
@@ -105,6 +109,7 @@ from ai_assistant.core.types import (
     TranscriptPage,
     UtcInstant,
     checked_chat_devices,
+    checked_score,
     describe_untrusted,
     home_may_be_written,
 )
@@ -893,19 +898,21 @@ class FakeConversationStore:
 
     # --- the contract --------------------------------------------------------
 
-    async def start(self, *, home: RecordHome) -> Conversation:
+    async def start(self, *, home: RecordHome, placement: Placement) -> Conversation:
         """Mint an id, insert the record in ``home`` if that id is absent, and return it.
 
         Retries on collision with a freshly minted id and gives up loudly rather
         than returning a conversation whose id names someone else's (ADR-0074 §1).
-        The home is checked before anything is read or minted (ADR-0386 §6:2).
+        The home and the score are checked before anything is read or minted (ADR-0386
+        §6:2, ADR-0393 §2:3), and the conversation carries both.
 
         Raises:
-            ValueError: If ``home`` is one no write may carry.
+            ValueError: If ``home`` or ``placement`` is one no write may carry.
             ConversationStoreError: If the retry budget is exhausted, or the id
                 factory produced something that is not a usable identifier.
         """
         checked = _checked_home(home)
+        score = checked_score(placement)
         async with self._start_lock, self._resource.held():
             await asyncio.sleep(0)
             for _ in range(_START_RETRY_BUDGET):
@@ -921,7 +928,11 @@ class FakeConversationStore:
                 # would go on to store, rather than the raw value.
                 try:
                     conversation = Conversation(
-                        id=minted, started_at=now, last_active_at=now, home=checked
+                        id=minted,
+                        started_at=now,
+                        last_active_at=now,
+                        home=checked,
+                        placement=score,
                     )
                 except (ValidationError, TypeError) as exc:
                     msg = f"the id factory minted an unusable id: {describe_untrusted(minted)}"
@@ -1160,15 +1171,16 @@ class FakeConversationStore:
     async def append_message(self, conversation_id: str, message: NewMessage) -> MessageReceipt:
         """Write one message into the transcript, under the exclusion (ADR-0293 §4, §6).
 
-        The message's home is checked before anything is read (ADR-0386 §6:2), and the
-        message recorded carries it.
+        The message's home and score are checked before anything is read (ADR-0386 §6:2,
+        ADR-0393 §2:3), and the message recorded carries both.
 
         Raises:
-            ValueError: If the message's home is one no write may carry.
+            ValueError: If the message's home or score is one no write may carry.
             UnknownConversationError: If the id names nothing or names a stamped
                 conversation.
         """
         _checked_home(message.home)
+        checked_score(message.placement)
         async with self._exclusive(conversation_id):
             self._live(conversation_id)
             held = self._messages[conversation_id]

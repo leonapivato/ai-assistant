@@ -62,7 +62,7 @@ from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
-from ai_assistant.testing import FakeTraceSink
+from ai_assistant.testing import OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 
 if TYPE_CHECKING:
@@ -258,14 +258,24 @@ async def _seed_the_owners(world: _World) -> None:
     await _effect(world.plans, _OWN, RecordHome.owners())
     await _effect(world.plans, _SHARED, shared)
     trip = await world.stories.create(
-        [activation(_OWN), activation(_OPEN)], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation(_OWN), activation(_OPEN)],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
-    hall = await world.stories.create([activation(_SHARED)], home=shared, actor=StoryActor.OWNER)
+    hall = await world.stories.create(
+        [activation(_SHARED)], home=shared, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+    )
     assert trip.story_id is not None
     assert hall.story_id is not None
-    await world.stories.append_note(trip.story_id, "Bring the tent.", author=StoryNoteAuthor.OWNER)
+    await world.stories.append_note(
+        trip.story_id, "Bring the tent.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     around = await world.stories.create(
-        [story(trip.story_id)], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [story(trip.story_id)],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert around.story_id is not None
     world.named.update(trip=trip.story_id, hall=hall.story_id, around=around.story_id)
@@ -286,11 +296,17 @@ async def _seed_the_others(world: _World) -> None:
         candidate = await _candidate(world, f"a-{name}-candidate", f"prefers {name} seats")
         await _effect(world.plans, one, RecordHome.owners())
         made = await world.stories.create(
-            [activation(one), activation(_OWN)], home=RecordHome.owners(), actor=StoryActor.OWNER
+            [activation(one), activation(_OWN)],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
         assert made.story_id is not None
         await world.stories.append_note(
-            made.story_id, f"A note of {name}'s.", author=StoryNoteAuthor.OWNER
+            made.story_id,
+            f"A note of {name}'s.",
+            author=StoryNoteAuthor.OWNER,
+            placement=OWNERS_SCORE,
         )
         world.named[name] = made.story_id
         world.alter("memory", "records", "id", [_address(one), f"m-{name}", candidate], home)

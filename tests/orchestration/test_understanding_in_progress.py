@@ -49,7 +49,7 @@ from ai_assistant.orchestration.understanding import (
     SuppliedWindow,
     UnderstandingStage,
 )
-from ai_assistant.testing import FakeModelProvider, FakeStoryStore, default_prompt
+from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, FakeStoryStore, default_prompt
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
 
 if TYPE_CHECKING:
@@ -375,6 +375,7 @@ async def test_the_story_links_stage_links_a_running_activation_member(where: st
             home=RecordHome.owners(),
             actor=StoryActor.UNDERSTANDING,
             trigger=_WEATHER,
+            placement=OWNERS_SCORE,
         )
         held = made.story_id
 
@@ -385,6 +386,7 @@ async def test_the_story_links_stage_links_a_running_activation_member(where: st
         sight=OWNERS_SIGHT,
         home=RecordHome.owners(),
         activation_id=_HOLDER,
+        placement=OWNERS_SCORE,
     )
 
     assert decision.refused == ()

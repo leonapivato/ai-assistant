@@ -173,6 +173,7 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemoryKind,
     Message,
+    Placement,
     RecordHome,
     ReplyFailure,
     Role,
@@ -399,10 +400,15 @@ class TidyUpReply(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class _Episode:
-    """One pending, frozen episode the run read, with its record-derived facts."""
+    """One pending, frozen episode the run read, with its record-derived facts.
+
+    ``placement`` is its record's score, which the version the run writes is met with
+    (ADR-0393 §4:3); nothing of it is shown.
+    """
 
     activation_id: str
     projection: EpisodeProjection
+    placement: Placement
 
     @property
     def outside(self) -> bool:
@@ -469,6 +475,7 @@ class _Other:
     story_id: str
     first_line: StorySummaryLine | None
     home: RecordHome
+    placement: Placement
     written: bool = False
     outside: bool = False
     found_by_search: bool = False
@@ -534,6 +541,25 @@ class _Reading:
             "outside_content": summary.outside,
             "lines": [line.text for line in summary.lines],
         }
+
+    def written_from(self) -> Placement:
+        """The meet of the scores of what the run was shown (ADR-0393 §4:3, ADR-0390 §3:3).
+
+        The summary it writes is a producer's record, so its score is that meet: the
+        story's own, each pending note and each episode shown, and each other story shown
+        by its first line, which a kept summary carries no score of its own to give, so
+        its story's stands for it. The store meets in again the notes taken in and the
+        version this one replaces. A score met in only narrows, so one too narrow is the
+        one error it can make, which a person can widen later (ADR-0393 §4).
+        """
+        return Placement.narrowest_of(
+            (
+                self.state.story.placement,
+                *(note.placement for note in self.notes.values()),
+                *(episode.placement for episode in self.episodes.values()),
+                *(other.placement for other in self.others.values()),
+            )
+        )
 
     def outside(self) -> bool:
         """ADR-0303 §3:4: whether the run read a marked note, an outside episode or summary.
@@ -880,7 +906,11 @@ class StoryTidyUp:
             ):
                 continue
             projection = project_episode(record, excerpt_chars=self._excerpt_chars)
-            read.append(_Episode(activation_id=activation_id, projection=projection))
+            read.append(
+                _Episode(
+                    activation_id=activation_id, projection=projection, placement=record.placement
+                )
+            )
         return read
 
     async def _outside_only(  # noqa: PLR0913 — the stores, the story, what was read of it and its domain
@@ -1039,6 +1069,7 @@ class StoryTidyUp:
                     story_id=other_id,
                     first_line=summary.lines[0] if summary is not None and summary.lines else None,
                     home=other.story.home,
+                    placement=other.story.placement,
                     written=summary is not None,
                     outside=summary is not None and summary.outside,
                     found_by_search=found_by_search,
@@ -1369,6 +1400,7 @@ def _checked(proposal: TidyUpReply, reading: _Reading) -> StorySummaryDraft:
             took_in_episodes=tuple(episode.activation_id for episode in reading.episodes.values()),
             flags=_flags(proposal, reading),
             outside=reading.outside(),
+            placement=reading.written_from(),
         )
     except ValidationError as exc:  # pragma: no cover — every part was validated above
         msg = "the summary draft is malformed"

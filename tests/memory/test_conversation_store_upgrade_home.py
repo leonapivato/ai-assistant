@@ -35,6 +35,7 @@ from typing import Any, Final
 
 import pytest
 from pydantic import BaseModel
+from score_carry import unscored, unscored_tables
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -52,6 +53,7 @@ from ai_assistant.memory._episode_format import (
     inspect_existing,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -184,9 +186,10 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     # The export's label moves with its shape (ADR-0039 §10): 7 then, 8 for the home.
     exported = head["export"]
     assert isinstance(exported, dict)
-    assert exported["schema_version"] == 8
+    assert exported["schema_version"] == 9
     head["export"] = {**exported, "schema_version": 7}
-    assert _homeless(head) == json.loads(_READ_BACK.read_text())
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score.
+    assert _homeless(unscored(head)) == json.loads(_READ_BACK.read_text())
 
 
 async def test_the_upgrade_writes_the_home_and_moves_nothing_else(legacy: Path) -> None:
@@ -200,7 +203,8 @@ async def test_the_upgrade_writes_the_home_and_moves_nothing_else(legacy: Path) 
     """
     before = _tables(legacy)
     _open(legacy).close()
-    after = _tables(legacy)
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score.
+    after = unscored_tables(_tables(legacy))
 
     assert set(after) == set(before)
     for name, (columns, rows) in before.items():
@@ -239,11 +243,14 @@ async def test_writes_after_the_upgrade_carry_their_homes(legacy: Path) -> None:
     """
     store = _open(legacy)
     try:
-        started = await store.start(home=RecordHome.shared())
+        started = await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
         written = await store.append_message(
             "conv-quiet",
             NewMessage(
-                author=MessageAuthor.ASSISTANT, text="Still here.", home=RecordHome.shared()
+                author=MessageAuthor.ASSISTANT,
+                text="Still here.",
+                home=RecordHome.shared(),
+                placement=OWNERS_SCORE,
             ),
         )
     finally:

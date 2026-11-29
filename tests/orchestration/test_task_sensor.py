@@ -42,7 +42,7 @@ from ai_assistant.orchestration.task_sensor import (
     TaskSchedulerSensor,
     restart_outcome,
 )
-from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore, FakePlanStore
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import DueOccurrence, ScheduledTask
@@ -229,7 +229,7 @@ async def test_three_restarts_end_interrupted_with_no_fourth_push() -> None:
 async def test_a_hub_chat_message_confirmed_recorded_ends_done_with_no_second_try() -> None:
     """§8:11, §13:3: the transcript recorded it, so the record is done and so is it."""
     world = _World()
-    conversation = await world.conversations.start(home=RecordHome.owners())
+    conversation = await world.conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     place = CHAT.model_copy(update={"instance_id": conversation.id})
     task = await write_task(world.plans, activation(), places=(place,))
     cut = await pushed(world.plans, task)
@@ -241,6 +241,7 @@ async def test_a_hub_chat_message_confirmed_recorded_ends_done_with_no_second_tr
             text="time for the pills",
             effect_id=claimed.id,
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
 
@@ -256,7 +257,7 @@ async def test_a_hub_chat_message_confirmed_recorded_ends_done_with_no_second_tr
 async def test_a_hub_chat_message_confirmed_absent_is_pushed_again_unmarked() -> None:
     """§8:11, §13:3: confirmed not done, so §8:5 pushes it again, no second try."""
     world = _World()
-    conversation = await world.conversations.start(home=RecordHome.owners())
+    conversation = await world.conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     place = CHAT.model_copy(update={"instance_id": conversation.id})
     task = await write_task(world.plans, activation(), places=(place,))
     cut = await pushed(world.plans, task)
@@ -373,7 +374,7 @@ async def test_a_transcript_that_cannot_be_read_settles_nothing_until_it_can() -
     world = _World()
     world.conversations = _UnreadableOnce()
     world.sensor._conversations = world.conversations
-    conversation = await world.conversations.start(home=RecordHome.owners())
+    conversation = await world.conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     place = CHAT.model_copy(update={"instance_id": conversation.id})
     task = await write_task(world.plans, activation(), places=(place,))
     cut = await pushed(world.plans, task)
@@ -385,6 +386,7 @@ async def test_a_transcript_that_cannot_be_read_settles_nothing_until_it_can() -
             text="time for the pills",
             effect_id=claimed.id,
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
 
@@ -426,7 +428,7 @@ async def test_nothing_is_pushed_until_what_a_restart_left_is_settled() -> None:
         limits=SensorLimits(recheck=timedelta(milliseconds=5), push_limit=3),
         now=lambda: AT,
     )
-    conversation = await world.conversations.start(home=RecordHome.owners())
+    conversation = await world.conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     place = CHAT.model_copy(update={"instance_id": conversation.id})
     cut_off = await write_task(world.plans, activation(), places=(place,))
     await message(world.plans, await pushed(world.plans, cut_off), place)

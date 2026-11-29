@@ -190,6 +190,7 @@ from ai_assistant.permissions.policy import (
     ThresholdActionPolicy,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeConversationStore,
     FakeDiagnosticSink,
     FakeEgressBinder,
@@ -1246,7 +1247,9 @@ async def test_a_message_that_fails_beside_a_remember_still_lists_what_was_remem
         await _say(harness, conversation, "remember I like green tea")
         episode = await _settled(harness, conversation)
 
-    expected = couldnt_finish(("the tool remember_fact ran",), home=RecordHome.owners()).text
+    expected = couldnt_finish(
+        ("the tool remember_fact ran",), home=RecordHome.owners(), placement=OWNERS_SCORE
+    ).text
     assert _said(await _messages(harness, conversation))[1:] == [
         (MessageAuthor.ASSISTANT, expected)
     ]
@@ -2277,7 +2280,9 @@ async def test_couldnt_finish_lists_an_unknown_outcome_as_unknown() -> None:
     assert (
         written
         == couldnt_finish(
-            ("the tool remember_fact ran", _UNKNOWN_BOOKING), home=RecordHome.owners()
+            ("the tool remember_fact ran", _UNKNOWN_BOOKING),
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ).text
     )
 
@@ -2344,12 +2349,18 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
         device_id="phone",
         message_id="m-0",
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
     await store.append_message(conversation, old)
     await store.take_in(conversation, positions=[1], activation_id=_OLD_PATH)
     await store.append_message(
         conversation,
-        NewMessage(author=MessageAuthor.ASSISTANT, text="Old reply.", home=RecordHome.owners()),
+        NewMessage(
+            author=MessageAuthor.ASSISTANT,
+            text="Old reply.",
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+        ),
     )
 
     await _say(harness, conversation, "hi")
@@ -2534,6 +2545,7 @@ async def _story_harness(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -2545,10 +2557,13 @@ async def _story_harness(
             lines=(StorySummaryLine(text="A camping trip to Riverside."),),
             took_in_episodes=state.pending_episodes,
             outside=outside,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )
-    await stories.append_note(trip, "Next: check the dog policy.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "Next: check the dog policy.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     understanding = FakeModelProvider(
         reply=json.dumps({"understanding": "the user asks about the trip"} | {"belongs_to": ["S1"]})
     )
@@ -2640,6 +2655,7 @@ async def test_a_marked_story_summary_reaches_the_first_ruling() -> None:
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -2647,7 +2663,9 @@ async def test_a_marked_story_summary_reaches_the_first_ruling() -> None:
     assert state is not None
     await stories.write_summary(
         trip,
-        StorySummaryDraft(lines=(StorySummaryLine(text="A reply came."),), outside=True),
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text="A reply came."),), outside=True, placement=OWNERS_SCORE
+        ),
         as_of=state.as_of,
     )
     path = _phases(completer, stories=stories)(harness)
@@ -2683,6 +2701,7 @@ async def test_an_outside_episode_of_an_inherited_story_is_outside_content_read(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -2693,6 +2712,7 @@ async def test_an_outside_episode_of_an_inherited_story_is_outside_content_read(
         ],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     path = _phases(completer, stories=stories)(harness)
     working = _begun(path)
@@ -2732,6 +2752,7 @@ async def test_a_later_round_is_handed_the_story_views_its_work_was_first_shown(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -2741,7 +2762,9 @@ async def test_a_later_round_is_handed_the_story_views_its_work_was_first_shown(
     stages = {one.name: one for one in path.stages()}
 
     assert (await stages[ControllerStage.PLANNING].run(given)).outcome is StageOutcome.DONE
-    await stories.append_note(trip, "Written meanwhile.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "Written meanwhile.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     assert (await stages[ControllerStage.PLANNING].run(given)).outcome is StageOutcome.DONE
 
     first, second = completer.calls
@@ -2858,14 +2881,22 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
     if note is StoryNoteAuthor.OWNER:
-        await stories.append_note(trip, "I prefer the morning.", author=note)
+        await stories.append_note(
+            trip, "I prefer the morning.", author=note, placement=OWNERS_SCORE
+        )
     elif note is StoryNoteAuthor.PLANNING:
         await stories.append_note(
-            trip, "The email said it moved.", author=note, written_during="past", outside=True
+            trip,
+            "The email said it moved.",
+            author=note,
+            written_during="past",
+            outside=True,
+            placement=OWNERS_SCORE,
         )
     completer = _look_and_remember()
 
@@ -3162,6 +3193,7 @@ async def test_a_note_is_marked_where_the_activation_read_outside_content(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -3280,12 +3312,14 @@ async def _labelled_stories(
     own = StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)
     other = StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-other")
     made = [
-        await stories.create([own, other], home=RecordHome.owners(), actor=StoryActor.OWNER)
+        await stories.create(
+            [own, other], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        )
         for _ in range(2)
     ]
     trip, dog = (str(one.story_id) for one in made)
     notes = [
-        await stories.append_note(story, text, author=StoryNoteAuthor.OWNER)
+        await stories.append_note(story, text, author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE)
         for story, text in ((trip, "On the trip."), (dog, "On the dog."))
     ]
     on_trip, on_dog = (int(one.note.note_id) for one in notes if one.note is not None)
@@ -3399,6 +3433,7 @@ async def test_the_story_standing_command_lists_what_was_done() -> None:
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -3678,6 +3713,7 @@ async def _page_read(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert trip is not None
@@ -3687,6 +3723,7 @@ async def _page_read(
         author=StoryNoteAuthor.PLANNING,
         written_during="past",
         outside=outside,
+        placement=OWNERS_SCORE,
     )
     path = _phases(completer, stories=stories, look_ups=True)(harness)
     working = path.begin(

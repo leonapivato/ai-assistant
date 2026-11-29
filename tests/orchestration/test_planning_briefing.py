@@ -93,7 +93,7 @@ from ai_assistant.orchestration.planning import (
     PlanningStory,
 )
 from ai_assistant.orchestration.story_links import ShortView
-from ai_assistant.testing import FakeToolCallingCompleter, default_prompt
+from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory, said_support
 
 pytestmark = pytest.mark.anyio
@@ -705,6 +705,7 @@ def _state(
             story_id=story_id,
             created_at=NOW - timedelta(days=3),
             merged_into=merged_into,
+            placement=OWNERS_SCORE,
         ),
         summary=StorySummary(
             version=version,
@@ -1187,6 +1188,7 @@ def _story_note(note_id: int) -> StoryNote:
         written_during="earlier",
         outside=False,
         written_at=NOW - timedelta(hours=1),
+        placement=OWNERS_SCORE,
     )
 
 

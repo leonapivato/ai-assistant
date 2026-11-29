@@ -42,6 +42,7 @@ from ai_assistant.memory._episode_format import (
     inspect_existing,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -73,7 +74,7 @@ def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
             columns = [
                 str(row[1])
                 for row in conn.execute(f"PRAGMA table_info({table})")
-                if row[1] not in {"came_through", "home_kind", "home_id"}
+                if row[1] not in {"came_through", "home_kind", "home_id", "placement"}
             ]
             held[table] = conn.execute(
                 f"SELECT {', '.join(columns)} FROM {table} ORDER BY {key}"  # noqa: S608 — names read from the file's own schema
@@ -209,6 +210,7 @@ async def test_a_message_through_another_device_round_trips(legacy: Path) -> Non
                 message_id="phone-msg-4",
                 came_through="gateway-1",
                 home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         )
     finally:

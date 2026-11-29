@@ -66,6 +66,7 @@ from ai_assistant.orchestration.planning import (
     call_showed,
     full_view_parts,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
 
 
@@ -711,7 +712,11 @@ def _probe_cases() -> list[tuple[str, dict[str, Any]]]:
 
     standing = StoryStanding(
         story=StoryHeader(
-            home=RecordHome.owners(), story_id="story:trip", created_at=_AT, merged_into=None
+            home=RecordHome.owners(),
+            story_id="story:trip",
+            created_at=_AT,
+            merged_into=None,
+            placement=OWNERS_SCORE,
         ),
         recent=(
             StoryStandingEpisode(
@@ -960,6 +965,7 @@ def _dentist_now(version: int, line: str, notes: int) -> StorySummaryState:
             story_id="story:dentist",
             created_at=_AT - timedelta(days=3),
             merged_into=None,
+            placement=OWNERS_SCORE,
         ),
         summary=StorySummary(
             version=version, lines=(StorySummaryLine(text=line),), written_at=_AT, outside=False
@@ -972,6 +978,7 @@ def _dentist_now(version: int, line: str, notes: int) -> StorySummaryState:
                 written_during="earlier",
                 outside=False,
                 written_at=_AT,
+                placement=OWNERS_SCORE,
             )
             for one in range(1, notes + 1)
         ),

@@ -32,7 +32,7 @@ from ai_assistant.core.types import (
     SightMode,
     SightReader,
 )
-from ai_assistant.testing import FakeConversationStore
+from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore
 from ai_assistant.testing.cancellation import SuspendedMidWrite, settle
 
 if TYPE_CHECKING:
@@ -169,7 +169,7 @@ async def test_no_lock_is_kept_for_a_conversation_that_was_dropped() -> None:
     grace = timedelta(hours=1)
     store = FakeConversationStore(now=clock, tombstone_grace=grace)
 
-    conversation = await store.start(home=RecordHome.owners())
+    conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     await store.record_turn(conversation.id, episode_id="activation:a-1", occurred_at=clock())
     assert await store.stamp_deleted(conversation.id) is True
     clock.advance(grace)
@@ -236,7 +236,7 @@ async def test_the_fake_refuses_a_clock_that_is_not_a_conforming_reading() -> No
     store = FakeConversationStore(now=lambda: datetime(2026, 6, 1))  # noqa: DTZ001 — the point
 
     with pytest.raises(ConversationStoreError):
-        await store.start(home=RecordHome.owners())
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
 
 def _keep_only(store: ConversationStore, sight: Sight) -> None:

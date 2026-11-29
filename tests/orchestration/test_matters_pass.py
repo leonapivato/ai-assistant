@@ -24,6 +24,7 @@ from ai_assistant.core.reply_shapes import reply_schema
 from ai_assistant.core.types import (
     ActivationUnderstanding,
     Message,
+    Placement,
     RecordHome,
     ReplyFailure,
     Role,
@@ -51,6 +52,7 @@ from ai_assistant.orchestration.matters_pass import (
 )
 from ai_assistant.orchestration.story_tidy_up import STORY_TIDY_UP_PROMPT
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
     FakeStoryStore,
@@ -120,7 +122,10 @@ def _shown(model: FakeModelProvider, call: int = 0) -> dict[str, Any]:
 
 async def _story(stories: FakeStoryStore, *activations: str) -> str:
     created = await stories.create(
-        [activation(a) for a in activations], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation(a) for a in activations],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     return created.story_id
@@ -129,7 +134,7 @@ async def _story(stories: FakeStoryStore, *activations: str) -> str:
 async def _raise(stories: FakeStoryStore, story_id: str, flag: StoryFlag) -> StoryFlagName:
     """A tidy-up's version of ``story_id``'s summary raising ``flag``, and the flag's name."""
     note = await stories.append_note(
-        story_id, "Camping at Riverside.", author=StoryNoteAuthor.OWNER
+        story_id, "Camping at Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
     )
     assert note.note is not None
     state = await stories.current_summary(story_id)
@@ -141,6 +146,7 @@ async def _raise(stories: FakeStoryStore, story_id: str, flag: StoryFlag) -> Sto
             took_in_notes=(note.note.note_id,),
             flags=(flag,),
             outside=False,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )
@@ -247,6 +253,33 @@ async def test_stories_are_grouped_under_a_new_story_holding_them() -> None:
     ]
 
 
+async def test_a_story_a_run_mints_is_scored_for_the_meet_of_the_stories_it_came_from() -> None:
+    """ADR-0393 §4:3, ADR-0390 §3:3: a run's record is scored for the meet of the scores
+    of what it was written from: a grouping, of the stories it groups, one of them
+    narrower than anyone."""
+    stories = _stories()
+    memory = await memory_of(episode("a-1"), episode("b-1"))
+    trip = await _story(stories, "a-1")
+    open_story = await stories.create(
+        [activation("b-1")],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=Placement(),
+    )
+    assert open_story.story_id is not None
+    other = open_story.story_id
+    await _raise(stories, other, StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=trip))
+    model = FakeModelProvider(
+        json.dumps({"decision": "group", "stories": ["S1", "S2"], "under": None})
+    )
+
+    report = await _pass(model, stories, memory).run()
+
+    assert report.decided == 1
+    (header,) = await stories.stories_of(story(trip))
+    assert header.placement == OWNERS_SCORE
+
+
 async def test_a_decision_to_leave_is_recorded_and_the_flag_is_not_decided_again() -> None:
     stories = _stories()
     memory = await memory_of(episode("a-1"))
@@ -322,6 +355,7 @@ async def _note(
         author=StoryNoteAuthor.OWNER if during is None else StoryNoteAuthor.PLANNING,
         written_during=during,
         outside=outside,
+        placement=OWNERS_SCORE,
     )
     assert written.note is not None
     return written.note.note_id
@@ -586,6 +620,7 @@ async def test_the_summary_and_the_notes_are_attributed_by_their_records() -> No
             lines=(StorySummaryLine(text="A parks notice said the lower loop closes."),),
             flags=(_TWO,),
             outside=True,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )
@@ -1286,7 +1321,10 @@ def _of(home: RecordHome, record: EpisodicMemory) -> EpisodicMemory:
 
 async def _story_in(stories: FakeStoryStore, home: RecordHome, *activations: str) -> str:
     created = await stories.create(
-        [activation(a) for a in activations], home=home, actor=StoryActor.OWNER
+        [activation(a) for a in activations],
+        home=home,
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     return created.story_id

@@ -55,6 +55,9 @@ from ai_assistant.core.types import (
     MessageAuthor,
     MessageDeletedChange,
     NewMessage,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
     RecordHome,
     SendOutcome,
     Sight,
@@ -62,6 +65,7 @@ from ai_assistant.core.types import (
     SightReader,
     TranscriptMessage,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.cancellation import held_at_its_first_await, settle
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
@@ -112,6 +116,7 @@ def _said(
         message_id=message_id,
         replies_to=replies_to,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 
@@ -134,6 +139,7 @@ def _answered(
         cut_off=cut_off,
         effect_id=effect_id,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 
@@ -154,14 +160,17 @@ def _homed(
             message_id=message_id,
             replies_to=replies_to,
             home=home,
+            placement=OWNERS_SCORE,
         )
-    return NewMessage(author=author, text="Across.", replies_to=replies_to, home=home)
+    return NewMessage(
+        author=author, text="Across.", replies_to=replies_to, home=home, placement=OWNERS_SCORE
+    )
 
 
 async def _chat(store: ConversationStore) -> str:
     """Put the phone and the watch in "my devices" and start a conversation on them."""
     await store.set_my_devices([_PHONE, _WATCH])
-    return (await store.start(home=RecordHome.owners())).id
+    return (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
 
 
 async def _seen_by(store: ConversationStore, device: str, *, after: int = 0) -> list[Any]:
@@ -347,7 +356,7 @@ async def _seed(
 
     The ids are in ADR-0283 §2's ``activation:`` shape and opaque to the store.
     """
-    conversation = await store.start(home=RecordHome.owners())
+    conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     episode_ids = [f"activation:{conversation.id}-{index}" for index in range(count)]
     for index, episode_id in enumerate(episode_ids):
         await store.record_turn(
@@ -383,7 +392,9 @@ async def _walk_stamped_from(
 
 async def _stamp_many(store: ConversationStore, count: int) -> list[str]:
     """Start ``count`` conversations and stamp every one of them deleted."""
-    started = [await store.start(home=RecordHome.owners()) for _ in range(count)]
+    started = [
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE) for _ in range(count)
+    ]
     for conversation in started:
         assert await store.stamp_deleted(conversation.id) is True
     return sorted(one.id for one in started)
@@ -438,8 +449,8 @@ class _PairedOp:
 
     async def prepare(self, store: ConversationStore) -> None:
         """Start the two conversations the two calls act on."""
-        self.left = (await store.start(home=RecordHome.owners())).id
-        self.right = (await store.start(home=RecordHome.owners())).id
+        self.left = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        self.right = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
 
     def first(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
         """The call the case suspends mid-write and then cancels."""
@@ -464,11 +475,11 @@ class _StartOp(_PairedOp):
 
     def first(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
         """Mint a conversation — the call that is cancelled."""
-        return store.start(home=RecordHome.owners())
+        return store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
     def second(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
         """Mint another concurrently."""
-        return store.start(home=RecordHome.owners())
+        return store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
     async def verify(self, store: ConversationStore) -> None:
         """The concurrent conversation is there and every record still decodes."""
@@ -561,11 +572,11 @@ class _ReadOp:
 
     async def prepare(self, store: ConversationStore) -> None:
         """Two live conversations with a recorded turn each, plus one stamped."""
-        self.left = (await store.start(home=RecordHome.owners())).id
-        self.right = (await store.start(home=RecordHome.owners())).id
+        self.left = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        self.right = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.record_turn(self.left, episode_id=_LEFT_EPISODE, occurred_at=_NOW)
         await store.record_turn(self.right, episode_id=_RIGHT_EPISODE, occurred_at=_NOW)
-        self.stamped = (await store.start(home=RecordHome.owners())).id
+        self.stamped = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         assert await store.stamp_deleted(self.stamped) is True
 
     def first(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
@@ -1046,14 +1057,121 @@ class ConversationStoreContract:
         """The purge batch the ``store`` fixture's implementation defaults to."""
         raise NotImplementedError
 
+    # --- the score on each conversation and message (ADR-0393 §4:2) -----------
+
+    async def test_start_writes_the_score_it_is_handed_and_every_read_gives_it(
+        self, store: ConversationStore
+    ) -> None:
+        """§4:2, §4:3: the conversation carries its score; no later write moves it."""
+        conversation = await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
+        assert conversation.placement == OWNERS_SCORE
+        await store.mark_active(conversation.id)
+        got = await store.get(conversation.id)
+        assert got is not None
+        assert got.placement == OWNERS_SCORE
+        (listed,) = await store.recent()
+        assert listed.placement == OWNERS_SCORE
+        (exported,) = (await store.export()).conversations
+        assert exported.placement == OWNERS_SCORE
+
+    async def test_a_message_carries_its_own_score_to_every_read(
+        self, store: ConversationStore
+    ) -> None:
+        """§4:2, §5:1: each message's score is its own, not its conversation's, and the
+        transcript, the change stream, the reader's intake and the export all give it."""
+        conversation_id = await _chat(store)
+        said = _said("Open.", message_id="m-1").model_copy(update={"placement": Placement()})
+        receipt = await store.append_message(conversation_id, said)
+        assert receipt.outcome is SendOutcome.RECORDED
+        await store.append_message(conversation_id, _answered("Narrow."))
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        scores = [one.placement for one in page.entries if isinstance(one, TranscriptMessage)]
+        assert scores == [Placement(), OWNERS_SCORE]
+        added = [
+            one.message.placement
+            for one in await _all_changes(store)
+            if isinstance(one, MessageAddedChange)
+        ]
+        assert added == [Placement(), OWNERS_SCORE]
+        (waiting,) = await store.untaken_messages(conversation_id)
+        assert waiting.placement == Placement()
+        assert [one.placement for one in (await store.export()).messages] == scores
+
+    async def test_a_repeat_records_nothing_so_the_first_write_s_score_stands(
+        self, store: ConversationStore
+    ) -> None:
+        """§5:1: a message's label is fixed once, by the write that recorded it."""
+        conversation_id = await _chat(store)
+        first = _said("Once.", message_id="m-1")
+        await store.append_message(conversation_id, first)
+        again = await store.append_message(
+            conversation_id, first.model_copy(update={"placement": Placement()})
+        )
+        assert again.outcome is SendOutcome.REPEATED
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        (stored,) = page.entries
+        assert isinstance(stored, TranscriptMessage)
+        assert stored.placement == OWNERS_SCORE
+
+    @pytest.mark.parametrize(
+        "people",
+        [PeopleSet.named(people=("person:other",)), PeopleSet.named(groups=("group:house",))],
+        ids=["another-person", "a-group"],
+    )
+    async def test_a_score_no_write_may_carry_is_refused_before_any_write(
+        self, store: ConversationStore, people: PeopleSet
+    ) -> None:
+        """§2:3: ``start`` and ``append_message`` refuse a set naming a group or any person
+        but the owner, with ``ValueError``, writing nothing."""
+        conversation_id = await _chat(store)
+        before = await _all_changes(store)
+        unwritable = Placement(
+            reach=people, set_by=PlacementSetter.DERIVED, set_at=datetime(2026, 1, 1, tzinfo=UTC)
+        )
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.start(home=RecordHome.owners(), placement=unwritable)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.append_message(
+                conversation_id,
+                _said("Nope.", message_id="m-1").model_copy(update={"placement": unwritable}),
+            )
+        assert await _all_changes(store) == before
+        assert [one.id for one in await store.recent()] == [conversation_id]
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        assert page.entries == ()
+
+    async def test_a_score_that_is_no_placement_is_refused(self, store: ConversationStore) -> None:
+        """§4:2: a score is a ``Placement``; anything else is a malformed argument."""
+        with pytest.raises(ValueError, match="Placement"):
+            await store.start(
+                home=RecordHome.owners(),
+                placement=PeopleSet.owner(),  # type: ignore[arg-type]
+            )
+        assert await store.recent() == []
+
+    async def test_a_write_without_a_score_does_not_reach_the_store(
+        self, store: ConversationStore
+    ) -> None:
+        """§4:2: the score is required, with no default, on ``start`` and ``NewMessage``."""
+        with pytest.raises(TypeError):
+            await store.start(home=RecordHome.owners())  # type: ignore[call-arg]
+        with pytest.raises(ValidationError):
+            NewMessage(  # type: ignore[call-arg]
+                author=MessageAuthor.ASSISTANT, home=RecordHome.owners(), text="Unscored."
+            )
+        assert await store.recent() == []
+
     # --- identity and lifecycle ---------------------------------------------
 
     async def test_start_mints_a_fresh_conversation_that_has_no_turn_yet(
         self, store: ConversationStore
     ) -> None:
         """§1, §2: the id exists before any turn, and ``last_turn_at`` is unset."""
-        first = await store.start(home=RecordHome.owners())
-        second = await store.start(home=RecordHome.owners())
+        first = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        second = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         assert first.id != second.id, "each conversation gets its own opaque id"
         assert first.last_turn_at is None, "no turn has landed yet"
@@ -1065,10 +1183,10 @@ class ConversationStoreContract:
     ) -> None:
         """§1: ``start`` re-mints on collision instead of clobbering or sharing."""
         store = _build(factory, new_id=ScriptedIds(["taken", "taken", "fresh"]))
-        first = await store.start(home=RecordHome.owners())
+        first = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.record_turn(first.id, episode_id=_EPISODE, occurred_at=_NOW)
 
-        second = await store.start(home=RecordHome.owners())
+        second = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         assert second.id != first.id, "a colliding mint must not hand back someone else's"
         assert second.last_turn_at is None, "the new conversation is empty"
@@ -1081,11 +1199,11 @@ class ConversationStoreContract:
     ) -> None:
         """§1: an exhausted retry budget raises rather than returning a stranger's."""
         store = _build(factory, new_id=lambda: "always-the-same")
-        first = await store.start(home=RecordHome.owners())
+        first = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.record_turn(first.id, episode_id=_EPISODE, occurred_at=_NOW)
 
         with pytest.raises(ConversationStoreError):
-            await store.start(home=RecordHome.owners())
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         kept = await store.get(first.id)
         assert kept is not None
@@ -1105,13 +1223,13 @@ class ConversationStoreContract:
         """
         blank = _build(factory, new_id=lambda: "   ")
         with pytest.raises(ConversationStoreError):
-            await blank.start(home=RecordHome.owners())
+            await blank.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         # Deliberately violating the factory's own annotation: the point is a
         # source that misbehaves, which no type check at this seam can prevent.
         unusable = _build(factory, new_id=cast("Callable[[], str]", list))
         with pytest.raises(ConversationStoreError):
-            await unusable.start(home=RecordHome.owners())
+            await unusable.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
     async def test_a_deadline_near_the_end_of_time_does_not_overflow(
         self, factory: ConversationStoreFactory
@@ -1126,7 +1244,7 @@ class ConversationStoreContract:
         """
         clock = MovableClock(datetime.max.replace(tzinfo=UTC) - 2 * _DAY)
         store = _build(factory, now=clock, retention=_RETENTION, tombstone_grace=_GRACE)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         assert await store.drop_if_eligible(conversation.id) is False
 
@@ -1151,7 +1269,7 @@ class ConversationStoreContract:
         """§2: activity is "someone was here"; a recorded turn is a different fact."""
         clock = MovableClock()
         store = _build(factory, now=clock)
-        started = await store.start(home=RecordHome.owners())
+        started = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         clock.advance(_HOUR)
 
         marked = await store.mark_active(started.id)
@@ -1175,7 +1293,7 @@ class ConversationStoreContract:
         """
         clock = MovableClock()
         store = _build(factory, now=clock)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         clock.advance(_HOUR)
         occurred = _NOW + _MINUTE
 
@@ -1197,7 +1315,7 @@ class ConversationStoreContract:
         A naive instant would be localised to the host's zone (ADR-0023 §3), and a
         blank id would name no episode.
         """
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         naive = datetime(2026, 6, 1)  # noqa: DTZ001 — the naive reading is the subject
         with pytest.raises(ValueError, match="occurred_at"):
@@ -1224,7 +1342,7 @@ class ConversationStoreContract:
         )
         assert await store.get("no-such-conversation") is None
 
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         assert await store.stamp_deleted(conversation.id) is True
         assert (
             await store.record_turn(conversation.id, episode_id=_EPISODE, occurred_at=_NOW) is None
@@ -1241,7 +1359,7 @@ class ConversationStoreContract:
         the conversation stays enumerable for the sweep.
         """
         store = _build(factory)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         recorded, stamped = await asyncio.gather(
             store.record_turn(conversation.id, episode_id=_EPISODE, occurred_at=_NOW),
@@ -1275,10 +1393,12 @@ class ConversationStoreContract:
         """§2: some total order must be named, or two stores answer differently."""
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["b", "a", "c"]))
-        await store.start(home=RecordHome.owners())  # b, at _NOW
-        await store.start(home=RecordHome.owners())  # a, at _NOW — ties with b
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)  # b, at _NOW
+        await store.start(
+            home=RecordHome.owners(), placement=OWNERS_SCORE
+        )  # a, at _NOW — ties with b
         clock.advance(_HOUR)
-        await store.start(home=RecordHome.owners())  # c, later
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)  # c, later
 
         listed = [one.id for one in await store.recent()]
 
@@ -1296,10 +1416,10 @@ class ConversationStoreContract:
         """
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["older", "newer"]))
-        older = await store.start(home=RecordHome.owners())
+        older = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.record_turn(older.id, episode_id=_EPISODE, occurred_at=_NOW)
         clock.advance(_HOUR)
-        await store.start(home=RecordHome.owners())  # newer, and empty
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)  # newer, and empty
 
         listed = [one.id for one in await store.recent()]
 
@@ -1312,7 +1432,7 @@ class ConversationStoreContract:
         """§9.3: 50, the figure ``AuditTrail.recent`` set and ADR-0073 §2 reused."""
         store = _build(factory)
         for _ in range(52):
-            await store.start(home=RecordHome.owners())
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         assert len(await store.recent()) == 50
 
@@ -1321,7 +1441,7 @@ class ConversationStoreContract:
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["a", "b", "c", "d"]))
         for _ in range(4):
-            await store.start(home=RecordHome.owners())
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
             clock.advance(_MINUTE)
 
         assert [one.id for one in await store.recent(limit=2)] == ["d", "c"]
@@ -1699,7 +1819,7 @@ class ConversationStoreContract:
         store = _build(factory, now=lambda: datetime(2026, 6, 1))  # noqa: DTZ001 — the fault
 
         with pytest.raises(ConversationStoreError) as raised:
-            await store.start(home=RecordHome.owners())
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         assert not isinstance(raised.value, UnknownConversationError), (
             "a store fault is not 'this conversation is already gone', and a sweep "
@@ -1714,7 +1834,7 @@ class ConversationStoreContract:
         """§7: eligibility is activity against the horizon in force when reclaim runs."""
         clock = MovableClock()
         store = _build(factory, now=clock, retention=_RETENTION)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         clock.advance(_RETENTION - _MINUTE)
         assert await store.drop_if_eligible(conversation.id) is False
@@ -1733,7 +1853,7 @@ class ConversationStoreContract:
         ships unbounded retention while passing every other clause.
         """
         store, clock = defaults
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         clock.advance(3650 * _DAY)
 
@@ -1751,7 +1871,7 @@ class ConversationStoreContract:
         conversation's record forever.
         """
         store, clock = defaults
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.stamp_deleted(conversation.id)
 
         assert await store.drop_if_eligible(conversation.id) is False, "the grace is positive"
@@ -1766,7 +1886,7 @@ class ConversationStoreContract:
         """§9.4: the boundary, in the direction where the continuation wins."""
         clock = MovableClock()
         store = _build(factory, now=clock, retention=_RETENTION)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         clock.advance(_RETENTION)
 
         await store.mark_active(conversation.id)
@@ -1783,7 +1903,7 @@ class ConversationStoreContract:
         """§9.4: the boundary, in the direction where the reclaim wins."""
         clock = MovableClock()
         store = _build(factory, now=clock, retention=_RETENTION)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         clock.advance(_RETENTION)
 
         assert await store.drop_if_eligible(conversation.id) is True
@@ -1803,7 +1923,7 @@ class ConversationStoreContract:
         """
         clock = MovableClock()
         store = _build(factory, now=clock, retention=_RETENTION)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         clock.advance(_RETENTION)
 
         dropped, marked = await asyncio.gather(
@@ -1828,7 +1948,7 @@ class ConversationStoreContract:
         """§7: "keep the episodes forever" is not a setting under which records vanish."""
         clock = MovableClock()
         store = _build(factory, now=clock, retention=None)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         clock.advance(1000 * _DAY)
 
@@ -1844,7 +1964,7 @@ class ConversationStoreContract:
         """§7: under ``None``, deletion is the only thing that removes a conversation."""
         clock = MovableClock()
         store = _build(factory, now=clock, retention=None)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.stamp_deleted(conversation.id)
 
         clock.advance(_GRACE)
@@ -1863,16 +1983,16 @@ class ConversationStoreContract:
         """
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["first", "second"]))
-        first = await store.start(home=RecordHome.owners())
+        first = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.record_turn(first.id, episode_id=_EPISODE, occurred_at=_NOW + _MINUTE)
         clock.advance(_HOUR)
-        second = await store.start(home=RecordHome.owners())
+        second = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         exported = await store.export()
 
         assert [one.id for one in exported.conversations] == [second.id, first.id]
         assert exported.conversations[1].last_turn_at == _NOW + _MINUTE
-        assert exported.schema_version == 8
+        assert exported.schema_version == 9
         assert set(exported.model_dump()) == {
             "schema_version",
             "exported_at",
@@ -1896,7 +2016,7 @@ class ConversationStoreContract:
 
     async def test_export_carries_an_empty_conversation(self, store: ConversationStore) -> None:
         """A conversation with no turns is state the user holds; it exports as itself."""
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         exported = await store.export()
 
@@ -1912,7 +2032,7 @@ class ConversationStoreContract:
         store = _build(factory, new_id=ScriptedIds(["c-1"]))
         await store.set_my_devices([_WATCH, _PHONE])
 
-        started = await store.start(home=RecordHome.owners())
+        started = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         page = await store.transcript(started.id)
         assert page is not None
@@ -1951,6 +2071,7 @@ class ConversationStoreContract:
                 device_id="phone",
                 message_id="m-1",
                 home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
             TranscriptMessage(
                 conversation_id=conversation,
@@ -1960,6 +2081,7 @@ class ConversationStoreContract:
                 text="Which weekend?",
                 replies_to=1,
                 home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         )
 
@@ -1994,6 +2116,7 @@ class ConversationStoreContract:
             message_id="m-1",
             came_through="gateway",
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         )
         await store.append_message(conversation, named)
         await store.append_message(conversation, _said("from itself", message_id="m-2"))
@@ -2049,7 +2172,7 @@ class ConversationStoreContract:
     async def test_one_id_from_two_devices_is_two_messages(self, store: ConversationStore) -> None:
         """§4:1: a message id is unique per device, not across devices."""
         await store.set_my_devices([_PHONE, _LAPTOP])
-        conversation = (await store.start(home=RecordHome.owners())).id
+        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
 
         one = await store.append_message(conversation, _said("a", message_id="m-1"))
         other = await store.append_message(
@@ -2226,8 +2349,8 @@ class ConversationStoreContract:
         """§5:10: one counter, increasing, over every kind of change."""
         store = _build(factory, new_id=ScriptedIds(["c-1", "c-2"]))
         await store.set_my_devices([_PHONE])
-        first = (await store.start(home=RecordHome.owners())).id
-        second = (await store.start(home=RecordHome.owners())).id
+        first = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        second = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(first, _said("a", message_id="m-1"))
         await store.append_message(second, _said("b", message_id="m-1"))
         await store.set_conversation_devices(second, [_PHONE, _WATCH])
@@ -2278,8 +2401,8 @@ class ConversationStoreContract:
     ) -> None:
         """§5:11: a reader of some conversations sees theirs and "my devices", and moves on."""
         await store.set_my_devices([_PHONE])
-        mine = (await store.start(home=RecordHome.owners())).id
-        other = (await store.start(home=RecordHome.owners())).id
+        mine = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        other = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(other, _said("not yours", message_id="m-1"))
         await store.set_my_devices([_PHONE, _WATCH])
         await store.append_message(mine, _said("yours", message_id="m-1"))
@@ -2366,7 +2489,7 @@ class ConversationStoreContract:
         clock = MovableClock()
         store = _build(factory, now=clock)
         holding = await _chat(store)
-        emptied = (await store.start(home=RecordHome.owners())).id
+        emptied = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(holding, _said("keep", message_id="m-1"))
         await store.append_message(emptied, _said("gone", message_id="m-1"))
         await store.delete_message(emptied, 1)
@@ -2404,7 +2527,7 @@ class ConversationStoreContract:
         assert await store.set_conversation_devices(earlier, [_PHONE]) is True
         assert await store.set_conversation_devices(earlier, [_PHONE]) is False
         await store.set_my_devices([_LAPTOP])
-        later = (await store.start(home=RecordHome.owners())).id
+        later = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
 
         assert await store.conversation_devices(earlier) == (_PHONE,)
         assert await store.conversation_devices(later) == (_LAPTOP,)
@@ -2455,10 +2578,10 @@ class ConversationStoreContract:
         """§6:9: after a restart, the conversations with messages never taken in."""
         store = _build(factory, new_id=ScriptedIds(["c-b", "c-a", "c-c", "c-d"]))
         await store.set_my_devices([_PHONE])
-        second = (await store.start(home=RecordHome.owners())).id
-        first = (await store.start(home=RecordHome.owners())).id
-        answered = (await store.start(home=RecordHome.owners())).id
-        stamped = (await store.start(home=RecordHome.owners())).id
+        second = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        first = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        answered = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        stamped = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         for conversation in (first, second, stamped):
             await store.append_message(conversation, _said("hi", message_id="m-1"))
         await store.append_message(answered, _answered("unprompted"))
@@ -2506,9 +2629,9 @@ class ConversationStoreContract:
     ) -> None:
         """§4:5: a reading end sees its conversation; a device that is no end does not."""
         await store.set_my_devices([_PHONE, _WATCH])
-        shown = (await store.start(home=RecordHome.owners())).id
+        shown = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.set_my_devices([_LAPTOP])
-        elsewhere = (await store.start(home=RecordHome.owners())).id
+        elsewhere = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(shown, _said("hi", message_id="m-1"))
         await store.append_message(elsewhere, _said("not here", message_id="m-1", device="laptop"))
 
@@ -2590,7 +2713,7 @@ class ConversationStoreContract:
     ) -> None:
         """§3:5: a device that only writes is not shown the conversation's messages."""
         await store.set_my_devices([_PHONE, _KEYBOARD])
-        conversation = (await store.start(home=RecordHome.owners())).id
+        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         sent = await store.append_message(
             conversation, _said("typed", message_id="m-1", device="keyboard")
         )
@@ -2625,8 +2748,8 @@ class ConversationStoreContract:
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["stamped", "reclaimed"]))
         await store.set_my_devices([_PHONE, _WATCH, _KEYBOARD])
-        stamped = (await store.start(home=RecordHome.owners())).id
-        reclaimed = (await store.start(home=RecordHome.owners())).id
+        stamped = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        reclaimed = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.set_conversation_devices(stamped, [_PHONE])
         await store.set_my_devices([_LAPTOP])
 
@@ -2651,8 +2774,8 @@ class ConversationStoreContract:
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["stamped", "reclaimed"]))
         await store.set_my_devices([_PHONE, _WATCH])
-        stamped = (await store.start(home=RecordHome.owners())).id
-        reclaimed = (await store.start(home=RecordHome.owners())).id
+        stamped = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        reclaimed = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         saved = (await store.device_changes("watch", after=0)).next_after
         for conversation in (stamped, reclaimed):
             await store.set_conversation_devices(conversation, [_PHONE])
@@ -2722,7 +2845,7 @@ class ConversationStoreContract:
     ) -> None:
         """§7:6: a start makes its reading ends ends, and nothing was recorded before it."""
         await store.set_my_devices([_PHONE, _WATCH, _KEYBOARD])
-        await store.start(home=RecordHome.owners())
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         for device in ("phone", "watch"):
             mine, started = await _entries_seen_by(store, device)
@@ -2738,7 +2861,7 @@ class ConversationStoreContract:
     ) -> None:
         """Widening to reading adds a reader; a reader keeping its reading is not added."""
         await store.set_my_devices([_PHONE, _WATCH, _KEYBOARD])
-        conversation = (await store.start(home=RecordHome.owners())).id
+        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(conversation, _said("one", message_id="m-1"))
         reading = ChatDevice(device_id="keyboard", access=DeviceAccess.READ_WRITE)
         widened = ChatDevice(device_id="watch", access=DeviceAccess.READ_WRITE)
@@ -2848,12 +2971,12 @@ class ConversationStoreContract:
         ids = ScriptedIds(["c-old", "c-tie-b", "c-tie-a", "c-gone", "c-off"])
         store = _build(factory, now=clock, new_id=ids)
         await store.set_my_devices([_PHONE, _WATCH])
-        old = (await store.start(home=RecordHome.owners())).id
+        old = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         clock.advance(_HOUR)
-        tie_b = (await store.start(home=RecordHome.owners())).id
-        tie_a = (await store.start(home=RecordHome.owners())).id
-        gone = (await store.start(home=RecordHome.owners())).id
-        off = (await store.start(home=RecordHome.owners())).id
+        tie_b = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        tie_a = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        gone = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        off = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.set_conversation_devices(off, [_PHONE])
         await store.stamp_deleted(gone)
         assert off < tie_a
@@ -2878,10 +3001,10 @@ class ConversationStoreContract:
         """ADR-0296 §3:6: out of "my devices" and every conversation, each a change."""
         store = _build(factory, new_id=ScriptedIds(["c-1", "c-2", "c-3", "c-4"]))
         await store.set_my_devices([_PHONE, _WATCH])
-        first = (await store.start(home=RecordHome.owners())).id
-        second = (await store.start(home=RecordHome.owners())).id
-        without = (await store.start(home=RecordHome.owners())).id
-        stamped = (await store.start(home=RecordHome.owners())).id
+        first = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        second = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        without = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        stamped = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.set_conversation_devices(without, [_WATCH])
         await store.stamp_deleted(stamped)
         cursor = (await store.changes(after=0)).next_after
@@ -2904,7 +3027,7 @@ class ConversationStoreContract:
         assert refused.outcome is SendOutcome.NOT_AN_END
         assert await store.device_conversations("phone") == []
         assert await store.conversation_devices(
-            (await store.start(home=RecordHome.owners())).id
+            (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         ) == (_WATCH,)
         assert await store.remove_device("stranger") is False
 
@@ -2913,13 +3036,13 @@ class ConversationStoreContract:
     ) -> None:
         """No conversation started alongside a removal keeps the removed device."""
         await store.set_my_devices([_PHONE, _WATCH])
-        await store.start(home=RecordHome.owners())
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
         results = await asyncio.gather(
-            store.start(home=RecordHome.owners()),
+            store.start(home=RecordHome.owners(), placement=OWNERS_SCORE),
             store.remove_device("phone"),
-            store.start(home=RecordHome.owners()),
-            store.start(home=RecordHome.owners()),
+            store.start(home=RecordHome.owners(), placement=OWNERS_SCORE),
+            store.start(home=RecordHome.owners(), placement=OWNERS_SCORE),
         )
 
         assert results[1] is True
@@ -2999,7 +3122,7 @@ class ConversationStoreContract:
         second conversation is that conversation's own message.
         """
         conversation = await _chat(store)
-        other = (await store.start(home=RecordHome.owners())).id
+        other = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(conversation, _answered("here", effect_id="e-1"))
 
         assert await store.effect_position(other, "e-1") is None
@@ -3020,7 +3143,7 @@ class ConversationStoreContract:
         stamped = await _chat(store)
         await store.append_message(stamped, _answered("bye", effect_id="e-1"))
         assert await store.stamp_deleted(stamped) is True
-        live = (await store.start(home=RecordHome.owners())).id
+        live = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
 
         for conversation_id in ("nobody", stamped):
             with pytest.raises(UnknownConversationError):
@@ -3103,9 +3226,9 @@ class ConversationStoreContract:
         clock = MovableClock()
         store = _build(factory, now=clock, new_id=ScriptedIds(["older", "newer"]))
         await store.set_my_devices([_PHONE])
-        older = (await store.start(home=RecordHome.owners())).id
+        older = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         clock.advance(_HOUR)
-        newer = (await store.start(home=RecordHome.owners())).id
+        newer = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
         await store.append_message(older, _said("a", message_id="m-1"))
         await store.append_message(older, _said("b", message_id="m-2"))
         await store.append_message(newer, _said("c", message_id="m-1"))
@@ -3160,7 +3283,7 @@ class ConversationStoreContract:
         and kept as both its kind and its identifier.
         """
         await store.set_my_devices([_PHONE])
-        started = await store.start(home=home)
+        started = await store.start(home=home, placement=OWNERS_SCORE)
 
         assert started.home == home
         got = await store.get(started.id)
@@ -3183,15 +3306,18 @@ class ConversationStoreContract:
         added later is given, the messages waiting for the reader, and the export.
         """
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=home)).id
+        conversation = (await store.start(home=home, placement=OWNERS_SCORE)).id
         said = NewMessage(
             author=MessageAuthor.USER,
             text="Is the lake warm?",
             device_id="phone",
             message_id="phone-1",
             home=home,
+            placement=OWNERS_SCORE,
         )
-        answered = NewMessage(author=MessageAuthor.ASSISTANT, text="Warm enough.", home=home)
+        answered = NewMessage(
+            author=MessageAuthor.ASSISTANT, text="Warm enough.", home=home, placement=OWNERS_SCORE
+        )
         await store.append_message(conversation, said)
         await store.append_message(conversation, answered)
         assert await store.set_conversation_devices(conversation, [_PHONE, _WATCH])
@@ -3228,11 +3354,11 @@ class ConversationStoreContract:
         store = _build(factory, new_id=ScriptedIds(["first"]))
 
         with pytest.raises(ValueError, match="home"):
-            await store.start(home=home)
+            await store.start(home=home, placement=OWNERS_SCORE)
 
         assert await store.recent() == []
         assert await _all_changes(store) == []
-        assert (await store.start(home=RecordHome.owners())).id == "first"
+        assert (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id == "first"
 
     @pytest.mark.parametrize(
         "home",
@@ -3249,7 +3375,9 @@ class ConversationStoreContract:
         """
         conversation = await _chat(store)
         before = await _all_changes(store)
-        refused = NewMessage(author=MessageAuthor.ASSISTANT, text="Not here.", home=home)
+        refused = NewMessage(
+            author=MessageAuthor.ASSISTANT, text="Not here.", home=home, placement=OWNERS_SCORE
+        )
 
         with pytest.raises(ValueError, match="home"):
             await store.append_message(conversation, refused)
@@ -3267,7 +3395,7 @@ class ConversationStoreContract:
         """ADR-0383 §4:6: marking it active and recording a turn leave its home as it was."""
         clock = MovableClock()
         store = _build(factory, now=clock)
-        conversation = await store.start(home=RecordHome.shared())
+        conversation = await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
 
         clock.advance(_MINUTE)
         marked = await store.mark_active(conversation.id)
@@ -3381,11 +3509,16 @@ class ConversationStoreContract:
         self, store: ConversationStore
     ) -> None:
         """ADR-0383 §4:6: a deletion changes no home; its marker carries none (§5:12)."""
-        conversation = (await store.start(home=RecordHome.shared())).id
+        conversation = (await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)).id
         for text in ("One.", "Two."):
             await store.append_message(
                 conversation,
-                NewMessage(author=MessageAuthor.ASSISTANT, text=text, home=RecordHome.shared()),
+                NewMessage(
+                    author=MessageAuthor.ASSISTANT,
+                    text=text,
+                    home=RecordHome.shared(),
+                    placement=OWNERS_SCORE,
+                ),
             )
 
         assert await store.delete_message(conversation, 1) is True
@@ -3410,7 +3543,7 @@ class ConversationStoreContract:
         """
         clock = MovableClock()
         store = _build(factory, now=clock)
-        conversation = await store.start(home=RecordHome.owners())
+        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await store.record_turn(conversation.id, episode_id=_EPISODE, occurred_at=_NOW)
 
         clock.advance(_HOUR)
@@ -3650,7 +3783,7 @@ class ConversationStoreContract:
         """ADR-0065 on ``changes``' ``conversation_ids``, a caller's list."""
         async with self._observation_subject(store) as (subject, arm):
             mine = await _chat(subject)
-            other = (await subject.start(home=RecordHome.owners())).id
+            other = (await subject.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
             asked = [mine]
             gate = None if arm is None else arm("changes")
             call = subject.changes(after=0, conversation_ids=asked)
@@ -3902,7 +4035,7 @@ class ConversationStoreContract:
         for mode, listed in ((SightMode.COUNT, ["only"]), (SightMode.WITHHOLD, [])):
             store = sight_store_factory(mode, now=MovableClock(), new_id=ScriptedIds(["only"]))
             await store.set_my_devices([_PHONE])
-            await store.start(home=RecordHome.shared())
+            await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
             await store.append_message(
                 "only", _homed(MessageAuthor.USER, RecordHome.owners(), "m-1")
             )
@@ -3951,7 +4084,7 @@ class ConversationStoreContract:
             SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["later"])
         )
         bound = store.bound(SIGHTS["owners-work"])
-        await store.start(home=RecordHome.owners())
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         assert await bound.get("later") is not None
         await bound.append_message("later", _answered("hello"))
         page = await store.transcript("later")
@@ -4133,7 +4266,7 @@ class ConversationStoreContract:
         for store_mode in (mode, SightMode.WITHHOLD):
             store = sight_store_factory(store_mode, now=MovableClock(), new_id=ScriptedIds(["s"]))
             await store.set_my_devices([_PHONE])
-            await store.start(home=RecordHome.owners())
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
             for index in range(total):
                 home = RecordHome.owners() if index % 2 == 0 else RecordHome.shared()
                 await store.append_message(
@@ -4180,7 +4313,7 @@ class ConversationStoreContract:
         store = factory(mode, now=clock, new_id=ScriptedIds(list(_DELETIONS)))
         await store.set_my_devices([_PHONE, _WATCH])
         for one in _DELETIONS.values():
-            await store.start(home=one)
+            await store.start(home=one, placement=OWNERS_SCORE)
         await store.set_conversation_devices("del-owners", [_PHONE, _LAPTOP])
         clock.advance(_MINUTE)
         assert await store.stamp_deleted("del-owners") is True
@@ -4314,6 +4447,7 @@ def _shared_answer(text: str, *, effect_id: str | None = None) -> NewMessage:
         text=text,
         effect_id=effect_id,
         home=RecordHome.shared(),
+        placement=OWNERS_SCORE,
     )
 
 
@@ -4337,7 +4471,7 @@ async def _sight_history(store: ConversationStore, clock: MovableClock) -> None:
         RecordHome.owners(),
     ):
         clock.advance(_MINUTE)
-        await store.start(home=home)
+        await store.start(home=home, placement=OWNERS_SCORE)
     owners, shared = RecordHome.owners(), RecordHome.shared()
     await store.append_message(_A, _said("one", message_id="a-1"))
     await store.append_message(_A, _answered("two", effect_id="effect-a2"))

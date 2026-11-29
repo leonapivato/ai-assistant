@@ -80,6 +80,7 @@ from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.task_scheduler import SPAWN_CAPABILITY
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAuditTrail,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
@@ -284,14 +285,18 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     observation record, and a held notification. The ids each store minted, by part.
     """
     await world.memory.add(memory(f"m-{name}", f"about {name}", home=home))
-    story = await world.stories.create([act(f"a-{name}")], home=home, actor=StoryActor.OWNER)
+    story = await world.stories.create(
+        [act(f"a-{name}")], home=home, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+    )
     assert story.story_id is not None
     world.ids.append(f"c-{name}")
     # A conversation started while the phone is among "my devices" has it as an end.
     await world.chat.set_my_devices([_PHONE])
-    conversation = await world.chat.start(home=home)
+    conversation = await world.chat.start(home=home, placement=OWNERS_SCORE)
     said = UserMessage(device_id="phone", message_id=f"u-{name}", text=f"hello from {name}")
-    receipt = await world.chat.append_message(conversation.id, said.as_new_message(home=home))
+    receipt = await world.chat.append_message(
+        conversation.id, said.as_new_message(home=home, placement=OWNERS_SCORE)
+    )
     assert receipt.outcome is SendOutcome.RECORDED, receipt
     effect = _effect(name, home)
     await world.plans.claim_activation_effect(effect, match=None)

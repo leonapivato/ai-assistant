@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from score_carry import unscored
 
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
@@ -37,6 +38,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
 )
 from ai_assistant.memory import SqliteStoryStore
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -120,7 +122,8 @@ async def test_every_record_the_previous_release_read_back_reads_back_the_same(
                 head[f"{name}/{story}"] = value.model_dump(mode="json")
     finally:
         store.close()
-    assert _homeless(head) == _previous()
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score.
+    assert _homeless(unscored(head)) == _previous()
 
 
 async def test_each_current_summary_is_kept_as_its_versions_text_and_no_earlier_one_gains_any(
@@ -153,7 +156,7 @@ async def test_each_current_summary_is_kept_as_its_versions_text_and_no_earlier_
         assert await store.position() == previous[f"summary/{_TRIP}"]["as_of"] == 17
     finally:
         store.close()
-    assert _label(path) == 7
+    assert _label(path) == 8
     with sqlite3.connect(path) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
     assert "pages" not in tables
@@ -169,7 +172,9 @@ async def test_the_upgraded_file_keeps_every_summary_written_after_it(tmp_path: 
         outcome = await store.write_summary(
             _SPLIT,
             StorySummaryDraft(
-                lines=(StorySummaryLine(text="Sunday, then Monday."),), outside=False
+                lines=(StorySummaryLine(text="Sunday, then Monday."),),
+                outside=False,
+                placement=OWNERS_SCORE,
             ),
             as_of=state.as_of,
         )

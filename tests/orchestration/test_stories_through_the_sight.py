@@ -72,7 +72,7 @@ from ai_assistant.orchestration.story_calls import (
 )
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
-from ai_assistant.testing import FakeMemoryStore, FakePlanStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -123,10 +123,13 @@ class _World:
             [activation(_EARLIER), activation(WORK_ACTIVATION)],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
         assert made.story_id is not None
         self.trip = made.story_id
-        await self.stories.append_note(self.trip, _NOTE, author=StoryNoteAuthor.OWNER)
+        await self.stories.append_note(
+            self.trip, _NOTE, author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        )
 
     async def candidates_of(self, sight: Sight) -> Any:
         return await self.candidates.assemble(
@@ -246,10 +249,18 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
     with work_of(_UNIDENTIFIED) as work:
         sight = _sight(work)
         owners = await world.links.record(
-            [story(world.trip)], sight=sight, activation_id=WORK_ACTIVATION, home=work.home
+            [story(world.trip)],
+            sight=sight,
+            activation_id=WORK_ACTIVATION,
+            home=work.home,
+            placement=OWNERS_SCORE,
         )
         never = await world.links.record(
-            [story(_NEVER)], sight=sight, activation_id=WORK_ACTIVATION, home=work.home
+            [story(_NEVER)],
+            sight=sight,
+            activation_id=WORK_ACTIVATION,
+            home=work.home,
+            placement=OWNERS_SCORE,
         )
     assert (owners.linked, owners.started) == (never.linked, never.started) == ((), None)
     assert [one.reason for one in owners.refused] == [one.reason for one in never.refused]
@@ -280,6 +291,7 @@ async def test_a_start_holding_an_episode_the_work_does_not_see_writes_nothing(
                 sight=_sight(work),
                 activation_id=WORK_ACTIVATION,
                 home=work.home,
+                placement=OWNERS_SCORE,
             )
             for world in (seen, unwritten)
         ]
@@ -308,6 +320,7 @@ async def test_the_owners_work_still_refuses_a_start_holding_a_shared_episode(
             sight=_sight(work),
             activation_id=WORK_ACTIVATION,
             home=work.home,
+            placement=OWNERS_SCORE,
         )
     assert decision.started is None
     assert [one.reason for one in decision.refused] == [StoryRefusalReason.ANOTHER_HOME]
@@ -413,7 +426,10 @@ async def test_the_owners_work_reads_its_stories_as_today(sender: InputSender) -
 async def test_the_owners_work_links_and_writes_as_today(sender: InputSender) -> None:
     world = await _world(SightMode.WITHHOLD)
     other = await world.stories.create(
-        [activation(_EARLIER)], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation(_EARLIER)],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert other.story_id is not None
     with work_of(sender) as work:
@@ -422,6 +438,7 @@ async def test_the_owners_work_links_and_writes_as_today(sender: InputSender) ->
             sight=_sight(work),
             activation_id=WORK_ACTIVATION,
             home=work.home,
+            placement=OWNERS_SCORE,
         )
         noted = await world.calls.run(
             _call(
@@ -487,7 +504,12 @@ async def test_the_engines_pass_hands_the_story_stages_its_works_sight() -> None
 
     stories = _stories()
     trip = (
-        await stories.create([activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER)
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
+        )
     ).story_id
     assert trip is not None
     harness = _linked(

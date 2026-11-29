@@ -56,7 +56,7 @@ from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
-from ai_assistant.testing import FakeTraceSink
+from ai_assistant.testing import OWNERS_SCORE, FakeTraceSink
 
 if TYPE_CHECKING:
     import sqlite3
@@ -180,13 +180,13 @@ async def _seed_the_owners(world: _World) -> None:
     world.ids.append(_OWN)
     assert (await engine.start_conversation()).id == _OWN
     world.ids.append(_SHARED)
-    await world.chat.start(home=RecordHome.shared())
+    await world.chat.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
     await engine.write_message(_OWN, message=_said("m-1", "hello"))
     await engine.write_message(_OWN, message=_said("m-2", "are you there?", replies_to=1))
     await world.chat.append_message(
         _SHARED,
         _said("m-3", "the hall light").as_new_message(
-            home=RecordHome.shared(), came_through="phone"
+            home=RecordHome.shared(), came_through="phone", placement=OWNERS_SCORE
         ),
     )
     await world.memory.add(_episode(_OWN, "e-1"))
@@ -205,11 +205,11 @@ async def _seed_the_others(
     """
     for one, home in homes:
         world.ids.append(one)
-        await world.chat.start(home=RecordHome.owners())
+        await world.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         await world.chat.append_message(
             one,
             _said(f"m-{one}", "theirs").as_new_message(
-                home=RecordHome.owners(), came_through="phone"
+                home=RecordHome.owners(), came_through="phone", placement=OWNERS_SCORE
             ),
         )
         await world.memory.add(_episode(one, f"e-{one}"))

@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     BeliefBand,
     MemorySource,
     Message,
+    Placement,
     RecordHome,
     ReplyFailure,
     Role,
@@ -59,6 +60,7 @@ from ai_assistant.orchestration.story_tidy_up import (
 )
 from ai_assistant.orchestration.upkeep import upkeep_run
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
     FakeStoryStore,
@@ -143,6 +145,7 @@ async def _story(stories: FakeStoryStore, *activations: str) -> str:
         [activation(a) for a in activations],
         home=RecordHome.owners(),
         actor=StoryActor.UNDERSTANDING,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     return created.story_id
@@ -163,6 +166,7 @@ async def _note(  # noqa: PLR0913 — one knob per field of a note
         author=author,
         written_during=None if author is StoryNoteAuthor.OWNER else written_during,
         outside=outside,
+        placement=OWNERS_SCORE,
     )
     assert written.note is not None
     return written.note.note_id
@@ -206,6 +210,68 @@ async def test_it_writes_a_summary_taking_in_exactly_what_it_read() -> None:
     assert state is not None
     assert (state.pending_notes, state.pending_episodes) == ((), ())
     assert len(model.calls) == 1
+
+
+@pytest.mark.parametrize("narrowed", ["story", "note", "episode"])
+async def test_the_version_is_scored_for_the_meet_of_what_the_run_was_shown(
+    narrowed: str,
+) -> None:
+    """ADR-0393 §4:3, ADR-0390 §3:3: the summary a run writes is a producer's record, so
+    its score is the meet of the scores of what it was written from: the story's own,
+    each note and each episode shown. One of them narrower than anyone narrows it."""
+    stories = _stories()
+    memory = await memory_of(
+        episode(
+            "a-1",
+            text=_USER_INPUT,
+            placement=OWNERS_SCORE if narrowed == "episode" else Placement(),
+        )
+    )
+    created = await stories.create(
+        [activation("a-1")],
+        home=RecordHome.owners(),
+        actor=StoryActor.UNDERSTANDING,
+        placement=OWNERS_SCORE if narrowed == "story" else Placement(),
+    )
+    assert created.story_id is not None
+    await stories.append_note(
+        created.story_id,
+        "Camping at Riverside in mid-October.",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="a-1",
+        placement=OWNERS_SCORE if narrowed == "note" else Placement(),
+    )
+    model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
+
+    outcome = await _tidy_up(model, stories, memory).run(
+        created.story_id, sight=_OWNERS_SIGHT, tends=_OWNERS
+    )
+
+    assert outcome.result is TidyUpResult.WRITTEN
+    assert outcome.version is not None
+    assert outcome.version.placement == OWNERS_SCORE
+
+
+async def test_a_version_written_from_records_scored_for_anyone_is_anyone_s() -> None:
+    """ADR-0393 §4:3: the meet of scores nothing narrowed is anyone, and the run adds
+    nothing of its own: nothing it is shown is scored by what it is."""
+    stories = _stories()
+    memory = await memory_of(episode("a-1", text=_USER_INPUT, placement=Placement()))
+    created = await stories.create(
+        [activation("a-1")],
+        home=RecordHome.owners(),
+        actor=StoryActor.UNDERSTANDING,
+        placement=Placement(),
+    )
+    assert created.story_id is not None
+    model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
+
+    outcome = await _tidy_up(model, stories, memory).run(
+        created.story_id, sight=_OWNERS_SIGHT, tends=_OWNERS
+    )
+
+    assert outcome.version is not None
+    assert outcome.version.placement == Placement()
 
 
 async def test_a_first_summary_is_written_from_episodes_alone() -> None:
@@ -1143,7 +1209,10 @@ async def test_a_run_that_lost_a_race_is_refused_by_the_store_and_writes_nothing
         assert state is not None
         note = state.pending_notes[0].note_id
         draft = StorySummaryDraft(
-            lines=(StorySummaryLine(text="Rival."),), took_in_notes=(note,), outside=False
+            lines=(StorySummaryLine(text="Rival."),),
+            took_in_notes=(note,),
+            outside=False,
+            placement=OWNERS_SCORE,
         )
         written = await stories.write_summary(trip, draft, as_of=state.as_of)
         assert written.version is not None
@@ -1180,7 +1249,9 @@ async def test_an_episode_relinked_while_the_completion_is_out_writes_nothing(ho
     async def away() -> None:
         moved = [activation("a-2")]
         if how == "split":
-            outcome = await stories.split(trip, moved, actor=StoryActor.OWNER)
+            outcome = await stories.split(
+                trip, moved, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            )
         elif elsewhere is not None:
             outcome = await stories.move(trip, elsewhere, moved, actor=StoryActor.OWNER)
         else:
@@ -1248,7 +1319,10 @@ def _of(home: RecordHome, record: EpisodicMemory) -> EpisodicMemory:
 
 async def _story_in(stories: FakeStoryStore, home: RecordHome, *activations: str) -> str:
     created = await stories.create(
-        [activation(a) for a in activations], home=home, actor=StoryActor.UNDERSTANDING
+        [activation(a) for a in activations],
+        home=home,
+        actor=StoryActor.UNDERSTANDING,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     return created.story_id

@@ -106,6 +106,7 @@ if TYPE_CHECKING:
         ChannelIdentity,
         InputSender,
         MessageReceipt,
+        Placement,
         RecordHome,
         Sight,
     )
@@ -251,17 +252,26 @@ def couldnt_finish_text(effects: Sequence[str] = ()) -> str:
     return text
 
 
-def couldnt_finish(effects: Sequence[str] = (), *, home: RecordHome) -> NewMessage:
+def couldnt_finish(
+    effects: Sequence[str] = (), *, home: RecordHome, placement: Placement
+) -> NewMessage:
     """The fixed *couldn't finish* message, listing any effects that did happen (§9:1).
 
     Args:
         effects: The effects that did happen, as listed.
         home: The home the work writing it is for gives (ADR-0383 §4:1).
+        placement: Its score: a message the work sends, so its home's people while
+            ADR-0393 §4:4 holds.
 
     Returns:
         The message to write.
     """
-    return NewMessage(author=MessageAuthor.ASSISTANT, home=home, text=couldnt_finish_text(effects))
+    return NewMessage(
+        author=MessageAuthor.ASSISTANT,
+        home=home,
+        placement=placement,
+        text=couldnt_finish_text(effects),
+    )
 
 
 class ChatWriter:

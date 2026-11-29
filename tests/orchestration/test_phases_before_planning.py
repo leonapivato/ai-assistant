@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.understanding import RecentEpisodes, Windows, WindowsStage
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
     FakeStoryStore,
@@ -115,7 +116,10 @@ async def _recall_seeded() -> FakeMemoryStore:
 async def _story(stories: FakeStoryStore, activation_id: str) -> str:
     story_id = (
         await stories.create(
-            [activation(activation_id)], home=RecordHome.owners(), actor=StoryActor.OWNER
+            [activation(activation_id)],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert story_id is not None
@@ -328,7 +332,12 @@ def _linked(
 async def test_a_turn_links_its_activation_into_the_story_it_named() -> None:
     stories = _stories()
     trip = (
-        await stories.create([activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER)
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
+        )
     ).story_id
     assert trip is not None
     model = FakeModelProvider(_proposal(belongs_to=["S1"]))
@@ -422,7 +431,12 @@ async def test_a_deployment_without_the_story_pieces_runs_as_before() -> None:
 async def test_an_event_s_links_are_recorded_before_planning() -> None:
     stories = _stories()
     trip = (
-        await stories.create([activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER)
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
+        )
     ).story_id
     assert trip is not None
     harness = _linked(
@@ -446,7 +460,12 @@ async def test_an_event_s_links_are_recorded_before_planning() -> None:
 async def test_a_story_store_failure_in_the_stage_is_tolerated_and_the_turn_goes_on() -> None:
     stories = _stories()
     trip = (
-        await stories.create([activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER)
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
+        )
     ).story_id
     assert trip is not None
     stories = failing(stories, "link")
@@ -542,6 +561,7 @@ async def test_a_story_already_a_candidate_through_the_window_is_not_repeated() 
             [activation("a-new"), activation("a-old")],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
     ).story_id
     assert both is not None

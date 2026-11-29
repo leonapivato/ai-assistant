@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     TranscriptPage,
     UserMessage,
+    home_score,
 )
 from ai_assistant.orchestration.conversations import (
     check_message_fits,
@@ -47,7 +48,7 @@ from ai_assistant.orchestration.work_facts import (
     chat_senders_of,
     sender_of,
 )
-from ai_assistant.testing import FakeIdentityStore
+from ai_assistant.testing import OWNERS_SCORE, FakeIdentityStore
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import IdentityStore
@@ -290,6 +291,8 @@ def _recorded(text: str, *, came_through: str | None) -> TranscriptMessage:
         "device_id": _LONG_DEVICE,
         "message_id": "m",
         "home": RecordHome.owners(),
+        # ADR-0393 §4:6: the score the conversation store's upgrade writes.
+        "placement": home_score(RecordHome.owners(), at=None),
     }
     if came_through is not None:
         held["came_through"] = came_through
@@ -306,7 +309,12 @@ def test_a_message_through_its_own_device_dumps_as_before_the_field() -> None:
     assert named.model_dump(mode="json")["came_through"] == _GATEWAY
     assert TranscriptMessage.model_validate(itself.model_dump(mode="json")) == itself
     assert TranscriptMessage.model_validate(named.model_dump(mode="json")) == named
-    said = NewMessage(author=MessageAuthor.ASSISTANT, text="hello", home=RecordHome.owners())
+    said = NewMessage(
+        author=MessageAuthor.ASSISTANT,
+        text="hello",
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
+    )
     assert said.came_through is None
     assert "came_through" not in said.model_dump()
 

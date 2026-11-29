@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from score_carry import unscored, unscored_tables
 
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
@@ -37,6 +38,7 @@ from ai_assistant.core.types import (
     StoryMemberKind,
 )
 from ai_assistant.memory import SqliteStoryStore
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -156,8 +158,9 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every header now the owner's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == 7
-    assert _homeless(head) == json.loads(_READ_BACK.read_text())
+    assert _label(legacy) == 8
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score.
+    assert _homeless(unscored(head)) == json.loads(_READ_BACK.read_text())
 
 
 async def test_every_story_takes_the_owners_domain(legacy: Path) -> None:
@@ -177,7 +180,8 @@ async def test_the_upgrade_writes_the_home_and_moves_nothing_else(legacy: Path) 
     before = _tables(legacy)
     store = _open(legacy)
     store.close()
-    after = _tables(legacy)
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score.
+    after = unscored_tables(_tables(legacy), records=("versions",))
 
     assert set(after) == set(before)
     for name, (columns, rows) in before.items():
@@ -198,14 +202,16 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     _open(legacy).close()
 
     assert _tables(legacy) == once
-    assert _label(legacy) == 7
+    assert _label(legacy) == 8
 
 
 async def test_writes_after_the_upgrade_carry_their_homes(legacy: Path) -> None:
     """ADR-0386 §2:2, §2:3: a create writes the home handed it; a split takes its source's."""
     store = _open(legacy)
     try:
-        split = await store.split(_TRIP, [_act("act-3")], actor=StoryActor.OWNER)
+        split = await store.split(
+            _TRIP, [_act("act-3")], actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        )
         assert split.story_id == "story:head-1"
         made = await store.header(split.story_id)
         assert made is not None

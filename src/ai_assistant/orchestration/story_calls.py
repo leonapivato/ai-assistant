@@ -190,6 +190,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
         FrozenJson,
+        Placement,
         ProposedCall,
         RecordHome,
         StoryHeader,
@@ -835,13 +836,14 @@ def _first_notes(value: object) -> tuple[str, ...]:
 
 
 def _planning_notes(
-    notes: Sequence[str], activation: str, *, outside: bool
+    notes: Sequence[str], activation: str, *, outside: bool, placement: Placement
 ) -> tuple[StoryFirstNote, ...]:
     """A start's first notes as its one create writes them (ADR-0388 §3:1, §3:3).
 
     Each by ``planning``, written during this activation, with the hub's mark, as
     :meth:`~ai_assistant.core.protocols.StoryStore.append_note` wrote them when the start
-    was two writes (ADR-0303 §4:7, §9:3).
+    was two writes (ADR-0303 §4:7, §9:3), and with ``placement``, the score the work's
+    writes carry (ADR-0393 §4:4).
 
     Raises:
         StartUnfinishedError: If a note is one the store would refuse, before anything
@@ -855,6 +857,7 @@ def _planning_notes(
                 author=StoryNoteAuthor.PLANNING,
                 written_during=activation,
                 outside=outside,
+                placement=placement,
             )
             for note in notes
         )
@@ -1031,12 +1034,16 @@ class StoryCalls:
         if home_may_be_written(home):
             # A home no write may carry is the store's to refuse first (ADR-0383 §2:3).
             await self._same_home(held, [own], home)
+        # ADR-0393 §4:4: the story and its first notes, each a record this work writes,
+        # scored for the home's people of the story it starts.
+        score = self._score(home)
         created = await held.stories.create(
             [own],
             home=home,
+            placement=score,
             actor=StoryActor.PLANNING,
             trigger=activation,
-            notes=_planning_notes(notes, activation, outside=outside),
+            notes=_planning_notes(notes, activation, outside=outside, placement=score),
         )
         if created.story_id is None:
             raise _refused("the story store refused the start")
@@ -1065,13 +1072,15 @@ class StoryCalls:
 
     async def _note(self, held: _Held, parameters: Mapping[str, FrozenJson]) -> None:
         """Write a note by ``planning`` on a story, with its mark (ADR-0303 §9:3)."""
-        story = await self._current(held, _text(parameters, STORY_ARGUMENT))
+        header = await self._current_header(held, _text(parameters, STORY_ARGUMENT))
         note = _text(parameters, NOTE_ARGUMENT)
         activation = self._activation(parameters)
         written = await held.stories.append_note(
-            story,
+            str(header.story_id),
             note,
             author=StoryNoteAuthor.PLANNING,
+            # ADR-0393 §4:4: the note takes its story's home, and its people as its score.
+            placement=self._score(header.home),
             written_during=activation,
             outside=self._mark(parameters),
         )
@@ -1215,8 +1224,15 @@ class StoryCalls:
             raise _malformed("a split names the episodes or the stories that leave")
         # The new story takes the home of the story it is split from, in the store.
         await self._same_home(held, members, split_from.home)
+        # ADR-0393 §4:3, §4:4: the work's rule gives the new story its home's people, and
+        # the store meets into it the score of the story it is split from.
         return await held.stories.split(
-            source, members, actor=StoryActor.PLANNING, trigger=activation, notes=notes
+            source,
+            members,
+            placement=self._score(split_from.home),
+            actor=StoryActor.PLANNING,
+            trigger=activation,
+            notes=notes,
         )
 
     async def _group(self, held: _Held, parameters: Mapping[str, FrozenJson]) -> None:
@@ -1237,8 +1253,10 @@ class StoryCalls:
         grouped = await self._story_members(held, parameters)
         if not grouped:
             raise _malformed("a group names the stories it groups")
+        home = self._home()
+        score = self._score(home)
         created = await held.stories.create(
-            grouped, home=self._home(), actor=StoryActor.PLANNING, trigger=activation
+            grouped, home=home, placement=score, actor=StoryActor.PLANNING, trigger=activation
         )
         if created.story_id is None:
             raise _store_refused(created)
@@ -1248,6 +1266,7 @@ class StoryCalls:
                     str(created.story_id),
                     str(note),
                     author=StoryNoteAuthor.PLANNING,
+                    placement=score,
                     written_during=activation,
                     outside=outside,
                 )
@@ -1344,6 +1363,22 @@ class StoryCalls:
         return [one for one in dict.fromkeys(named) if one in wanted]
 
     # --- the parts ---
+
+    @staticmethod
+    def _score(home: RecordHome) -> Placement:
+        """The score a record this work writes in ``home`` carries (ADR-0393 §4:4).
+
+        The home's people, derived, at the work's clock: no mark is recorded yet, so
+        every record a work writes is scored so, whatever §4:3 would give it.
+        """
+        state = active_state()
+        if state is None:
+            raise _NotDone(
+                ToolFailureKind.INTERNAL,
+                "no work is running, so a record has no score to be written with",
+                reason="no_work",
+            )
+        return state.score_for(home)
 
     @staticmethod
     def _home() -> RecordHome:

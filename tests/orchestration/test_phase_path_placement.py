@@ -70,7 +70,12 @@ from ai_assistant.orchestration.disclosure import UnboundedAudienceSupply
 from ai_assistant.orchestration.recall import Recalled
 from ai_assistant.orchestration.story_links import Candidates, ShortView
 from ai_assistant.orchestration.understanding import Fetched, TranscriptWindow
-from ai_assistant.testing import FakeMemoryStore, FakeStoryStore, FakeToolCallingCompleter
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakeStoryStore,
+    FakeToolCallingCompleter,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -345,6 +350,7 @@ async def test_a_stamped_episode_a_story_view_shows_places_the_episode() -> None
         [activation("other"), activation(_ACTIVATION)],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     completer = FakeToolCallingCompleter.scripted(RoundResponse(text="Noted."))
@@ -377,7 +383,10 @@ async def test_a_stamped_episode_a_storys_full_view_shows_is_held_for_the_freeze
     memory = FakeMemoryStore(now=lambda: AT)
     await memory.add(episode("past", placement=_STAMPED))
     created = await stories.create(
-        [activation("past")], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation("past")],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     completer = FakeToolCallingCompleter.scripted(
@@ -418,7 +427,10 @@ async def test_a_story_reads_view_is_held_though_a_call_beside_it_fails_the_roun
     await memory.add(_own_episode())
     await memory.add(episode("past", placement=_STAMPED))
     created = await stories.create(
-        [activation("past")], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation("past")],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     completer = FakeToolCallingCompleter.scripted(

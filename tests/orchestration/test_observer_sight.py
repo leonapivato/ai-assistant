@@ -78,7 +78,12 @@ from ai_assistant.orchestration.observer.prompts import (
 )
 from ai_assistant.orchestration.observer.stage import Due, DueRecord
 from ai_assistant.orchestration.understanding import RecentEpisodes
-from ai_assistant.testing import FakeModelProvider, FakePersonModelStore, default_prompt
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeModelProvider,
+    FakePersonModelStore,
+    default_prompt,
+)
 from ai_assistant.testing.memories import memory, said_support
 
 if TYPE_CHECKING:
@@ -503,6 +508,7 @@ async def _story(harness: Harness, home: RecordHome, summary: str, note: str) ->
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id=f"story-{summary[:5]}")],
         home=home,
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     story_id = created.story_id
     assert story_id is not None
@@ -510,11 +516,18 @@ async def _story(harness: Harness, home: RecordHome, summary: str, note: str) ->
     assert state is not None
     await harness.stories.write_summary(
         story_id,
-        StorySummaryDraft(lines=(StorySummaryLine(text=summary),), outside=False),
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text=summary),), outside=False, placement=OWNERS_SCORE
+        ),
         as_of=state.as_of,
     )
     written = await harness.stories.append_note(
-        story_id, note, author=StoryNoteAuthor.PLANNING, written_during="writer", outside=False
+        story_id,
+        note,
+        author=StoryNoteAuthor.PLANNING,
+        written_during="writer",
+        outside=False,
+        placement=OWNERS_SCORE,
     )
     assert written.note is not None
     return story_id, str(written.note.note_id)

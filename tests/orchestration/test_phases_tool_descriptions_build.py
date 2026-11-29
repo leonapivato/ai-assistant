@@ -26,7 +26,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.approval_calls import ApprovalsSeams
 from ai_assistant.orchestration.channel_kinds import EMAIL_ACCOUNT_KIND, AccountConnection
-from ai_assistant.testing import FakeToolCallingCompleter
+from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -194,6 +194,7 @@ async def test_a_conversation_search_connections_found_takes_a_text() -> None:
             author=MessageAuthor.ASSISTANT,
             text="the flight to Porto leaves at nine",
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     assert older not in {one.id for one in await harness.conversation_store.recent(limit=3)}
@@ -240,7 +241,10 @@ async def test_connections_hold_the_three_most_recent_conversations_and_an_older
         await harness.conversation_store.append_message(
             conversation,
             NewMessage(
-                author=MessageAuthor.ASSISTANT, text=f"note {one}", home=RecordHome.owners()
+                author=MessageAuthor.ASSISTANT,
+                text=f"note {one}",
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         )
         conversations.append(conversation)

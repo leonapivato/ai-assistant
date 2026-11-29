@@ -46,7 +46,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UserMessage,
 )
-from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire import envelope as env
 from ai_assistant.wire import server as wire_server
 from ai_assistant.wire.client import HubEngineClient
@@ -499,6 +499,7 @@ class _Flooding(FakeAssistantEngine):
                 author=MessageAuthor.ASSISTANT,
                 text="x" * 15_000,
                 home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             )
             change = MessageAddedChange(seq=seq, message=message)
             yield ChatStreamChunk(change=DeviceChange(change=change))

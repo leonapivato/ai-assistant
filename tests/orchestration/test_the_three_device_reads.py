@@ -56,7 +56,7 @@ from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
-from ai_assistant.testing import FakeTraceSink
+from ai_assistant.testing import OWNERS_SCORE, FakeTraceSink
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping, Sequence
@@ -187,13 +187,13 @@ async def _seed(world: _World) -> None:
     engine = world.engine
     await engine.set_my_devices([_PHONE, _WATCH])
     assert (await engine.start_conversation()).id == _OWN
-    await world.chat.start(home=RecordHome.shared())
+    await world.chat.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
     for n in range(1, _OWN_MESSAGES + 1):
         await engine.write_message(_OWN, message=_said(f"m-own-{n}", f"own {n}"))
     await world.chat.append_message(
         _SHARED,
         _said("m-shared", "the hall light").as_new_message(
-            home=RecordHome.shared(), came_through="phone"
+            home=RecordHome.shared(), came_through="phone", placement=OWNERS_SCORE
         ),
     )
     assert (await engine.start_conversation()).id == _GONE

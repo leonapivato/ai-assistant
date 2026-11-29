@@ -1,7 +1,8 @@
 """ADR-0393 §5:1 to §5:3 at intake: a message's label fixed once, an input's, a work's floor.
 
-A hub chat message's label is its place's start level at the transcript write, and stays
-so whatever the level is when the chat's reader takes it in (§5:1); an input records its
+A hub chat message's label is its place's start level at the transcript write, stored as
+the message's score where the conversation store keeps it (§4:2, §5:1), and stays so
+whatever the level is when the chat's reader takes it in; an input records its
 messages' labels and an input no person sent its place's start level when it arrived
 (§5:2); the work's floor is their meet, written at admission and met again at each join,
 so it only falls at a join (§5:3). The start level is read as the owner's listing reads it,
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, Final, cast
 
 from channel_receiver_contract import event_input
 from phases_support import event, hold_start_waits, phases_harness
-from test_chat_reader import _answered, _conversation, _episodes, _harness, _said
+from test_chat_reader import _answered, _conversation, _episodes, _harness, _messages, _said
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
@@ -27,6 +28,7 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     InformationalEventResult,
     JoinedInput,
+    MessageAuthor,
     PeopleSet,
     Placement,
     PlacementSetter,
@@ -178,6 +180,33 @@ async def test_a_label_fixed_at_the_transcript_write_does_not_move(
     assert processing is not None
     assert processing.trigger.labels == (_ANYONE, _OWNER)
     assert processing.floor == _OWNER
+    said = [
+        one
+        for one in await _messages(harness.conversation_store, conversation)
+        if one.author is MessageAuthor.USER
+    ]
+    assert [one.placement.reach for one in said] == [_ANYONE, _OWNER], (
+        "each message's stored score is the level at its write, not the level now"
+    )
+    assert said[0].placement == Placement(), "anyone is the score nothing narrowed"
+    assert said[1].placement.set_by is PlacementSetter.DERIVED
+    assert said[1].placement.set_at is not None
+
+
+async def test_a_message_the_work_sends_is_scored_for_its_home_s_people() -> None:
+    """§4:4: the work's reply into a chat set to anyone is its home's people's, derived."""
+    settings = FakePlaceSettingsStore()
+    harness = _harness(place_settings=settings)
+    conversation = await _conversation(harness)
+    await settings.set_start_level(f"conversation:{conversation}", _ANYONE)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
+    written = await _answered(harness, conversation, 1)
+
+    (reply,) = [one for one in written if one.author is MessageAuthor.ASSISTANT]
+    assert reply.placement.reach == home_people(reply.home) == _OWNER
+    assert reply.placement.set_by is PlacementSetter.DERIVED
+    assert reply.placement.set_at is not None
 
 
 async def test_a_message_written_at_the_owners_level_is_labelled_for_the_owner() -> None:
@@ -215,9 +244,9 @@ async def test_a_works_episode_is_scored_for_its_home_s_people() -> None:
 async def test_a_repeat_fixes_no_label_so_a_level_set_since_never_reaches_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """§5:1, ADR-0372 §2:4: a repeated write names the message its first write recorded,
-    so it fixes nothing; with that first label let go, as a restart lets it go, the
-    message is read at its place's audience, never at a level set since."""
+    """§5:1, ADR-0372 §2:4: a repeated write names the message its first write recorded and
+    records nothing, so the score that first write stored stands, and a level set since
+    never reaches it."""
     settings = FakePlaceSettingsStore()
     harness = _harness(place_settings=settings, chat_start_wait=timedelta(milliseconds=200))
     conversation = await _conversation(harness)
@@ -225,11 +254,11 @@ async def test_a_repeat_fixes_no_label_so_a_level_set_since_never_reaches_it(
     over = hold_start_waits(harness, monkeypatch)
 
     await harness.engine.write_message(conversation, message=_said("m-1", "first"))
-    harness.engine._message_labels.clear()
     await settings.set_start_level(place, _ANYONE)
     again = await harness.engine.write_message(conversation, message=_said("m-1", "first"))
     assert again.position == 1
-    assert not harness.engine._message_labels
+    (stored,) = await _messages(harness.conversation_store, conversation)
+    assert stored.placement.reach == _OWNER
     over.set()
     await _answered(harness, conversation, 1)
 
@@ -285,10 +314,11 @@ async def test_a_stalled_read_of_an_events_level_keeps_the_events_budget() -> No
     assert episode.processing_record.trigger.labels == (_ANYONE,)
 
 
-async def test_a_marking_that_failed_is_taken_in_again_at_the_label_it_was_written_at(
+async def test_a_message_is_taken_in_at_the_label_its_write_stored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """§5:1: the label is read and kept at admission, so a retried take-in reads it too."""
+    """§5:1: the reader reads the stored score, so a take-in after the level moved, a
+    retried one or one after a restart alike, reads the label the write fixed."""
     settings = FakePlaceSettingsStore()
     harness = _harness(place_settings=settings)
     conversation = await _conversation(harness)
@@ -298,10 +328,15 @@ async def test_a_marking_that_failed_is_taken_in_again_at_the_label_it_was_writt
     await harness.engine.write_message(conversation, message=_said("m-1", "first"))
     await settings.set_start_level(place, _OWNER)
 
-    assert harness.engine._labels_taken(conversation, [1]) == (_ANYONE,)
-    assert harness.engine._labels_taken(conversation, [1]) == (_ANYONE,)
+    waiting = await harness.conversation_store.untaken_messages(conversation)
+    assert [one.placement.reach for one in waiting] == [_ANYONE]
     over.set()
     await _answered(harness, conversation, 1)
+
+    (episode,) = await _episodes(harness.memory)
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.trigger.labels == (_ANYONE,)
 
 
 def test_an_absorbed_work_brings_every_input_with_the_labels_it_recorded() -> None:

@@ -28,6 +28,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     TranscriptPage,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -66,6 +67,7 @@ def _message(home: RecordHome) -> TranscriptMessage:
         author=MessageAuthor.ASSISTANT,
         text="Booked the morning.",
         home=home,
+        placement=OWNERS_SCORE,
     )
 
 

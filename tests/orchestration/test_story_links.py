@@ -41,7 +41,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
-from ai_assistant.testing import FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -64,7 +64,9 @@ def _stage(stories: StoryStore, memory: FakeMemoryStore | None = None) -> StoryL
 
 
 async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
-    outcome = await stories.create(members, home=RecordHome.owners(), actor=StoryActor.OWNER)
+    outcome = await stories.create(
+        members, home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+    )
     assert outcome.story_id is not None
     return outcome.story_id
 
@@ -208,7 +210,11 @@ async def _summarised(
     ids = []
     for text in lines:
         written = await stories.append_note(
-            story_id, text, author=StoryNoteAuthor.PLANNING, written_during="a-1"
+            story_id,
+            text,
+            author=StoryNoteAuthor.PLANNING,
+            written_during="a-1",
+            placement=OWNERS_SCORE,
         )
         assert written.note is not None
         ids.append(written.note.note_id)
@@ -218,6 +224,7 @@ async def _summarised(
         lines=tuple(StorySummaryLine(text=text) for text in lines),
         took_in_notes=tuple(ids),
         outside=outside,
+        placement=OWNERS_SCORE,
     )
     written_summary = await stories.write_summary(story_id, draft, as_of=state.as_of)
     assert written_summary.refusal is None
@@ -229,7 +236,13 @@ async def test_a_short_view_is_the_first_lines_the_newest_notes_and_the_latest_e
     trip = await _story(stories, activation("a-1"), activation("a-2"), activation("a-3"))
     await _summarised(stories, trip, "A camping trip to Riverside.", "Leaning to Sunday.", "Canoe?")
     for text in ("first pending", "second pending", "third pending"):
-        await stories.append_note(trip, text, author=StoryNoteAuthor.PLANNING, written_during="a-2")
+        await stories.append_note(
+            trip,
+            text,
+            author=StoryNoteAuthor.PLANNING,
+            written_during="a-2",
+            placement=OWNERS_SCORE,
+        )
     window = (episode("a-1"),)
     memory = await memory_of(episode("a-1"), episode("a-2"), episode("a-3"))
 
@@ -279,7 +292,9 @@ async def test_short_views_follow_the_visibility_they_are_given() -> None:
     stories = _stories()
     trip = await _story(stories, activation("a-1"), activation("a-2"))
     await _summarised(stories, trip, "A camping trip.")
-    await stories.append_note(trip, "my own words", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "my own words", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
 
     (view,) = await _candidates(stories, memory).short_views(
@@ -349,7 +364,9 @@ async def test_a_member_relinked_while_the_members_are_read_is_shown_once() -> N
 async def test_a_story_with_no_summary_shows_its_pending_notes_and_episodes() -> None:
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
-    await stories.append_note(trip, "check the dog policy", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "check the dog policy", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     window = (episode("a-1"),)
     memory = await memory_of(*window)
 
@@ -367,10 +384,18 @@ async def test_an_open_episode_is_not_shown_and_a_note_fetches_nothing() -> None
     stories = _stories()
     trip = await _story(stories, activation("a-1"), activation("a-2"), activation("a-3"))
     await stories.append_note(
-        trip, "during the open one", author=StoryNoteAuthor.PLANNING, written_during="a-2"
+        trip,
+        "during the open one",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="a-2",
+        placement=OWNERS_SCORE,
     )
     await stories.append_note(
-        trip, "during an older one", author=StoryNoteAuthor.PLANNING, written_during="a-3"
+        trip,
+        "during an older one",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="a-3",
+        placement=OWNERS_SCORE,
     )
     window = (episode("a-1"),)
     memory = await memory_of(
@@ -396,7 +421,9 @@ async def test_an_unbounded_audience_is_shown_no_note_and_no_summary_and_is_told
     stories = _stories()
     trip = await _story(stories, activation("a-1"), activation("a-2"))
     await _summarised(stories, trip, "shared line", "another shared line", outside=True)
-    await stories.append_note(trip, "my own words", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "my own words", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     window = (episode("a-1"),)
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
 
@@ -459,6 +486,7 @@ async def _episodes_summary(
             took_in_episodes=episodes,
             read_pages=read,
             outside=False,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )
@@ -616,7 +644,11 @@ async def test_a_story_link_links_the_activation_with_the_understanding_actor() 
     trip = await _story(stories, activation("a-1"))
 
     decision = await _stage(stories).record(
-        [story(trip)], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        [story(trip)],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert (decision.outcome, decision.linked, decision.started) == (
@@ -644,7 +676,11 @@ async def test_a_link_to_a_merged_story_follows_it_to_where_it_went() -> None:
     await stories.merge(middle, last, actor=StoryActor.OWNER)
 
     decision = await _stage(stories).record(
-        [story(absorbed)], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        [story(absorbed)],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.linked == (last,)
@@ -658,7 +694,11 @@ async def test_every_merge_is_followed_however_long_the_chain() -> None:
         await stories.merge(absorbed, into, actor=StoryActor.OWNER)
 
     decision = await _stage(stories).record(
-        [story(chain[0])], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        [story(chain[0])],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert (decision.linked, decision.refused) == ((chain[-1],), ())
@@ -682,10 +722,18 @@ async def test_two_activations_linking_one_unstoried_episode_start_one_story() -
 
     first, second = await asyncio.gather(
         stage.record(
-            [activation("e-1")], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="a"
+            [activation("e-1")],
+            sight=OWNERS_SIGHT,
+            home=RecordHome.owners(),
+            activation_id="a",
+            placement=OWNERS_SCORE,
         ),
         stage.record(
-            [activation("e-1")], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="b"
+            [activation("e-1")],
+            sight=OWNERS_SIGHT,
+            home=RecordHome.owners(),
+            activation_id="b",
+            placement=OWNERS_SCORE,
         ),
     )
 
@@ -708,6 +756,7 @@ async def test_an_earlier_episode_s_stories_take_the_activation() -> None:
         sight=OWNERS_SIGHT,
         home=RecordHome.owners(),
         activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.linked == (second, first)
@@ -724,6 +773,7 @@ async def test_earlier_episodes_in_no_story_start_one_story_with_the_activation(
         sight=OWNERS_SIGHT,
         home=RecordHome.owners(),
         activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.started is not None
@@ -747,7 +797,11 @@ async def test_a_story_the_run_starts_takes_the_home_it_is_handed(home: RecordHo
     memory = await memory_of(episode("a-1").model_copy(update={"home": home}))
 
     decision = await _stage(stories, memory).record(
-        [activation("a-1")], sight=OWNERS_SIGHT, home=home, activation_id="now"
+        [activation("a-1")],
+        sight=OWNERS_SIGHT,
+        home=home,
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.started is not None
@@ -760,7 +814,11 @@ async def test_no_links_write_nothing() -> None:
     stories = _stories()
 
     decision = await _stage(stories).record(
-        (), sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        (),
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert (decision.outcome, decision.linked, decision.started) == (StageOutcome.DONE, (), None)
@@ -776,6 +834,7 @@ async def test_a_refused_link_is_recorded_and_the_rest_goes_on() -> None:
         sight=OWNERS_SIGHT,
         home=RecordHome.owners(),
         activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -786,13 +845,20 @@ async def test_a_refused_link_is_recorded_and_the_rest_goes_on() -> None:
 async def test_a_story_store_error_is_a_failed_decision_carrying_it() -> None:
     stories = _stories()
     created = await stories.create(
-        [activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation("a-1")],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     stories = failing(stories, "link")
 
     decision = await _stage(stories).record(
-        [story(created.story_id)], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        [story(created.story_id)],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.outcome is StageOutcome.FAILED
@@ -805,7 +871,10 @@ async def test_a_link_into_a_story_of_another_home_is_refused_and_the_rest_goes_
     stories = _stories()
     owners = await _story(stories, activation("a-1"))
     shared = await stories.create(
-        [activation("a-2")], home=RecordHome.shared(), actor=StoryActor.OWNER
+        [activation("a-2")],
+        home=RecordHome.shared(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert shared.story_id is not None
 
@@ -814,6 +883,7 @@ async def test_a_link_into_a_story_of_another_home_is_refused_and_the_rest_goes_
         sight=OWNERS_SIGHT,
         home=RecordHome.shared(),
         activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -833,7 +903,11 @@ async def test_a_link_to_a_merged_story_is_judged_where_it_went() -> None:
     await stories.merge(absorbed, into, actor=StoryActor.OWNER)
 
     decision = await _stage(stories).record(
-        [story(absorbed)], sight=OWNERS_SIGHT, home=RecordHome.shared(), activation_id="now"
+        [story(absorbed)],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.shared(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert [(one.reason, one.story_id) for one in decision.refused] == [
@@ -857,6 +931,7 @@ async def test_a_start_holding_an_earlier_episode_of_another_home_starts_nothing
         sight=OWNERS_SIGHT,
         home=RecordHome.owners(),
         activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -873,7 +948,11 @@ async def test_a_start_of_earlier_episodes_of_its_own_home_starts_as_before() ->
     memory = await memory_of(episode("a-1"))
 
     decision = await _stage(stories, memory).record(
-        [activation("a-1")], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        [activation("a-1")],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.started is not None
@@ -895,6 +974,7 @@ async def test_a_start_holding_an_episode_with_no_record_is_refused_and_writes_n
         sight=OWNERS_SIGHT,
         home=RecordHome.owners(),
         activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -909,7 +989,11 @@ async def test_a_memory_store_error_is_a_failed_decision_carrying_it() -> None:
     stories = _stories()
 
     decision = await _stage(stories, FakeMemoryStore(now=lambda: AT, failure="down")).record(
-        [activation("a-1")], sight=OWNERS_SIGHT, home=RecordHome.owners(), activation_id="now"
+        [activation("a-1")],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
     )
 
     assert decision.outcome is StageOutcome.FAILED

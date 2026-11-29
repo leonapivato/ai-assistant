@@ -144,7 +144,6 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     ReplyCapability,
-    SendOutcome,
     Sight,
     SpokenAudioFormat,
     SpokenRendering,
@@ -175,12 +174,14 @@ from ai_assistant.core.types import (
     episode_summary,
     episode_view,
     home_people,
+    home_score,
     named_domain,
     owners_act_may_name,
     part_episode,
     person_model_lists,
     profile_field,
     profile_value,
+    score_of,
     secret_value,
     start_level_arguments,
     story_members,
@@ -493,9 +494,10 @@ DEFAULT_CONNECTIONS_RECENT: Final = 3
 
 #: What a pass whose deadline expired before or inside the understanding stage says
 #: (ADR-0276 §5, §6): code-owned, so no provider content reaches the caller.
-#: How many hub chat messages' labels the engine holds between their transcript write and
-#: their take-in (ADR-0393 §5:1): far more than wait at once in any conversation, so only
-#: a label long since written and never taken in is let go.
+#: How many line updates' labels the engine holds between their first intake and their
+#: marking (ADR-0393 §5:1): far more than wait at once on the line, so only a label long
+#: since fixed and never marked is let go. A hub chat message's label is no longer held
+#: here: it is the message's score where the conversation store keeps it.
 _LABELS_HELD: Final = 4096
 
 _UNDERSTANDING_EXPIRED: Final = "the pass's deadline expired during understanding"
@@ -2484,9 +2486,6 @@ class Engine:
         # the hub holds as it starts, which the owner's two acts on a place read.
         self._place_settings = place_settings
         self._held_places = place_acts.held_places(held_things)
-        # ADR-0393 §5:1: each hub chat message's label, fixed at its transcript write and
-        # held, by conversation and position, until the chat's reader takes it in.
-        self._message_labels: dict[tuple[str, int], PeopleSet] = {}
         # ADR-0393 §5:1: each line update's label, fixed at the line's first intake of it
         # and held, by update id, so an intake retried after its marking failed reads it.
         self._line_labels: dict[int, PeopleSet] = {}
@@ -3697,11 +3696,18 @@ class Engine:
         if members and (refusal := await unknown_activation(memory, members)):
             return StoryOutcome(refusal=refusal)
         if story_id is None:
-            # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5).
+            # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), and a
+            # record brought in outside any work, scored for its home's people (ADR-0393
+            # §4:3).
             home = RecordHome.owners()
             if members and await of_another_home(memory, members, home) is not None:
                 return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
-            return await stories.create(members, home=home, actor=StoryActor.OWNER)
+            return await stories.create(
+                members,
+                home=home,
+                placement=home_score(home, at=self._now()),
+                actor=StoryActor.OWNER,
+            )
         header = await stories.header(story_id) if members else None
         if (
             header is not None
@@ -3765,7 +3771,11 @@ class Engine:
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            stories.split(source, named, actor=StoryActor.OWNER, notes=going),
+            # ADR-0393 §4:3: the story a split mints is written from the story split, whose
+            # score the store meets in; the owner's act adds nothing narrower to it.
+            stories.split(
+                source, named, placement=Placement(), actor=StoryActor.OWNER, notes=going
+            ),
             "split_story",
             checked=True,
         )
@@ -3911,9 +3921,24 @@ class Engine:
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            stories.append_note(target, written, author=StoryNoteAuthor.OWNER),
-            "add_story_note",
-            checked=True,
+            self._owners_note(stories, target, written), "add_story_note", checked=True
+        )
+
+    async def _owners_note(self, stories: StoryStore, story_id: str, text: str) -> StoryNoteOutcome:
+        """Write the owner's note, scored for its story's home's people (ADR-0393 §4:3).
+
+        A note the owner writes directly is a record brought in outside any work, and it
+        takes its story's home (ADR-0383 §3:2), so its score is that home's people; a
+        story the store does not hold is left to the write's own refusal, which an
+        unscored note never reaches past.
+        """
+        header = await stories.header(story_id)
+        home = RecordHome.owners() if header is None else header.home
+        return await stories.append_note(
+            story_id,
+            text,
+            author=StoryNoteAuthor.OWNER,
+            placement=home_score(home, at=self._now()),
         )
 
     async def move_story_members(
@@ -5452,9 +5477,9 @@ class Engine:
         """
         await self._device_checks.writing_message(device, conversation_id, message)
         # ADR-0393 §5:1: the message's audience label, fixed once here, at the hub chat's
-        # transcript write, as its place's start level now; every later reader reads it,
-        # never the level as it stands then. It is the message's score where the message
-        # is stored, which the store's lane writes from this value.
+        # transcript write, as its place's start level now, and stored as the message's
+        # score (§4:2); every later reader reads the stored score, never the level as it
+        # stands then. A repeat records nothing, so the label its first write fixed stands.
         label = await place_acts.start_level_now(
             self._place_settings, place_of(conversation_channel(conversation_id))
         )
@@ -5462,13 +5487,10 @@ class Engine:
             conversation_id,
             message,
             home=source_home(),
+            placement=score_of(label, at=self._now()),
             came_through=device.connecting_device_id,
             conversations=self._stores.conversations(self._owners_sight(None)),
         )
-        if receipt.outcome is SendOutcome.RECORDED and receipt.position is not None:
-            # A repeat names the message its first write recorded, whose label that write
-            # fixed: it is never fixed again, so a level set since never reaches it.
-            self._label_fixed(conversation_id, receipt.position, label)
         if receipt.position is not None and self._chat_reader is not None:
             self._chat_reader.notice(conversation_id)
         return receipt
@@ -5492,21 +5514,6 @@ class Engine:
             _log.warning("start_level_unread", stage="receive", reason="deadline")
             return (place_acts.audience_of(place),)
 
-    def _label_fixed(self, conversation_id: str, position: int, label: PeopleSet) -> None:
-        """Hold a hub chat message's label until the chat's reader takes it in (§5:1).
-
-        Fixed once, by the write that recorded the message: a repeat fixes nothing, and
-        a second fix of one position keeps the first. At most :data:`_LABELS_HELD` are
-        held, the oldest let go first; a message whose label is not held when it is taken
-        in, as after a restart, is read at its place's audience (:meth:`_labels_taken`),
-        the narrowest its label could have been. The message's score, where the
-        conversation store keeps it, is its durable home (§5:1), which the store's own
-        lane writes from the value fixed here.
-        """
-        self._message_labels.setdefault((conversation_id, position), label)
-        while len(self._message_labels) > _LABELS_HELD:
-            del self._message_labels[next(iter(self._message_labels))]
-
     def _line_labels_fixed(
         self, update_ids: Iterable[int], label: PeopleSet
     ) -> tuple[PeopleSet, ...]:
@@ -5520,23 +5527,6 @@ class Engine:
         while len(self._line_labels) > _LABELS_HELD:
             del self._line_labels[next(iter(self._line_labels))]
         return held
-
-    def _labels_taken(
-        self, conversation_id: str, positions: Iterable[int]
-    ) -> tuple[PeopleSet, ...]:
-        """The labels the hub chat's transcript write fixed for the messages taken in.
-
-        Read and kept, so an input whose marking failed, and is taken in again, reads the
-        label its write fixed; the bound lets it go. A message whose label is not held,
-        written before this process started or let go under the bound, is read at its
-        place's audience, the narrowest its level could have been (ADR-0372 §2:1), so a
-        label is never wider than the one fixed.
-        """
-        audience = place_acts.audience_of(place_of(conversation_channel(conversation_id)))
-        return tuple(
-            self._message_labels.get((conversation_id, position), audience)
-            for position in positions
-        )
 
     async def composing(self, conversation_id: Identifier) -> None:
         """Take the hub chat page's signal that the person is typing (ADR-0332 §5:9).
@@ -7259,10 +7249,10 @@ class Engine:
             clock=self._now,
             id_factory=lambda: taken.activation_id,
             stage_limit=self._stage_record_limit,
-            # ADR-0393 §5:2: each message's label, as its transcript write fixed it.
-            labels=self._labels_taken(
-                taken.conversation_id, (one.position for one in taken.messages)
-            ),
+            # ADR-0393 §5:1, §5:2: each message's label, as its transcript write fixed it
+            # and the conversation store keeps it, its score's reach; never the place's
+            # start level as it stands now.
+            labels=tuple(one.placement.reach for one in taken.messages),
             senders=tuple(taken.senders.values()),
             # ADR-0378 §7:1: each message's two devices, fixed on the input beside its
             # senders, as the hub chat's trigger records no messages.
@@ -9806,6 +9796,8 @@ class Engine:
                         sight=working.sight,
                         activation_id=state.activation_id,
                         home=state.home,
+                        # ADR-0393 §4:4: a story the run starts is a record the work writes.
+                        placement=state.score_for(state.home),
                     )
             except TimeoutError:
                 late = _story_links_expired(working)

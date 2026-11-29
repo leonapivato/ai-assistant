@@ -3730,6 +3730,76 @@ def _people_exactly(
     return kind, named, groups
 
 
+def score_of(people: PeopleSet, *, at: datetime | None) -> Placement:
+    """The score a write's own rule gives a record for ``people`` (ADR-0393 §4:1, §4:3).
+
+    Anyone is the placement nothing narrowed: no setter and no instant, as ADR-0217 §1's
+    table has it. Any narrower set is set by derivation, a write's rule being ``DERIVED``
+    (§4:1), at ``at``, the write's own clock reading; ``None`` there is the upgrade's
+    untimed score (§4:6) and no write's.
+
+    Args:
+        people: Who the record is scored for: a message's audience label, or a home's
+            people (:func:`home_people`).
+        at: When the write's rule set it, or ``None`` for the upgrade's.
+
+    Returns:
+        The score.
+    """
+    if people.is_anyone:
+        return Placement()
+    return Placement(reach=people, set_by=PlacementSetter.DERIVED, set_at=at)
+
+
+def home_score(home: RecordHome, *, at: datetime | None) -> Placement:
+    """A record scored for its home's people, by a write's rule (ADR-0393 §4:4, §4:6).
+
+    What every record a work writes carries while §4:4 holds, what a record brought in
+    outside any work carries (§4:3), and, untimed, what each store's upgrade writes into
+    every record it holds (§4:6). Never anyone's: a home's people are named.
+
+    Args:
+        home: The home of the record written.
+        at: The write's own clock reading, or ``None`` for the upgrade's.
+
+    Returns:
+        The score.
+    """
+    return score_of(home_people(home), at=at)
+
+
+def checked_score(score: object) -> Placement:
+    """The score a write carries, re-validated, or a refusal (ADR-0393 §2:3, §4:2).
+
+    Shared by every writer of the story and the conversation stores, so each refuses
+    exactly the same scores, before anything is written: one that is not a
+    :class:`Placement`, one that does not validate from its own dump (a value built round
+    validation), and one whose reach :func:`people_set_may_be_written` refuses.
+
+    Args:
+        score: The score a write would carry.
+
+    Returns:
+        The score, as validated from its dump.
+
+    Raises:
+        ValueError: If it is not a score a write may carry.
+    """
+    if not isinstance(score, Placement):
+        msg = f"a score must be a Placement, got {describe_untrusted(score)}"
+        raise ValueError(msg)  # a malformed argument is a ValueError here
+    try:
+        # Pydantic's validation error is a ValueError.
+        checked = Placement.model_validate_json(score.model_dump_json())
+    except (ValueError, TypeError, AttributeError) as exc:
+        msg = "a score is not one ADR-0217 §1's table admits"
+        raise ValueError(msg) from exc
+    if not people_set_may_be_written(checked.reach):
+        msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
+        raise ValueError(msg)
+    return checked
+
+
 #: What separates a place string's kind from its name.
 _PLACE_SEPARATOR: Final = ":"
 
@@ -14340,6 +14410,12 @@ class Conversation(BaseModel):
     by ADR-0383 §4 and never by a model (§4:6). Marking it active, recording a turn and
     stamping it deleted leave it as it was. Each message of its transcript carries a
     home of its own (:class:`TranscriptMessage`), not this one.
+
+    **It carries its score** (ADR-0393 §4:1, §4:2): ``placement``, which ``start`` takes as
+    a required input and writes, set by code as §4:3 has it for a record brought in
+    outside any work, a conversation a device starts among them: its home's people.
+    Marking it active, recording a turn and stamping it deleted leave it as it was. Each
+    message carries a score of its own, not this one.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -14362,6 +14438,12 @@ class Conversation(BaseModel):
             "The domain the conversation landed in (ADR-0383 §2:2, §3; ADR-0386 §4:1), set "
             "by code when it starts (§4) and never changed by a later write (§4:6). "
             "Required, so no write can leave it out (§5:4)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The conversation's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it "
+            "starts (§4:3). Required, with no default, so no write can leave it out (§4:2)."
         ),
     )
 
@@ -14697,6 +14779,13 @@ class NewMessage(BaseModel):
     home of whoever a device's connection belongs to for a user's message (§4:3), and
     the home whom the writing work is for gives for the assistant's (§4:1). It is the
     message's own, not its conversation's.
+
+    ``placement`` (ADR-0393 §4:2) is the message's score, a required field, so the write
+    carries it and ``append_message`` gains no argument. Code sets it, never a model
+    (§4:3, §5:1): for a user's message, its audience label, fixed once at the hub chat's
+    transcript write as its place's start level then; for the assistant's, its home's
+    people while §4:4 holds. Every later reader reads the stored score, never the place's
+    level as it stands.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -14706,6 +14795,12 @@ class NewMessage(BaseModel):
         description=(
             "The domain the message lands in (ADR-0383 §2:2, §3; ADR-0386 §4:2), set by "
             "code (§4). Required, so no write can leave it out (§5:4)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The message's score (ADR-0217 §1, ADR-0393 §4:1), set by code (§4:3, §5:1). "
+            "Required, with no default, so no write can leave it out (§4:2)."
         ),
     )
     text: NonBlankEncodableText = Field(max_length=TRANSCRIPT_MESSAGE_MAX_CHARS)
@@ -14806,6 +14901,11 @@ class TranscriptMessage(BaseModel):
     is the message's own and need not be its conversation's; no write changes it
     (ADR-0383 §4:6). A deleted message's marker (:class:`DeletedMessage`) carries
     nothing of the message (ADR-0293 §5:12), its home included.
+
+    **Every entry carries its score** (ADR-0393 §4:2, §5:1): the one the
+    :class:`NewMessage` it was written from carried, which for a user's message is its
+    audience label as the transcript write fixed it. Every later reader reads this, never
+    the place's start level as it stands. A marker carries none, as it carries no home.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -14818,6 +14918,12 @@ class TranscriptMessage(BaseModel):
         description=(
             "The domain the message landed in (ADR-0383 §2:2, §3; ADR-0386 §4:2), set by "
             "code when it was written (§4) and never changed (§4:6)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The message's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it was "
+            "written (§4:3, §5:1). Required, with no default (§4:2)."
         ),
     )
     text: NonBlankEncodableText = Field(max_length=TRANSCRIPT_MESSAGE_MAX_CHARS)
@@ -15113,15 +15219,21 @@ class UserMessage(BaseModel):
         description="The position of an earlier message in the same conversation (§4:5).",
     )
 
-    def as_new_message(self, *, home: RecordHome, came_through: str | None = None) -> NewMessage:
+    def as_new_message(
+        self, *, home: RecordHome, placement: Placement, came_through: str | None = None
+    ) -> NewMessage:
         """The message as the conversation store writes it: the user's, from its device.
 
         It cannot say its own home either: the caller sets it, by ADR-0383 §4:3, from
-        whoever the connection it came by belongs to.
+        whoever the connection it came by belongs to; nor its score, which the caller
+        fixes from its audience label (ADR-0393 §5:1).
 
         Args:
             home: The domain it lands in (ADR-0386 §4:2), set by code and never by the
                 request. Required, with no default.
+            placement: Its score, its audience label as the transcript write fixes it
+                (ADR-0393 §5:1), set by code and never by the request. Required, with no
+                default.
             came_through: The device it came through: the connecting device of the
                 request that wrote it, which the engine takes from the requesting device
                 (ADR-0378 §4:2); ``None`` for the device it is written from.
@@ -15132,6 +15244,7 @@ class UserMessage(BaseModel):
         return NewMessage(
             author=MessageAuthor.USER,
             home=home,
+            placement=placement,
             text=self.text,
             replies_to=self.replies_to,
             device_id=self.device_id,
@@ -15546,8 +15659,9 @@ class ConversationExport(BaseModel):
     with, for the assistant's, the effect record it was claimed under (ADR-0350 §12:9),
     which no device is shown and the export carries with its message.
 
-    ``schema_version`` is 8 because each conversation and each message gains its home
-    (ADR-0386 §4:1, §4:2; ADR-0039 §10); it was 7 when each message gained that id
+    ``schema_version`` is 9 because each conversation and each message gains its score
+    (ADR-0393 §4:2; ADR-0039 §10); it was 8 when each gained its home (ADR-0386 §4:1,
+    §4:2), 7 when each message gained that id
     (ADR-0350 §12:9, ADR-0014 §5), 6 when the document gained the transcripts (ADR-0293
     §5), 5 when the :class:`Conversation` it carries lost its observation watermark
     (ADR-0285 §4), and 4 when the turns left the document (ADR-0275 §7:9 as ADR-0283
@@ -15557,11 +15671,11 @@ class ConversationExport(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[8] = Field(
-        default=8,
+    schema_version: Literal[9] = Field(
+        default=9,
         description=(
-            "Shape of this export, pinned to exactly 8 (ADR-0039 §10, ADR-0014 §5, "
-            "ADR-0386 §4): an export outlives the code that wrote it, so the label "
+            "Shape of this export, pinned to exactly 9 (ADR-0039 §10, ADR-0014 §5, "
+            "ADR-0393 §4:2): an export outlives the code that wrote it, so the label "
             "must be a fact about the document rather than a producer's unchecked claim."
         ),
     )
@@ -24802,6 +24916,16 @@ class StoryHeader(BaseModel):
     and carry none of their own (ADR-0383 §3:2). ``create`` sets it, the story a split
     mints takes the home of the story it was split from (ADR-0386 §2:2, §2:3), and no
     write changes it (ADR-0383 §4:6).
+
+    ``placement`` is the story's **score** (ADR-0393 §4:1, §4:2): who may receive it, and
+    who narrowed it. ``create`` writes the score it is handed; the story a split mints
+    takes the meet of the score it is handed and the score of the story it was split from,
+    which it was written from (§4:3); and a merge gives the story merged into the meet of
+    its own and the absorbed story's (§4:5). **A log line carries its story's score**, as
+    it carries its story's home, and holds none of its own: it records a change to that
+    story, which is the record it logs (§4:2's table), and every read that gives back a
+    line gives back this header beside it. A note and a summary version each carry a score
+    of their own.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -24813,6 +24937,14 @@ class StoryHeader(BaseModel):
             "The domain the story landed in (ADR-0383 §2:2, §3), set by code (§4) and "
             "never changed by a later write (§4:6). Required, so no write can leave it "
             "out (§5:4)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The story's score: who may receive it (ADR-0217 §1, ADR-0393 §4:1), and who "
+            "narrowed it. Required, with no default, so no write can leave it out "
+            "(ADR-0393 §4:2); its log lines carry it. Nothing reads it to decide anything "
+            "until sight by score (§6)."
         ),
     )
 
@@ -25252,7 +25384,9 @@ class StoryNote(BaseModel):
     activation read, and never on a note ``owner`` wrote (§3:1). ``written_at`` is the
     store's clock reading when it was written. None of these changes once it is
     written, and no note is removed; a merge, a split or a move changes only which
-    story holds it.
+    story holds it. ``placement`` is the note's score, the one the write that wrote it
+    handed the store (ADR-0393 §4:2, §4:3); a merge, a split or a move carries it with
+    the note.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -25262,6 +25396,12 @@ class StoryNote(BaseModel):
     written_during: Identifier | None
     outside: bool = Field(strict=True)
     written_at: UtcInstant
+    placement: Placement = Field(
+        description=(
+            "The note's score (ADR-0217 §1, ADR-0393 §4:1). Required, with no default, so "
+            "no write can leave it out (ADR-0393 §4:2)."
+        ),
+    )
 
     @model_validator(mode="after")
     def _records_an_activation_as_its_author_does(self) -> Self:
@@ -25292,14 +25432,17 @@ class StoryFirstNote(BaseModel):
 
     It carries exactly what :meth:`~ai_assistant.core.protocols.StoryStore.append_note`
     takes beside the story: the note's text, its author, the activation it was written
-    during and its outside mark, each as :class:`StoryNote` holds it, with
-    ``append_note``'s defaults. The store gives the note its identity and its instant,
-    as ``append_note`` does. That nothing writes a note as ``tidy_up`` is the store's
-    admission rule, as it is for ``append_note`` (ADR-0303 §2:1), and not this model's.
+    during, its outside mark and its score, each as :class:`StoryNote` holds it, with
+    ``append_note``'s defaults; the score has none (ADR-0393 §4:2). The store gives the
+    note its identity and its instant, as ``append_note`` does. That nothing writes a
+    note as ``tidy_up`` is the store's admission rule, as it is for ``append_note``
+    (ADR-0303 §2:1), and not this model's.
 
     Attributes:
         text: The note's text, non-blank, within :data:`STORY_NOTE_MAX_CHARS`.
         author: Who writes it: ``planning`` or ``owner``.
+        placement: Its score, as the writer's rule gives it (ADR-0393 §4:3, §4:4).
+            Required, with no default.
         written_during: The activation it was written during; ``None`` exactly for
             ``owner``.
         outside: Its mark, as the hub's record of what that activation read gives it
@@ -25313,6 +25456,7 @@ class StoryFirstNote(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     text: _StoryText
     author: StoryNoteAuthor
+    placement: Placement
     written_during: Identifier | None = None
     outside: bool = Field(default=False, strict=True)
 
@@ -25373,6 +25517,12 @@ class StorySummaryVersion(BaseModel):
     whether the summary it wrote is marked (§3:4). ``read_pages`` keeps its name: it is
     a key of the record the version log stores, which ADR-0304 §2 lets keep it rather
     than migrate the store.
+
+    ``placement`` is the version's score (ADR-0393 §4:2): the meet of the score its draft
+    carried and the scores of the store's records it was written from, each note it took
+    in, each other story's version its run read and the version it replaced (§4:3). The
+    summary it wrote (:class:`StorySummary`) holds no score of its own: it is this
+    version's text, and is this version's record.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -25383,6 +25533,12 @@ class StorySummaryVersion(BaseModel):
     read_pages: tuple[StorySummaryVersionName, ...] = ()
     flags: tuple[StoryFlag, ...] = ()
     outside: bool = Field(strict=True)
+    placement: Placement = Field(
+        description=(
+            "The version's score (ADR-0217 §1, ADR-0393 §4:1). Required, with no default, "
+            "so no write can leave it out (ADR-0393 §4:2)."
+        ),
+    )
 
 
 class StorySummaryState(BaseModel):
@@ -25510,6 +25666,9 @@ class StorySummaryDraft(BaseModel):
     episodes, by activation id, its run read and so takes in; the other stories' summary
     versions its run read (§3:3); the flags it raises; and ``outside``, its mark, which
     the hub sets by §3:4's rule and never from a model's output. It writes no note.
+    ``placement`` is the score the writer's rule gives the version (ADR-0393 §4:3), set by
+    code and never from a model's output; the store meets into it the scores of its own
+    records the version is written from.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -25519,6 +25678,7 @@ class StorySummaryDraft(BaseModel):
     read_pages: tuple[StorySummaryVersionName, ...] = ()
     flags: tuple[StoryFlag, ...] = ()
     outside: bool = Field(strict=True)
+    placement: Placement
 
 
 class StorySummaryRefusalReason(StrEnum):

@@ -901,10 +901,10 @@ async def test_a_deletion_racing_a_first_read_leaves_no_chat_conversation() -> N
     entered, release = asyncio.Event(), asyncio.Event()
     start = engine.chat.start
 
-    async def slow_start(*, home: RecordHome) -> Conversation:
+    async def slow_start(*, home: RecordHome, placement: Placement) -> Conversation:
         entered.set()
         await release.wait()
-        return await start(home=home)
+        return await start(home=home, placement=placement)
 
     engine.chat.start = slow_start  # type: ignore[method-assign]
     reading = asyncio.create_task(engine.transcript("c"))

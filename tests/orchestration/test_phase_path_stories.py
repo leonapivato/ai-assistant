@@ -47,7 +47,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, Unbound
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
 from ai_assistant.orchestration.phase_path import StoryReads
 from ai_assistant.orchestration.story_links import StoryCandidates
-from ai_assistant.testing import FakeMemoryStore, FakePlanStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -84,6 +84,7 @@ class _World:
             [activation(one) for one in activations],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
         assert outcome.story_id is not None
         return outcome.story_id
@@ -97,6 +98,7 @@ class _World:
             took_in_notes=tuple(note.note_id for note in state.pending_notes),
             took_in_episodes=state.pending_episodes,
             outside=outside,
+            placement=OWNERS_SCORE,
         )
         written = await self.stories.write_summary(story_id, draft, as_of=state.as_of)
         assert written.refusal is None
@@ -108,6 +110,7 @@ class _World:
             author=StoryNoteAuthor.PLANNING,
             written_during="earlier",
             outside=outside,
+            placement=OWNERS_SCORE,
         )
         assert written.refusal is None
 
