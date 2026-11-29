@@ -165,7 +165,7 @@ def _understood(
 def _block(*kept: KeptInMind, **profile: str) -> PersonBlock:
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Leo", time_zone="Europe/Lisbon", **profile),
+        profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE, **profile),
         kept=(KeptInMind(memory=MAREN, pinned=True), *kept),
     )
 
@@ -846,7 +846,7 @@ async def test_a_work_this_works_stop_ended_is_not_named_again() -> None:
 
 def _now(*pinned: Memory, **profile: str) -> PersonNow:
     return PersonNow(
-        profile=Profile(name="Leo", time_zone="Europe/Lisbon", **profile),
+        profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE, **profile),
         pinned=(MAREN, *pinned),
     )
 
@@ -970,7 +970,9 @@ async def test_a_pinned_memory_forgotten_is_told_only_as_forgotten() -> None:
         _inputs(),
         RoundResponse(calls=(_call("c1", "list_tasks"),)),
         still_held=frozenset(),
-        person_now=PersonNow(profile=Profile(name="Leo", time_zone="Europe/Lisbon")),
+        person_now=PersonNow(
+            profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE)
+        ),
     )
 
     assert "- M1 is forgotten: the system no longer holds it, so do not use it." in news
@@ -981,7 +983,7 @@ async def test_a_pin_the_budget_leaves_out_is_not_told_as_unpinned() -> None:
     """ADR-0360 §4:1, review round 3: still reached, it is no news, pinned or unpinned."""
     given = _inputs(person=_block(KeptInMind(memory=BEACH, pinned=True)))
     left_out = PersonNow(
-        profile=Profile(name="Leo", time_zone="Europe/Lisbon"),
+        profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE),
         pinned=(MAREN,),
         reached=frozenset({MAREN.id, BEACH.id}),
     )
@@ -998,7 +1000,10 @@ async def test_a_changed_time_zone_is_named_and_the_works_times_stay() -> None:
     news = await _next_round(
         _inputs(),
         RoundResponse(calls=(_call("c1", "list_tasks"),)),
-        person_now=PersonNow(profile=Profile(name="Leo", time_zone="Asia/Tokyo"), pinned=(MAREN,)),
+        person_now=PersonNow(
+            profile=Profile(name="Leo", time_zone="Asia/Tokyo", placement=OWNERS_SCORE),
+            pinned=(MAREN,),
+        ),
     )
 
     assert news.startswith("Now: Thursday 29 October 2026, 5:40 pm.")

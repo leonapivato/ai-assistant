@@ -390,8 +390,8 @@ class FakeAssistantEngine:
         self._max_payload_bytes = max_payload_bytes
         #: The notification surface's whole state, public so a consumer can
         #: seed it: ``await engine.notification_store.admit(candidate,
-        #: home=RecordHome.owners(), policy=engine.notification_policy)`` is how a held record gets
-        #: here, there being no producer on this surface (ADR-0130 §1).
+        #: home=RecordHome.owners(), placement=OWNERS_SCORE, policy=engine.notification_policy)``
+        #: is how a held record gets here, there being no producer on this surface (ADR-0130 §1).
         self.notification_store = FakeNotificationStore()
         self.notification_policy = FakeNotificationPolicy()
         self.beliefs_held: dict[str, Belief] = {}
@@ -1472,7 +1472,8 @@ class FakeAssistantEngine:
         )
         blocks = person_panel.wired(self.person_blocks)
         return self._checked(
-            await person_panel.set_profile_field(blocks, named, which, held), "set_profile_field"
+            await person_panel.set_profile_field(blocks, named, which, held, at=_AT),
+            "set_profile_field",
         )
 
     async def pin_memory(
@@ -1481,7 +1482,9 @@ class FakeAssistantEngine:
         """Pin a memory, through the one checked pin (ADR-0338 §4:2, §6:3)."""
         named, memory = self._person_ids("pin_memory", person_id, memory_id=memory_id)
         blocks = person_panel.wired(self.person_blocks)
-        return self._checked(await person_panel.pin_memory(blocks, named, memory), "pin_memory")
+        return self._checked(
+            await person_panel.pin_memory(blocks, named, memory, at=_AT), "pin_memory"
+        )
 
     async def unpin_memory(
         self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
@@ -1489,7 +1492,9 @@ class FakeAssistantEngine:
         """Unpin a memory, erasing nothing, through the one unpin (ADR-0338 §4:7)."""
         named, memory = self._person_ids("unpin_memory", person_id, memory_id=memory_id)
         blocks = person_panel.wired(self.person_blocks)
-        return self._checked(await person_panel.unpin_memory(blocks, named, memory), "unpin_memory")
+        return self._checked(
+            await person_panel.unpin_memory(blocks, named, memory, at=_AT), "unpin_memory"
+        )
 
     async def remove_style_mark(
         self, person_id: NonBlankEncodableText, *, mark_id: NonBlankEncodableText
@@ -1498,7 +1503,7 @@ class FakeAssistantEngine:
         named, mark = self._person_ids("remove_style_mark", person_id, mark_id=mark_id)
         blocks = person_panel.wired(self.person_blocks)
         return self._checked(
-            await person_panel.remove_style_mark(blocks, named, mark), "remove_style_mark"
+            await person_panel.remove_style_mark(blocks, named, mark, at=_AT), "remove_style_mark"
         )
 
     async def accept_person_suggestion(
@@ -1510,7 +1515,7 @@ class FakeAssistantEngine:
         )
         blocks = person_panel.wired(self.person_blocks)
         return self._checked(
-            await person_panel.accept_suggestion(blocks, named, suggestion),
+            await person_panel.accept_suggestion(blocks, named, suggestion, at=_AT),
             "accept_person_suggestion",
         )
 
@@ -1523,7 +1528,7 @@ class FakeAssistantEngine:
         )
         blocks = person_panel.wired(self.person_blocks)
         return self._checked(
-            await person_panel.dismiss_suggestion(blocks, named, suggestion),
+            await person_panel.dismiss_suggestion(blocks, named, suggestion, at=_AT),
             "dismiss_person_suggestion",
         )
 
@@ -1612,7 +1617,9 @@ class FakeAssistantEngine:
         # contract the shipped engine does not have, which is the one thing a
         # canonical fake may not do.
         dismissed = await self.notification_outbox.withdraw(named) or (
-            await self.notification_store.dismiss(named)
+            await self.notification_store.dismiss(
+                named, placement=home_score(RecordHome.owners(), at=_AT)
+            )
         )
         return self._checked(dismissed, "dismiss_notification")
 
@@ -1839,7 +1846,9 @@ class FakeAssistantEngine:
             preferences=preferences,
         )
         self.calls.append(("set_notification_preferences", {"preferences": preferences}))
-        await self.notification_store.set_preferences(preferences)
+        await self.notification_store.set_preferences(
+            preferences, placement=home_score(RecordHome.owners(), at=_AT)
+        )
         held = await self.notification_store.preferences()
         return self._checked(held, "set_notification_preferences")
 

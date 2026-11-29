@@ -157,7 +157,7 @@ async def seed(subject: DomainExportSubject) -> None:
     await subject.chat.start(home=_SHARED, placement=OWNERS_SCORE)
     for key, home in (("k-own", _OWNERS), ("k-shared", _SHARED)):
         ruled = await subject.notifications.admit(
-            _candidate(key), home=home, policy=FakeNotificationPolicy()
+            _candidate(key), home=home, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
         )
         assert ruled.notification_id is not None
 

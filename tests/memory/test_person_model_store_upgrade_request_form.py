@@ -13,10 +13,15 @@ the zone ``Europe/Lisbon``, and an act of every form that release could write:
   dismissed.
 
 ``PersonModelAct``'s request form is left out of a dump where it is unset (§2:2), so each
-stored act validates unchanged: the upgrade is the empty one ADR-0326 §4's note names, and
-the label stays ``1``. The head opens a copy, writes nothing to open it, and reads every
-record back as it was, each act serialising to the bytes the file holds. The opened file
-then holds an act of the request form beside them, which outlives a reopen.
+stored act validates unchanged: that upgrade was the empty one ADR-0326 §4's note names, and
+the label stayed ``1``. The head opens a copy and reads every record back as it was, each
+act serialising to the bytes the file holds. The opened file then holds an act of the
+request form beside them, which outlives a reopen.
+
+Since ADR-0393's scores the head also upgrades the file to the label ``2``, writing every
+record's score (``test_person_model_store_upgrade_scores.py`` pins that step). This test
+takes that step back out, through ``person_model_scores``, so it still pins only what it
+pinned: the request form's upgrade wrote nothing.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from person_model_scores import unscored
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
@@ -40,8 +46,10 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory.person_model_store import (
     PERSON_MODEL_SCHEMA_VERSION,
+    UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
     SqlitePersonModelStore,
 )
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
@@ -119,12 +127,11 @@ def _open(path: Path) -> SqlitePersonModelStore:
 
 def test_the_fixture_is_the_previous_releases_file() -> None:
     """The file is at the label the head writes, which this change does not move."""
-    assert _label(_FIXTURE) == 1
-    assert PERSON_MODEL_SCHEMA_VERSION == 1
+    assert _label(_FIXTURE) == UNSCORED_PERSON_MODEL_SCHEMA_VERSION == 1
 
 
-async def test_the_head_opens_it_writing_nothing_and_keeps_its_label(legacy: Path) -> None:
-    """ADR-0326 §4's note, ADR-0362 §2:2: the upgrade is empty and the label stays."""
+async def test_the_head_opens_it_writing_nothing_for_the_request_form(legacy: Path) -> None:
+    """ADR-0326 §4's note, ADR-0362 §2:2: the request form's upgrade writes nothing."""
     before = _dump(legacy)
 
     store = _open(legacy)
@@ -133,8 +140,8 @@ async def test_the_head_opens_it_writing_nothing_and_keeps_its_label(legacy: Pat
     finally:
         store.close()
 
-    assert _label(legacy) == 1
-    assert _dump(legacy) == before
+    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION
+    assert unscored(legacy, _dump(legacy)) == before
 
 
 async def test_every_record_reads_back_as_the_previous_release_wrote_it(legacy: Path) -> None:
@@ -147,7 +154,7 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it(legacy: 
         store.close()
 
     assert model is not None
-    assert model.profile.model_dump() == {
+    assert model.profile.model_dump(exclude={"placement"}) == {
         "name": "Robin Vale",
         "address": "Robin",
         "assistant_name": None,
@@ -199,9 +206,15 @@ async def test_the_opened_file_holds_an_act_of_the_request_form_across_a_reopen(
     store = _open(legacy)
     try:
         changed = await store.set_field(
-            OWNER_PERSON_ID, ProfileField.ASSISTANT_NAME, "Iris", act=_BY_A_TICKET
+            OWNER_PERSON_ID,
+            ProfileField.ASSISTANT_NAME,
+            "Iris",
+            act=_BY_A_TICKET,
+            placement=OWNERS_SCORE,
         )
-        pinned = await store.add_pin(OWNER_PERSON_ID, "memory:after-tea", act=_BY_A_TICKET)
+        pinned = await store.add_pin(
+            OWNER_PERSON_ID, "memory:after-tea", act=_BY_A_TICKET, placement=OWNERS_SCORE
+        )
     finally:
         store.close()
     assert changed.kind is PersonModelWriteKind.WRITTEN
@@ -222,4 +235,4 @@ async def test_the_opened_file_holds_an_act_of_the_request_form_across_a_reopen(
         _BY_A_TICKET,
     ]
     assert [one.act for one in model.pins][-1] == _BY_A_TICKET
-    assert _label(legacy) == 1
+    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION

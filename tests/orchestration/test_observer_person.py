@@ -18,6 +18,7 @@ import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast
 
+import pytest
 from observer_support import (
     AT,
     SINCE,
@@ -46,10 +47,13 @@ from ai_assistant.core.types import (
     MemoryStatus,
     MemoryWriterName,
     ObservationState,
+    PeopleSet,
     PersonActHow,
     PersonModelAct,
     PersonModelWrite,
     PinPart,
+    Placement,
+    PlacementSetter,
     ProfileField,
     ReadingCertainty,
     RecordHome,
@@ -61,7 +65,7 @@ from ai_assistant.orchestration.observer.prompts import (
     OBSERVER_FRAMING_PROMPT,
     OBSERVER_SCOUT_PROMPT,
 )
-from ai_assistant.testing import FakeModelProvider, default_prompt
+from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, default_prompt
 from ai_assistant.testing.memories import (
     memory,
     said_support,
@@ -193,7 +197,9 @@ async def test_both_steps_are_given_the_persons_five_fields_first() -> None:
     """§7:4, §9:1, §3:9: the fields, each set or not, under the person flag."""
     harness = Harness()
     store = _store(harness)
-    await store.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=_PANEL)
+    await store.set_field(
+        OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=_PANEL, placement=OWNERS_SCORE
+    )
     await _three(harness)
     scout = FakeModelProvider.scripted(reply(findings=[{"claim": _CLAIM, "rests_on": ["P1"]}]))
     commit = FakeModelProvider.scripted(_create())
@@ -350,7 +356,9 @@ async def test_a_restated_value_the_profile_holds_writes_nothing() -> None:
     """§9:3: where the profile holds the value, nothing is written at all."""
     harness = Harness()
     store = _store(harness)
-    await store.set_field(OWNER_PERSON_ID, ProfileField.ADDRESS, "Leo", act=_PANEL)
+    await store.set_field(
+        OWNER_PERSON_ID, ProfileField.ADDRESS, "Leo", act=_PANEL, placement=OWNERS_SCORE
+    )
     await _three(harness)
     scout = FakeModelProvider.scripted(
         reply(
@@ -435,7 +443,7 @@ async def test_a_mark_the_person_removed_is_not_made_again() -> None:
     store = _store(harness)
     held = memory("m-seat", _CLAIM, said_support(address("one")))
     await harness.hold(held)
-    marked = await store.add_style_mark(OWNER_PERSON_ID, "m-seat")
+    marked = await store.add_style_mark(OWNER_PERSON_ID, "m-seat", placement=OWNERS_SCORE)
     assert marked.record_id is not None
     await store.remove_style_mark(OWNER_PERSON_ID, marked.record_id)
     await _three(harness)
@@ -457,7 +465,7 @@ async def test_a_mark_the_person_removed_is_not_made_again() -> None:
 
 async def _pinned(harness: Harness, store: FakePersonModelStore, held: Memory) -> str:
     await harness.hold(held)
-    written = await store.add_pin(OWNER_PERSON_ID, held.id, act=_PANEL)
+    written = await store.add_pin(OWNER_PERSON_ID, held.id, act=_PANEL, placement=OWNERS_SCORE)
     assert written.record_id is not None
     return written.record_id
 
@@ -531,7 +539,7 @@ async def test_a_pin_the_owner_made_on_another_persons_behalf_earns_nothing() ->
     store = _store(harness)
     await harness.hold(memory("m-veg", "The user is vegetarian."))
     other = PersonModelAct(how=PersonActHow.PANEL, by="person:someone-else")
-    await store.add_pin(OWNER_PERSON_ID, "m-veg", act=other)
+    await store.add_pin(OWNER_PERSON_ID, "m-veg", act=other, placement=OWNERS_SCORE)
     observer = harness.observer(person_model=store)
 
     outcome = await observer.run()
@@ -544,7 +552,7 @@ async def test_a_pin_on_a_memory_the_store_does_not_hold_is_passed_over() -> Non
     """§9:6, ADR-0342 §5:4: held exactly where the history read returns it."""
     harness = Harness()
     store = _store(harness)
-    await store.add_pin(OWNER_PERSON_ID, "m-forgotten", act=_PANEL)
+    await store.add_pin(OWNER_PERSON_ID, "m-forgotten", act=_PANEL, placement=OWNERS_SCORE)
     observer = harness.observer(person_model=store)
 
     outcome = await observer.run()
@@ -611,7 +619,7 @@ async def test_a_pin_made_since_the_runs_pass_is_confirmed_before_its_memory_is_
 
     async def pin_between() -> None:
         nonlocal pin
-        written = await store.add_pin(OWNER_PERSON_ID, "m-seat", act=_PANEL)
+        written = await store.add_pin(OWNER_PERSON_ID, "m-seat", act=_PANEL, placement=OWNERS_SCORE)
         pin = written.record_id
 
     # The run's own pass finds nothing; the pin is made after it, before the episode.
@@ -648,12 +656,14 @@ class _FailingMarksOnce:
     def bound(self, sight: Sight) -> _FailingMarksOnce:
         return _FailingMarksOnce(self._store.bound(sight), self._failed)
 
-    async def add_style_mark(self, person_id: str, memory_id: str) -> PersonModelWrite:
+    async def add_style_mark(
+        self, person_id: str, memory_id: str, *, placement: Placement
+    ) -> PersonModelWrite:
         if not self._failed[0]:
             self._failed[0] = True
             msg = "the person-model store cannot be written"
             raise PersonModelStoreError(msg)
-        return await self._store.add_style_mark(person_id, memory_id)
+        return await self._store.add_style_mark(person_id, memory_id, placement=placement)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._store, name)
@@ -794,3 +804,49 @@ async def test_no_mark_names_a_memory_of_another_home_whose_validity_has_closed(
     assert await harness.memory.get_many([created.id]) == {}, "a live read leaves it out"
     assert (await _model(store)).style_marks == ()
     assert [one["stage"] for one in logs if one.get("reason") == "another_home"] == ["mark"]
+
+
+@pytest.mark.parametrize("profile", ["as-created", "narrowed-to-no-one"])
+async def test_what_the_observer_writes_is_scored_for_the_meet_of_what_it_was_written_from(
+    profile: str,
+) -> None:
+    """ADR-0393 §4:3: a producer's record; the person's profile it was shown among its sources.
+
+    A suggestion, a style mark and a pin suggestion each take the meet of the person's
+    domain's people, the episode's reading, the profile, and, for a mark, what it framed:
+    the owner's people while every episode is (§4:4), and no one's where the profile is.
+    """
+    harness = Harness()
+    store = _store(harness)
+    if profile == "narrowed-to-no-one":
+        no_one = Placement(
+            reach=PeopleSet.no_one(), set_by=PlacementSetter.DERIVED, set_at=harness.clock()
+        )
+        await store.set_field(
+            OWNER_PERSON_ID,
+            ProfileField.ASSISTANT_NAME,
+            "Iris",
+            act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+            placement=no_one,
+        )
+    await _three(harness)
+    scout = FakeModelProvider.scripted(
+        reply(
+            findings=[{"claim": _CLAIM, "rests_on": ["P1"]}],
+            suggestions=[{"field": "time_zone", "value": "Europe/Lisbon", "part": "P1"}],
+        )
+    )
+    commit = FakeModelProvider.scripted(_create(style=True, pin=True))
+    observer = harness.observer(scout=scout, commit=commit, person_model=store)
+
+    await observer.run()
+
+    model = await _model(store)
+    scores = [
+        *(one.placement for one in model.suggestions),
+        *(one.placement for one in model.style_marks),
+    ]
+    assert len(scores) == 3
+    wanted = PeopleSet.no_one() if profile == "narrowed-to-no-one" else PeopleSet.owner()
+    assert {one.reach for one in scores} == {wanted}
+    assert {one.set_by for one in scores} == {PlacementSetter.DERIVED}

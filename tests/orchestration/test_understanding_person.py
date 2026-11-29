@@ -46,6 +46,7 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeModelProvider,
     default_prompt,
@@ -72,7 +73,7 @@ CANOE: Final = memory("m:canoe", "The canoe holds two.", said_support(when=AT, a
 
 BLOCK: Final = PersonBlock(
     person_id=OWNER_PERSON_ID,
-    profile=Profile(name="Robin Vale", address="Robin", language="English"),
+    profile=Profile(name="Robin Vale", address="Robin", language="English", placement=OWNERS_SCORE),
     kept=(
         KeptInMind(memory=DIET, pinned=True),
         KeptInMind(memory=SISTER, pinned=True),
@@ -204,7 +205,7 @@ async def test_understanding_is_shown_the_pinned_memories_and_nothing_else_of_th
 
 async def test_a_block_with_no_pins_says_so() -> None:
     model = FakeModelProvider(_proposal())
-    block = PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile())
+    block = PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(placement=OWNERS_SCORE))
 
     await _understand(model, person=block)
 

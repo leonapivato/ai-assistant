@@ -25,6 +25,7 @@ from ai_assistant.core.types import (
     ProfileField,
     QuestionPart,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -54,6 +55,7 @@ def _change(act: PersonModelAct) -> ProfileChange:
         at=_AT,
         act=act,
         suggestion_id="suggestion-1" if act.how is PersonActHow.SUGGESTION else None,
+        placement=OWNERS_SCORE,
     )
 
 

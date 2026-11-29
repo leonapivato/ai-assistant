@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.person_block import PersonBlock
 from ai_assistant.orchestration.person_calls import PIN, SET_PROFILE, UNPIN
 from ai_assistant.orchestration.planning import exact_line
+from ai_assistant.testing import OWNERS_SCORE
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import FrozenJson, ToolDefinition
@@ -34,7 +35,9 @@ pytestmark = pytest.mark.anyio
 
 
 def _block(**profile: str) -> PersonBlock:
-    return PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(**profile))
+    return PersonBlock(
+        person_id=OWNER_PERSON_ID, profile=Profile(placement=OWNERS_SCORE, **profile)
+    )
 
 
 # --- the person's zone on planning's clock (§3:6) ---------------------------------------

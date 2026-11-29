@@ -27,6 +27,9 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
     RecordHome,
 )
 from ai_assistant.orchestration import NotificationWriteStage
@@ -291,3 +294,20 @@ async def test_the_reach_the_user_set_is_what_decides_the_handoff() -> None:
     assert quiet.kind is NotificationDispositionKind.HOLD
     assert loud.kind is NotificationDispositionKind.INTERRUPT
     assert (await quiet_store.preferences()).reach_for(_CLASS) is NotificationReach.HOLD
+
+
+async def test_the_record_is_scored_for_its_home_s_people_when_it_was_noticed() -> None:
+    """ADR-0393 §4:3, §4:4: brought in outside any work, the record is its home's people's.
+
+    Set by derivation at the one instant this path holds, when the producer noticed it,
+    and never anyone's.
+    """
+    store = await _interrupting_store()
+    stage = _stage(store, policy=FakeNotificationPolicy(), outbox=FakeNotificationOutbox())
+
+    await stage.offer(_candidate())
+
+    (record,) = await store.held(limit=10)
+    assert record.placement == Placement(
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NOW
+    )

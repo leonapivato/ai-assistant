@@ -2969,7 +2969,16 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     frame carries (``DomainExport.plans``, at ``PlanExport`` 33). A peer at 146 refuses
 #:     the fields as extra, and one at 147 refuses a record without them, so a frame
 #:     carrying either is invalid for the other. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 147
+#: 148: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0393 §4's person model and notifications: ``Profile``, ``Pin``,
+#:     ``StyleMark`` and ``PersonSuggestion``, on every ``person_model`` view a frame
+#:     carries, ``ProfileChange``, on every ``profile_changes`` page, and
+#:     ``HeldNotification``, on every ``notifications`` page, and each on every domain
+#:     export (``DomainExport.person_model`` and ``notifications``), gain ``placement``,
+#:     their score, required with no default. A peer at 147 refuses the field as extra, and
+#:     one at 148 refuses a record without it, so a frame carrying either is invalid for
+#:     the other. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 148
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

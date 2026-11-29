@@ -37,12 +37,14 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
+    Placement,
     QuietWindow,
     RecordHome,
     TraceRef,
 )
 from ai_assistant.orchestration.engine import Engine
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
@@ -150,7 +152,9 @@ async def test_the_surface_reads_and_tunes_what_the_store_holds() -> None:
     store = FakeNotificationStore(now=lambda: AT)
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    ruling = await store.admit(_candidate("k1"), home=RecordHome.owners(), policy=policy)
+    ruling = await store.admit(
+        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+    )
     assert ruling.notification_id is not None
 
     assert [record.id for record in await engine.notifications()] == [ruling.notification_id]
@@ -198,7 +202,9 @@ async def test_one_run_drains_every_due_record_not_one_page() -> None:
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
     for index in range(120):
-        await store.admit(_candidate(f"k{index}"), home=RecordHome.owners(), policy=policy)
+        await store.admit(
+            _candidate(f"k{index}"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        )
     assert len(await store.export()) == 120
 
     # Raising the class reaches every actionable held record of it (§6).
@@ -235,7 +241,9 @@ async def test_a_read_size_that_reads_nothing_is_refused(
     store = FakeNotificationStore(now=lambda: AT)
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    await store.admit(_candidate("k1"), home=RecordHome.owners(), policy=policy)
+    await store.admit(
+        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+    )
     await engine.set_notification_preferences(
         NotificationPreferences(
             reaches=(ClassReach(notification_class=_CLASS, reach=NotificationReach.INTERRUPT),)
@@ -259,9 +267,14 @@ async def test_a_drained_run_leaves_each_record_ruled_afresh() -> None:
     store = FakeNotificationStore(now=lambda: AT)
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    keeps = await store.admit(_candidate("k1"), home=RecordHome.owners(), policy=policy)
+    keeps = await store.admit(
+        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+    )
     perishes = await store.admit(
-        _candidate("k2", expires=AT + timedelta(days=1)), home=RecordHome.owners(), policy=policy
+        _candidate("k2", expires=AT + timedelta(days=1)),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     assert keeps.notification_id is not None
     assert perishes.notification_id is not None
@@ -313,7 +326,10 @@ async def test_a_policy_that_never_advances_cannot_hang_the_drain() -> None:
     policy = _Stuck()
     engine = _wired(Harness(), store, policy)  # type: ignore[arg-type]
     await store.admit(
-        _candidate("k1", expires=AT + timedelta(days=1)), home=RecordHome.owners(), policy=policy
+        _candidate("k1", expires=AT + timedelta(days=1)),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
 
     ruled = await engine.reconsider_notifications(page=10)
@@ -339,7 +355,10 @@ async def test_a_run_with_nothing_due_rules_nothing_and_terminates() -> None:
         )
     )
     await store.admit(
-        _candidate("k1", expires=AT + timedelta(days=1)), home=RecordHome.owners(), policy=policy
+        _candidate("k1", expires=AT + timedelta(days=1)),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
 
     assert await engine.reconsider_notifications() == 0
@@ -357,10 +376,16 @@ async def test_a_held_notification_of_another_domain_is_left_as_it_is() -> None:
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
     ours = await store.admit(
-        _candidate("k1", expires=AT + timedelta(days=1)), home=RecordHome.shared(), policy=policy
+        _candidate("k1", expires=AT + timedelta(days=1)),
+        home=RecordHome.shared(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     mine = await store.admit(
-        _candidate("k2", expires=AT + timedelta(days=1)), home=RecordHome.owners(), policy=policy
+        _candidate("k2", expires=AT + timedelta(days=1)),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     assert ours.notification_id is not None
     assert mine.notification_id is not None
@@ -392,7 +417,7 @@ async def test_the_drain_reads_past_a_page_of_another_domain_s_records() -> None
         ("k4", RecordHome.shared()),
         ("k5", RecordHome.owners()),
     ):
-        await store.admit(_candidate(key), home=home, policy=policy)
+        await store.admit(_candidate(key), home=home, policy=policy, placement=OWNERS_SCORE)
     await engine.set_notification_preferences(
         NotificationPreferences(
             reaches=(ClassReach(notification_class=_CLASS, reach=NotificationReach.INTERRUPT),)
@@ -427,10 +452,16 @@ async def test_a_passed_record_leaving_the_due_set_mid_drain_skips_no_owners_rec
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
     ours = await store.admit(
-        _candidate("k1", expires=AT + timedelta(days=1)), home=RecordHome.shared(), policy=policy
+        _candidate("k1", expires=AT + timedelta(days=1)),
+        home=RecordHome.shared(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     mine = await store.admit(
-        _candidate("k2", expires=AT + timedelta(days=1)), home=RecordHome.owners(), policy=policy
+        _candidate("k2", expires=AT + timedelta(days=1)),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     assert ours.notification_id is not None
     assert mine.notification_id is not None
@@ -471,7 +502,11 @@ class _WatchingStore(FakeNotificationStore):
         self.correlations: list[str | None] = []
 
     async def reconsider(
-        self, notification_id: str, *, policy: NotificationPolicy
+        self,
+        notification_id: str,
+        *,
+        policy: NotificationPolicy,
+        placement: Placement | None = None,
     ) -> NotificationDisposition | None:
         """Record what the caller's context held, then rule exactly as the fake does.
 
@@ -483,7 +518,7 @@ class _WatchingStore(FakeNotificationStore):
             Whatever the canonical fake returns.
         """
         self.correlations.append(current_correlation())
-        return await super().reconsider(notification_id, policy=policy)
+        return await super().reconsider(notification_id, policy=policy, placement=placement)
 
 
 async def test_a_reconsideration_sweep_rules_inside_a_bound_correlation() -> None:
@@ -516,7 +551,10 @@ async def test_a_reconsideration_sweep_rules_inside_a_bound_correlation() -> Non
     policy = FakeNotificationPolicy()
     engine = _wired(harness, store, policy)
     await store.admit(
-        _candidate("k1", expires=AT + timedelta(days=1)), home=RecordHome.owners(), policy=policy
+        _candidate("k1", expires=AT + timedelta(days=1)),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     await store.set_preferences(
         NotificationPreferences(
@@ -552,7 +590,9 @@ async def test_the_sweep_reports_the_notifications_it_reclaimed() -> None:
     store = FakeNotificationStore(now=lambda: now, retention=timedelta(seconds=1))
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    ruling = await store.admit(_candidate("k1"), home=RecordHome.owners(), policy=policy)
+    ruling = await store.admit(
+        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+    )
     assert ruling.notification_id is not None
     await store.dismiss(ruling.notification_id)
     now = AT + timedelta(hours=1)
@@ -580,7 +620,9 @@ async def test_the_sweep_never_purges_an_actionable_record() -> None:
     store = FakeNotificationStore(now=lambda: AT, retention=timedelta(seconds=1))
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    await store.admit(_candidate("k1"), home=RecordHome.owners(), policy=policy)
+    await store.admit(
+        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+    )
 
     report = await engine.purge_expired()
 

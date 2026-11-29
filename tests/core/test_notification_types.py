@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     RecordHome,
     minute_of_day,
 )
+from ai_assistant.testing import OWNERS_SCORE
 
 _AT = datetime(2026, 8, 11, 12, 0, tzinfo=UTC)
 
@@ -58,6 +59,7 @@ def _record(**overrides: object) -> HeldNotification:
     fields: dict[str, object] = {
         "id": "ntf-1",
         "home": RecordHome.owners(),
+        "placement": OWNERS_SCORE,
         "candidate": _candidate(),
         "kind": NotificationDispositionKind.HOLD,
         "reason": NotificationCondition.PERISHABLE,

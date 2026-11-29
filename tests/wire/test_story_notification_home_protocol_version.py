@@ -90,6 +90,7 @@ def _held() -> HeldNotification:
         ruled_at=_AT,
         admitted_at=_AT,
         retention=timedelta(days=7),
+        placement=OWNERS_SCORE,
     )
 
 

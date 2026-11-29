@@ -31,7 +31,7 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     RecordHome,
 )
-from ai_assistant.testing import FakeNotificationPolicy, FakeNotificationStore
+from ai_assistant.testing import OWNERS_SCORE, FakeNotificationPolicy, FakeNotificationStore
 
 #: The clock's first reading. Local rather than imported from
 #: ``tests/core/notification_contract.py``: this module asserts one clause and needs
@@ -119,7 +119,10 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
     # The older record, admitted and dismissed the way ADR-0130 §8 left the key free.
     early = _NOW + timedelta(hours=1)
     older = await store.admit(
-        _candidate(expires_at=early, noticed_at=_NOW), home=RecordHome.owners(), policy=policy
+        _candidate(expires_at=early, noticed_at=_NOW),
+        home=RecordHome.owners(),
+        policy=policy,
+        placement=OWNERS_SCORE,
     )
     assert older.notification_id is not None
     assert await store.dismiss(older.notification_id) is True
@@ -130,6 +133,7 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
         _candidate(expires_at=early + timedelta(hours=1), noticed_at=early),
         home=RecordHome.owners(),
         policy=policy,
+        placement=OWNERS_SCORE,
     )
     assert younger.notification_id is not None
     assert younger.kind is not NotificationDispositionKind.DROP
@@ -154,6 +158,7 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
         _candidate(expires_at=late + timedelta(hours=1), noticed_at=clock.at),
         home=RecordHome.owners(),
         policy=policy,
+        placement=OWNERS_SCORE,
     )
 
     # A lookup narrowed to the most recently admitted record would admit this.

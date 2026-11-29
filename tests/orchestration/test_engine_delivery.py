@@ -44,6 +44,7 @@ from ai_assistant.orchestration.engine import _DEFAULT_MAX_NOTIFICATION_BUDGET, 
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.speech import DEFAULT_MAX_SPOKEN_AUDIO_BYTES
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAssistantEngine,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
@@ -86,6 +87,7 @@ async def _held(store: FakeNotificationStore, key: str = "k1") -> str:
         _candidate(key).model_copy(update={"expires_at": NOW + timedelta(hours=2)}),
         home=RecordHome.owners(),
         policy=FakeNotificationPolicy(),
+        placement=OWNERS_SCORE,
     )
     assert ruled.notification_id is not None
     return ruled.notification_id
@@ -1009,6 +1011,7 @@ class TestForgettingWithdrawsBeforeItDeletes:
             subject.model_copy(update={"expires_at": NOW + timedelta(hours=2)}),
             home=RecordHome.owners(),
             policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruled.notification_id is not None
         outbox = FakeNotificationOutbox(records=store, now=lambda: NOW)
@@ -1040,7 +1043,10 @@ class TestForgettingWithdrawsBeforeItDeletes:
         )
         subject = _candidate().model_copy(update={"expires_at": NOW + timedelta(hours=2)})
         ruled = await store.admit(
-            subject, home=RecordHome.owners(), policy=FakeNotificationPolicy()
+            subject,
+            home=RecordHome.owners(),
+            policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruled.notification_id is not None
         outbox = FakeNotificationOutbox(records=store, now=lambda: NOW)
@@ -1087,7 +1093,10 @@ class TestReconsiderationHandsOffAtOnce:
         store = _records()
         subject = _candidate().model_copy(update={"expires_at": NOW + timedelta(hours=2)})
         ruled = await store.admit(
-            subject, home=RecordHome.owners(), policy=FakeNotificationPolicy()
+            subject,
+            home=RecordHome.owners(),
+            policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruled.kind is not None
         outbox = RecordingOutbox()
@@ -1117,7 +1126,12 @@ class TestReconsiderationHandsOffAtOnce:
         """
         store = _records()
         subject = _candidate().model_copy(update={"expires_at": NOW + timedelta(hours=2)})
-        await store.admit(subject, home=RecordHome.owners(), policy=FakeNotificationPolicy())
+        await store.admit(
+            subject,
+            home=RecordHome.owners(),
+            policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
+        )
         outbox = RecordingOutbox()
         engine = _wired(
             Harness(), outbox, notifications=store, notification_policy=FakeNotificationPolicy()
@@ -1231,7 +1245,10 @@ class TestTheFakeEngineDisposesLikeTheRealOne:
             update={"expires_at": datetime.now(UTC) + timedelta(hours=2)}
         )
         ruled = await engine.notification_store.admit(
-            subject, home=RecordHome.owners(), policy=FakeNotificationPolicy()
+            subject,
+            home=RecordHome.owners(),
+            policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruled.notification_id is not None
         await engine.notification_outbox.offer(subject)
@@ -1252,7 +1269,10 @@ class TestTheFakeEngineDisposesLikeTheRealOne:
             update={"expires_at": datetime.now(UTC) + timedelta(hours=2)}
         )
         ruled = await engine.notification_store.admit(
-            subject, home=RecordHome.owners(), policy=FakeNotificationPolicy()
+            subject,
+            home=RecordHome.owners(),
+            policy=FakeNotificationPolicy(),
+            placement=OWNERS_SCORE,
         )
         assert ruled.notification_id is not None
         await engine.notification_outbox.offer(subject)

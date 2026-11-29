@@ -15,6 +15,11 @@ No record that build wrote holds a home, which every record this build writes do
 drop nothing (§4:4), read back every record as that release did, write the owner's domain
 into every record (ADR-0383 §5:1), and move no other byte: not the preferences, and not
 the spend ledger, which outlives the records (ADR-0130 §5).
+
+Since ADR-0393's scores the head carries the file on to the label ``2``, writing every
+record's score (``test_notification_store_upgrade_scores.py`` pins that step). This test
+takes that step back out, holding each score to be the upgrade's, so it still pins only
+what it pinned.
 """
 
 from __future__ import annotations
@@ -35,12 +40,14 @@ from ai_assistant.core.types import (
     NotificationCondition,
     NotificationDispositionKind,
     RecordHome,
+    home_score,
 )
 from ai_assistant.memory.notification_store import (
+    HOMES_NOTIFICATION_SCHEMA_VERSION,
     NOTIFICATION_SCHEMA_VERSION,
     SqliteNotificationStore,
 )
-from ai_assistant.testing import FakeNotificationPolicy, FakeTraceSink
+from ai_assistant.testing import OWNERS_SCORE, FakeNotificationPolicy, FakeTraceSink
 
 pytestmark = pytest.mark.integration
 
@@ -56,6 +63,10 @@ _RECORDS: Final = ("note-1", "note-2", "note-3")
 #: The columns the upgrade adds to the records' rows, and no other table's.
 _HOME_COLUMNS: Final = ("home_kind", "home_id")
 _OWNERS: Final = (RecordHome.owners().kind.value, RecordHome.owners().id)
+
+#: The score's column, which ADR-0393's step adds after the home's, and what it writes.
+_SCORE_COLUMN: Final = "placement"
+_UPGRADED: Final = home_score(RecordHome.owners(), at=None)
 
 
 def _label(path: Path) -> int:
@@ -102,10 +113,12 @@ def _previous() -> dict[str, Any]:
 
 
 def _homeless(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each record with its home taken out, each held to be the owner's."""
+    """Each record with its home and its score taken out, each held to be the upgrade's."""
     for record in records:
         assert record["home"] == RecordHome.owners().model_dump(mode="json"), record
-    return [{key: one for key, one in record.items() if key != "home"} for record in records]
+        assert record[_SCORE_COLUMN] == _UPGRADED.model_dump(mode="json"), record
+    dropped = {"home", _SCORE_COLUMN}
+    return [{key: one for key, one in record.items() if key not in dropped} for record in records]
 
 
 def test_the_fixture_is_the_previous_releases_file() -> None:
@@ -130,7 +143,7 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
         store.close()
 
     previous = _previous()
-    assert _label(legacy) == NOTIFICATION_SCHEMA_VERSION == 1
+    assert _label(legacy) == NOTIFICATION_SCHEMA_VERSION
     assert _homeless(exported) == previous["export"]
     assert _homeless(held) == previous["held"]
     assert preferences == previous["preferences"]
@@ -149,9 +162,10 @@ async def test_the_upgrade_writes_the_home_and_moves_nothing_else(legacy: Path) 
         assert after[name] == (columns, rows), name
     columns, rows = before["notifications"]
     assert after["notifications"] == (
-        (*columns, *_HOME_COLUMNS),
-        [(*row, *_OWNERS) for row in rows],
+        (*columns, *_HOME_COLUMNS, _SCORE_COLUMN),
+        [(*row, *_OWNERS, _UPGRADED.model_dump_json()) for row in rows],
     )
+    assert HOMES_NOTIFICATION_SCHEMA_VERSION == 1
 
 
 async def test_a_second_open_changes_nothing(legacy: Path) -> None:
@@ -178,7 +192,9 @@ async def test_an_upgraded_record_still_speaks_for_its_key(legacy: Path) -> None
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
         )
-        ruling = await store.admit(again, home=RecordHome.owners(), policy=FakeNotificationPolicy())
+        ruling = await store.admit(
+            again, home=RecordHome.owners(), policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+        )
     finally:
         store.close()
 
@@ -194,7 +210,9 @@ def test_a_label_this_build_does_not_write_is_refused_and_the_file_left_as_it_wa
         conn.execute(f"PRAGMA user_version = {NOTIFICATION_SCHEMA_VERSION + 1}")
     before = _tables(legacy)
 
-    with pytest.raises(NotificationStoreError, match="schema version 2"):
+    with pytest.raises(
+        NotificationStoreError, match=f"schema version {NOTIFICATION_SCHEMA_VERSION + 1}"
+    ):
         _open(legacy)
 
     assert _tables(legacy) == before
@@ -208,5 +226,5 @@ def test_a_new_file_is_made_at_the_label(tmp_path: Path) -> None:
 
     assert _label(path) == NOTIFICATION_SCHEMA_VERSION
     columns, rows = _tables(path)["notifications"]
-    assert columns[-2:] == _HOME_COLUMNS
+    assert columns[-3:] == (*_HOME_COLUMNS, _SCORE_COLUMN)
     assert rows == []
