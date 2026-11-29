@@ -23,7 +23,8 @@
 - **Contract-surface decision; a decision only.** This document changes no Protocol, type, field
   or code. It decides `core` types (§9), so it takes the adversarial and the architecture review.
   Building it is a breaking change under golden rule 5.
-- **Partially supersedes** ADR-0309 (§3:1's table, in the addition alone) and ADR-0383 (§10:1, in
+- **Partially supersedes** ADR-0286 (§3:3, in the addition alone), ADR-0309 (§3:1's table, in the
+  addition alone) and ADR-0383 (§10:1, in
   `admits_owner_placed` alone; §10:3, in how the flag is made), as §8 records.
 
 ## Context
@@ -96,13 +97,14 @@ by a controller rule, retire the flags ADR-0390 retires, and count all of it bef
 > not below the cut. A work's own inputs are never below it.
 
 > **Normative.** A fetch is any look-up or pull planning makes (ADR-0307 §6:6, ADR-0358 §6), each
-> read through the work's bound stores and bounded by its sight alone: nothing is left out of what
-> a fetch returns for being below the cut. What it returns meets the mark when it is shown (§3:1).
+> read through the work's bound stores and bounded by its sight: nothing is left out of what a
+> fetch returns for being below the cut, save that a work with no sender fetches only what is not
+> below its floor (ADR-0370 §3:3). What it returns meets the mark when it is shown (§3:1).
 > This milestone builds no further general call (ADR-0372 §5:3).
 
-> **Normative.** A task's work and a standing rule's are works with no sender for §2:2 until the
-> authority decision builds ADR-0391 §7, which joins at their sight (ADR-0383 §6:5) and at §2:2's
-> last limb; an approval's outcome's work stays one.
+> **Normative.** A task's work and a standing rule's are works with no sender for §2:2 and §2:4
+> until the authority decision builds ADR-0391 §7, which joins at their sight (ADR-0383 §6:5) and
+> at those clauses' last limbs; an approval's outcome's work stays one.
 
 The cut never takes out a work's input: the cut is no wider than the floor, which is the meet of its
 inputs' labels. In this milestone a work's floor is the owner unless its chat's start level is set
@@ -160,11 +162,11 @@ written.
 > **Normative.** `ControllerRule` gains `rerun_due`, its row immediately before `not_understood`,
 > so it is decided before the story-links decision (ADR-0372 §7:1). It answers where the work's
 > cut is taken, it has not re-run, and its first pass was put in front of any block below its cut
-> on any ground ADR-0372 §6:11 admits; it marks every understanding version then recorded replaced,
-> and makes `recall` due.
+> on any ground ADR-0372 §6:11 admits; it makes `recall` due, and every understanding version the
+> work has recorded by then is its first pass's, replaced by the re-run.
 
-> **Normative.** On a work that re-ran, `not_understood` reads only versions not marked replaced
-> (ADR-0332 §3:9), so understanding runs once more; recall runs at most three times on its pass
+> **Normative.** On a work that re-ran, `not_understood` reads only versions recorded after it
+> re-ran (ADR-0332 §3:9), so understanding runs once more; recall runs at most three times on its pass
 > and understanding once more than its inputs (ADR-0308 §2:10, ADR-0332 §3:9, as ADR-0372 §7:2
 > admits); and the mark is met afresh from the floor, its first pass's shown counting for nothing
 > (ADR-0372 §6:8).
@@ -174,10 +176,12 @@ written.
 > them, and nothing the first pass found or wrote (ADR-0372 §6:7). Every later stage reads the
 > second pass's version and recall.
 
-> **Normative.** `EpisodeProcessingRecord` gains `recall_rerun`, the second pass's run of recall,
-> beside `recall`, which keeps the first pass's; and `ActivationUnderstanding` gains `replaced`,
-> set on each version §4:3 marks and on no other (ADR-0372 §6:9). Planning is given `recall_rerun` in
-> place of `recall` where it is present.
+> **Normative.** `EpisodeProcessingRecord` gains `rerun`, unset until the second pass's run of
+> recall ends and then set once, as ADR-0286 §3:3 admits a field taking a value: that run, beside
+> `recall`, which keeps the first pass's; and how many understanding versions the work had
+> recorded when it re-ran, elided ones counted (ADR-0276 §7:4), each a replaced version of its
+> first pass (ADR-0372 §6:9). No recorded version changes. Planning is given `rerun`'s recall in
+> place of `recall` where it is set.
 
 > **Normative.** The episode of a work that re-ran is one stored record with one score (ADR-0390
 > §2:1, §5:2): its first pass's parts are placed by that score (ADR-0390 §2:2), which is the
@@ -259,12 +263,13 @@ owner, and every record of this milestone takes the owner in.
 
 ### 8. Relationship to earlier decisions
 
-> **Normative.** This numbered draft records its replacements on the status lines of ADR-0309 and
-> ADR-0383 and in a dated header note on each, atomically with this ADR under ADR-0070 and
+> **Normative.** This numbered draft records its replacements on the status lines of ADR-0286,
+> ADR-0309 and ADR-0383 and in a dated header note on each, atomically with this ADR under ADR-0070 and
 > ADR-0082, preserving their ratified bodies. They take effect on its ratification.
 
 | Clause | Becomes |
 | --- | --- |
+| ADR-0286 §3:3, the differences a revision may carry | In the addition alone: `rerun` taking a value once (§4:6) |
 | ADR-0309 §3:1's table, the controller's rules in order | In the addition alone: `rerun_due` immediately before `not_understood` (§4:3) |
 | ADR-0383 §10:1, the posture untouched, `admits_owner_placed` among it | In `admits_owner_placed` alone: removed at this decision's switch (§5:1), as ADR-0390 §8:1 disposes |
 | ADR-0383 §10:3, `owner_records` made from the posture by `admits_owner_placed` | In how the flag is made: set true at the five passes (§5:1); what it answers stands |
@@ -285,13 +290,13 @@ score, which §4:7 reads as the episode's.
 Named so the build is scoped, and made by none of this decision. Golden rule 5 makes each breaking.
 
 - **`core/types.py`:** shown on `ActivationUnderstanding`, `PlanningRound` and `ActivationDigest`
-  (§3:2); `replaced` on `ActivationUnderstanding` and `recall_rerun` on `EpisodeProcessingRecord`
-  (§4:6); `ControllerRule.rerun_due` (§4:3); the mode of §6:1 and its count events (§6:3).
-- **`core/episode_encoding.py`:** `project_episode` projecting `recall_rerun` and the `replaced`
-  marker in its full view (ADR-0358 §10:3); its `owner_records` argument unchanged (§5:1).
+  (§3:2); `rerun` on `EpisodeProcessingRecord`, with `episode_extends` admitting it (§4:6); `ControllerRule.rerun_due` (§4:3); the mode of §6:1 and its count events (§6:3).
+- **`core/episode_encoding.py`:** `episode_extends` admitting `rerun` taking a value (ADR-0286
+  §3:2); `project_episode` projecting `rerun` and which versions it replaced in its full view
+  (ADR-0358 §10:3); its `owner_records` argument unchanged (§5:1).
 - **`core/protocols.py`:** none. The cut reads `StoryStore` and `MemoryStore` through members they
   have; the mark and the cut are on `ActivationState`, in `orchestration/`.
-- **Labels:** `MEMORY_RECORD_FORMAT` once for §3:2 and §4:6's fields, in ADR-0393 §8:2's step where
+- **Labels:** `MEMORY_RECORD_FORMAT` once for §3:2's and §4:6's fields, in ADR-0393 §8:2's step where
   both land in one release and in a step of their own otherwise, with ADR-0326 §4's upgrade and
   test; `PROTOCOL_VERSION` once, in the lane that first puts a changed model on the wire (ADR-0124
   §9:2).
@@ -303,11 +308,11 @@ Every other name is the build's.
 An outline, in order, each with what it touches in `core`; the coordinator redraws it.
 
 1. The fields, the rule's member and the mode (`types`: the three runs, `EpisodeProcessingRecord`,
-   `ControllerRule`, the mode and its events; `episode_encoding`). Follows ADR-0393's lanes 1 to 3.
+   `ControllerRule`, the mode and its events; `episode_encoding`: `episode_extends`, the full view). Follows ADR-0393's lanes 1 to 3.
 2. Each block's people at each stage that renders, the floor and the cut on the activation's
    state, and the count of what the cut would keep back (no `core` change).
-3. The re-run: `rerun_due`, the counts that admit its runs, the second pass, `recall_rerun` and
-   `replaced`, counting (no `core` change).
+3. The re-run: `rerun_due`, the counts that admit its runs, the second pass and `rerun`,
+   counting (no `core` change).
 4. The keeping: the mark at each point of §3:1, shown, a task's and a request's mark (no `core`
    change).
 5. §5's dispositions behind the mode (no `core` change); deploy counting; read the counts; switch.
@@ -342,7 +347,8 @@ reading of those it does; the mode and the events (§6); and §7 to §10.
   nothing a work is shown changes: the cut is the owner.
 - In a chat the owner set to anyone, a work on a new matter is shown, after its first pass, only
   what is scored anyone, the person block and earlier private turns included, and re-runs once
-  where its first pass saw more; what it needs of the rest it fetches.
+  where its first pass saw more; what it needs of the rest it fetches. A task's work, an approval's
+  outcome's and an event's fetch nothing below their floor.
 - A work that re-ran spends one more run of recall and of understanding; its stored episode keeps
   the score its first pass gave it, so a later work continuing that matter starts there.
 - **Revisit** when a second person is admitted, or if re-runs fire on most works in a wide chat.
