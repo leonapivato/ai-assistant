@@ -1,0 +1,143 @@
+{
+ "export": {
+  "calls": [
+   {
+    "activation_id": null,
+    "attempt": "base-1",
+    "failure": null,
+    "finished": true,
+    "kind": "poll",
+    "offset": null,
+    "update_id": null
+   },
+   {
+    "activation_id": "act-base-1",
+    "attempt": "base-2",
+    "failure": null,
+    "finished": true,
+    "kind": "typing",
+    "offset": null,
+    "update_id": null
+   },
+   {
+    "activation_id": "act-base-2",
+    "attempt": "base-3",
+    "failure": null,
+    "finished": false,
+    "kind": "typing",
+    "offset": null,
+    "update_id": null
+   },
+   {
+    "activation_id": null,
+    "attempt": "base-4",
+    "failure": null,
+    "finished": true,
+    "kind": "fixed_reply",
+    "offset": null,
+    "update_id": 103
+   },
+   {
+    "activation_id": null,
+    "attempt": "base-5",
+    "failure": null,
+    "finished": false,
+    "kind": "fixed_reply",
+    "offset": null,
+    "update_id": 105
+   },
+   {
+    "activation_id": null,
+    "attempt": "base-6",
+    "failure": "not_written",
+    "finished": true,
+    "kind": "fixed_reply",
+    "offset": null,
+    "update_id": 106
+   },
+   {
+    "activation_id": "act-base-0",
+    "attempt": "base-7",
+    "failure": null,
+    "finished": false,
+    "kind": "interrupted",
+    "offset": null,
+    "update_id": null
+   },
+   {
+    "activation_id": null,
+    "attempt": "base-8",
+    "failure": null,
+    "finished": false,
+    "kind": "poll",
+    "offset": 105,
+    "update_id": null
+   }
+  ],
+  "intake": [
+   {
+    "activation_id": "act-base-1",
+    "kind": "taken_in",
+    "update_id": 101
+   },
+   {
+    "activation_id": "act-base-1",
+    "kind": "taken_in",
+    "update_id": 102
+   },
+   {
+    "activation_id": null,
+    "kind": "answered",
+    "update_id": 103
+   },
+   {
+    "activation_id": "act-base-2",
+    "kind": "taken_in",
+    "update_id": 104
+   },
+   {
+    "activation_id": null,
+    "kind": "answered",
+    "update_id": 105
+   },
+   {
+    "activation_id": null,
+    "kind": "answered",
+    "update_id": 106
+   }
+  ],
+  "offset": 105
+ },
+ "recorded": {
+  "101": {
+   "activation_id": "act-base-1",
+   "kind": "taken_in",
+   "update_id": 101
+  },
+  "102": {
+   "activation_id": "act-base-1",
+   "kind": "taken_in",
+   "update_id": 102
+  },
+  "103": {
+   "activation_id": null,
+   "kind": "answered",
+   "update_id": 103
+  },
+  "104": {
+   "activation_id": "act-base-2",
+   "kind": "taken_in",
+   "update_id": 104
+  },
+  "105": {
+   "activation_id": null,
+   "kind": "answered",
+   "update_id": 105
+  },
+  "106": {
+   "activation_id": null,
+   "kind": "answered",
+   "update_id": 106
+  }
+ }
+}
