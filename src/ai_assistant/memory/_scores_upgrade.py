@@ -64,10 +64,15 @@ def scored_record(record: dict[str, Any]) -> bool:
     Returns:
         Whether it was changed: ``False`` for a record whose home cannot be read, which
         no sight sees and the store's decoder refuses whatever it holds (ADR-0383
-        §5:3), and for one already carrying a people set as its reach.
+        §5:3), for one whose placement or inputs are not of the shape any build wrote,
+        which the decoder refuses as before, and for one already carrying a people set
+        as its reach. Nothing is raised: an unreadable record is left as it is.
     """
     stored = record.get("placement")
     if isinstance(stored, dict) and isinstance(stored.get("reach"), dict):
+        return False
+    processing = record.get("processing_record")
+    if processing is not None and not _inputs_readable(processing):
         return False
     try:
         people = home_people(RecordHome.model_validate(record.get("home")))
@@ -80,21 +85,28 @@ def scored_record(record: dict[str, Any]) -> bool:
         # is kept as it was, and the decoder refuses it as before.
         return False
     record["placement"] = score.model_dump(mode="json")
-    label = people.model_dump(mode="json")
-    processing = record.get("processing_record")
     if isinstance(processing, dict):
-        _label_inputs(processing, label)
+        _label_inputs(processing, people.model_dump(mode="json"))
     return True
+
+
+def _inputs_readable(processing: object) -> bool:
+    """Whether a stored processing record's inputs have the shape a build wrote them in.
+
+    A processing record is an object whose trigger is an object and whose ``joined``,
+    where present, is a list of objects; anything else is left for the decoder to refuse.
+    """
+    if not isinstance(processing, dict) or not isinstance(processing.get("trigger"), dict):
+        return False
+    joined = processing.get("joined", [])
+    return isinstance(joined, list) and all(isinstance(one, dict) for one in joined)
 
 
 def _label_inputs(processing: dict[str, Any], label: Mapping[str, Any]) -> None:
     """Give an episode's inputs the home's people as their label, it as the floor, no mark."""
-    trigger = processing.get("trigger")
-    if isinstance(trigger, dict):
-        trigger["labels"] = [dict(label)]
-    for joined in processing.get("joined") or ():
-        if isinstance(joined, dict):
-            joined["labels"] = [dict(label)]
+    processing["trigger"]["labels"] = [dict(label)]
+    for joined in processing.get("joined", []):
+        joined["labels"] = [dict(label)]
     processing["floor"] = dict(label)
     # No mark: none was kept before the send decision's keeping (ADR-0393 §5:3), so the
     # record carries it unset, as this build writes a work's episode.

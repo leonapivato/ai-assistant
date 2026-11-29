@@ -191,3 +191,24 @@ async def test_a_score_the_stored_words_cannot_spell_is_refused_with_nothing_wri
         assert await store.observations([_EPISODE]) == ()
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["json_set(data, '$.findings', 1)", "json_set(data, '$.findings[0].framed', 1)"],
+    ids=["findings-not-a-list", "framed-not-a-list"],
+)
+async def test_a_stored_record_of_a_shape_no_build_wrote_is_refused_as_the_stores_error(
+    legacy: Path, payload: str
+) -> None:
+    """The translation walks only what has the shape a build wrote; validation refuses the
+    rest, as the store's own error."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(f"UPDATE observations SET data = {payload}")  # noqa: S608 — module literals
+
+    store = SqlitePlanStore(path=legacy, now=_now)
+    try:
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await store.observations([_EPISODE])
+    finally:
+        store.close()

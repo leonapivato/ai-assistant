@@ -3313,16 +3313,19 @@ def _observation_placements(data: dict[str, Any], spell: Callable[[object], obje
     """Respell, in place, every score an observation record carries, by ``spell``.
 
     Each finding's ``supply`` and each framed memory's ``placement``: the record's only
-    scores (an annotation's narrowing keeps its one word in both builds).
+    scores (an annotation's narrowing keeps its one word in both builds). Only what has
+    the shape a build wrote is walked: anything else is left for validation to refuse.
     """
-    for finding in data.get("findings") or ():
+    findings = data.get("findings")
+    for finding in findings if isinstance(findings, list) else ():
         if not isinstance(finding, dict):
             continue
         supply = finding.get("supply")
         if isinstance(supply, dict):
             supply["reach"] = spell(supply.get("reach"))
-        for framed in finding.get("framed") or ():
-            memory = framed.get("memory") if isinstance(framed, dict) else None
+        framed = finding.get("framed")
+        for one in framed if isinstance(framed, list) else ():
+            memory = one.get("memory") if isinstance(one, dict) else None
             placement = memory.get("placement") if isinstance(memory, dict) else None
             if isinstance(placement, dict):
                 placement["reach"] = spell(placement.get("reach"))

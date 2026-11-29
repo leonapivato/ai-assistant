@@ -11,16 +11,21 @@ anything yet, so what these cases pin is what is recorded.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, cast
 
-from phases_support import hold_start_waits
+from channel_receiver_contract import event_input
+from phases_support import event, hold_start_waits, phases_harness
 from test_chat_reader import _answered, _conversation, _episodes, _harness, _said
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
+    ActivationEnding,
     ChannelIdentity,
     ChannelInput,
+    EpisodicMemory,
+    InformationalEventResult,
     JoinedInput,
     PeopleSet,
     Placement,
@@ -203,3 +208,95 @@ async def test_a_works_episode_is_scored_for_its_home_s_people() -> None:
     assert episode.placement.set_at is not None
     assert episode.placement != Placement()
     assert episode.home == RecordHome.owners()
+
+
+async def test_a_repeat_fixes_no_label_so_a_level_set_since_never_reaches_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§5:1, ADR-0372 §2:4: a repeated write names the message its first write recorded,
+    so it fixes nothing; with that first label let go, as a restart lets it go, the
+    message is read at its place's audience, never at a level set since."""
+    settings = FakePlaceSettingsStore()
+    harness = _harness(place_settings=settings, chat_start_wait=timedelta(milliseconds=200))
+    conversation = await _conversation(harness)
+    place = f"conversation:{conversation}"
+    over = hold_start_waits(harness, monkeypatch)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "first"))
+    harness.engine._message_labels.clear()
+    await settings.set_start_level(place, _ANYONE)
+    again = await harness.engine.write_message(conversation, message=_said("m-1", "first"))
+    assert again.position == 1
+    assert not harness.engine._message_labels
+    over.set()
+    await _answered(harness, conversation, 1)
+
+    (episode,) = await _episodes(harness.memory)
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.trigger.labels == (_OWNER,)
+
+
+# --- an input no person sent: its place's start level when it arrived -----------------
+
+
+class _StalledStore:
+    """A store of place settings whose read never answers, as a contended store's may not."""
+
+    async def settings(self, place: str) -> PlaceSettings | None:
+        del place
+        await asyncio.Event().wait()
+        return None
+
+
+async def test_an_event_records_its_places_start_level_when_it_arrived() -> None:
+    """ADR-0372 §3:1: an informational event's place declares no audience, so it is anyone,
+    and a record naming a narrower level reads as the people of both (ADR-0372 §2:2)."""
+    settings = FakePlaceSettingsStore()
+    await settings.set_start_level("informational_event:thermostat-1", _OWNER)
+    harness = phases_harness(place_settings=settings)
+
+    _, episode = await event(harness)
+
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.trigger.labels == (_ANYONE,)
+    assert processing.floor == _ANYONE
+
+
+async def test_a_stalled_read_of_an_events_level_keeps_the_events_budget() -> None:
+    """The read is bounded by the event's own deadline: a read that does not answer ends
+    the event as one whose budget ran out, its label the place's audience."""
+    harness = phases_harness(place_settings=cast("PlaceSettingsStore", _StalledStore()))
+
+    result = await asyncio.wait_for(
+        harness.engine.receive(event_input(), reply=None, timeout=timedelta(milliseconds=50)),
+        timeout=5,
+    )
+
+    assert isinstance(result.result, InformationalEventResult)
+    assert result.result.ended is ActivationEnding.COULDNT_FINISH
+    assert result.capture.episode_id is not None
+    episode = await harness.memory.get(result.capture.episode_id)
+    assert isinstance(episode, EpisodicMemory)
+    assert episode.processing_record is not None
+    assert episode.processing_record.trigger.labels == (_ANYONE,)
+
+
+async def test_a_marking_that_failed_is_taken_in_again_at_the_label_it_was_written_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§5:1: the label is read and kept at admission, so a retried take-in reads it too."""
+    settings = FakePlaceSettingsStore()
+    harness = _harness(place_settings=settings)
+    conversation = await _conversation(harness)
+    place = f"conversation:{conversation}"
+    await settings.set_start_level(place, _ANYONE)
+    over = hold_start_waits(harness, monkeypatch)
+    await harness.engine.write_message(conversation, message=_said("m-1", "first"))
+    await settings.set_start_level(place, _OWNER)
+
+    assert harness.engine._labels_taken(conversation, [1]) == (_ANYONE,)
+    assert harness.engine._labels_taken(conversation, [1]) == (_ANYONE,)
+    over.set()
+    await _answered(harness, conversation, 1)
