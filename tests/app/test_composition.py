@@ -1285,6 +1285,9 @@ async def test_the_grant_store_is_the_sixth_database_in_the_data_directory(
             # each making and removal kept, opened on every hub and empty until a line
             # is made.
             "permission_lines.db",
+            # ADR-0393 §3:1's store of place settings: each place's start level, one
+            # record per place, opened on every hub and empty until the owner sets one.
+            "place_settings.db",
             "plans.db",
             # ADR-0185 §4's source-read trail, the eleventh and the tenth that is
             # Tier 1: a row names the source a read was about and the grant it ran

@@ -224,6 +224,7 @@ if TYPE_CHECKING:
         PersonModelWrite,
         Placement,
         PlaceSettings,
+        PlaceView,
         PlanExport,
         PlanningExchange,
         ProcessingStatus,
@@ -13501,6 +13502,91 @@ class AssistantEngine(Protocol):
             NotificationStoreError: If the notification store cannot be read.
             OversizedValueError: If the argument's or the export's encoding exceeds the
                 contract limit (ADR-0085 §8c).
+        """
+        ...
+
+    # --- the owner's acts on a place (ADR-0393 §3:6, §3:7) -----------------
+
+    async def places(self) -> tuple[PlaceView, ...]:
+        """List every place, each with its kind, its audience and its start level (§3:6).
+
+        **An owner's act** (ADR-0393 §3:7, ADR-0385 §7): no tool, capability or plan step
+        binds it, and in this milestone only the ``assistant`` command line calls it.
+
+        **Which places**, each once, ordered by place string as the store of place
+        settings orders its records (code point): each place that store holds a record
+        of, each conversation the hub holds, read through the conversation store bound to
+        the owner's sight from no domain (ADR-0385 §3:1), so a conversation stamped
+        deleted is not one, and each connection the hub holds as it starts (ADR-0381
+        §2:1) that is a place: the line's chat where the line is configured, the
+        schedule, the approvals and each account connection, as ``account:`` and its
+        reference. The system's own chat is listed by its conversations, never as one
+        place.
+
+        **A place's audience** is what its kind declares (§3:2): the hub chat's, the
+        line's, the schedule's, the approvals' and every account's is the owner; a
+        channel no kind declares, such as an informational event's, is anyone. Nothing
+        stored bears on it. **Its start level** is its record's where the store holds
+        one, and its audience where it holds none (ADR-0372 §2:2); a record whose level
+        does not take in the place's audience, which no write of this member's makes, is
+        read as the people of both (§2:2).
+
+        **It reads and writes nothing else**: it writes no record, so listing a place
+        gives it none.
+
+        Returns:
+            Each place, once, ordered by its place string.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            PlaceSettingsStoreError: If the store of place settings cannot be read, or a
+                record it holds is corrupt.
+            ConversationStoreError: If the conversation store cannot be read.
+            ConfigurationError: If no store of place settings is wired.
+            OversizedValueError: If the listing's encoding exceeds the contract limit
+                (ADR-0085 §8c).
+        """
+        ...
+
+    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+        """Set the start level of the place ``place`` names, and nothing else (§3:6).
+
+        **An owner's act** (§3:7, ADR-0385 §7), as :meth:`places` is: no tool a work is
+        offered sets a level.
+
+        **Exactly two levels** for a place: its own audience, as its kind declares it
+        (§3:2), or anyone. Any other is refused, having written nothing: one that does
+        not take in the place's audience (ADR-0372 §2:1), "no one" among them, and one
+        wider than the audience but not anyone, which in this milestone names a person no
+        write may carry (§2:3). So is a place string that names no place the hub has: a
+        place the hub has is a conversation it holds, seen by the owner's sight, or a
+        connection it holds as it starts, so a place :meth:`places` lists only because
+        the store holds a record of it, a conversation since deleted among them, is not.
+
+        **It sets the level and nothing else**: it changes no audience, writes no lapse
+        (§3:5), and writes the place's record of the store of place settings where it has
+        none, replacing its level where it has one. Setting a level a place already has
+        writes the same record again. Setting its own audience after anyone returns it to
+        its audience.
+
+        Args:
+            place: The place, by its place string, matched exactly.
+            level: The start level: the place's own audience, or anyone.
+
+        Returns:
+            The place as now held, as :meth:`places` lists it.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``place`` is not a place string, or ``level`` is not a people
+                set a write may carry (ADR-0393 §2:3), before any I/O.
+            StartLevelRefusedError: If ``level`` is neither the place's audience nor
+                anyone, or ``place`` names no place the hub has; nothing is written.
+            PlaceSettingsStoreError: If the store of place settings cannot be read or
+                written; the place's settings are then as they stood (§3:5).
+            ConversationStoreError: If the conversation store cannot be read.
+            ConfigurationError: If no store of place settings is wired.
+            OversizedValueError: If the arguments exceed the contract limit.
         """
         ...
 

@@ -241,6 +241,7 @@ from ai_assistant.core.errors import (
     PersonModelOffError,
     ProvisioningOutcomeUnknownError,
     ResidualCredentialError,
+    StartLevelRefusedError,
     UnknownConnectionError,
     UnusableIdentityError,
 )
@@ -287,6 +288,7 @@ from ai_assistant.core.types import (
     NotificationPreferences,
     NotificationReach,
     OriginUnrecordedBinding,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     ProcessingStatus,
@@ -316,6 +318,7 @@ from ai_assistant.core.types import (
     check_story_page,
     encodable_text,
     secret_value,
+    start_level_arguments,
     story_move_members,
     story_note_ids,
     story_note_text,
@@ -3404,6 +3407,141 @@ def links_withdraw(
         return _EXIT_OK
 
     raise typer.Exit(asyncio.run(_links(write)))
+
+
+# --- your places (ADR-0393 §3:6, §3:7) --------------------------------------------
+#
+# The owner's listing of places and the setting of one place's start level: in this
+# milestone the command line is the only caller of the two members. Each call is the
+# owner's own act, sent with what the owner typed and nothing else, and the hub decides
+# which places there are, each one's audience, and whether a level is taken.
+
+place_app = typer.Typer(
+    name="place",
+    help=(
+        "Your places: each conversation and connection I have, who can see it, and its "
+        "start level, which says who may see what is said there."
+    ),
+    no_args_is_help=True,
+)
+app.add_typer(place_app, name="place")
+
+#: How the place listing and a set name a people set: you, anyone, no one, or the ids.
+_YOU: Final = "only you"
+_ANYONE: Final = "anyone"
+_NO_ONE: Final = "no one"
+
+#: What ``place list`` says after the listing, once: how to act on it.
+_PLACE_HINT: Final = "Set a start level with 'assistant place set <place> --level own|anyone'."
+
+
+def _people_words(people: PeopleSet) -> str:
+    """A people set as the place commands say it (ADR-0393 §2:1)."""
+    if people.is_anyone:
+        return _ANYONE
+    if people == PeopleSet.owner():
+        return _YOU
+    if people.is_no_one:
+        return _NO_ONE
+    named = [*people.people, *(f"group {one}" for one in people.groups)]
+    return _safe(", ".join(named))
+
+
+async def _places(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
+    """Open the engine and run one act on a place, inside one error boundary."""
+    try:
+        engine = await _open_engine()
+        return await act(engine)
+    except (AssistantError, TransportError) as exc:
+        _render_error(exc)
+        return _EXIT_ERROR
+
+
+@place_app.command("list")
+def place_list() -> None:
+    """List every place, with who can see it and its start level.
+
+    The places shown are the ones 'assistant place set' takes.
+    """
+
+    async def read(engine: AssistantEngine) -> int:
+        listed = await engine.places()
+        if not listed:
+            _print("You have no places.")
+            return _EXIT_OK
+        for one in listed:
+            _print(f"{_safe(one.place)} ({_safe(one.kind)})")
+            _print(f"  Audience: {_people_words(one.audience)}")
+            _print(f"  Start level: {_people_words(one.start_level)}")
+        _print_hint(_PLACE_HINT)
+        return _EXIT_OK
+
+    raise typer.Exit(asyncio.run(_places(read)))
+
+
+class _PlaceLevel(Enum):
+    """The two start levels ``place set`` takes (ADR-0393 §3:7)."""
+
+    OWN = "own"
+    ANYONE = "anyone"
+
+
+#: ``assistant place set``'s level, required with no default: hoisted to module scope for
+#: the reason the ``beliefs`` enum options are (ruff's B008).
+_PLACE_LEVEL_OPTION = typer.Option(
+    ...,
+    "--level",
+    help="own for the place's own audience, or anyone to let anyone see what is said there.",
+)
+
+
+@place_app.command("set")
+def place_set(
+    place: str = typer.Argument(..., help="The place, as 'assistant place list' shows it."),
+    level: _PlaceLevel = _PLACE_LEVEL_OPTION,
+) -> None:
+    """Set one place's start level: who may see what is said there.
+
+    'own' keeps it to the place's own audience, and 'anyone' lets anyone see it. It
+    changes nothing else, and bears on what is said there from now on.
+    """
+
+    async def write(engine: AssistantEngine) -> int:
+        try:
+            start_level_arguments(place, PeopleSet.anyone())
+        except ValueError:
+            _print(
+                f"Refused: {_safe(place)} is not a place. A place is written as "
+                "<kind>:<name>, as 'assistant place list' shows it. Nothing was changed."
+            )
+            return _EXIT_ERROR
+        chosen = PeopleSet.anyone()
+        if level is _PlaceLevel.OWN:
+            found = next((one for one in await engine.places() if one.place == place), None)
+            if found is None:
+                _print(_no_such_place(place))
+                return _EXIT_ERROR
+            chosen = found.audience
+        try:
+            view = await engine.set_start_level(place, level=chosen)
+        except StartLevelRefusedError as exc:
+            _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
+            return _EXIT_ERROR
+        _print(
+            f"Done. The start level of {_safe(view.place)} is now "
+            f"{_people_words(view.start_level)}."
+        )
+        return _EXIT_OK
+
+    raise typer.Exit(asyncio.run(_places(write)))
+
+
+def _no_such_place(place: str) -> str:
+    """What ``place set`` says of a place the listing does not show."""
+    return (
+        f"Refused: there is no place {_safe(place)}. 'assistant place list' shows the "
+        "places. Nothing was changed."
+    )
 
 
 # --- your permission lines (ADR-0376 §4 to §7) -----------------------------------

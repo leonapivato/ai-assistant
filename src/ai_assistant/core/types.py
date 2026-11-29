@@ -3780,6 +3780,70 @@ class PlaceSettings(BaseModel):
     start_level: PeopleSet
 
 
+class PlaceView(BaseModel):
+    """One place as the owner's listing of places shows it (ADR-0393 §3:6).
+
+    What ``AssistantEngine.places`` lists for each place and ``set_start_level`` answers
+    with: the place, what kind of place it is, its audience and its start level, and no
+    more. The audience is what its kind declares (§3:2), never stored; the start level is
+    its record's, or its audience where it has none (ADR-0372 §2:2).
+
+    Attributes:
+        place: The place, by its place string.
+        kind: What kind of place it is, so a person can tell places apart: its channel
+            type, such as ``conversation`` or ``telegram``, or ``account`` for an account.
+        audience: Who can perceive it, as its kind declares (§3:2).
+        start_level: Its start level (ADR-0372 §2).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    place: PlaceString
+    kind: NonBlankEncodableText
+    audience: PeopleSet
+    start_level: PeopleSet
+
+
+_PLACE_STRING: Final = TypeAdapter[str](PlaceString)
+
+
+def start_level_arguments(place: object, level: object) -> tuple[str, PeopleSet]:
+    """``set_start_level``'s two arguments, checked before any I/O (ADR-0393 §3:6, §2:3).
+
+    The one check the engine, the canonical fake and the wire client each make, so all
+    three refuse the same values with ``ValueError`` and none is more permissive
+    (ADR-0085 §9). The place must be exactly a ``str`` that is a place string, held
+    verbatim; the level a people set a write may carry (:func:`people_set_may_be_written`),
+    judged by its stored fields, so a value built round validation is refused. Whether the
+    hub has the place, and whether the level is one the place may take, are the engine's.
+
+    Args:
+        place: The value the act was handed as its place.
+        level: The value it was handed as its level.
+
+    Returns:
+        The place, unchanged, and the level, as a people set validated here.
+
+    Raises:
+        ValueError: If either is malformed.
+    """
+    if type(place) is not str:
+        msg = f"a place is a place string, got {describe_untrusted(place)}"
+        raise ValueError(msg)
+    try:
+        held = _PLACE_STRING.validate_python(place)
+    except ValueError:  # pydantic's refusal is one
+        msg = f"a place is <channel type>:<instance id>, got {describe_untrusted(place)}"
+        raise ValueError(msg) from None
+    if not isinstance(level, PeopleSet) or not people_set_may_be_written(level):
+        msg = (
+            "in this milestone a start level is anyone, the owner or no one "
+            f"(ADR-0393 §2:3), got {describe_untrusted(level)}"
+        )
+        raise ValueError(msg)
+    checked = PeopleSet(kind=level.kind, people=level.people, groups=level.groups)
+    return held, checked
+
+
 class AuthorityKind(StrEnum):
     """Whose authority a work carries (ADR-0368 §2:2). Closed, **added to, never renamed**."""
 

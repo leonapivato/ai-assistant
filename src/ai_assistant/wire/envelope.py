@@ -2937,7 +2937,14 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     as unknown (ADR-0124 §9:2's method-set limb). No type a frame already carried
 #:     changes. A gateway calls it never, but it speaks the wire, so it is upgraded with
 #:     the hub (ADR-0385 §8).
-PROTOCOL_VERSION: Final[int] = 143
+#: 144: ADR-0393 §11 moves the version once, in the lane that first puts a changed model on
+#:     the wire, on ADR-0124 §9:2's method-set limb: ``AssistantEngine`` gains ``places`` and
+#:     ``set_start_level`` (§3:6), the owner's two acts on a place, carrying the
+#:     ``PlaceView`` each answers with and the ``PeopleSet`` of a level, with its closed
+#:     ``PeopleSetKind``, which no frame carried before; and ``StartLevelRefusedError``,
+#:     the refusal of a level or a place, is a new error code. A hub at 143 answers either
+#:     method as unknown. No type a frame already carried changes.
+PROTOCOL_VERSION: Final[int] = 144
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

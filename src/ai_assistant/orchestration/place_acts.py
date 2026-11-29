@@ -1,0 +1,280 @@
+"""The owner's two acts on a place: the listing and a start level (ADR-0393 §3:6, §3:7).
+
+``AssistantEngine.places`` and ``AssistantEngine.set_start_level``, answered here over the
+store of place settings (:class:`~ai_assistant.core.protocols.PlaceSettingsStore`), the
+conversations the hub holds and the connections it holds as it starts, so the engine and
+the canonical fake answer them alike. Neither decides any of it itself. The two calls are
+the owner's own acts (ADR-0385 §7): nothing here is offered to a work, and no tool sets a
+level (§3:7).
+
+**A place's audience is what its kind declares** (§3:2, :func:`audience_of`), and nothing
+derives it: the kinds declared in code, the line, the schedule and the approvals, say it on
+their :class:`~ai_assistant.orchestration.channel_kinds.ChannelKind`, which this reads; the
+hub chat and every account, which no ``ChannelKind`` declares, are the owner's, as §3's
+table gives them; and a channel no kind declares, such as an informational event's, is
+anyone.
+
+**A place's start level is its record's, or its audience where it has none** (ADR-0372
+§2:2). A record whose level does not take in the place's audience is read as the people of
+both (§2:2): no write of :func:`set_level`'s makes one, but the store accepts no one and
+any writable set, so this reads what it holds as the decision does rather than trusting it.
+
+**Which places** (§3:6): each place the store holds a record of, each conversation the hub
+holds and each connection it holds as it starts that is a place (:func:`held_places`): the
+line's chat, the schedule, the approvals and each account connection. The system's own
+chat is one connection, never a place: its places are its conversations.
+
+**A place the hub has** is one of those last two: a conversation the store holds, seen
+through the store bound to the owner's sight, or a held connection. A place listed only
+because the store holds a record of it is not one, so its level cannot be set.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+from pydantic import TypeAdapter, ValidationError
+
+from ai_assistant.core.errors import StartLevelRefusedError
+from ai_assistant.core.types import (
+    PeopleSet,
+    PlaceString,
+    PlaceView,
+    ThingKind,
+    describe_untrusted,
+)
+from ai_assistant.orchestration.approvals import APPROVALS_KIND
+from ai_assistant.orchestration.channel_kinds import (
+    ACCOUNT_PREFIX,
+    Audience,
+    place_channel,
+    place_of,
+)
+from ai_assistant.orchestration.conversations import conversation_channel
+from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_KIND
+from ai_assistant.orchestration.telegram import TELEGRAM
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from ai_assistant.core.protocols import ConversationStore, PlaceSettingsStore
+    from ai_assistant.core.types import ThingKey
+    from ai_assistant.orchestration.bound_stores import Bound
+    from ai_assistant.orchestration.channel_kinds import ChannelKind
+
+__all__ = [
+    "audience_of",
+    "conversation_places",
+    "held_places",
+    "kind_of",
+    "listing",
+    "set_level",
+]
+
+#: The kinds declared in code, by channel type: what each declares is what §3:2 reads.
+_DECLARED: Final[Mapping[str, ChannelKind]] = {
+    one.channel_type: one for one in (TELEGRAM, TASK_SCHEDULER_KIND, APPROVALS_KIND)
+}
+
+#: The hub chat's channel type, which no ``ChannelKind`` declares and §3's table gives the
+#: owner as its audience.
+_HUB_CHAT: Final = "conversation"
+
+#: What a place string's kind is parted from its name by.
+_SEPARATOR: Final = ":"
+
+#: An account's kind, as a listing names it (§3's table: an email account, the search
+#: account and the forecast alike).
+_ACCOUNT: Final = ACCOUNT_PREFIX.removesuffix(_SEPARATOR)
+
+#: How many conversations one read of the conversation store takes, paging through all.
+_PAGE: Final = 200
+
+_PLACE: Final = TypeAdapter[str](PlaceString)
+
+
+def kind_of(place: str) -> str:
+    """What kind of place ``place`` is, as the listing names it (ADR-0393 §3:6).
+
+    Its channel type, or ``account`` for an account (ADR-0364 §3:6).
+
+    Args:
+        place: The place, by its place string.
+
+    Returns:
+        Its kind.
+    """
+    if place.startswith(ACCOUNT_PREFIX):
+        return _ACCOUNT
+    return place.partition(_SEPARATOR)[0]
+
+
+def audience_of(place: str) -> PeopleSet:
+    """The audience of the place ``place`` names, as its kind declares it (ADR-0393 §3:2).
+
+    A kind declared in code says it on its ``ChannelKind``: private is the owner, and a
+    kind declaring none is anyone. A kind no ``ChannelKind`` declares reads as §3's table
+    gives it: the hub chat and every account are the owner's; any other channel, such as
+    an informational event's, is anyone.
+
+    Args:
+        place: The place, by its place string.
+
+    Returns:
+        Its audience.
+    """
+    kind = kind_of(place)
+    declared = _DECLARED.get(kind)
+    if declared is not None:
+        private = declared.audience is Audience.PRIVATE
+    else:
+        private = kind in {_HUB_CHAT, _ACCOUNT}
+    return PeopleSet.owner() if private else PeopleSet.anyone()
+
+
+def held_places(held: Iterable[ThingKey]) -> frozenset[str]:
+    """The places among the connections the hub holds as it starts (ADR-0381 §2:1).
+
+    Each connection that is a place string: the line's chat, the schedule, the approvals
+    and each account connection. The system's own chat is one connection, spelled as no
+    place is, and its places are its conversations; a source is no connection.
+
+    Args:
+        held: The things the hub holds, as their records are keyed.
+
+    Returns:
+        Their place strings.
+    """
+    places: set[str] = set()
+    for one in held:
+        if one.kind is not ThingKind.CONNECTION:
+            continue
+        try:
+            places.add(_PLACE.validate_python(one.identifier))
+        except ValidationError:
+            continue
+    return frozenset(places)
+
+
+async def conversation_places(conversations: Bound[ConversationStore]) -> tuple[str, ...]:
+    """Each conversation the store holds, as its place string, read a page at a time.
+
+    ``conversations`` is the conversation store bound to the owner's sight (ADR-0385
+    §3:1), so a conversation that sight does not see, or one stamped deleted, is not one.
+
+    Args:
+        conversations: The conversation store, bound to the owner's sight.
+
+    Returns:
+        Each conversation's place, once.
+
+    Raises:
+        ConversationStoreError: If the store cannot be read.
+    """
+    held: dict[str, None] = {}
+    offset = 0
+    while True:
+        page = await conversations.recent(limit=_PAGE, offset=offset)
+        held.update((place_of(conversation_channel(one.id)), None) for one in page)
+        if len(page) < _PAGE:
+            return tuple(held)
+        offset += len(page)
+
+
+def _people_of_both(first: PeopleSet, second: PeopleSet) -> PeopleSet:
+    """The people of both sets (ADR-0372 §2:2): anyone where either is, else each named."""
+    if first.is_anyone or second.is_anyone:
+        return PeopleSet.anyone()
+    return PeopleSet.named(
+        people=(*first.people, *second.people), groups=(*first.groups, *second.groups)
+    )
+
+
+def _view(place: str, level: PeopleSet | None) -> PlaceView:
+    """One place as the listing shows it, from its record's level or its having none."""
+    audience = audience_of(place)
+    start_level = audience if level is None else _people_of_both(audience, level)
+    return PlaceView(place=place, kind=kind_of(place), audience=audience, start_level=start_level)
+
+
+async def listing(
+    store: PlaceSettingsStore,
+    *,
+    held: Iterable[str],
+    conversations: Bound[ConversationStore],
+) -> tuple[PlaceView, ...]:
+    """Every place, each with its kind, its audience and its start level (§3:6).
+
+    Args:
+        store: The store of place settings.
+        held: The places among the connections the hub holds (:func:`held_places`).
+        conversations: The conversation store, bound to the owner's sight.
+
+    Returns:
+        Each place the store holds a record of, each conversation and each held
+        connection, once, ordered by place string.
+
+    Raises:
+        PlaceSettingsStoreError: If the store of place settings cannot be read.
+        ConversationStoreError: If the conversation store cannot be read.
+    """
+    recorded = {one.place: one.start_level for one in await store.export()}
+    places = set(recorded) | set(held) | set(await conversation_places(conversations))
+    return tuple(_view(place, recorded.get(place)) for place in sorted(places))
+
+
+async def _hub_has(
+    place: str, *, held: Iterable[str], conversations: Bound[ConversationStore]
+) -> bool:
+    """Whether ``place`` names a place the hub has: a held connection or a conversation."""
+    if place in set(held):
+        return True
+    channel = place_channel(place)
+    if channel is None or channel.channel_type != _HUB_CHAT:
+        return False
+    return await conversations.get(channel.instance_id) is not None
+
+
+async def set_level(
+    store: PlaceSettingsStore,
+    place: str,
+    level: PeopleSet,
+    *,
+    held: Iterable[str],
+    conversations: Bound[ConversationStore],
+) -> PlaceView:
+    """Set ``place``'s start level to ``level``, and nothing else (§3:6).
+
+    ``place`` and ``level`` are already checked well-formed
+    (:func:`~ai_assistant.core.types.start_level_arguments`). The level is the place's
+    own audience or anyone, or it is refused before anything is read (ADR-0372 §2:1);
+    the place is one the hub has, or it is refused having written nothing. The store's
+    one step then writes the record, changing no audience and writing no lapse (§3:5).
+
+    Args:
+        store: The store of place settings.
+        place: The place, by its place string.
+        level: Its new start level.
+        held: The places among the connections the hub holds (:func:`held_places`).
+        conversations: The conversation store, bound to the owner's sight.
+
+    Returns:
+        The place as now held.
+
+    Raises:
+        StartLevelRefusedError: If ``level`` is neither the place's audience nor anyone,
+            or ``place`` names no place the hub has.
+        PlaceSettingsStoreError: If the store cannot be read or written.
+        ConversationStoreError: If the conversation store cannot be read.
+    """
+    audience = audience_of(place)
+    if not (level.is_anyone or level == audience):
+        msg = (
+            f"the start level of {describe_untrusted(place)} can be only its own audience or anyone"
+        )
+        raise StartLevelRefusedError(msg)
+    if not await _hub_has(place, held=held, conversations=conversations):
+        msg = f"the assistant has no place {describe_untrusted(place)}"
+        raise StartLevelRefusedError(msg)
+    settings = await store.set_start_level(place, level)
+    return _view(place, settings.start_level)

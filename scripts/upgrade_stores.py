@@ -51,6 +51,7 @@ from ai_assistant.app.composition import (
     IDENTITIES_FILENAME,
     PERMISSION_LINES_FILENAME,
     PERSON_MODEL_FILENAME,
+    PLACE_SETTINGS_FILENAME,
     PROFILE_FIELD_CHARS,
     THING_RECORDS_FILENAME,
     telegram_intake_path,
@@ -123,6 +124,7 @@ from ai_assistant.core.types import (
     ObserverStep,
     OccurrencePush,
     OccurrenceState,
+    PeopleSet,
     PermissionDecision,
     PermissionLineKind,
     PermissionOutcome,
@@ -211,6 +213,7 @@ from ai_assistant.models import HashingEmbedder
 from ai_assistant.permissions import (
     SqliteAuditTrail,
     SqlitePermissionLineStore,
+    SqlitePlaceSettingsStore,
     SqliteSourceGrantStore,
     SqliteSourceReadTrail,
     SqliteThingRecordStore,
@@ -2467,6 +2470,36 @@ async def _read_thing_records(directory: Path) -> Records:
         store.close()
 
 
+# --- place_settings.db ---------------------------------------------------------------
+
+#: The start levels the writer sets (ADR-0393 §3:1): a conversation opened to anyone, and
+#: the line's chat opened and then returned to its audience, so its record is a replaced one.
+_WRITTEN_LEVELS: Final = (
+    ("conversation:upgrade-chat", PeopleSet.anyone()),
+    ("telegram:upgrade-line", PeopleSet.anyone()),
+    ("telegram:upgrade-line", PeopleSet.owner()),
+)
+
+
+async def _write_place_settings(directory: Path, moment: Moment) -> None:
+    del moment  # a place's settings carry no instant
+    store = SqlitePlaceSettingsStore(path=directory / PLACE_SETTINGS_FILENAME)
+    try:
+        for place, level in _WRITTEN_LEVELS:
+            await store.set_start_level(place, level)
+    finally:
+        store.close()
+
+
+async def _read_place_settings(directory: Path) -> Records:
+    store = SqlitePlaceSettingsStore(path=directory / PLACE_SETTINGS_FILENAME)
+    try:
+        # Keyed by the place, the store's own key.
+        return {f"place/{one.place}": to_json(one) for one in await store.export()}
+    finally:
+        store.close()
+
+
 # --- devices.db -----------------------------------------------------------------------
 
 
@@ -2572,6 +2605,12 @@ STORES: Final[tuple[Store, ...]] = (
         _read_permission_lines,
     ),
     Store("thing_records", (THING_RECORDS_FILENAME,), _write_thing_records, _read_thing_records),
+    Store(
+        "place_settings",
+        (PLACE_SETTINGS_FILENAME,),
+        _write_place_settings,
+        _read_place_settings,
+    ),
     Store("devices", (ENROLMENTS_FILENAME,), _write_devices, _read_devices),
 )
 

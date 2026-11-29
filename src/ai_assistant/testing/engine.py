@@ -139,6 +139,7 @@ from ai_assistant.core.types import (
     profile_value,
     secret_value,
     stamped_support,
+    start_level_arguments,
     story_members,
     story_move_members,
     story_note_ids,
@@ -148,7 +149,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
 from ai_assistant.orchestration import permission_lines as owners_lines
-from ai_assistant.orchestration import person_panel
+from ai_assistant.orchestration import person_panel, place_acts
 from ai_assistant.orchestration.candidates import held_candidates
 from ai_assistant.orchestration.change_stream import Activity, ChangeStream
 from ai_assistant.orchestration.channels import (
@@ -218,6 +219,7 @@ from ai_assistant.testing.notifications import (
     FakeNotificationStore,
 )
 from ai_assistant.testing.permissions import FakeAuditTrail
+from ai_assistant.testing.place_settings import FakePlaceSettingsStore
 from ai_assistant.testing.planning import FakePlanStore
 from ai_assistant.testing.reads import FakeSourceReadTrail
 from ai_assistant.testing.stories import FakeStoryStore
@@ -229,6 +231,7 @@ if TYPE_CHECKING:
         AuditTrail,
         IdentityStore,
         PermissionLineStore,
+        PlaceSettingsStore,
         SourceReadTrail,
         SpendLedger,
     )
@@ -253,10 +256,12 @@ if TYPE_CHECKING:
         MessageReceipt,
         NonBlankEncodableText,
         NotificationPreferences,
+        PeopleSet,
         PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
         PersonModelView,
+        PlaceView,
         ProfileChange,
         ProfileField,
         RemoveLineResult,
@@ -433,6 +438,11 @@ class FakeAssistantEngine:
         #: line may name (ADR-0376 §2:4, §4:5), as the engine's ``held_things`` are. None,
         #: the default.
         self.held_things: tuple[ThingKey, ...] = ()
+        #: The store of place settings the owner's two acts on a place read and write
+        #: (ADR-0393 §3:6), as the engine's ``place_settings`` is; the places it lists
+        #: beside the store's are :attr:`chat`'s conversations and the places among
+        #: :attr:`held_things`. An empty one, the default.
+        self.place_settings: PlaceSettingsStore = FakePlaceSettingsStore()
         #: The placement each held belief carries (ADR-0217 §1), by record id. Held
         #: **beside** the beliefs rather than on them, because
         #: :class:`~ai_assistant.core.types.Belief` carries no placement: ADR-0217 §7
@@ -2644,6 +2654,40 @@ class FakeAssistantEngine:
             notifications=tuple(notifications),
         )
         return self._checked(DomainExportResult.exported(export), "export_domain")
+
+    async def places(self) -> tuple[PlaceView, ...]:
+        """List every place, as the engine does, over :attr:`place_settings` (§3:6).
+
+        The conversations are :attr:`chat`'s, read bound to the owner's sight from no
+        domain, and the connections the places among :attr:`held_things`.
+        """
+        self.calls.append(("places", {}))
+        listed = await place_acts.listing(
+            self.place_settings,
+            held=place_acts.held_places(self.held_things),
+            conversations=self.chat.bound(Sight.of_owners_act(None)),
+        )
+        return self._checked(listed, "places")
+
+    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+        """Set a place's start level, as the engine does, over :attr:`place_settings`.
+
+        ADR-0393 §3:6. The call is recorded only once its arguments are known
+        well-formed.
+        """
+        named, checked = start_level_arguments(place, level)
+        check_arguments(
+            "set_start_level", max_bytes=self._max_payload_bytes, place=named, level=checked
+        )
+        self.calls.append(("set_start_level", {"place": named, "level": checked}))
+        view = await place_acts.set_level(
+            self.place_settings,
+            named,
+            checked,
+            held=place_acts.held_places(self.held_things),
+            conversations=self.chat.bound(Sight.of_owners_act(None)),
+        )
+        return self._checked(view, "set_start_level")
 
     async def spend_totals(self) -> tuple[SpendTotal, ...]:
         """Relay the ledger's two period totals, unchanged (ADR-0194 §6).

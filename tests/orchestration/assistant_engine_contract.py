@@ -85,6 +85,7 @@ from linked_accounts_contract import LinkedAccountsContract
 from pending_candidates_contract import PendingCandidatesContract
 from permission_lines_contract import PermissionLinesContract
 from person_model_contract import PersonModelContract
+from place_acts_contract import PlaceActsContract
 from pydantic import SecretStr
 from story_surface_contract import StorySurfaceContract
 
@@ -1204,6 +1205,7 @@ class AssistantEngineContract(
     LinkedAccountsContract,
     PermissionLinesContract,
     DomainExportContract,
+    PlaceActsContract,
     ABC,
 ):
     """What every ``AssistantEngine`` implementation must do."""

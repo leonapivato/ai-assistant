@@ -82,6 +82,7 @@ from person_model_contract import (
     PersonModelSubject,
     person_model_stores,
 )
+from place_acts_contract import PlaceActsSubject, fake_place_acts
 from story_surface_contract import STORY_LIMIT, STORY_SURFACE_AT, StorySurfaceSubject
 
 from ai_assistant.core.device_context import serving_device
@@ -310,6 +311,11 @@ class TestFakeAssistantEngineContract(AssistantEngineContract):
     def permission_lines_storeless(self) -> AssistantEngine:
         """The canonical fake with no line store, as it is built."""
         return _lines(store=False).engine
+
+    @pytest.fixture
+    def place_acts_subject(self) -> PlaceActsSubject:
+        """The canonical fake over its own empty store of place settings."""
+        return fake_place_acts()
 
     @pytest.fixture
     def domain_export_subject(self) -> DomainExportSubject:

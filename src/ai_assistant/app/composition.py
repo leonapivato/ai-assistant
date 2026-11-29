@@ -169,6 +169,7 @@ from ai_assistant.permissions import (
     ConfiguredSearchDestination,
     SqliteAuditTrail,
     SqlitePermissionLineStore,
+    SqlitePlaceSettingsStore,
     SqliteSourceGrantStore,
     SqliteSourceReadTrail,
     SqliteThingRecordStore,
@@ -659,6 +660,10 @@ PERMISSION_LINES_FILENAME: Final = "permission_lines.db"
 #: The file of whose each connection and source is (ADR-0381 §3:1): one record per thing,
 #: naming the owner, written at every start for each thing the hub holds (§4:1).
 THING_RECORDS_FILENAME: Final = "thing_records.db"
+
+#: The store of place settings' file under the data directory (ADR-0393 §3:1): each place's
+#: start level, one record per place, opened on every hub.
+PLACE_SETTINGS_FILENAME: Final = "place_settings.db"
 
 #: The hub chat's channel type (ADR-0292), whose accounts are the devices it is written
 #: from (ADR-0293 §4:1).
@@ -1480,6 +1485,14 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             now=_utcnow,
         )
         opened.append(thing_records.close)
+        # **ADR-0393 §3:1's store of place settings, on its own file, on every hub.** Each
+        # place's start level, one record per place, keyed by its place string. It starts
+        # empty: a place with no record has its audience as its start level (§3:2), and
+        # nothing writes one but the owner's act (§3:6). The engine's two acts on a place
+        # read and write it; nothing else reads it yet. It reads no other store and no
+        # store reads it.
+        place_settings = SqlitePlaceSettingsStore(path=directory / PLACE_SETTINGS_FILENAME)
+        opened.append(place_settings.close)
         # **The sole reader of ADR-0194 §1's four spend settings, and of the fifth
         # this mechanism depends on** (ADR-0194 §5, §11). The store takes explicit
         # values and never a `Settings` read, so this is the one place the two
@@ -2479,6 +2492,9 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # the hub comes to hold while running, is recorded as the owner's before the
             # event is read. The engine reads no record (§6:4).
             things=thing_records,
+            # ADR-0393 §3:6: the store of place settings opened above, which the owner's
+            # two acts on a place, the listing and a start level, read and write.
+            place_settings=place_settings,
             # ADR-0383 §9:1: the one holder, which the running-work coordinator's peer
             # view and a merge's stop record go through, and the hub chat's reader and the
             # line's read a work's window through once its sight is made (§7:9), bound to
@@ -2671,6 +2687,9 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 # And the store of whose each thing is: no store reads it and it reads
                 # none, and nothing in the façade reads it yet.
                 _as_async(thing_records.close),
+                # And the store of place settings: no store reads it and it reads none,
+                # and the façade has drained every act on a place before this runs.
+                _as_async(place_settings.close),
                 _as_async(plans.close),
                 _as_async(conversations.close),
                 # The grant store joins the same ordered shutdown as the other
