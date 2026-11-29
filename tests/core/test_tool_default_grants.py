@@ -13,7 +13,8 @@ Two ways of finding the declarations, so that neither passes vacuously:
 The table pins each declaration's how and bar, as the owner chose them on 2026-11-24
 (#3678, "The default grants"): normal for what leaves the hub, weak for the rest; how
 ``allowed`` on every one. A change to one is a visible diff here, and a declaration the
-table does not name fails the sweep.
+table does not name fails the sweep. One is declared since at a bar of none: the model's
+narrowing of a score, which is free (ADR-0393 §4:7, ADR-0390 §4:2).
 """
 
 from __future__ import annotations
@@ -35,6 +36,10 @@ if TYPE_CHECKING:
 
 _WEAK: Final = (GrantHow.ALLOWED, Sureness.WEAK)
 _NORMAL: Final = (GrantHow.ALLOWED, Sureness.NORMAL)
+_NONE: Final = (GrantHow.ALLOWED, Sureness.NONE)
+
+#: The declarations whose bar ADR-0393 §4:7 sets at none, apart from the owner's rule.
+_FREE: Final = frozenset({"keep_private"})
 
 #: Each declaration by its id, with its capability, its how and its bar.
 DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
@@ -81,6 +86,8 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     "stop_activation": ("stop_work", _WEAK),
     "answer_offer": ("answer_offer", _WEAK),
     "request_approval": ("request_approval", _WEAK),
+    # Narrowing a score: none, as narrowing is free (ADR-0393 §4:7).
+    "keep_private": ("keep_private", _NONE),
 }
 
 
@@ -150,10 +157,15 @@ def test_each_declarations_default_grant_is_the_one_the_table_pins(
 def test_normal_is_exactly_what_leaves_the_hub(
     swept: dict[str, list[tuple[str, ToolDefinition]]],
 ) -> None:
-    """The owner's rule as declared: a bar of normal where a call leaves the hub."""
-    for held in swept.values():
+    """The owner's rule as declared: a bar of normal where a call leaves the hub; and
+    none for a narrowing, which leaves nothing (ADR-0393 §4:7)."""
+    for tool_id, held in swept.items():
         for where, tool in held:
             assert tool.default_grant is not None, where
+            if tool_id in _FREE:
+                assert not tool.leaves_hub, where
+                assert tool.default_grant.bar is Sureness.NONE, where
+                continue
             expected = Sureness.NORMAL if tool.leaves_hub else Sureness.WEAK
             assert tool.default_grant.bar is expected, where
 

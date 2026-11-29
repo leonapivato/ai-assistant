@@ -115,6 +115,12 @@ from ai_assistant.orchestration.lookups import (
 )
 from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT, MattersPass
 from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS
+from ai_assistant.orchestration.narrowing import (
+    KEEP_PRIVATE,
+    KEEP_PRIVATE_CAPABILITY,
+    KEEP_PRIVATE_LABEL_ARGUMENTS,
+    KeepPrivateCalls,
+)
 from ai_assistant.orchestration.observer import Observer, ObserverLimits
 from ai_assistant.orchestration.observer.prompts import (
     OBSERVER_FRAMING_PROMPT,
@@ -3153,7 +3159,8 @@ def _build_phase_path(
     tools = PhaseTools(
         registry=seams.registry,
         invoker=seams.registry,
-        own_records=(REMEMBER_CANDIDATE, *STORY_CALLS, *LOOK_UPS),
+        # ADR-0393 §4:7: the model's one seam onto a score, beside them.
+        own_records=(REMEMBER_CANDIDATE, *STORY_CALLS, *LOOK_UPS, KEEP_PRIVATE),
         # ADR-0329 §6:7: noting reliance, beside the candidate.
         reliance=NOTE_RELIANCE,
         searcher=seams.searcher,
@@ -3217,6 +3224,9 @@ def _build_phase_path(
                     ),
                     **dict.fromkeys(STORY_CALL_CAPABILITIES, story_calls),
                     **dict.fromkeys(LOOK_UP_CAPABILITIES, look_ups),
+                    # ADR-0393 §4:7-§4:8: a memory's score narrowed, through the one
+                    # holder, by the sight of the work it runs in (ADR-0383 §7:7).
+                    KEEP_PRIVATE_CAPABILITY: KeepPrivateCalls(stores=pass_stores, now=_utcnow),
                 }
             ),
             timeout=PHASES_CALL_DEADLINE,
@@ -3243,6 +3253,8 @@ def _build_phase_path(
             **RELIANCE_LABEL_ARGUMENTS,
             # ADR-0364 §9:11: an email's account, by its connection's L label.
             **EMAIL_LABEL_ARGUMENTS,
+            # ADR-0393 §4:7: the memory a narrowing names, by its M label.
+            **KEEP_PRIVATE_LABEL_ARGUMENTS,
         },
         # ADR-0307 §5:3-§5:4: the hub's check of a move or a split before authorizing,
         # against the stories as they stand then, by the same runner acting reaches.
