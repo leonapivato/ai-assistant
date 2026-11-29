@@ -182,18 +182,34 @@ def test_a_send_beyond_the_mark_in_a_work_that_is_no_persons_is_not_done() -> No
 def test_a_card_asking_for_the_marks_yes_passes_wherever_it_goes() -> None:
     """§5:3."""
     assert (
-        card_outcome(line=_ANYONE, mark=_OWNER, asks_the_marks_yes=True) is SendCheckOutcome.PASSES
+        card_outcome(line=_ANYONE, panel=_OWNER, mark=_OWNER, asks_the_marks_yes=True)
+        is SendCheckOutcome.PASSES
     )
 
 
 def test_any_other_card_goes_onto_the_line_only_inside_the_mark() -> None:
     """§5:3: one the line's chat would show beyond the mark is held off the line."""
     assert (
-        card_outcome(line=_OWNER, mark=_OWNER, asks_the_marks_yes=False) is SendCheckOutcome.PASSES
+        card_outcome(line=_OWNER, panel=_OWNER, mark=_OWNER, asks_the_marks_yes=False)
+        is SendCheckOutcome.PASSES
     )
     assert (
-        card_outcome(line=_ANYONE, mark=_OWNER, asks_the_marks_yes=False)
+        card_outcome(line=_ANYONE, panel=_OWNER, mark=_OWNER, asks_the_marks_yes=False)
         is SendCheckOutcome.OFF_THE_LINE
+    )
+
+
+def test_a_card_the_panel_would_show_beyond_the_mark_goes_nowhere() -> None:
+    """§3:3, §5:3: each surface is checked, the panel's, the request's person's, among them;
+    one the panel would show beyond the mark is shown on no surface, so it is not asked."""
+    for line in (_OWNER, _ANYONE):
+        assert (
+            card_outcome(line=line, panel=_OWNER, mark=_NO_ONE, asks_the_marks_yes=False)
+            is SendCheckOutcome.FOR_OUTSIDE_THE_MARK
+        )
+    assert (
+        card_outcome(line=_OWNER, panel=None, mark=_OWNER, asks_the_marks_yes=False)
+        is SendCheckOutcome.PASSES
     )
 
 
