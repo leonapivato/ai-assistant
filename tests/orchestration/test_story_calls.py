@@ -1021,7 +1021,7 @@ async def _two_stories(stories: FakeStoryStore) -> tuple[str, str]:
     return trip, other
 
 
-@pytest.mark.parametrize("tool", [LINK_STORY, MOVE_STORY, MERGE_STORY])
+@pytest.mark.parametrize("tool", [LINK_STORY, UNLINK_STORY, MOVE_STORY, MERGE_STORY])
 async def test_a_story_a_work_changes_is_met_with_the_work_s_score(tool: ToolDefinition) -> None:
     """ADR-0393 §4:4, §4:5: a story planning's link, merge or move changes takes the meet of
     its score and the work's, its home's people, though it was scored for anyone."""
@@ -1040,6 +1040,10 @@ async def test_a_story_a_work_changes_is_met_with_the_work_s_score(tool: ToolDef
     ]
     by_call: dict[str, tuple[dict[str, FrozenJson], tuple[str, ...]]] = {
         str(LINK_STORY.capability): ({STORY_ARGUMENT: trip}, (trip,)),
+        str(UNLINK_STORY.capability): (
+            {STORY_ARGUMENT: trip, MEMBER_EPISODE_ARGUMENT: "activation:act-0"},
+            (trip,),
+        ),
         str(MOVE_STORY.capability): (
             {STORY_ARGUMENT: trip, TO_ARGUMENT: other, EPISODES_ARGUMENT: ["activation:act-0"]},
             (trip, other),

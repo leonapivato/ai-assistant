@@ -1074,7 +1074,11 @@ class MattersPass:
             return _Result.REFUSED, ()
         run.tally.notes_dropped += choice.notes_dropped
         return await _settled(
-            run.stories, flag.name, concerned, await _apply(run, flag.name, choice, reading)
+            run.stories,
+            flag.name,
+            concerned,
+            await _apply(run, flag.name, choice, reading),
+            reading,
         )
 
     async def _reading(
@@ -1180,8 +1184,13 @@ async def _settled(
     flag: StoryFlagName,
     concerned: Sequence[str],
     outcome: StoryOutcome,
+    reading: _Reading,
 ) -> tuple[_Result, tuple[str, ...]]:
-    """§5:6, ADR-0303 §8:6: what the store's answer to the chosen change comes to."""
+    """§5:6, ADR-0303 §8:6: what the store's answer to the chosen change comes to.
+
+    A ``not_applied`` decision is the run's write on each story the flag concerns, so it
+    meets in the score of what the completion was shown (ADR-0393 §4:3, §4:5).
+    """
     if outcome.refusal is None:
         minted = () if outcome.story_id is None else (outcome.story_id,)
         return _Result.DECIDED, (*concerned, *minted)
@@ -1189,7 +1198,12 @@ async def _settled(
         return _Result.RACED, ()
     # The stories stay as they are, and the flag is recorded as a change the store
     # would not apply: answered, so not retried on nothing new.
-    recorded = await stories.leave_flag(flag, actor=_ACTOR, outcome=StoryDecision.NOT_APPLIED)
+    recorded = await stories.leave_flag(
+        flag,
+        actor=_ACTOR,
+        outcome=StoryDecision.NOT_APPLIED,
+        placement=reading.written_from(),
+    )
     if recorded.refusal is not None:
         return _Result.RACED, ()
     return _Result.NOT_APPLIED, tuple(concerned)
@@ -1263,7 +1277,7 @@ async def _apply(
             return await stories.link(
                 choice.to, members, actor=_ACTOR, answers=flag, placement=reading.written_from()
             )
-    return await stories.leave_flag(flag, actor=_ACTOR)
+    return await stories.leave_flag(flag, actor=_ACTOR, placement=reading.written_from())
 
 
 async def _held_notes(stories: Bound[StoryStore], story_id: str) -> list[StoryNote]:

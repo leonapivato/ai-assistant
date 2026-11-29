@@ -600,6 +600,9 @@ class ActivationWriter:
                     conversation_id,
                     episode_id=episode.id,
                     occurred_at=episode.occurred_at,
+                    # ADR-0393 §4:4, §4:5: the work changes the conversation, which is
+                    # met with the score the work's records carry, its episode's.
+                    placement=episode.placement,
                 )
                 is not None
             )
@@ -820,7 +823,11 @@ class OpenEpisodes:
             return
         # A ``None`` is a deleted conversation, and the episode is kept (ADR-0293 §2:7).
         await self._conversations.record_turn(
-            channel.instance_id, episode_id=stored.id, occurred_at=stored.occurred_at
+            channel.instance_id,
+            episode_id=stored.id,
+            occurred_at=stored.occurred_at,
+            # ADR-0393 §4:4, §4:5: met with the score the work's records carry.
+            placement=stored.placement,
         )
 
 

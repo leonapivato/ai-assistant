@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     Modality,
     NewConversation,
     PeopleSet,
+    Placement,
     PlacementSetter,
     ProcessingReason,
     RecordedChannelTrigger,
@@ -130,6 +131,7 @@ class TurnUnrecordable(FakeConversationStore):
         *,
         episode_id: str,
         occurred_at: datetime,
+        placement: Placement | None = None,
     ) -> Conversation | None:
         raise ConversationStoreError("private provider diagnostics")
 

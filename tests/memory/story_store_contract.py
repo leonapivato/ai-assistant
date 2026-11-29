@@ -675,7 +675,7 @@ class StoryStoreContract:
         assert minted is not None
         assert minted.placement == _NARROW
 
-    @pytest.mark.parametrize("operation", ["link", "merge", "move", "split"])
+    @pytest.mark.parametrize("operation", ["link", "unlink", "merge", "move", "split", "leave"])
     async def test_a_changing_write_meets_its_rule_s_score_into_each_story_it_changes(
         self, store: StoryStore, operation: str
     ) -> None:
@@ -691,6 +691,13 @@ class StoryStoreContract:
         first, second = stories
         if operation == "link":
             outcome = await store.link(first, [act("c1")], actor=_OWNER, placement=_NARROW)
+            changed = [first]
+        elif operation == "unlink":
+            outcome = await store.unlink(first, [act("a1")], actor=_OWNER, placement=_NARROW)
+            changed = [first]
+        elif operation == "leave":
+            flag = await raised(store, first, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
+            outcome = await store.leave_flag(flag, actor=_PASS, placement=_NARROW)
             changed = [first]
         elif operation == "merge":
             outcome = await store.merge(first, second, actor=_OWNER, placement=_NARROW)
@@ -805,6 +812,10 @@ class StoryStoreContract:
         """§2:3: every minting member refuses a set naming a group or any person but the
         owner, with ``ValueError``, writing nothing."""
         story_id = await made(store, act("a1"), act("a2"))
+        other = await store.create(
+            [act("o1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert other.story_id is not None
         before = await everything(store)
         unwritable = Placement(reach=people, set_by=PlacementSetter.DERIVED, set_at=STORY_AT)
         with pytest.raises(ValueError, match="no write may carry"):
@@ -829,13 +840,10 @@ class StoryStoreContract:
             )
         with pytest.raises(ValueError, match="no write may carry"):
             await store.split(story_id, [act("a2")], placement=unwritable, actor=_OWNER)
-        other = await store.create(
-            [act("o1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
-        )
-        assert other.story_id is not None
-        before = await everything(store)
         with pytest.raises(ValueError, match="no write may carry"):
             await store.link(other.story_id, [act("x2")], actor=_OWNER, placement=unwritable)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.unlink(other.story_id, [act("o1")], actor=_OWNER, placement=unwritable)
         with pytest.raises(ValueError, match="no write may carry"):
             await store.merge(story_id, other.story_id, actor=_OWNER, placement=unwritable)
         with pytest.raises(ValueError, match="no write may carry"):
