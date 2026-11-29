@@ -829,6 +829,19 @@ class StoryStoreContract:
             )
         with pytest.raises(ValueError, match="no write may carry"):
             await store.split(story_id, [act("a2")], placement=unwritable, actor=_OWNER)
+        other = await store.create(
+            [act("o1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert other.story_id is not None
+        before = await everything(store)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.link(other.story_id, [act("x2")], actor=_OWNER, placement=unwritable)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.merge(story_id, other.story_id, actor=_OWNER, placement=unwritable)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.move(
+                story_id, other.story_id, [act("a2")], actor=_OWNER, placement=unwritable
+            )
         state = await state_of(store, story_id)
         with pytest.raises(ValueError, match="no write may carry"):
             await store.write_summary(

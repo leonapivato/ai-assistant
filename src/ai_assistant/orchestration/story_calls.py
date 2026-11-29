@@ -1050,7 +1050,7 @@ class StoryCalls:
         if larger is None:
             return
         try:
-            await self._placed(held, str(created.story_id), larger, activation)
+            await self._placed(held, str(created.story_id), larger, activation, score)
         except (_NotDone, StoryStoreError, MemoryStoreError, ValueError) as exc:
             # The story exists, so the start happened, though not whole: never reported
             # as not done, which the duplicate backstop would let an identical start
@@ -1059,13 +1059,20 @@ class StoryCalls:
             raise StartUnfinishedError(msg) from exc
 
     @staticmethod
-    async def _placed(held: _Held, started: str, larger: str, activation: str) -> None:
-        """Place a started story inside the larger one its start named."""
+    async def _placed(
+        held: _Held, started: str, larger: str, activation: str, score: Placement
+    ) -> None:
+        """Place a started story inside the larger one its start named.
+
+        The larger story is of the work's home, so the work's score for that home is met
+        into it (ADR-0393 §4:4, §4:5).
+        """
         linked = await held.stories.link(
             larger,
             [StoryMember(kind=StoryMemberKind.STORY, id=started)],
             actor=StoryActor.PLANNING,
             trigger=activation,
+            placement=score,
         )
         if linked.story_id is None:
             raise _refused("the story was not placed inside the larger one")
@@ -1104,8 +1111,13 @@ class StoryCalls:
         if link:
             await self._episode_held(held, member)
             await self._same_home(held, [member], header.home)
+            # ADR-0393 §4:4, §4:5: the story the work changes is met with its score.
             outcome = await held.stories.link(
-                story, [member], actor=StoryActor.PLANNING, trigger=activation
+                story,
+                [member],
+                actor=StoryActor.PLANNING,
+                trigger=activation,
+                placement=self._score(header.home),
             )
         else:
             outcome = await held.stories.unlink(
@@ -1185,9 +1197,14 @@ class StoryCalls:
         as merged, so a repeat changes nothing (ADR-0303 §9's table).
         """
         absorbed = _text(parameters, STORY_ARGUMENT)
-        into = await self._current(held, _text(parameters, INTO_ARGUMENT))
+        into = await self._current_header(held, _text(parameters, INTO_ARGUMENT))
+        # ADR-0393 §4:4, §4:5: each story the work changes is met with its score.
         return await held.stories.merge(
-            absorbed, into, actor=StoryActor.PLANNING, trigger=activation
+            absorbed,
+            str(into.story_id),
+            actor=StoryActor.PLANNING,
+            trigger=activation,
+            placement=self._score(into.home),
         )
 
     async def _move(
@@ -1208,8 +1225,15 @@ class StoryCalls:
                 reason="same_story",
             )
         await self._same_home(held, episodes, going_to.home)
+        # ADR-0393 §4:4, §4:5: each story the work changes is met with its score.
         return await held.stories.move(
-            source, target, episodes, actor=StoryActor.PLANNING, trigger=activation, notes=notes
+            source,
+            target,
+            episodes,
+            actor=StoryActor.PLANNING,
+            trigger=activation,
+            notes=notes,
+            placement=self._score(going_to.home),
         )
 
     async def _split(

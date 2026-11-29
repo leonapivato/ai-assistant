@@ -929,8 +929,18 @@ class FakeAssistantEngine:
         self.calls.append(("link_story", {"story_id": target, "members": named}))
         if named and (refusal := await unknown_activation(self.episode_memory, named)):
             return self._checked(StoryOutcome(refusal=refusal), "link_story")
-        outcome = await self.story_store.link(target, named, actor=StoryActor.OWNER)
+        outcome = await self.story_store.link(
+            target, named, actor=StoryActor.OWNER, placement=await self._owners_score(target)
+        )
         return self._checked(outcome, "link_story")
+
+    async def _owners_score(self, story_id: str) -> Placement | None:
+        """The score an owner's act changing ``story_id`` meets into it, as the engine's.
+
+        Its home's people (ADR-0393 §4:3, §4:5); ``None`` where no such story is held.
+        """
+        header = await self.story_store.header(story_id)
+        return None if header is None else home_score(header.home, at=_AT)
 
     async def unlink_story(
         self, story_id: Identifier, members: Sequence[StoryMember]
@@ -953,7 +963,9 @@ class FakeAssistantEngine:
             "merge_stories", max_bytes=self._max_payload_bytes, story_id=absorbed, into=target
         )
         self.calls.append(("merge_stories", {"story_id": absorbed, "into": target}))
-        outcome = await self.story_store.merge(absorbed, target, actor=StoryActor.OWNER)
+        outcome = await self.story_store.merge(
+            absorbed, target, actor=StoryActor.OWNER, placement=await self._owners_score(target)
+        )
         return self._checked(outcome, "merge_stories")
 
     async def split_story(
@@ -1133,7 +1145,12 @@ class FakeAssistantEngine:
             )
         )
         outcome = await self.story_store.move(
-            source, target, named, actor=StoryActor.OWNER, notes=going
+            source,
+            target,
+            named,
+            actor=StoryActor.OWNER,
+            notes=going,
+            placement=await self._owners_score(target),
         )
         return self._checked(outcome, "move_story_members")
 

@@ -28,6 +28,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
+    Placement,
     RecordHome,
     StageOutcome,
     StoryActor,
@@ -637,6 +638,29 @@ async def _lines_of(stories: FakeStoryStore, story_id: str) -> list[tuple[StoryC
     page = await stories.log(story_id)
     assert page is not None
     return [(line.change, None if line.member is None else line.member.id) for line in page.lines]
+
+
+async def test_a_story_the_run_links_into_is_met_with_the_work_s_score() -> None:
+    """ADR-0393 §4:4, §4:5: a story the work's link changes takes the meet of its score and
+    the work's, though it was scored for anyone."""
+    stories = _stories()
+    created = await stories.create(
+        [activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=Placement()
+    )
+    assert created.story_id is not None
+
+    decision = await _stage(stories).record(
+        [story(created.story_id)],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
+    )
+
+    assert decision.linked == (created.story_id,)
+    header = await stories.header(created.story_id)
+    assert header is not None
+    assert header.placement == OWNERS_SCORE
 
 
 async def test_a_story_link_links_the_activation_with_the_understanding_actor() -> None:

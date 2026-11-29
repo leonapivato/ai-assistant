@@ -55,9 +55,10 @@ class _Writer:
 
 
 async def test_what_is_reported_delivered_is_what_the_transcript_holds() -> None:
-    """A fit at a whole second and a delivery a microsecond later write the same text."""
+    """A delivery whose score is read at a fraction of a second, its widest instant, writes
+    the text the fit gave, which the episode records as delivered."""
     start = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
-    readings = count()
+    readings = count(1)
     writer = _Writer()
     place = _ConversationWriter(writer=writer, conversation_id=_CONVERSATION)
     with owners_work() as state:
@@ -72,3 +73,4 @@ async def test_what_is_reported_delivered_is_what_the_transcript_holds() -> None
     assert held.placement.reach == PeopleSet.owner()
     assert held.placement.set_by is PlacementSetter.DERIVED
     assert held.placement.set_at is not None
+    assert held.placement.set_at.microsecond != 0, "the delivery's instant has a fraction"
