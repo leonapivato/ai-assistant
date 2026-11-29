@@ -27104,6 +27104,24 @@ class TelegramPollClaim(BaseModel):
     offset: int | None = Field(default=None, strict=True, ge=0, lt=_TELEGRAM_ID_CEILING)
 
 
+class TelegramUpdateLabel(BaseModel):
+    """One update's audience label, as the intake record keeps it (ADR-0393 §5:1).
+
+    Fixed once, at the line's first intake of the update, as the line's chat's start
+    level then, and kept beside the update until the record drops the update. Like the
+    rest of the record it holds no text, no sender and no time.
+
+    Attributes:
+        update_id: Telegram's id for the update.
+        label: The label the line's first intake of it fixed.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    update_id: int = Field(strict=True, ge=0, lt=_TELEGRAM_ID_CEILING)
+    label: PeopleSet
+
+
 class TelegramIntakeExport(BaseModel):
     """Everything the intake record holds, for ADR-0004 §6's export.
 
@@ -27111,6 +27129,7 @@ class TelegramIntakeExport(BaseModel):
         offset: The confirmation owed: the offset the next poll sends, or ``None``.
         intake: Every update the record holds, update id ascending.
         calls: Every call record it holds, in the order they were claimed.
+        labels: Every update's label it holds, update id ascending (ADR-0393 §5:1).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -27118,6 +27137,7 @@ class TelegramIntakeExport(BaseModel):
     offset: int | None = Field(default=None, strict=True, ge=0, lt=_TELEGRAM_ID_CEILING)
     intake: tuple[TelegramIntake, ...] = ()
     calls: tuple[TelegramCallRecord, ...] = ()
+    labels: tuple[TelegramUpdateLabel, ...] = ()
 
 
 # --- the person model (ADR-0338 §10:4) ---------------------------------------------

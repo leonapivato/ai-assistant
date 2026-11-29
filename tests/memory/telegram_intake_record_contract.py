@@ -7,10 +7,10 @@ subject at its defaults, and ``factory``, which builds one with a chosen retenti
 bound and attempt id factory.
 
 The cases follow the contract's own order: the intake (§5:8 to §5:10), the offset and
-the confirm rule (§5:6), the line's own call records and their once-only rules (§5:9,
-§6:3, §6:10, §13:2), what the record keeps, and the data rights (ADR-0004 §6). What
-only a persistent store owes — the file's mode, surviving a reopen, a backend fault —
-is the store's own test.
+the confirm rule (§5:6), each update's label (ADR-0393 §5:1), the line's own call
+records and their once-only rules (§5:9, §6:3, §6:10, §13:2), what the record keeps, and
+the data rights (ADR-0004 §6). What only a persistent store owes — the file's mode,
+surviving a reopen, a backend fault — is the store's own test.
 
 Named ``*_contract`` (not ``test_*``) so pytest collects it only via a ``Test``-prefixed
 subclass.
@@ -26,6 +26,9 @@ import pytest
 from ai_assistant.core.errors import TelegramIntakeRecordError
 from ai_assistant.core.protocols import TelegramIntakeRecord
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    PeopleSet,
+    PeopleSetKind,
     TelegramCallKind,
     TelegramCallOutcome,
     TelegramFailure,
@@ -34,6 +37,7 @@ from ai_assistant.core.types import (
     TelegramOutcome,
     TelegramPollOutcome,
     TelegramSendOutcome,
+    TelegramUpdateLabel,
 )
 
 if TYPE_CHECKING:
@@ -43,6 +47,10 @@ pytestmark = pytest.mark.anyio
 
 #: The activation most cases take updates in under.
 ACTIVATION: Final = "activation-0001"
+
+#: The two labels the cases fix: the line's chat's audience, and a level set wider.
+OWNER: Final = PeopleSet.owner()
+ANYONE: Final = PeopleSet.anyone()
 
 DONE: Final = TelegramOutcome()
 SENT: Final = TelegramSendOutcome(message_id=7)
@@ -352,6 +360,119 @@ class TelegramIntakeRecordContract:
             await record.confirm_through(update_id)  # type: ignore[arg-type]
 
         assert (await record.claim_poll()).offset is None
+
+    # --- each update's label (ADR-0393 §5:1) ----------------------------------------
+
+    async def test_a_label_is_fixed_the_first_time_an_update_is_seen(
+        self, record: TelegramIntakeRecord
+    ) -> None:
+        held = await record.fix_labels([11, 10, 11], OWNER)
+
+        assert held == {10: OWNER, 11: OWNER}
+        assert (await record.export()).labels == (
+            TelegramUpdateLabel(update_id=10, label=OWNER),
+            TelegramUpdateLabel(update_id=11, label=OWNER),
+        )
+
+    async def test_a_second_fix_with_another_label_returns_the_first(
+        self, record: TelegramIntakeRecord
+    ) -> None:
+        await record.fix_labels([10], OWNER)
+
+        held = await record.fix_labels([10, 12], ANYONE)
+
+        assert held == {10: OWNER, 12: ANYONE}
+        assert await record.fix_labels([10, 12], PeopleSet.no_one()) == {10: OWNER, 12: ANYONE}
+        assert [(one.update_id, one.label) for one in (await record.export()).labels] == [
+            (10, OWNER),
+            (12, ANYONE),
+        ]
+
+    async def test_an_unseen_update_has_no_label(self, record: TelegramIntakeRecord) -> None:
+        await record.fix_labels([10], OWNER)
+        await record.take_in([11], activation_id=ACTIVATION)
+        await record.claim_reply(12)
+
+        assert [one.update_id for one in (await record.export()).labels] == [10]
+        assert await record.fix_labels([11, 12], ANYONE) == {11: ANYONE, 12: ANYONE}
+
+    async def test_a_label_makes_no_update_dealt_with(self, record: TelegramIntakeRecord) -> None:
+        await record.fix_labels([10, 11], OWNER)
+
+        assert await record.recorded([10, 11]) == {}
+        assert await record.take_in([10], activation_id=ACTIVATION) == (10,)
+        assert await record.claim_reply(11) is not None
+        assert (await record.claim_poll()).offset is None
+        assert await record.fix_labels([10, 11], ANYONE) == {10: OWNER, 11: OWNER}
+
+    async def test_fixing_no_update_fixes_nothing(self, record: TelegramIntakeRecord) -> None:
+        assert await record.fix_labels([], OWNER) == {}
+        assert (await record.export()).labels == ()
+
+    async def test_fix_labels_hands_back_a_fresh_mapping(
+        self, record: TelegramIntakeRecord
+    ) -> None:
+        first = await record.fix_labels([10], OWNER)
+        first.clear()  # type: ignore[attr-defined]  # a caller mutating what it was handed
+
+        assert await record.fix_labels([10], ANYONE) == {10: OWNER}
+
+    @pytest.mark.parametrize(
+        "update_ids",
+        ["10", {10}, [-1], [2**63], [True], ["10"], list(range(1001))],
+        ids=["str", "set", "negative", "past-the-ceiling", "bool", "str-id", "too-many"],
+    )
+    async def test_malformed_update_ids_fix_no_label(
+        self, record: TelegramIntakeRecord, update_ids: object
+    ) -> None:
+        with pytest.raises(ValueError, match="update"):
+            await record.fix_labels(update_ids, OWNER)  # type: ignore[arg-type]
+
+        assert (await record.export()).labels == ()
+
+    @pytest.mark.parametrize(
+        "label",
+        [
+            PeopleSet.named(people=("person:other",)),
+            PeopleSet.named(people=(OWNER_PERSON_ID, "person:other")),
+            PeopleSet.named(groups=("group:family",)),
+            PeopleSet.model_construct(kind=PeopleSetKind.NAMED, people=[OWNER_PERSON_ID]),
+            "anyone",
+            None,
+        ],
+        ids=["another-person", "owner-and-another", "a-group", "round-validation", "str", "none"],
+    )
+    async def test_a_label_no_write_may_carry_is_refused_before_anything_is_written(
+        self, record: TelegramIntakeRecord, label: object
+    ) -> None:
+        with pytest.raises(ValueError, match="label"):
+            await record.fix_labels([10], label)  # type: ignore[arg-type]
+
+        assert (await record.export()).labels == ()
+        assert await record.fix_labels([10], ANYONE) == {10: ANYONE}
+
+    async def test_a_done_poll_drops_the_labels_of_what_it_confirmed(
+        self, record: TelegramIntakeRecord
+    ) -> None:
+        await record.fix_labels([4, 5, 6], OWNER)
+        await record.take_in([4, 5], activation_id=ACTIVATION)
+        await record.confirm_through(4)
+        claim = await record.claim_poll()
+
+        await record.finish(claim.attempt, POLLED)
+
+        assert [one.update_id for one in (await record.export()).labels] == [5, 6]
+        assert await record.fix_labels([5, 6], ANYONE) == {5: OWNER, 6: OWNER}
+
+    async def test_a_poll_not_done_drops_no_label(self, record: TelegramIntakeRecord) -> None:
+        await record.fix_labels([4], OWNER)
+        await record.take_in([4], activation_id=ACTIVATION)
+        await record.confirm_through(4)
+        claim = await record.claim_poll()
+
+        await record.finish(claim.attempt, failed(TelegramFailure.UNKNOWN))
+
+        assert await record.fix_labels([4], ANYONE) == {4: OWNER}
 
     # --- the line's own call records (§13:2) -----------------------------------------
 
@@ -676,6 +797,8 @@ class TelegramIntakeRecordContract:
         self, factory: TelegramIntakeRecordFactory
     ) -> None:
         record = factory(new_id=sequential_ids())
+        await record.fix_labels([12, 11], OWNER)
+        await record.fix_labels([14], ANYONE)
         await record.take_in([12, 11], activation_id=ACTIVATION)
         reply = await record.claim_reply(13)
         typing = await record.claim_typing(ACTIVATION)
@@ -686,6 +809,11 @@ class TelegramIntakeRecordContract:
         exported = await record.export()
 
         assert exported.offset == 14
+        assert [(one.update_id, one.label) for one in exported.labels] == [
+            (11, OWNER),
+            (12, OWNER),
+            (14, ANYONE),
+        ]
         assert [(one.update_id, one.kind) for one in exported.intake] == [
             (11, TelegramIntakeKind.TAKEN_IN),
             (12, TelegramIntakeKind.TAKEN_IN),
@@ -699,6 +827,7 @@ class TelegramIntakeRecordContract:
     async def test_clear_erases_everything_and_counts_it(
         self, record: TelegramIntakeRecord
     ) -> None:
+        await record.fix_labels([10, 11, 13], OWNER)
         await record.take_in([10, 11], activation_id=ACTIVATION)
         await record.claim_reply(12)
         await record.claim_poll()
@@ -706,11 +835,17 @@ class TelegramIntakeRecordContract:
 
         removed = await record.clear()
 
-        assert removed == 5
+        assert removed == 8
         exported = await record.export()
-        assert (exported.offset, exported.intake, exported.calls) == (None, (), ())
+        assert (exported.offset, exported.intake, exported.calls, exported.labels) == (
+            None,
+            (),
+            (),
+            (),
+        )
         assert await record.take_in([10], activation_id=ACTIVATION) == (10,)
         assert await record.claim_reply(12) is not None
+        assert await record.fix_labels([10], ANYONE) == {10: ANYONE}
 
     async def test_clearing_an_empty_record_removes_nothing(
         self, record: TelegramIntakeRecord
