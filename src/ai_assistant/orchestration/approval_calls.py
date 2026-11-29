@@ -129,6 +129,9 @@ class ApprovalAsker:
             the id of the decision that allowed it, as authorizing ruled it (§2:3).
         read_outside: Whether the activation had read outside content when authorizing
             ruled the round (ADR-0306 §4:5), which the card says (ADR-0361 §2:11).
+        off_the_line: The ``request_approval`` calls whose card the check of a send holds
+            off the line, by the id of the decision that allowed each (ADR-0396 §5:3):
+            each request is written and waits on the panel alone (§2:7).
     """
 
     person: str
@@ -136,6 +139,7 @@ class ApprovalAsker:
     round_id: str
     requested: Mapping[str, RequestedCall] = field(default_factory=dict)
     read_outside: bool = False
+    off_the_line: frozenset[str] = frozenset()
 
 
 @contextlib.contextmanager
@@ -385,7 +389,12 @@ class ApprovalCalls:
         assert written is not None  # noqa: S101 — the store's write answer carries it
         if self._wake is not None:
             self._wake()
-        posted = await self._card(written, asker, plans)
+        if str(call.decision.id) in asker.off_the_line:
+            # ADR-0396 §5:3: held off the line, the request waits on the panel alone.
+            _log.info("approval_card_unposted", stage="acting", reason="off_the_line")
+            posted = CardPosted(CardOutcome.NOT_POSTED)
+        else:
+            posted = await self._card(written, asker, plans)
         card = posted.outcome
         if posted.delivered is not None:
             self._delivered[str(call.decision.id)] = posted.delivered

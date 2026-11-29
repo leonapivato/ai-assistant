@@ -138,6 +138,7 @@ from ai_assistant.orchestration.remembering import (
     CandidateCalls,
 )
 from ai_assistant.orchestration.selection import Preference
+from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.story_calls import (
     STORY_CALL_CAPABILITIES,
     STORY_CALLS,
@@ -282,6 +283,14 @@ CONFLICT_LIMIT: Final = 100
 #: stores withhold, its finding of what is due sets aside an episode its sight does not
 #: see (§7:13).
 SIGHT_MODE: Final = SightMode.WITHHOLD
+
+#: **Whether the check of a send decides or only counts** (ADR-0396 §9:1): one value of
+#: orchestration's, beside :data:`SIGHT_MODE` and ADR-0393 §7:1's mode and apart from both,
+#: the one the authorizer is constructed with, read from no setting and no running act.
+#: This build **counts**: every send runs or asks as it does today, and each the check would
+#: not have passed writes one ``send_check_counted`` event to the hub's log (§9:2, §9:3). A
+#: later build switches it to :attr:`~SendCheckMode.DECIDE` (§9:4).
+SEND_CHECK_MODE: Final = SendCheckMode.COUNT
 
 #: The composition root's numbers for a memory's situation labels (ADR-0345 §7:3,
 #: §7:5): at most eight labels on one memory, each at most eighty characters, and a new
@@ -3192,6 +3201,8 @@ def _build_phase_path(
             ),
             now=_utcnow,
             diagnostics=seams.diagnostics,
+            # ADR-0396 §9:1: the check of a send counts in this build.
+            send_check=SEND_CHECK_MODE,
         ),
         acting=ActingStage(
             # ADR-0383 §7:4, §7:5: effect records claimed through the one holder, bound

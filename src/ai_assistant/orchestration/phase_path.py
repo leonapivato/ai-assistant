@@ -250,7 +250,7 @@ import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, overload
 from uuid import uuid4
 
 import structlog
@@ -292,6 +292,7 @@ from ai_assistant.core.types import (
     MessageAuthor,
     Modality,
     NewMessage,
+    PeopleSet,
     PlanningLabel,
     ProfileField,
     ProjectedCall,
@@ -319,6 +320,7 @@ from ai_assistant.core.types import (
     ToolResult,
     WorkForKind,
     home_may_be_written,
+    home_people,
     home_score,
     parties_are_outside,
 )
@@ -4177,6 +4179,10 @@ class PhasePath:
         # ADR-0349 §4-§7: what crosses the engine's activations, attached by the engine.
         self._matters: Matters | None = None
         self._connections: ConnectionsSource | None = None
+        # ADR-0396 §3: a place's audience, and the line's chat's a card is posted into,
+        # attached by the engine, which reads each place's kind's declaration.
+        self._audience: Callable[[str], PeopleSet] | None = None
+        self._card_line: PeopleSet | None = None
         self._append: Callable[[], Awaitable[None]] | None = None
         self._spawn: Callable[[Coroutine[None, None, None]], None] = self._spawn_held
         self._closing: Callable[[], bool] = _never
@@ -4359,6 +4365,26 @@ class PhasePath:
             msg = "the connections are attached once"
             raise ValueError(msg)
         self._connections = connections
+
+    def attach_audiences(
+        self, audience: Callable[[str], PeopleSet], *, card_line: PeopleSet
+    ) -> None:
+        """Read each send's audience through ``audience`` (ADR-0396 §3, ADR-0393 §3:2).
+
+        ``audience`` gives a place's audience from its place string, as its kind declares
+        it, never its start level; ``card_line`` is the audience of the line's chat a card
+        is posted into (ADR-0396 §3:3). Each message's is read when its round is authorized
+        and handed in with it; a path none is attached to hands in none, which the check of
+        a send reads as anyone.
+
+        Raises:
+            ValueError: If they are attached already.
+        """
+        if self._audience is not None:
+            msg = "the audiences are attached once"
+            raise ValueError(msg)
+        self._audience = audience
+        self._card_line = card_line
 
     async def declared(self) -> tuple[ToolDefinition, ...]:
         """Every tool the running hub declares for its works to call (ADR-0376's Words).
@@ -5986,6 +6012,10 @@ class PhasePath:
             )
             # ADR-0357 §2:4: into the place it names, or the input's where it names none.
             call_messages = self._text_messages(working, latest, texts)
+        if self._audience is not None:
+            # ADR-0396 §3:1: each message's audience, its place's, read as it is authorized.
+            message = self._heard(message)
+            call_messages = tuple(self._heard(one) for one in call_messages)
         rounds = working.planning_rounds()
         given_round = RoundToAuthorize(
             activation_id=working.activation_id,
@@ -6022,6 +6052,17 @@ class PhasePath:
                 for one in working.labels.labels
                 if one.kind is LabelKind.PLACE and takes_text(one.id)
             ),
+            # ADR-0396 §4:2: no build keeps a work's mark yet, so none is handed in, and the
+            # check of a send reads the home's people of the records the work writes
+            # (ADR-0393 §4:4). The reading decision's keeping hands the mark in here.
+            mark=None,
+            writes_for=None if state is None else home_people(state.home),
+            # ADR-0396 §2:1: the connections whose kind reaches the addresses a call names,
+            # from the work's Connections section, which lists every account registered.
+            reaching_named=None
+            if self._connections is None
+            else frozenset(one.place for one in working.connections if one.kind.reaches_named),
+            card_line=self._card_line,
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -6047,6 +6088,18 @@ class PhasePath:
             and verdict.decision_id is not None
             and verdict.call_id in looking
         }
+
+    @overload
+    def _heard(self, message: RoundMessage) -> RoundMessage: ...
+
+    @overload
+    def _heard(self, message: None) -> None: ...
+
+    def _heard(self, message: RoundMessage | None) -> RoundMessage | None:
+        """``message`` with its place's audience, read now (ADR-0396 §3:1)."""
+        if message is None or message.place is None or self._audience is None:
+            return message
+        return replace(message, audience=self._audience(message.place))
 
     def _text_messages(
         self, working: PhaseWorking, latest: _Round, texts: Sequence[ProposedCall]
@@ -6493,6 +6546,10 @@ class PhasePath:
             round_id=decided.round_id,
             requested=await self._requests_worded(working, requested),
             read_outside=decided.read_outside_content,
+            # ADR-0396 §5:3: each card the check of a send holds off the line.
+            off_the_line=frozenset(
+                str(one.call.decision.id) for one in decided.allowed if one.off_the_line
+            ),
         )
 
     async def _requests_worded(
