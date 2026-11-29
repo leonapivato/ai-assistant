@@ -24920,12 +24920,13 @@ class StoryHeader(BaseModel):
     ``placement`` is the story's **score** (ADR-0393 §4:1, §4:2): who may receive it, and
     who narrowed it. ``create`` writes the score it is handed; the story a split mints
     takes the meet of the score it is handed and the score of the story it was split from,
-    which it was written from (§4:3); and a merge gives the story merged into the meet of
-    its own and the absorbed story's (§4:5). **A log line carries its story's score**, as
-    it carries its story's home, and holds none of its own: it records a change to that
-    story, which is the record it logs (§4:2's table), and every read that gives back a
-    line gives back this header beside it. A note and a summary version each carry a score
-    of their own.
+    which it was written from (§4:3); a merge gives the story merged into the meet of its
+    own and the absorbed story's (§4:5); and a story given a story member takes the meet
+    with it, each story holding a narrowed story narrowing with it (ADR-0390 §5:5).
+    **A log line carries its story's score**, as it carries its story's home, and holds
+    none of its own: it records a change to that story, which is the record it logs (§4:2's
+    table), and every read that gives back a line gives back this header beside it. A note
+    and a summary version each carry a score of their own.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

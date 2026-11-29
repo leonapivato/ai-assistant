@@ -252,6 +252,59 @@ async def test_the_version_is_scored_for_the_meet_of_what_the_run_was_shown(
     assert outcome.version.placement == OWNERS_SCORE
 
 
+async def test_the_version_meets_the_version_that_wrote_another_story_s_line_shown() -> None:
+    """ADR-0393 §4:3: another story is shown by its summary's first line, the text of the
+    version that wrote it, so that version's score is among what the run's version is
+    written from, though the other story's own header is wider."""
+    stories = _stories()
+    memory = await memory_of(episode("a-1", text=_USER_INPUT, placement=Placement()))
+    own, other = [
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.UNDERSTANDING,
+            placement=Placement(),
+        )
+        for _ in range(2)
+    ]
+    assert own.story_id is not None
+    assert other.story_id is not None
+    narrow = await stories.append_note(
+        other.story_id, "Private.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
+    assert narrow.note is not None
+    state = await stories.current_summary(other.story_id)
+    assert state is not None
+    written = await stories.write_summary(
+        other.story_id,
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text="A private matter."),),
+            took_in_notes=(narrow.note.note_id,),
+            took_in_episodes=state.pending_episodes,
+            outside=False,
+            placement=Placement(),
+        ),
+        as_of=state.as_of,
+    )
+    assert written.version is not None
+    assert written.version.placement == OWNERS_SCORE
+    header = await stories.header(other.story_id)
+    assert header is not None
+    assert header.placement == Placement()
+    model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
+
+    outcome = await _tidy_up(model, stories, memory).run(
+        own.story_id, sight=_OWNERS_SIGHT, tends=_OWNERS
+    )
+
+    assert outcome.result is TidyUpResult.WRITTEN
+    assert [
+        one["what_its_summary_says_the_matter_is"]["text"] for one in _shown(model)["other_stories"]
+    ] == ["A private matter."]
+    assert outcome.version is not None
+    assert outcome.version.placement == OWNERS_SCORE
+
+
 async def test_a_version_written_from_records_scored_for_anyone_is_anyone_s() -> None:
     """ADR-0393 §4:3: the meet of scores nothing narrowed is anyone, and the run adds
     nothing of its own: nothing it is shown is scored by what it is."""

@@ -253,22 +253,51 @@ async def test_stories_are_grouped_under_a_new_story_holding_them() -> None:
     ]
 
 
-async def test_a_story_a_run_mints_is_scored_for_the_meet_of_the_stories_it_came_from() -> None:
-    """ADR-0393 §4:3, ADR-0390 §3:3: a run's record is scored for the meet of the scores
-    of what it was written from: a grouping, of the stories it groups, one of them
-    narrower than anyone."""
+@pytest.mark.parametrize("narrowed", ["none", "note", "episode", "summary"])
+async def test_a_story_a_run_mints_is_scored_for_the_meet_of_what_it_was_shown(
+    narrowed: str,
+) -> None:
+    """ADR-0393 §4:3, ADR-0390 §3:3, ADR-0217 §3: a run's record is scored for the meet of
+    the scores of every record its completion was shown: each story, the version that
+    wrote the summary shown of it, each note and each episode, though every story's own
+    header is scored for anyone."""
+
+    def score(which: str) -> Placement:
+        return OWNERS_SCORE if narrowed == which else Placement()
+
     stories = _stories()
-    memory = await memory_of(episode("a-1"), episode("b-1"))
-    trip = await _story(stories, "a-1")
-    open_story = await stories.create(
-        [activation("b-1")],
-        home=RecordHome.owners(),
-        actor=StoryActor.OWNER,
-        placement=Placement(),
+    memory = await memory_of(
+        episode("a-1", placement=score("episode")), episode("b-1", placement=Placement())
     )
-    assert open_story.story_id is not None
-    other = open_story.story_id
-    await _raise(stories, other, StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=trip))
+    trip, other = [
+        await stories.create(
+            [activation(member)],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=Placement(),
+        )
+        for member in ("a-1", "b-1")
+    ]
+    assert trip.story_id is not None
+    assert other.story_id is not None
+    await stories.append_note(
+        other.story_id,
+        "Camping at Riverside.",
+        author=StoryNoteAuthor.OWNER,
+        placement=score("note"),
+    )
+    state = await stories.current_summary(other.story_id)
+    assert state is not None
+    await stories.write_summary(
+        other.story_id,
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text="Camping at Riverside."),),
+            flags=(StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=trip.story_id),),
+            outside=False,
+            placement=score("summary"),
+        ),
+        as_of=state.as_of,
+    )
     model = FakeModelProvider(
         json.dumps({"decision": "group", "stories": ["S1", "S2"], "under": None})
     )
@@ -276,8 +305,8 @@ async def test_a_story_a_run_mints_is_scored_for_the_meet_of_the_stories_it_came
     report = await _pass(model, stories, memory).run()
 
     assert report.decided == 1
-    (header,) = await stories.stories_of(story(trip))
-    assert header.placement == OWNERS_SCORE
+    (header,) = await stories.stories_of(story(trip.story_id))
+    assert header.placement == (Placement() if narrowed == "none" else OWNERS_SCORE)
 
 
 async def test_a_decision_to_leave_is_recorded_and_the_flag_is_not_decided_again() -> None:

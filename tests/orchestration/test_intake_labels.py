@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final, cast
 from channel_receiver_contract import event_input
 from phases_support import event, hold_start_waits, phases_harness
 from test_chat_reader import _answered, _conversation, _episodes, _harness, _messages, _said
+from test_engine import AT
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
@@ -42,7 +43,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.matters import held_inputs
 from ai_assistant.orchestration.place_acts import audience_of, start_level_now
-from ai_assistant.testing import FakePlaceSettingsStore
+from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlaceSettingsStore
 
 if TYPE_CHECKING:
     import pytest
@@ -337,6 +338,33 @@ async def test_a_message_is_taken_in_at_the_label_its_write_stored(
     processing = episode.processing_record
     assert processing is not None
     assert processing.trigger.labels == (_ANYONE,)
+
+
+async def test_a_restart_takes_a_message_in_at_the_label_its_write_stored() -> None:
+    """§5:1: the label lives where the message is stored, so an engine built after the
+    write, over the same stores, with the place's level set since, reads it as fixed."""
+    conversations = FakeConversationStore(now=lambda: AT)
+    memory = FakeMemoryStore(now=lambda: AT)
+    settings = FakePlaceSettingsStore()
+    before = _harness(
+        store=conversations, memory=memory, place_settings=settings, chat_reader=False
+    )
+    conversation = await _conversation(before)
+    place = f"conversation:{conversation}"
+    await settings.set_start_level(place, _ANYONE)
+    await before.engine.write_message(conversation, message=_said("m-1", "written open"))
+    await before.engine.aclose()
+    await settings.set_start_level(place, _OWNER)
+
+    after = _harness(store=conversations, memory=memory, place_settings=settings)
+    await after.engine.start()
+    await _answered(after, conversation, 1)
+
+    (episode,) = await _episodes(memory)
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.trigger.labels == (_ANYONE,)
+    assert processing.floor == _ANYONE
 
 
 def test_an_absorbed_work_brings_every_input_with_the_labels_it_recorded() -> None:

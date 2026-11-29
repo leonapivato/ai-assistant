@@ -62,9 +62,18 @@ def test_its_defaults_are_append_notes_so_a_planning_note_names_its_activation()
     ],
 )
 def test_a_note_its_fields_or_its_author_do_not_admit_is_refused(fields: dict[str, object]) -> None:
-    """Each field as ``StoryNote`` holds it (ADR-0303 §2:5, §3:1)."""
-    with pytest.raises(ValidationError):
-        StoryFirstNote.model_validate(fields)
+    """Each field as ``StoryNote`` holds it (ADR-0303 §2:5, §3:1), with a score a write may
+    carry, so the refusal is the field's and not the score's."""
+    with pytest.raises(ValidationError) as refused:
+        StoryFirstNote.model_validate({**fields, "placement": OWNERS_SCORE})
+    assert all(error["loc"] != ("placement",) for error in refused.value.errors())
+
+
+def test_a_note_with_no_score_is_refused() -> None:
+    """ADR-0393 §4:2: the score is required, with no default."""
+    with pytest.raises(ValidationError) as refused:
+        StoryFirstNote.model_validate({"text": "Note.", "author": "owner"})
+    assert [error["loc"] for error in refused.value.errors()] == [("placement",)]
 
 
 def test_it_is_frozen_and_round_trips_through_its_json() -> None:

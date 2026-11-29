@@ -193,7 +193,7 @@ from ai_assistant.orchestration.outside_content import (
     projected_own,
     relayed_by,
 )
-from ai_assistant.orchestration.stories import episode_address
+from ai_assistant.orchestration.stories import episode_address, summary_score
 from ai_assistant.orchestration.story_flags import (
     StoryRecords,
     read_headers,
@@ -547,10 +547,10 @@ class _Reading:
 
         The summary it writes is a producer's record, so its score is that meet: the
         story's own, each pending note and each episode shown, and each other story shown
-        by its first line, which a kept summary carries no score of its own to give, so
-        its story's stands for it. The store meets in again the notes taken in and the
-        version this one replaces. A score met in only narrows, so one too narrow is the
-        one error it can make, which a person can widen later (ADR-0393 §4).
+        by its first line, met with the version that wrote that line
+        (:func:`~ai_assistant.orchestration.stories.summary_score`). The store meets in
+        again the notes taken in and the version this one replaces, the summary the run
+        was shown of this story.
         """
         return Placement.narrowest_of(
             (
@@ -1069,7 +1069,10 @@ class StoryTidyUp:
                     story_id=other_id,
                     first_line=summary.lines[0] if summary is not None and summary.lines else None,
                     home=other.story.home,
-                    placement=other.story.placement,
+                    # ADR-0393 §4:3: what the run is shown of it is its summary's first
+                    # line, so the version that wrote it is among what the run's version
+                    # is written from, with the story's own score.
+                    placement=await summary_score(other, reads.stories),
                     written=summary is not None,
                     outside=summary is not None and summary.outside,
                     found_by_search=found_by_search,

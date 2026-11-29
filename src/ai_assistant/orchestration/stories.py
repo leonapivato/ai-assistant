@@ -42,6 +42,7 @@ from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
     EpisodicMemory,
+    Placement,
     StoryMember,
     StoryMemberKind,
     StoryMemberView,
@@ -60,6 +61,39 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import RecordHome, StoryNote, StorySummaryState
     from ai_assistant.orchestration.bound_stores import Bound
+
+
+async def summary_score(state: StorySummaryState, stories: Bound[StoryStore]) -> Placement:
+    """The score of what a reader of ``state`` is shown of a story (ADR-0393 §4:3).
+
+    A summary is the text of the version that wrote it, which carries its score; a kept
+    summary carries none of its own. So a producer shown a story's summary meets in that
+    version's score, read by its number through ``stories``, the store bound to the
+    producer's sight, with the story's own. A story with no summary, or one whose version
+    the read does not give back, is scored by its header alone.
+
+    Args:
+        state: The story's summary state, as the producer read it.
+        stories: The story store bound to the producer's sight.
+
+    Returns:
+        The meet of the story's score and its summary version's.
+
+    Raises:
+        StoryStoreError: If the store cannot be read.
+    """
+    scores = [state.story.placement]
+    summary = state.summary
+    if summary is not None:
+        page = await stories.summary_versions(
+            state.story.story_id, cursor=summary.version - 1, limit=1
+        )
+        scores.extend(
+            one.placement
+            for one in (() if page is None else page.versions)
+            if one.version == summary.version
+        )
+    return Placement.narrowest_of(scores)
 
 
 def episode_address(activation_id: str) -> str:

@@ -8170,10 +8170,15 @@ class StoryStore(Protocol):
     the score it is handed, met with the scores of its own records the new one is written
     from (§4:3): the story a split mints, with the story it was split from; a summary
     version, with each note it takes in, each other story's version its run read and the
-    version it replaces. A merge gives the story merged into the meet of its score and the
-    absorbed story's (§4:5), and no other write changes a score: a note carried by a
-    merge, a split or a move keeps its own. A log line carries its story's score, as it
-    carries its home. A score :func:`~ai_assistant.core.types.checked_score` refuses, a set
+    version it replaces. **Along a story's members** (ADR-0390 §5:5, ADR-0393 §4:5): a
+    write that gives a story a story member, a create, a link, a split or a merge, gives it
+    the meet of its score and the member's; a merge gives the story merged into the meet
+    of its score and the absorbed story's, every side kept; and a write that narrows a
+    story narrows, in the same step, each story holding it, and so on up. No other write
+    changes a score: a note carried by a merge, a split or a move keeps its own, and an
+    activation member, whose episode another store holds, bounds no story's score here. A
+    log line carries its story's score, as it carries its home. A score
+    :func:`~ai_assistant.core.types.checked_score` refuses, a set
     :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow among them
     (§2:3), is a malformed argument, refused with ``ValueError`` before any check or
     write, as a home is. The store reads no score to decide anything.
@@ -8456,8 +8461,8 @@ class StoryStore(Protocol):
         """Merge story A (``story_id``) into story B (``into``) (ADR-0289 §3).
 
         Logs ``merged_into`` on A and ``absorbed`` on B, each naming the other. B's score
-        becomes the meet of its own and A's, which it folds in (ADR-0393 §4:5); A's does
-        not change. Each
+        becomes the meet of its own and A's, which it folds in, and each story holding B
+        narrows with it (ADR-0393 §4:5); A's does not change. Each
         of A's members is removed from A, logged ``removed`` on A, and added to B
         where B does not already hold it, logged ``added`` on B; a member B already
         holds keeps its existing entry, link instant, actor and place. Where B was

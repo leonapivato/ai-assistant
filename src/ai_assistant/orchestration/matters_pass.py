@@ -161,7 +161,7 @@ from ai_assistant.orchestration.outside_content import (
     projected_own,
 )
 from ai_assistant.orchestration.reply_keys import shape_keys
-from ai_assistant.orchestration.stories import episode_address
+from ai_assistant.orchestration.stories import episode_address, summary_score
 from ai_assistant.orchestration.story_flags import (
     StoryRecords,
     read_headers,
@@ -492,6 +492,9 @@ class _Episode:
     home: RecordHome
     linked: tuple[tuple[str, str], ...]
     projection: EpisodeProjection
+    #: Its record's score, which what the run writes is met with (ADR-0393 §4:3); nothing
+    #: of it is shown.
+    placement: Placement
 
     def held_by(self, story_id: str) -> bool:
         """Whether ``story_id`` is among the stories shown holding it."""
@@ -543,6 +546,8 @@ class _Story:
     ``activations`` are its activation members whose episode the run's bound memory
     store gave back, in link order: a member whose episode it does not give back,
     withheld or no longer held, is neither shown nor counted (ADR-0384 §5:2).
+    ``shown_score`` is the score of what the run is shown of the story itself: the meet
+    of its own and its summary version's (ADR-0393 §4:3); nothing of it is shown.
     """
 
     story_id: str
@@ -551,6 +556,7 @@ class _Story:
     holds: frozenset[str]
     notes: tuple[StoryNote, ...]
     notes_held: int
+    shown_score: Placement
 
 
 @dataclass(slots=True)
@@ -592,6 +598,21 @@ class _Reading:
     def story_label(self, story_id: str) -> str | None:
         """The label a story is shown under, or ``None`` for one not shown."""
         return self._story_labels.get(story_id)
+
+    def written_from(self) -> Placement:
+        """The meet of the scores of every record the completion was shown (ADR-0393 §4:3).
+
+        Each story it concerns, met with the version that wrote the summary shown of it,
+        each note shown and each episode shown: what a story the run mints for this flag
+        is written from (ADR-0390 §3:3, ADR-0217 §3's every input supplied).
+        """
+        return Placement.narrowest_of(
+            (
+                *(story.shown_score for story in self.stories.values()),
+                *(note.placement for story in self.stories.values() for note in story.notes),
+                *(episode.placement for episode in self.episodes.values()),
+            )
+        )
 
     def payload(self) -> dict[str, object]:
         """The one JSON object the model is shown."""
@@ -1053,7 +1074,7 @@ class MattersPass:
             return _Result.REFUSED, ()
         run.tally.notes_dropped += choice.notes_dropped
         return await _settled(
-            run.stories, flag.name, concerned, await _apply(run, flag.name, choice)
+            run.stories, flag.name, concerned, await _apply(run, flag.name, choice, reading)
         )
 
     async def _reading(
@@ -1096,6 +1117,7 @@ class MattersPass:
                 ),
                 notes=tuple(reversed(notes[-self._notes :])) if self._notes else (),
                 notes_held=len(notes),
+                shown_score=await summary_score(state, run.stories),
             )
             for story_id, state, entries, notes in stories
         ]
@@ -1148,6 +1170,7 @@ class MattersPass:
                     if entry.member.id == activation_id
                 ),
                 projection=project_episode(record, excerpt_chars=self._excerpt_chars),
+                placement=record.placement,
             )
         return shown
 
@@ -1172,7 +1195,9 @@ async def _settled(
     return _Result.NOT_APPLIED, tuple(concerned)
 
 
-async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcome:
+async def _apply(
+    run: _Run, flag: StoryFlagName, choice: _Choice, reading: _Reading
+) -> StoryOutcome:
     """Write the checked decision through the run's bound story store, answering the flag.
 
     A split or a move carries exactly the notes the reply named and the hub kept
@@ -1182,9 +1207,10 @@ async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcom
     (ADR-0386 §2:3).
 
     **Each is a run's record, so its score is the meet of the scores of what it was
-    written from** (ADR-0393 §4:3, ADR-0390 §3:3), each as the run read it: a story a
-    split mints is written from the story split, whose score the store meets in again as
-    it stands at the write; a story a grouping mints, from the stories it groups.
+    written from** (ADR-0393 §4:3, ADR-0390 §3:3, ADR-0217 §3): every record the run's
+    completion was shown, each story with its summary's version, each note and each
+    episode (:meth:`_Reading.written_from`). The store meets in again, as they stand at
+    the write, the story a split mints from and the stories a grouping names.
     """
     stories = run.stories
     match choice.decision:
@@ -1197,7 +1223,7 @@ async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcom
             return await stories.split(
                 choice.story,
                 _activations(choice.episodes),
-                placement=_written_from(run, (choice.story,)),
+                placement=reading.written_from(),
                 actor=_ACTOR,
                 notes=choice.notes,
                 answers=flag,
@@ -1221,22 +1247,12 @@ async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcom
                 return await stories.create(
                     members,
                     home=run.tends,
-                    placement=_written_from(run, choice.stories),
+                    placement=reading.written_from(),
                     actor=_ACTOR,
                     answers=flag,
                 )
             return await stories.link(choice.to, members, actor=_ACTOR, answers=flag)
     return await stories.leave_flag(flag, actor=_ACTOR)
-
-
-def _written_from(run: _Run, stories: Sequence[str]) -> Placement:
-    """The meet of the scores of the stories a run's record is written from (ADR-0393 §4:3).
-
-    Each as the run's records last read it; a story they hold no header for, which the
-    run's checks have refused before any write, adds nothing.
-    """
-    read = (run.records.headers.get(story_id) for story_id in stories)
-    return Placement.narrowest_of(header.placement for header in read if header is not None)
 
 
 async def _held_notes(stories: Bound[StoryStore], story_id: str) -> list[StoryNote]:
