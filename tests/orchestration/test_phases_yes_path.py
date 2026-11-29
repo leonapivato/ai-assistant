@@ -96,6 +96,7 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
     FakePlanStore,
@@ -471,6 +472,7 @@ class _Hub:
             ],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
 
 
@@ -623,6 +625,7 @@ def _from(author: MessageAuthor, position: int = 1) -> TranscriptMessage:
         device_id="phone" if user else None,
         message_id=f"m-{position}" if user else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

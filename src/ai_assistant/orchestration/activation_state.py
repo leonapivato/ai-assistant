@@ -38,6 +38,7 @@ from ai_assistant.core.types import (
     SpeechChannelPayload,
     UnderstandingOmission,
     canonical_senders,
+    home_score,
     labels_floor,
 )
 from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
         Memory,
         Modality,
         PeopleSet,
+        Placement,
         PlanningLabel,
         PlanningRound,
         RecordedCall,
@@ -388,6 +390,22 @@ class ActivationState:
     def owns(self, place: str) -> bool:
         """Whether ``place`` is one of the work's :attr:`own_places` (ADR-0387 §2:4)."""
         return place in self.own_places
+
+    def score_for(self, home: RecordHome) -> Placement:
+        """The score a record this work writes in ``home`` carries (ADR-0393 §4:4).
+
+        Until the send decision keeps the mark, every record a work writes, a message it
+        sends included, is scored for the home's people of the record written, set by a
+        write's rule and so ``DERIVED`` (§4:1), at a reading of the clock the work was
+        admitted by; a state built without one has no reading, and its score no instant.
+
+        Args:
+            home: The home of the record written: a story's, a note's or a message's.
+
+        Returns:
+            The score.
+        """
+        return home_score(home, at=None if self.clock is None else self.clock())
 
     @property
     def inputs_held(self) -> int:

@@ -37,7 +37,7 @@ from ai_assistant.core.types import (
     UserMessage,
 )
 from ai_assistant.interfaces import cli
-from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire import (
     ConnectionClosedError,
     OverlayIdentityUnavailableError,
@@ -372,7 +372,10 @@ async def test_chat_offers_both_to_a_device_that_only_writes_or_only_reads(
     await engine.chat.append_message(
         conversation,
         NewMessage(
-            author=MessageAuthor.ASSISTANT, text="the secret plan", home=RecordHome.owners()
+            author=MessageAuthor.ASSISTANT,
+            text="the secret plan",
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
 
@@ -448,7 +451,10 @@ async def test_a_reply_names_the_message_it_replies_to(output: StringIO) -> None
     await engine.chat.append_message(
         conversation,
         NewMessage(
-            author=MessageAuthor.ASSISTANT, text="Booked Lakeside.", home=RecordHome.owners()
+            author=MessageAuthor.ASSISTANT,
+            text="Booked Lakeside.",
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
 
@@ -598,7 +604,10 @@ async def test_the_assistants_message_is_shown_as_it_arrives(output: StringIO) -
         await engine.chat.append_message(
             conversation,
             NewMessage(
-                author=MessageAuthor.ASSISTANT, text="Pinecrest is free.", home=RecordHome.owners()
+                author=MessageAuthor.ASSISTANT,
+                text="Pinecrest is free.",
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         )
         await _until(output, "Pinecrest is free.")
@@ -897,7 +906,10 @@ async def test_reading_taken_away_before_the_snapshot_shows_nothing(output: Stri
     await engine.chat.append_message(
         conversation,
         NewMessage(
-            author=MessageAuthor.ASSISTANT, text="the secret plan", home=RecordHome.owners()
+            author=MessageAuthor.ASSISTANT,
+            text="the secret plan",
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
 
@@ -1150,6 +1162,7 @@ async def test_a_conversation_shows_its_devices_state_and_messages(output: Strin
             text="line one\nline two",
             cut_off=True,
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     await engine.write_message(

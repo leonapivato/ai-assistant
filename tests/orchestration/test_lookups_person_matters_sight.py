@@ -57,6 +57,7 @@ from ai_assistant.orchestration.planning import (
     OlderHistory,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
     FakePersonModelStore,
@@ -136,14 +137,24 @@ class _World:
         await self.memory.add(episode(_EARLIER, text=_TEXT))
         await self.people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL)
         await self.people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL)
-        chat = await self.chat.start(home=RecordHome.owners())
+        chat = await self.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         earlier = await self.chat.append_message(
             chat.id,
-            NewMessage(author=MessageAuthor.ASSISTANT, text=_TEXT, home=RecordHome.owners()),
+            NewMessage(
+                author=MessageAuthor.ASSISTANT,
+                text=_TEXT,
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+            ),
         )
         latest = await self.chat.append_message(
             chat.id,
-            NewMessage(author=MessageAuthor.ASSISTANT, text="Booked.", home=RecordHome.owners()),
+            NewMessage(
+                author=MessageAuthor.ASSISTANT,
+                text="Booked.",
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+            ),
         )
         assert earlier.position is not None
         assert latest.position is not None

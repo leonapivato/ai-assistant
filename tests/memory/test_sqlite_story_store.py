@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory import SqliteStoryStore
 from ai_assistant.memory.story_store import _SCHEMA
+from ai_assistant.testing import OWNERS_SCORE
 from sight_equivalence import SIGHTS
 
 if TYPE_CHECKING:
@@ -207,7 +208,9 @@ async def test_a_fault_mid_write_writes_nothing(tmp_path: Path) -> None:
         story_id = await made(store, act("a"))
         before = await logged(store, story_id)
         with pytest.raises(StoryStoreError, match="already holds"):
-            await store.create([act("b")], home=RecordHome.owners(), actor=StoryActor.OWNER)
+            await store.create(
+                [act("b")], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            )
         assert await logged(store, story_id) == before
         assert [h.story_id for h in (await store.stories()).stories] == [story_id]
     finally:
@@ -241,11 +244,13 @@ async def test_a_backend_failure_mid_write_rolls_the_whole_operation_back(
         injector.commit()
         attempts = {
             "create": lambda: store.create(
-                [act("d")], home=RecordHome.owners(), actor=StoryActor.OWNER
+                [act("d")], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
             ),
             "link": lambda: store.link(source, [act("d")], actor=StoryActor.OWNER),
             "merge": lambda: store.merge(source, target, actor=StoryActor.OWNER),
-            "split": lambda: store.split(source, [act("a")], actor=StoryActor.OWNER),
+            "split": lambda: store.split(
+                source, [act("a")], actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            ),
             "move": lambda: store.move(source, target, [act("a")], actor=StoryActor.OWNER),
         }
         with pytest.raises(StoryStoreError, match="injected fault"):
@@ -342,7 +347,7 @@ async def test_a_schema_one_file_is_migrated_with_every_activation_member_pendin
         store.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
     finally:
         check.close()
 
@@ -514,7 +519,12 @@ async def test_a_backend_failure_on_a_first_note_rolls_the_whole_create_back(
         )
         injector.commit()
         firsts = [
-            StoryFirstNote(text=text, author=StoryNoteAuthor.PLANNING, written_during="d")
+            StoryFirstNote(
+                text=text,
+                author=StoryNoteAuthor.PLANNING,
+                written_during="d",
+                placement=OWNERS_SCORE,
+            )
             for text in ("First.", "Second.")
         ]
         with pytest.raises(StoryStoreError, match="injected fault"):
@@ -523,6 +533,7 @@ async def test_a_backend_failure_on_a_first_note_rolls_the_whole_create_back(
                 home=RecordHome.owners(),
                 actor=StoryActor.PLANNING,
                 notes=firsts,
+                placement=OWNERS_SCORE,
             )
         assert await everything(store) == before
         assert await store.stories_of(act("d")) == ()
@@ -531,7 +542,11 @@ async def test_a_backend_failure_on_a_first_note_rolls_the_whole_create_back(
         injector.commit()
         injector.close()
         outcome = await store.create(
-            [act("d")], home=RecordHome.owners(), actor=StoryActor.PLANNING, notes=firsts
+            [act("d")],
+            home=RecordHome.owners(),
+            actor=StoryActor.PLANNING,
+            notes=firsts,
+            placement=OWNERS_SCORE,
         )
         assert outcome.story_id is not None, outcome
         assert [note.text for note in await notes_of(store, outcome.story_id)] == [
@@ -571,7 +586,9 @@ async def test_a_backend_failure_carrying_notes_rolls_the_whole_operation_back(
         injector.commit()
         attempts = {
             "merge": lambda: store.merge(source, target, actor=StoryActor.OWNER),
-            "split": lambda: store.split(source, [act("a")], actor=StoryActor.OWNER, notes=named),
+            "split": lambda: store.split(
+                source, [act("a")], actor=StoryActor.OWNER, notes=named, placement=OWNERS_SCORE
+            ),
             "move": lambda: store.move(
                 source, target, [act("a")], actor=StoryActor.OWNER, notes=named
             ),
@@ -737,7 +754,7 @@ async def test_a_schema_two_file_is_migrated_and_its_lines_stand_unchanged(
         store.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
     finally:
         check.close()
 
@@ -887,7 +904,7 @@ async def test_a_schema_three_file_keeps_every_note_and_summary_and_drops_what_a
         store.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
         indexes = {row[0] for row in check.execute("SELECT name FROM sqlite_master")}
         assert {"notes_resting", "log_member", "pages"}.isdisjoint(indexes)
         with pytest.raises(sqlite3.DatabaseError, match="never rewritten"):
@@ -985,13 +1002,19 @@ async def test_a_decision_and_its_change_land_together_or_not_at_all(
         injector.commit()
         attempts: dict[str, Callable[[], Awaitable[StoryOutcome]]] = {
             "create": lambda: store.create(
-                [sub(story_id), sub(other)], home=RecordHome.owners(), actor=pass_, answers=flag
+                [sub(story_id), sub(other)],
+                home=RecordHome.owners(),
+                actor=pass_,
+                answers=flag,
+                placement=OWNERS_SCORE,
             ),
             "link": lambda: store.link(
                 larger, [sub(story_id), sub(other)], actor=pass_, answers=flag
             ),
             "merge": lambda: store.merge(story_id, other, actor=pass_, answers=flag),
-            "split": lambda: store.split(story_id, [act("a2")], actor=pass_, answers=flag),
+            "split": lambda: store.split(
+                story_id, [act("a2")], actor=pass_, answers=flag, placement=OWNERS_SCORE
+            ),
             "move": lambda: store.move(story_id, other, [act("a2")], actor=pass_, answers=flag),
             "leave": lambda: store.leave_flag(flag, actor=pass_),
         }
@@ -1107,7 +1130,7 @@ async def test_a_schema_four_file_is_migrated_and_carries_a_note_logged(
         reopened.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
             check.execute("UPDATE log SET note = 9")
     finally:

@@ -55,7 +55,7 @@ from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
-from ai_assistant.testing import FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
 from ai_assistant.testing.searching import FAKE_WEB_SEARCH
 from ai_assistant.tools.send_email import EMAIL
 
@@ -443,8 +443,8 @@ def test_a_ticket_the_work_holds_shows_the_connection_its_call_acts_in() -> None
 async def test_a_connections_search_finds_only_what_the_work_could_use() -> None:
     """ADR-0368 §8:2: ``search_connections`` finds only connections the work could use."""
     store = FakeConversationStore()
-    first = await store.start(home=RecordHome.owners())
-    second = await store.start(home=RecordHome.owners())
+    first = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    second = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )
@@ -486,8 +486,8 @@ def test_an_approvals_work_is_shown_where_its_request_was_asked_apart_from_its_o
 async def test_a_connections_search_finds_where_an_approvals_request_was_asked() -> None:
     """ADR-0382 §2:5: ``search_connections`` finds it, and no other conversation."""
     store = FakeConversationStore()
-    asked = await store.start(home=RecordHome.owners())
-    await store.start(home=RecordHome.owners())
+    asked = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )

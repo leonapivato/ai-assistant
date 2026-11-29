@@ -20,13 +20,22 @@ from ai_assistant.core.types import (
     StoryStandingEffect,
     StoryStandingEpisode,
 )
+from ai_assistant.testing import OWNERS_SCORE
 
 _AT: Final = datetime(2026, 10, 1, tzinfo=UTC)
 _STORY: Final = StoryHeader(
-    home=RecordHome.owners(), story_id="story:a", created_at=_AT, merged_into=None
+    home=RecordHome.owners(),
+    story_id="story:a",
+    created_at=_AT,
+    merged_into=None,
+    placement=OWNERS_SCORE,
 )
 _MERGED: Final = StoryHeader(
-    home=RecordHome.owners(), story_id="story:a", created_at=_AT, merged_into="story:b"
+    home=RecordHome.owners(),
+    story_id="story:a",
+    created_at=_AT,
+    merged_into="story:b",
+    placement=OWNERS_SCORE,
 )
 
 

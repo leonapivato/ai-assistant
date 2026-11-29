@@ -20,6 +20,7 @@ from rich.console import Console
 
 from ai_assistant.core.types import MessageAuthor, RecordHome, TranscriptMessage
 from ai_assistant.interfaces import cli
+from ai_assistant.testing import OWNERS_SCORE
 
 _AT: Final = datetime(2026, 10, 13, 9, 0, tzinfo=UTC)
 
@@ -41,6 +42,7 @@ def _rendered(output: StringIO, text: str) -> str:
         written_at=_AT,
         text=text,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
     cli._render_chat_entry(message, known={})
     return output.getvalue()

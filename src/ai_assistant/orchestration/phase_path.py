@@ -535,6 +535,7 @@ if TYPE_CHECKING:
         MemoryRecord,
         MessageReceipt,
         PermissionLine,
+        Placement,
         PlanningRound,
         RecordedChannelTrigger,
         RecordHome,
@@ -841,6 +842,23 @@ def _work_home() -> RecordHome:
     return state.home
 
 
+def _work_score(home: RecordHome) -> Placement:
+    """The score a record the running work writes in ``home`` carries (ADR-0393 §4:4).
+
+    Until the send decision keeps the mark, a message a work sends is scored for the
+    home's people of the message, as every other record it writes is
+    (``ActivationState.score_for``).
+
+    Raises:
+        RuntimeError: If no work is running, so a record has no score to carry.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a record has no score to be written with"
+        raise RuntimeError(msg)
+    return state.score_for(home)
+
+
 def _running_sight() -> Sight | None:
     """The running work's sight, or ``None`` where no work runs (ADR-0383 §7:7, §9:2).
 
@@ -905,11 +923,13 @@ class _ConversationWriter:
 
     def _message(self, text: str) -> NewMessage:
         cut = len(text) > TRANSCRIPT_MESSAGE_MAX_CHARS
+        home = self._home()
         return self.writer.fitted(
             self.conversation_id,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
-                home=self._home(),
+                home=home,
+                placement=_work_score(home),
                 text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
                 cut_off=cut,
             ),
@@ -918,9 +938,12 @@ class _ConversationWriter:
     async def deliver(self, fitted: Fitted, *, effect_id: str) -> Delivery:
         # ADR-0350 §12:9: the transcript records with the message the effect record it was
         # claimed under, so whether it was sent is read after a restart, never guessed.
+        home = self._home()
         message = NewMessage(
             author=MessageAuthor.ASSISTANT,
-            home=self._home(),
+            home=home,
+            # ADR-0393 §4:4: a message the work sends, scored for its home's people.
+            placement=_work_score(home),
             text=fitted.text,
             cut_off=fitted.cut_off,
             effect_id=effect_id,

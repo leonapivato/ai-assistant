@@ -56,7 +56,7 @@ from ai_assistant.orchestration.understanding import (
     Windows,
     WindowsStage,
 )
-from ai_assistant.testing import FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
 
 if TYPE_CHECKING:
@@ -133,7 +133,10 @@ class _Reads:
             [MemoryWrite(record=one, mode=MemoryWriteMode.INSERT_IF_ABSENT) for one in records]
         )
         await self.stories.create(
-            [activation("a-earlier")], home=RecordHome.owners(), actor=StoryActor.OWNER
+            [activation("a-earlier")],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
 
     async def recalled(self, state: ActivationState) -> list[str]:

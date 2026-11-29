@@ -57,9 +57,11 @@ from ai_assistant.core.types import (
     MemoryWriteMode,
     NewConversation,
     OccurrenceState,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
+    PlacementSetter,
     RecordedInputMessage,
     RecordHome,
     SightBound,
@@ -101,7 +103,7 @@ from ai_assistant.orchestration.task_manager import (
 )
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.orchestration.task_scheduler import SPAWN, Spawner, spawning
-from ai_assistant.testing import FakeMemoryStore, FakePlanStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
@@ -171,6 +173,7 @@ class _Start:
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="a-earlier")],
             home=RecordHome.owners(),
             actor=StoryActor.OWNER,
+            placement=OWNERS_SCORE,
         )
         assert made.story_id is not None
         self.larger = made.story_id
@@ -215,12 +218,20 @@ async def test_the_owners_start_is_one_create_carrying_its_notes(mode: SightMode
 
     assert result.outcome is ToolOutcome.SUCCEEDED
     assert world.after_the_create() == []
-    assert world.created_with()["notes"] == tuple(
+    created = world.created_with()
+    # ADR-0393 §4:4: the story and each first note, records the work writes, are scored
+    # for the home's people, by a write's rule, at the work's clock.
+    score = created["placement"]
+    assert score.reach == PeopleSet.owner()
+    assert score.set_by is PlacementSetter.DERIVED
+    assert score.set_at is not None
+    assert created["notes"] == tuple(
         StoryFirstNote(
             text=text,
             author=StoryNoteAuthor.PLANNING,
             written_during=WORK_ACTIVATION,
             outside=False,
+            placement=score,
         )
         for text in ("A trip.", "Waiting on Sam.")
     )

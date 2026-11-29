@@ -43,7 +43,12 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
 from ai_assistant.orchestration.understanding import TranscriptWindow
-from ai_assistant.testing import FakeDiagnosticSink, FakeStoryStore, FakeToolCallingCompleter
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeDiagnosticSink,
+    FakeStoryStore,
+    FakeToolCallingCompleter,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -60,6 +65,7 @@ async def _story(stories: FakeStoryStore, member: str) -> str:
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id=member)],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     return created.story_id
@@ -69,7 +75,12 @@ async def _noted(
     stories: FakeStoryStore, story_id: str, text: str, *, outside: bool = False
 ) -> int:
     written = await stories.append_note(
-        story_id, text, author=StoryNoteAuthor.PLANNING, written_during="past", outside=outside
+        story_id,
+        text,
+        author=StoryNoteAuthor.PLANNING,
+        written_during="past",
+        outside=outside,
+        placement=OWNERS_SCORE,
     )
     assert written.note is not None
     return int(written.note.note_id)
@@ -83,6 +94,7 @@ async def _tidied(stories: FakeStoryStore, story_id: str) -> None:
         lines=(StorySummaryLine(text="A trip to Porto."),),
         took_in_notes=tuple(note.note_id for note in state.pending_notes),
         outside=False,
+        placement=OWNERS_SCORE,
     )
     assert (await stories.write_summary(story_id, draft, as_of=state.as_of)).refusal is None
 
@@ -187,6 +199,7 @@ async def test_a_note_on_a_later_page_is_read_then_split_off_by_its_label() -> N
         ],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     trip = created.story_id
     assert trip is not None

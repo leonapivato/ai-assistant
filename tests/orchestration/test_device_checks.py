@@ -35,7 +35,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UserMessage,
 )
-from ai_assistant.testing import FakeConversationStore, FakeNotificationOutbox
+from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeNotificationOutbox
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -398,7 +398,7 @@ class _ChurningStore(FakeConversationStore):
     ) -> list[DeviceConversation]:
         if self.churn > 0:
             self.churn -= 1
-            await self.start(home=RecordHome.owners())
+            await self.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         return await super().device_conversations(device_id, limit=limit, offset=offset)
 
 

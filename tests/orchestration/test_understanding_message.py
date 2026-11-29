@@ -68,7 +68,7 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     UnderstandingStage,
 )
-from ai_assistant.testing import default_prompt
+from ai_assistant.testing import OWNERS_SCORE, default_prompt
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
@@ -812,6 +812,7 @@ async def test_an_episode_shown_in_the_place_window_renders_once_with_its_unders
                 device_id="phone",
                 message_id="m-1",
                 home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         ),
         input_messages=(),
@@ -840,6 +841,7 @@ def _said(position: int, author: MessageAuthor, text: str) -> TranscriptMessage:
         device_id="phone" if typed else None,
         message_id=f"m-{position}" if typed else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

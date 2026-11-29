@@ -142,6 +142,7 @@ from ai_assistant.core.types import (
     MAX_STORY_PAGE,
     EpisodicMemory,
     Message,
+    Placement,
     RecordHome,
     ReplyFailure,
     Role,
@@ -1179,6 +1180,11 @@ async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcom
     a grouping mints takes the domain the run tends (ADR-0384 §4:1, ADR-0383 §4:5);
     one a split mints takes the home of the story it was split from, in the store
     (ADR-0386 §2:3).
+
+    **Each is a run's record, so its score is the meet of the scores of what it was
+    written from** (ADR-0393 §4:3, ADR-0390 §3:3), each as the run read it: a story a
+    split mints is written from the story split, whose score the store meets in again as
+    it stands at the write; a story a grouping mints, from the stories it groups.
     """
     stories = run.stories
     match choice.decision:
@@ -1191,6 +1197,7 @@ async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcom
             return await stories.split(
                 choice.story,
                 _activations(choice.episodes),
+                placement=_written_from(run, (choice.story,)),
                 actor=_ACTOR,
                 notes=choice.notes,
                 answers=flag,
@@ -1211,9 +1218,25 @@ async def _apply(run: _Run, flag: StoryFlagName, choice: _Choice) -> StoryOutcom
                 StoryMember(kind=StoryMemberKind.STORY, id=story_id) for story_id in choice.stories
             ]
             if choice.to is None:
-                return await stories.create(members, home=run.tends, actor=_ACTOR, answers=flag)
+                return await stories.create(
+                    members,
+                    home=run.tends,
+                    placement=_written_from(run, choice.stories),
+                    actor=_ACTOR,
+                    answers=flag,
+                )
             return await stories.link(choice.to, members, actor=_ACTOR, answers=flag)
     return await stories.leave_flag(flag, actor=_ACTOR)
+
+
+def _written_from(run: _Run, stories: Sequence[str]) -> Placement:
+    """The meet of the scores of the stories a run's record is written from (ADR-0393 §4:3).
+
+    Each as the run's records last read it; a story they hold no header for, which the
+    run's checks have refused before any write, adds nothing.
+    """
+    read = (run.records.headers.get(story_id) for story_id in stories)
+    return Placement.narrowest_of(header.placement for header in read if header is not None)
 
 
 async def _held_notes(stories: Bound[StoryStore], story_id: str) -> list[StoryNote]:

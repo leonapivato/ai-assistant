@@ -31,6 +31,7 @@ from typing import Any, Final
 
 import pytest
 from pydantic import BaseModel
+from score_carry import unscored, unscored_tables
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -46,6 +47,7 @@ from ai_assistant.memory._episode_format import (
     inspect_existing,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
+from ai_assistant.testing import OWNERS_SCORE
 from sight_equivalence import SIGHTS
 
 pytestmark = pytest.mark.integration
@@ -183,7 +185,13 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     head = await _read_back(legacy)
 
     assert _label(legacy) == CONVERSATION_RECORD_FORMAT
-    assert head == json.loads(_READ_BACK.read_text())
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score, and the
+    # export's label moves with it (ADR-0039 §10).
+    exported = head["export"]
+    assert isinstance(exported, dict)
+    assert exported["schema_version"] == 9
+    head["export"] = {**exported, "schema_version": 8}
+    assert unscored(head) == json.loads(_READ_BACK.read_text())
 
 
 async def test_the_upgrade_writes_each_deletions_home_and_moves_nothing_else(
@@ -198,7 +206,8 @@ async def test_the_upgrade_writes_each_deletions_home_and_moves_nothing_else(
     """
     before = _tables(legacy)
     _open(legacy).close()
-    after = _tables(legacy)
+    # ADR-0393 §4:6's step, chained after this one, adds each record's score.
+    after = unscored_tables(_tables(legacy))
 
     assert set(after) == set(before)
     for name, (columns, rows) in before.items():
@@ -311,7 +320,7 @@ async def test_a_deletion_written_by_this_build_carries_its_home(tmp_path: Path)
     path = tmp_path / "conversations.db"
     store = _open(path)
     try:
-        shared = await store.start(home=RecordHome.shared())
+        shared = await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
         assert await store.stamp_deleted(shared.id) is True
     finally:
         store.close()

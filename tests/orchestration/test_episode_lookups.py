@@ -71,7 +71,7 @@ from ai_assistant.orchestration.planning import (
     PlaceAuthor,
     offered_tools,
 )
-from ai_assistant.testing import FakeMemoryStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory, said_support
 
 if TYPE_CHECKING:
@@ -166,6 +166,7 @@ class _Stories:
                 story_id=one,
                 created_at=_AT,
                 merged_into="story:other" if one in self.merged else None,
+                placement=OWNERS_SCORE,
             )
             for one in self.of.get(member.id, ())
         )
@@ -175,7 +176,11 @@ class _Stories:
             return None
         return StorySummaryState(
             story=StoryHeader(
-                home=RecordHome.owners(), story_id=story_id, created_at=_AT, merged_into=None
+                home=RecordHome.owners(),
+                story_id=story_id,
+                created_at=_AT,
+                merged_into=None,
+                placement=OWNERS_SCORE,
             ),
             summary=self.summaries[story_id],
             pending_notes=(),
@@ -203,6 +208,7 @@ def _message(position: int, author: MessageAuthor, text: str) -> TranscriptMessa
         device_id="dev-1" if author is MessageAuthor.USER else None,
         message_id=f"m{position}" if author is MessageAuthor.USER else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

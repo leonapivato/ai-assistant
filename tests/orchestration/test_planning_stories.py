@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.planning import NOTE_REASONS, PlanningStories, PlanningStory
 from ai_assistant.orchestration.story_links import ShortView
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ def _note(note_id: int, text: str, *, outside: bool = False) -> StoryNote:
         written_during="earlier",
         outside=outside,
         written_at=_AT - timedelta(days=1),
+        placement=OWNERS_SCORE,
     )
 
 
@@ -56,7 +58,11 @@ def _lines(*texts: str) -> tuple[StorySummaryLine, ...]:
 def _standing(story_id: str, **fields: Any) -> StoryStanding:
     return StoryStanding(
         story=StoryHeader(
-            home=RecordHome.owners(), story_id=story_id, created_at=_TIDIED, merged_into=None
+            home=RecordHome.owners(),
+            story_id=story_id,
+            created_at=_TIDIED,
+            merged_into=None,
+            placement=OWNERS_SCORE,
         ),
         **fields,
     )
@@ -348,6 +354,7 @@ async def test_nothing_done_is_said_and_a_merged_story_names_where_it_went() -> 
                 story_id="story:old",
                 created_at=_TIDIED,
                 merged_into="story:new",
+                placement=OWNERS_SCORE,
             )
         ),
     )

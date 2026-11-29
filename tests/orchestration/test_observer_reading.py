@@ -75,7 +75,7 @@ from ai_assistant.orchestration.planning import (
     PlanningInputs,
     PlanningStage,
 )
-from ai_assistant.testing import FakeToolCallingCompleter, default_prompt
+from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, UNIDENTIFIED_WORDS
 
@@ -190,6 +190,7 @@ async def _note(
         author=StoryNoteAuthor.PLANNING,
         written_during="writer",
         outside=outside,
+        placement=OWNERS_SCORE,
     )
     assert written.note is not None
     return str(written.note.note_id)
@@ -217,11 +218,13 @@ async def test_a_story_note_shown_is_outside_content_only_where_its_mark_says() 
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id=one) for one in ("plain", "marked")],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     other = await harness.stories.create(
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id="trip")],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert own.story_id is not None
     assert other.story_id is not None
@@ -420,6 +423,7 @@ async def _story_with_two_summaries(harness: Harness) -> tuple[str, int]:
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id="trip")],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     story_id = created.story_id
     assert story_id is not None
@@ -428,7 +432,9 @@ async def _story_with_two_summaries(harness: Harness) -> tuple[str, int]:
         assert state is not None
         await harness.stories.write_summary(
             story_id,
-            StorySummaryDraft(lines=(StorySummaryLine(text=text),), outside=False),
+            StorySummaryDraft(
+                lines=(StorySummaryLine(text=text),), outside=False, placement=OWNERS_SCORE
+            ),
             as_of=state.as_of,
         )
     between = await harness.stories.position()
@@ -438,7 +444,9 @@ async def _story_with_two_summaries(harness: Harness) -> tuple[str, int]:
     await harness.stories.write_summary(
         story_id,
         StorySummaryDraft(
-            lines=(StorySummaryLine(text="A trip to Lisbon, in June."),), outside=False
+            lines=(StorySummaryLine(text="A trip to Lisbon, in June."),),
+            outside=False,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )

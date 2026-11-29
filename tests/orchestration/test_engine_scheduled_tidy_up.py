@@ -27,7 +27,13 @@ from ai_assistant.orchestration.story_tidy_up import (
     ScheduledTidyUpReport,
     StoryTidyUp,
 )
-from ai_assistant.testing import FakeMemoryStore, FakeModelProvider, FakeStoryStore, default_prompt
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakeModelProvider,
+    FakeStoryStore,
+    default_prompt,
+)
 
 _BUDGET: Final = timedelta(seconds=10)
 
@@ -65,11 +71,16 @@ async def test_it_runs_the_scheduled_tidy_up_and_answers_its_report() -> None:
     stories = _stories()
     memory = await memory_of(episode("a-1"))
     created = await stories.create(
-        [activation("a-1")], home=RecordHome.owners(), actor=StoryActor.UNDERSTANDING
+        [activation("a-1")],
+        home=RecordHome.owners(),
+        actor=StoryActor.UNDERSTANDING,
+        placement=OWNERS_SCORE,
     )
     trip = created.story_id
     assert trip is not None
-    await stories.append_note(trip, "Riverside.", author=StoryNoteAuthor.OWNER)
+    await stories.append_note(
+        trip, "Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     model = FakeModelProvider(json.dumps({"lines": ["A camping trip."], "flags": []}))
     harness = Harness(
         memory=memory, stories=stories, scheduled_tidy_up=_scheduled(model, stories, memory)
@@ -96,7 +107,7 @@ async def test_a_run_for_each_domain_is_still_no_work() -> None:
     memory = await memory_of(episode("a-1"), episode("s-1").model_copy(update={"home": shared}))
     for home, member in ((RecordHome.owners(), "a-1"), (shared, "s-1")):
         created = await stories.create(
-            [activation(member)], home=home, actor=StoryActor.UNDERSTANDING
+            [activation(member)], home=home, actor=StoryActor.UNDERSTANDING, placement=OWNERS_SCORE
         )
         assert created.story_id is not None
     model = FakeModelProvider(json.dumps({"lines": ["A matter."], "flags": []}))

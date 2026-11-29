@@ -69,6 +69,7 @@ from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import WrittenBy
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
     FakePlanStore,
@@ -137,7 +138,7 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
     """The owner's conversation: A took in 1 and wrote 2; B took in 3 and wrote 4; 5, which
     replies to 1, waits."""
     await store.set_my_devices([_PHONE])
-    conversation = (await store.start(home=RecordHome.owners())).id
+    conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
     for n, author in enumerate((MessageAuthor.USER, MessageAuthor.ASSISTANT) * 2, 1):
         user = author is MessageAuthor.USER
         await store.append_message(
@@ -148,6 +149,7 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
                 device_id=_PHONE.device_id if user else None,
                 message_id=f"m-{n}" if user else None,
                 home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
             ),
         )
     await store.append_message(
@@ -159,6 +161,7 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
             message_id="m-5",
             replies_to=1,
             home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
         ),
     )
     for position, activation_id in ((1, _A), (3, _B)):

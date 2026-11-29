@@ -47,6 +47,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAssistantEngine,
     FakeConversationStore,
     FakeMemoryStore,
@@ -148,10 +149,12 @@ async def seed(subject: DomainExportSubject) -> None:
     await subject.memory.add(memory("m-own", "they like the window seat", home=_OWNERS))
     await subject.memory.add(memory("m-shared", "the hall light is on a timer", home=_SHARED))
     for activation, home in (("a-own", _OWNERS), ("a-shared", _SHARED)):
-        made = await subject.stories.create([act(activation)], home=home, actor=StoryActor.OWNER)
+        made = await subject.stories.create(
+            [act(activation)], home=home, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        )
         assert made.story_id is not None
-    await subject.chat.start(home=_OWNERS)
-    await subject.chat.start(home=_SHARED)
+    await subject.chat.start(home=_OWNERS, placement=OWNERS_SCORE)
+    await subject.chat.start(home=_SHARED, placement=OWNERS_SCORE)
     for key, home in (("k-own", _OWNERS), ("k-shared", _SHARED)):
         ruled = await subject.notifications.admit(
             _candidate(key), home=home, policy=FakeNotificationPolicy()

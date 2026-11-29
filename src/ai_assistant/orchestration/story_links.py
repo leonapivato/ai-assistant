@@ -92,6 +92,7 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
+        Placement,
         RecordHome,
         Sight,
         StoryNote,
@@ -578,6 +579,7 @@ class StoryLinksStage:
         sight: Sight,
         activation_id: str,
         home: RecordHome,
+        placement: Placement,
     ) -> StoryLinksDecision:
         """Write the links of one activation's latest recorded understanding.
 
@@ -588,6 +590,9 @@ class StoryLinksStage:
             activation_id: The activation the understanding is of.
             home: The home a story the run starts takes: whom the activation's work is
                 for gives it (ADR-0383 §4:1, ``ActivationState.home``).
+            placement: The score a story the run starts carries: a record the work
+                writes, so its home's people while ADR-0393 §4:4 holds
+                (``ActivationState.score_for``).
 
         Returns:
             The decision: ``done`` with what was linked, started and refused, or
@@ -595,7 +600,7 @@ class StoryLinksStage:
             raised. Writes made before a failure stand, each its own transaction.
         """
         bound = self._stores.stories(sight)
-        writes = _Writes(bound, self._stores.memory(sight), activation_id, home)
+        writes = _Writes(bound, self._stores.memory(sight), activation_id, home, placement)
         try:
             async with self._serial:
                 unstoried: list[StoryMember] = []
@@ -633,11 +638,13 @@ class _Writes:
         memory: Bound[MemoryStore],
         activation_id: str,
         home: RecordHome,
+        placement: Placement,
     ) -> None:
         self._stories = stories
         self._memory = memory
         self._trigger = activation_id
         self._home = home
+        self._placement = placement
         self._activation = StoryMember(kind=StoryMemberKind.ACTIVATION, id=activation_id)
         self.linked: dict[str, None] = {}
         self.started: str | None = None
@@ -714,6 +721,7 @@ class _Writes:
         outcome = await self._stories.create(
             [*members, self._activation],
             home=self._home,
+            placement=self._placement,
             actor=StoryActor.UNDERSTANDING,
             trigger=self._trigger,
         )

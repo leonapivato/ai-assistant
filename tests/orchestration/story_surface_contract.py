@@ -54,6 +54,7 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
 )
 from ai_assistant.orchestration.payloads import canonical_payload
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
@@ -456,6 +457,7 @@ class StorySurfaceContract:
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
             outside=True,
+            placement=OWNERS_SCORE,
         )
         own = await subject.engine.add_story_note(story_id, "No Fridays")
         assert from_email.note is not None
@@ -472,12 +474,17 @@ class StorySurfaceContract:
                 took_in_notes=tuple(note.note_id for note in state.pending_notes),
                 took_in_episodes=("a1", "a2"),
                 outside=True,
+                placement=OWNERS_SCORE,
             ),
             as_of=state.as_of,
         )
         assert written.version is not None
         later = await stories.append_note(
-            story_id, "Waiting on the canoe", author=StoryNoteAuthor.PLANNING, written_during="a2"
+            story_id,
+            "Waiting on the canoe",
+            author=StoryNoteAuthor.PLANNING,
+            written_during="a2",
+            placement=OWNERS_SCORE,
         )
         assert later.note is not None
         summary = await subject.engine.story_summary(story_id)
@@ -520,6 +527,7 @@ class StorySurfaceContract:
                 took_in_notes=(own.note.note_id,),
                 took_in_episodes=("a1", "a2"),
                 outside=True,
+                placement=OWNERS_SCORE,
             ),
             as_of=state.as_of,
         )
@@ -593,6 +601,7 @@ class StorySurfaceContract:
             "Leaning against Saturday",
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
+            placement=OWNERS_SCORE,
         )
         assert during.note is not None
         assert await subject.memory.delete("activation:a1")
@@ -639,7 +648,11 @@ class StorySurfaceContract:
         target = await _created(subject, act("a4"))
         stories = subject.stories
         during = await stories.append_note(
-            source, "Riverside", author=StoryNoteAuthor.PLANNING, written_during="a1"
+            source,
+            "Riverside",
+            author=StoryNoteAuthor.PLANNING,
+            written_during="a1",
+            placement=OWNERS_SCORE,
         )
         own = await subject.engine.add_story_note(source, "No Fridays")
         elsewhere = await subject.engine.add_story_note(target, "Canoe booked")

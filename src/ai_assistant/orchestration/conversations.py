@@ -61,11 +61,15 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MessageAddedChange,
     NewMessage,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
     RecordHome,
     TranscriptMessage,
     TranscriptPage,
+    home_score,
 )
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -413,6 +417,13 @@ async def _last_taker(memory: Bound[MemoryStore], taker: str) -> EpisodicMemory 
 _WIDEST_AT: Final = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
 _WIDEST_NUMBER: Final = 2**63 - 1
 
+#: The widest score a user's message can be recorded with (ADR-0393 §4:2, §5:1): the one
+#: named set a write may carry, with the longest setter and the widest instant, so the
+#: probe below measures the most a score can cost before the transcript write fixes it.
+_WIDEST_SCORE: Final = Placement(
+    reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_WIDEST_AT
+)
+
 
 def _widest_records(
     conversation_id: str, message: NewMessage
@@ -430,6 +441,7 @@ def _widest_records(
         written_at=_WIDEST_AT,
         author=message.author,
         home=message.home,
+        placement=message.placement,
         text=message.text,
         # As wide as the reply the message names, and below the probe's own position,
         # which a recorded message's reference always is.
@@ -470,13 +482,15 @@ def check_message_fits(
     canonical fake engine. ``came_through`` is the device the message would record it
     came through (ADR-0378 §4:2), which the record carries; ``None`` for the device it
     is written from. ``home`` is the home the message would be written in (ADR-0386
-    §4:2), which the record carries too.
+    §4:2), which the record carries too; its score is measured at the widest a write can
+    record (ADR-0393 §4:2), since the transcript write fixes it only once it is checked.
 
     Raises:
         OversizedValueError: If any of the three would exceed ``max_bytes``.
     """
     page, changes, chunk = _widest_records(
-        conversation_id, message.as_new_message(home=home, came_through=came_through)
+        conversation_id,
+        message.as_new_message(home=home, placement=_WIDEST_SCORE, came_through=came_through),
     )
     check_payload(
         page,
@@ -885,7 +899,12 @@ class ConversationLifecycle:
             ConversationStoreError: If the store cannot be read or written.
         """
         if conversation_id is None:
-            return (await self._conversations.start(home=home)).id
+            # ADR-0393 §4:3: a conversation a device starts, scored for its home's people.
+            return (
+                await self._conversations.start(
+                    home=home, placement=home_score(home, at=self._now())
+                )
+            ).id
         await self._conversations.mark_active(conversation_id)
         return conversation_id
 
@@ -962,11 +981,13 @@ class ConversationLifecycle:
     ) -> Conversation:
         """Start an empty conversation in ``home``, given "my devices" (ADR-0293 §2:1, §3:1).
 
-        ``home`` is the caller's, set by ADR-0383 §4 (ADR-0386 §4:1). Written through
-        ``conversations``, the store the engine bound to the owner's sight for the call,
-        which starts one as the unbound store does (ADR-0385 §3:1).
+        ``home`` is the caller's, set by ADR-0383 §4 (ADR-0386 §4:1), and its score its
+        people: a conversation a device starts is a record brought in outside any work
+        (ADR-0393 §4:3). Written through ``conversations``, the store the engine bound to
+        the owner's sight for the call, which starts one as the unbound store does
+        (ADR-0385 §3:1).
         """
-        return await conversations.start(home=home)
+        return await conversations.start(home=home, placement=home_score(home, at=self._now()))
 
     async def my_devices(self) -> tuple[ChatDevice, ...]:
         """Read "my devices" (ADR-0293 §3:1).
@@ -1047,12 +1068,13 @@ class ConversationLifecycle:
         """
         return await conversations.device_changes(device_id, after=after, limit=limit)
 
-    async def write(
+    async def write(  # noqa: PLR0913 — ADR-0393 §5:1 adds the score its write fixed
         self,
         conversation_id: str,
         message: UserMessage,
         *,
         home: RecordHome,
+        placement: Placement,
         came_through: str,
         conversations: Bound[ConversationStore],
     ) -> MessageReceipt:
@@ -1062,7 +1084,9 @@ class ConversationLifecycle:
         writing and a reply to nothing; it starts no activation, which is the
         reader's (§6). ``came_through`` is the device the message came through, the
         request's connecting device, which the engine alone supplies (ADR-0378 §4:2),
-        and ``home`` the home it lands in, which the engine sets by ADR-0383 §4.
+        ``home`` the home it lands in, which the engine sets by ADR-0383 §4, and
+        ``placement`` its score, its audience label as the engine fixed it at this write
+        (ADR-0393 §5:1), which every later reader reads.
 
         Written through ``conversations``, the store the engine bound to the owner's
         sight for the call (ADR-0385 §3:1): a conversation the sight does not see is
@@ -1071,7 +1095,8 @@ class ConversationLifecycle:
         store's own check, over every record (§7:11).
         """
         return await conversations.append_message(
-            conversation_id, message.as_new_message(home=home, came_through=came_through)
+            conversation_id,
+            message.as_new_message(home=home, placement=placement, came_through=came_through),
         )
 
     async def delete_message(

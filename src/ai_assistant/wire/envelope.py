@@ -2954,7 +2954,15 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     §9:2's limb binds each change of a carried type, as ADR-0383's lanes each moved it.
 #:     A peer at 144 cannot decode a reach of either shape the other sends, so a frame
 #:     carrying one is invalid for it. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 145
+#: 146: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0393 §4's stories and conversations: ``StoryHeader``, ``StoryNote``
+#:     and ``StorySummaryVersion``, on every story read and export a frame carries, and
+#:     ``Conversation`` and ``TranscriptMessage``, on every conversation, transcript page,
+#:     change and export a frame carries, each gain ``placement``, their score, required
+#:     with no default. A peer at 145 refuses the field as extra, and one at 146 refuses a
+#:     record without it, so a frame carrying either is invalid for the other. The method
+#:     set does not move.
+PROTOCOL_VERSION: Final[int] = 146
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     UserMessage,
     checked_chat_devices,
 )
+from ai_assistant.testing import OWNERS_SCORE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,6 +63,7 @@ def _conversation(conversation_id: str = "c-1", **overrides: object) -> Conversa
         "started_at": _NOW,
         "last_active_at": _NOW,
         "home": RecordHome.owners(),
+        "placement": OWNERS_SCORE,
     }
     fields.update(overrides)
     return Conversation.model_validate(fields)
@@ -134,7 +136,7 @@ def test_an_export_carries_no_episode() -> None:
         "conversations",
         "messages",
     }
-    assert exported.schema_version == 8
+    assert exported.schema_version == 9
     with pytest.raises(ValidationError):
         ConversationExport.model_validate({"exported_at": _NOW, "turns": ()})
 
@@ -158,15 +160,15 @@ def test_the_export_version_moves_because_its_records_gained_their_home() -> Non
     for each message's claim, and 6 where ADR-0293 §5:3 moved it from 5, for the
     transcripts).
     """
-    assert ConversationExport(exported_at=_NOW).schema_version == 8
+    assert ConversationExport(exported_at=_NOW).schema_version == 9
     assert ConversationExport.model_fields["messages"].annotation == tuple[ExportedMessage, ...]
     assert "home" in Conversation.model_fields
     assert "home" in ExportedMessage.model_fields
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7, 9])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7, 8, 10])
 def test_the_export_refuses_a_version_that_is_not_the_shape_it_carries(version: int) -> None:
-    """The export label describes the home-carrying ADR-0386 §4 shape exactly."""
+    """The export label describes the score-carrying ADR-0393 §4:2 shape exactly."""
     with pytest.raises(ValidationError):
         ConversationExport.model_validate({"schema_version": version, "exported_at": _NOW})
 
@@ -182,6 +184,7 @@ def _message(position: int = 1, **overrides: object) -> TranscriptMessage:
         "author": MessageAuthor.ASSISTANT,
         "text": "hello",
         "home": RecordHome.owners(),
+        "placement": OWNERS_SCORE,
     }
     fields.update(overrides)
     return TranscriptMessage.model_validate(fields)
@@ -232,6 +235,7 @@ def test_a_message_within_every_bound_is_constructed() -> None:
         text="x" * TRANSCRIPT_MESSAGE_MAX_CHARS,
         options=tuple(str(index) for index in range(MESSAGE_OPTIONS_MAX)),
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
     said = NewMessage(
         author=MessageAuthor.USER,
@@ -239,6 +243,7 @@ def test_a_message_within_every_bound_is_constructed() -> None:
         device_id="phone",
         message_id="m",
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
     assert len(question.options) == MESSAGE_OPTIONS_MAX
@@ -253,6 +258,7 @@ def test_only_the_assistants_message_is_claimed_under_an_effect_record() -> None
         text="Time to call Mom.",
         effect_id="e-1",
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
     assert claimed.effect_id == "e-1"
@@ -267,7 +273,9 @@ def test_an_unclaimed_message_dumps_as_it_did_before_the_claim() -> None:
     So a dump spread into a ``TranscriptMessage``, which never carries the claim, still
     builds one; a claimed message's dump carries it, and validates back to itself.
     """
-    unclaimed = NewMessage(author=MessageAuthor.ASSISTANT, text="hi", home=RecordHome.owners())
+    unclaimed = NewMessage(
+        author=MessageAuthor.ASSISTANT, text="hi", home=RecordHome.owners(), placement=OWNERS_SCORE
+    )
     claimed = unclaimed.model_copy(update={"effect_id": "e-1"})
 
     assert "effect_id" not in unclaimed.model_dump()
@@ -500,7 +508,9 @@ def test_a_users_message_cannot_say_its_home_and_the_engine_sets_it() -> None:
 
     with pytest.raises(ValidationError):
         UserMessage.model_validate({**sent, "home": {"kind": "shared"}})
-    written = UserMessage.model_validate(sent).as_new_message(home=RecordHome.owners())
+    written = UserMessage.model_validate(sent).as_new_message(
+        home=RecordHome.owners(), placement=OWNERS_SCORE
+    )
     assert written.home == RecordHome.owners()
     assert "home" in inspect.signature(UserMessage.as_new_message).parameters
     assert (

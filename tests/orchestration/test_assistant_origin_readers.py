@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
 )
 from ai_assistant.orchestration import matters_pass, planning, story_tidy_up, understanding
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
 )
@@ -144,7 +145,9 @@ def test_the_matters_pass_and_the_tidy_up_attribute_it_and_never_show_it_as_the_
     passed = matters_pass._Episode(
         activation_id="step", home=RecordHome.owners(), linked=(), projection=projection
     ).rendering("E1", {})
-    tidied = story_tidy_up._Episode(activation_id="step", projection=projection).rendering("E1")
+    tidied = story_tidy_up._Episode(
+        activation_id="step", projection=projection, placement=OWNERS_SCORE
+    ).rendering("E1")
 
     for rendered in (passed, tidied):
         assert "the assistant scheduled" in str(rendered["item"])

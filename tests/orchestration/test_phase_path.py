@@ -57,7 +57,13 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.story_calls import TIDY_STORY_CAPABILITY
 from ai_assistant.orchestration.supplied_records import SuppliedRecords
 from ai_assistant.orchestration.understanding import TranscriptWindow, _channel_items
-from ai_assistant.testing import FakeAuditTrail, FakeForecaster, FakeToolInvoker, FakeWebSearcher
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeAuditTrail,
+    FakeForecaster,
+    FakeToolInvoker,
+    FakeWebSearcher,
+)
 from ai_assistant.testing.forecasting import (
     DEFAULT_FORECAST_ORIGIN,
     DEFAULT_FORECAST_REPORTED_AT,
@@ -80,6 +86,7 @@ def _message(position: int, author: MessageAuthor, text: str) -> TranscriptMessa
         device_id="phone" if user else None,
         message_id=f"m-{position}" if user else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

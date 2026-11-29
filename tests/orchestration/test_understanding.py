@@ -64,7 +64,7 @@ from ai_assistant.orchestration.understanding import (
     WindowsStage,
     fetch_held,
 )
-from ai_assistant.testing import FakeMemoryStore, FakeModelProvider, default_prompt
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeModelProvider, default_prompt
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support
@@ -585,6 +585,7 @@ def _message(position: int, text: str, author: MessageAuthor) -> TranscriptMessa
         device_id="phone" if user else None,
         message_id=f"m-{position}" if user else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

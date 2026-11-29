@@ -32,7 +32,13 @@ from ai_assistant.orchestration.story_tidy_up import (
     TidyUpResult,
 )
 from ai_assistant.orchestration.upkeep import FiringBudget, upkeep_run
-from ai_assistant.testing import FakeMemoryStore, FakeModelProvider, FakeStoryStore, default_prompt
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakeModelProvider,
+    FakeStoryStore,
+    default_prompt,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -138,11 +144,16 @@ async def _story(stories: FakeStoryStore, *notes: str, members: Sequence[str] = 
         [activation(member) for member in members],
         home=RecordHome.owners(),
         actor=StoryActor.UNDERSTANDING,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     for text in notes:
         await stories.append_note(
-            created.story_id, text, author=StoryNoteAuthor.PLANNING, written_during="a-0"
+            created.story_id,
+            text,
+            author=StoryNoteAuthor.PLANNING,
+            written_during="a-0",
+            placement=OWNERS_SCORE,
         )
     return created.story_id
 
@@ -369,11 +380,15 @@ _SHARED: Final = RecordHome.shared()
 async def _shared(stories: FakeStoryStore, note: str, member: str) -> str:
     """A story of the hub's shared things, of ``member``, with ``note`` pending on it."""
     created = await stories.create(
-        [activation(member)], home=_SHARED, actor=StoryActor.UNDERSTANDING
+        [activation(member)], home=_SHARED, actor=StoryActor.UNDERSTANDING, placement=OWNERS_SCORE
     )
     assert created.story_id is not None
     await stories.append_note(
-        created.story_id, note, author=StoryNoteAuthor.PLANNING, written_during="s-0"
+        created.story_id,
+        note,
+        author=StoryNoteAuthor.PLANNING,
+        written_during="s-0",
+        placement=OWNERS_SCORE,
     )
     return created.story_id
 

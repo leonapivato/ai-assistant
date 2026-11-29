@@ -30,13 +30,18 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryVersion,
 )
+from ai_assistant.testing import OWNERS_SCORE
 
 _AT = datetime(2026, 11, 26, 12, tzinfo=UTC)
 
 
 def _header(story_id: str = "story:one") -> StoryHeader:
     return StoryHeader(
-        story_id=story_id, created_at=_AT, merged_into=None, home=RecordHome.owners()
+        story_id=story_id,
+        created_at=_AT,
+        merged_into=None,
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 
@@ -67,10 +72,13 @@ def _whole(story_id: str = "story:one") -> ExportedStory:
                 written_during="a1",
                 outside=False,
                 written_at=_AT,
+                placement=OWNERS_SCORE,
             ),
         ),
         versions=(
-            StorySummaryVersion(version=4, written_at=_AT, took_in_notes=(3,), outside=False),
+            StorySummaryVersion(
+                version=4, written_at=_AT, took_in_notes=(3,), outside=False, placement=OWNERS_SCORE
+            ),
         ),
         summaries=(
             StorySummary(
@@ -104,7 +112,7 @@ def test_an_exported_story_carries_no_summary_its_own_versions_did_not_write() -
 
 def test_a_version_with_no_kept_summary_is_carried() -> None:
     """ADR-0347 §5:1: a version written before every summary was kept has no text."""
-    version = StorySummaryVersion(version=1, written_at=_AT, outside=False)
+    version = StorySummaryVersion(version=1, written_at=_AT, outside=False, placement=OWNERS_SCORE)
     assert ExportedStory(story=_header(), versions=(version,)).summaries == ()
 
 

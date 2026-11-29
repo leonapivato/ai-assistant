@@ -95,6 +95,9 @@ from ai_assistant.core.types import (
     STORY_NOTE_MAX_CHARS,
     STORY_SUMMARY_CAP_CHARS,
     ExportedStory,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
     RecordHome,
     Sight,
     SightMode,
@@ -124,6 +127,7 @@ from ai_assistant.core.types import (
     StorySummaryVersionList,
     StorySummaryVersionName,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -147,6 +151,13 @@ _OWNERS_ACTS: Final[dict[str, Sight]] = {
 }
 
 
+#: A score narrower than anyone, as a write's rule sets it (ADR-0393 §4:1).
+_NARROW: Final = OWNERS_SCORE
+
+#: The score nothing narrowed: anyone, with no setter (ADR-0217 §1).
+_ANYONE_SCORE: Final = Placement()
+
+
 def act(activation_id: str) -> StoryMember:
     """An activation member."""
     return StoryMember(kind=StoryMemberKind.ACTIVATION, id=activation_id)
@@ -159,7 +170,9 @@ def sub(story_id: str) -> StoryMember:
 
 async def made(store: StoryStore, *members: StoryMember) -> str:
     """Create a story holding ``members`` and return its id, failing on a refusal."""
-    outcome = await store.create(members, home=RecordHome.owners(), actor=_OWNER)
+    outcome = await store.create(
+        members, home=RecordHome.owners(), actor=_OWNER, placement=OWNERS_SCORE
+    )
     assert outcome.refusal is None, outcome
     assert outcome.story_id is not None
     return outcome.story_id
@@ -167,7 +180,7 @@ async def made(store: StoryStore, *members: StoryMember) -> str:
 
 async def homed(store: StoryStore, home: RecordHome, *members: StoryMember) -> str:
     """Create a story in ``home`` holding ``members`` and return its id."""
-    outcome = await store.create(members, home=home, actor=_OWNER)
+    outcome = await store.create(members, home=home, actor=_OWNER, placement=OWNERS_SCORE)
     assert outcome.refusal is None, outcome
     assert outcome.story_id is not None
     return outcome.story_id
@@ -263,6 +276,7 @@ async def noted(  # noqa: PLR0913 — the store, the story, the text, and the no
         author=author,
         written_during=None if author is StoryNoteAuthor.OWNER else on,
         outside=outside,
+        placement=OWNERS_SCORE,
     )
     assert outcome.refusal is None, outcome
     assert outcome.note is not None
@@ -282,8 +296,11 @@ def line(text: str) -> StorySummaryLine:
 
 
 def draft(*lines: StorySummaryLine, outside: bool = False, **rest: Any) -> StorySummaryDraft:
-    """A draft of ``lines``, unmarked unless ``outside``, and whatever else it records."""
-    return StorySummaryDraft(lines=lines, outside=outside, **rest)
+    """A draft of ``lines``, unmarked unless ``outside``, and whatever else it records.
+
+    Scored for the owner's people unless ``rest`` names a score (ADR-0393 §4:2).
+    """
+    return StorySummaryDraft(lines=lines, outside=outside, **{"placement": OWNERS_SCORE, **rest})
 
 
 async def written(
@@ -335,7 +352,9 @@ async def linked_by_understanding(store: StoryStore, story_id: str | None, activ
     """Link ``activation`` as understanding does, into ``story_id`` or a story it starts."""
     stamp: dict[str, Any] = {"actor": StoryActor.UNDERSTANDING, "trigger": activation}
     if story_id is None:
-        outcome = await store.create([act(activation)], home=RecordHome.owners(), **stamp)
+        outcome = await store.create(
+            [act(activation)], home=RecordHome.owners(), placement=OWNERS_SCORE, **stamp
+        )
     else:
         outcome = await store.link(story_id, [act(activation)], **stamp)
     assert outcome.story_id is not None, outcome
@@ -359,7 +378,7 @@ class StoryStoreContract:
         self, store: StoryStore, home: RecordHome
     ) -> None:
         """ADR-0386 §2:1, §2:2: the header every read gives back carries it."""
-        outcome = await store.create([act("a1")], home=home, actor=_OWNER)
+        outcome = await store.create([act("a1")], home=home, actor=_OWNER, placement=OWNERS_SCORE)
         assert outcome.story_id is not None
         story_id = outcome.story_id
         await noted(store, story_id, "A note.")
@@ -384,9 +403,13 @@ class StoryStoreContract:
         self, store: StoryStore
     ) -> None:
         """ADR-0386 §2:3: the new story takes its source's home; the split takes none."""
-        source = await store.create([act("a1"), act("a2")], home=RecordHome.shared(), actor=_OWNER)
+        source = await store.create(
+            [act("a1"), act("a2")], home=RecordHome.shared(), actor=_OWNER, placement=OWNERS_SCORE
+        )
         assert source.story_id is not None
-        split = await store.split(source.story_id, [act("a2")], actor=_OWNER)
+        split = await store.split(
+            source.story_id, [act("a2")], actor=_OWNER, placement=OWNERS_SCORE
+        )
         assert split.story_id is not None
         made_off = await store.header(split.story_id)
         assert made_off is not None
@@ -399,7 +422,9 @@ class StoryStoreContract:
         (§4:7), as the cases under "a write stays in its home" hold.
         """
         shared = [
-            await store.create([act(one)], home=RecordHome.shared(), actor=_OWNER)
+            await store.create(
+                [act(one)], home=RecordHome.shared(), actor=_OWNER, placement=OWNERS_SCORE
+            )
             for one in ("a1", "a2", "a3")
         ]
         absorbed, target, moved = (one.story_id for one in shared)
@@ -433,8 +458,248 @@ class StoryStoreContract:
         before = await everything(store)
 
         with pytest.raises(ValueError, match="home"):
-            await store.create(members, home=home, actor=_OWNER)
+            await store.create(members, home=home, actor=_OWNER, placement=OWNERS_SCORE)
 
+        assert await everything(store) == before
+
+    # --- the score on each record (ADR-0393 §4:2 to §4:5) ------------------------
+
+    async def test_a_create_writes_the_scores_it_is_handed_on_the_story_and_its_notes(
+        self, store: StoryStore
+    ) -> None:
+        """§4:2: the story carries its score, each first note its own, and every read
+        that gives back the header gives it; a log line carries its story's (§4's table)."""
+        outcome = await store.create(
+            [act("a1")],
+            home=RecordHome.owners(),
+            placement=_ANYONE_SCORE,
+            actor=_OWNER,
+            notes=(
+                StoryFirstNote(
+                    text="Narrowed.", author=_PLANNING, written_during="a1", placement=_NARROW
+                ),
+            ),
+        )
+        assert outcome.story_id is not None
+        story_id = outcome.story_id
+        header = await store.header(story_id)
+        assert header is not None
+        assert header.placement == _ANYONE_SCORE
+        log = await store.log(story_id)
+        assert log is not None
+        assert log.story.placement == _ANYONE_SCORE
+        (note,) = await notes_of(store, story_id)
+        assert note.placement == _NARROW
+        (exported,) = (await store.export()).stories
+        assert exported.story.placement == _ANYONE_SCORE
+        assert [one.placement for one in exported.notes] == [_NARROW]
+
+    async def test_a_note_carries_its_score_and_keeps_it_wherever_it_is_carried(
+        self, store: StoryStore
+    ) -> None:
+        """§4:2: a note's score is its own; a move, a split or a merge changes only which
+        story holds it."""
+        source = await made(store, act("a1"), act("a2"))
+        target = await made(store, act("t1"))
+        written_note = await store.append_note(
+            source, "Mine.", author=StoryNoteAuthor.OWNER, placement=_NARROW
+        )
+        assert written_note.note is not None
+        assert written_note.note.placement == _NARROW
+        moved = await store.move(source, target, notes=(written_note.note.note_id,), actor=_OWNER)
+        assert moved.story_id == target
+        (carried,) = await notes_of(store, target)
+        assert carried.placement == _NARROW
+        assert (await store.merge(target, source, actor=_OWNER)).story_id == source
+        (kept,) = await notes_of(store, source)
+        assert kept.placement == _NARROW
+
+    @pytest.mark.parametrize(
+        ("source_score", "given", "expected"),
+        [
+            ("narrow", "anyone", "narrow"),
+            ("anyone", "narrow", "narrow"),
+            ("anyone", "anyone", "anyone"),
+        ],
+    )
+    async def test_a_split_mints_the_meet_of_its_score_and_its_source_s(
+        self, store: StoryStore, source_score: str, given: str, expected: str
+    ) -> None:
+        """§4:3: the story a split mints is written from the story split; its score is the
+        meet of the one it is handed and its source's, and its source's does not move."""
+        scores = {"narrow": _NARROW, "anyone": _ANYONE_SCORE}
+        created = await store.create(
+            [act("a1"), act("a2")],
+            home=RecordHome.owners(),
+            placement=scores[source_score],
+            actor=_OWNER,
+        )
+        assert created.story_id is not None
+        split = await store.split(
+            created.story_id, [act("a2")], placement=scores[given], actor=_OWNER
+        )
+        assert split.story_id is not None
+        minted = await store.header(split.story_id)
+        source = await store.header(created.story_id)
+        assert minted is not None
+        assert source is not None
+        assert minted.placement == scores[expected]
+        assert source.placement == scores[source_score]
+
+    async def test_a_merge_folds_the_absorbed_story_s_score_into_the_target_s(
+        self, store: StoryStore
+    ) -> None:
+        """§4:5: the story merged into takes the meet of its own and the absorbed story's;
+        the absorbed story's does not change."""
+        absorbed = await store.create(
+            [act("a1")], home=RecordHome.owners(), placement=_NARROW, actor=_OWNER
+        )
+        target = await store.create(
+            [act("t1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert absorbed.story_id is not None
+        assert target.story_id is not None
+        assert (await store.merge(absorbed.story_id, target.story_id, actor=_OWNER)).refusal is None
+        into = await store.header(target.story_id)
+        gone = await store.header(absorbed.story_id)
+        assert into is not None
+        assert gone is not None
+        assert into.placement == _NARROW
+        assert gone.placement == _NARROW
+
+    async def test_a_summary_version_is_the_meet_of_its_draft_s_and_its_notes(
+        self, store: StoryStore
+    ) -> None:
+        """§4:3: a version written from notes of two scores is scored for the narrower."""
+        created = await store.create(
+            [act("a1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert created.story_id is not None
+        story_id = created.story_id
+        for score in (_ANYONE_SCORE, _NARROW):
+            await store.append_note(
+                story_id, "A note.", author=StoryNoteAuthor.OWNER, placement=score
+            )
+        state = await state_of(store, story_id)
+        version = await written(
+            store,
+            story_id,
+            draft(
+                line("Both."),
+                took_in_notes=tuple(one.note_id for one in state.pending_notes),
+                placement=_ANYONE_SCORE,
+            ),
+            as_of=state.as_of,
+        )
+        assert version.placement == _NARROW
+        (listed,) = await versions_of(store, story_id)
+        assert listed.placement == _NARROW
+
+    async def test_a_summary_version_meets_the_version_it_replaces_and_those_it_read(
+        self, store: StoryStore
+    ) -> None:
+        """§4:3: the version it replaces and each other story's version its run read are
+        among what it was written from; the store meets them in."""
+        own = await store.create(
+            [act("a1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        other = await store.create(
+            [act("b1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert own.story_id is not None
+        assert other.story_id is not None
+        state = await state_of(store, other.story_id)
+        read = await written(
+            store, other.story_id, draft(line("Other."), placement=_NARROW), as_of=state.as_of
+        )
+        state = await state_of(store, own.story_id)
+        first = await written(
+            store,
+            own.story_id,
+            draft(
+                line("First."),
+                read_pages=(StorySummaryVersionName(story=other.story_id, version=read.version),),
+                placement=_ANYONE_SCORE,
+            ),
+            as_of=state.as_of,
+        )
+        assert first.placement == _NARROW, "met with the version its run read"
+        state = await state_of(store, own.story_id)
+        second = await written(
+            store, own.story_id, draft(line("Second."), placement=_ANYONE_SCORE), as_of=state.as_of
+        )
+        assert second.placement == _NARROW, "met with the version it replaces"
+
+    @pytest.mark.parametrize(
+        "people",
+        [PeopleSet.named(people=("person:other",)), PeopleSet.named(groups=("group:house",))],
+        ids=["another-person", "a-group"],
+    )
+    async def test_a_score_no_write_may_carry_is_refused_before_anything_is_written(
+        self, store: StoryStore, people: PeopleSet
+    ) -> None:
+        """§2:3: every minting member refuses a set naming a group or any person but the
+        owner, with ``ValueError``, writing nothing."""
+        story_id = await made(store, act("a1"), act("a2"))
+        before = await everything(store)
+        unwritable = Placement(reach=people, set_by=PlacementSetter.DERIVED, set_at=STORY_AT)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.create(
+                [act("x1")], home=RecordHome.owners(), placement=unwritable, actor=_OWNER
+            )
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.create(
+                [act("x1")],
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+                actor=_OWNER,
+                notes=(
+                    StoryFirstNote(
+                        text="Nope.", author=StoryNoteAuthor.OWNER, placement=unwritable
+                    ),
+                ),
+            )
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.append_note(
+                story_id, "Nope.", author=StoryNoteAuthor.OWNER, placement=unwritable
+            )
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.split(story_id, [act("a2")], placement=unwritable, actor=_OWNER)
+        state = await state_of(store, story_id)
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.write_summary(
+                story_id, draft(line("Nope."), placement=unwritable), as_of=state.as_of
+            )
+        assert await everything(store) == before
+
+    async def test_a_score_that_is_no_placement_is_refused(self, store: StoryStore) -> None:
+        """§4:2: a score is a ``Placement``; anything else is a malformed argument."""
+        before = await everything(store)
+        with pytest.raises(ValueError, match="Placement"):
+            await store.create(
+                [act("x1")],
+                home=RecordHome.owners(),
+                placement=PeopleSet.owner(),  # type: ignore[arg-type]
+                actor=_OWNER,
+            )
+        built_round = Placement.model_construct(reach="owner", set_by=None, set_at=None)
+        with pytest.raises(ValueError):  # noqa: PT011 — any validation message will do
+            await store.create(
+                [act("x1")], home=RecordHome.owners(), placement=built_round, actor=_OWNER
+            )
+        assert await everything(store) == before
+
+    async def test_a_minting_write_without_a_score_does_not_reach_the_store(
+        self, store: StoryStore
+    ) -> None:
+        """§4:2: the score is required, with no default, on each minting member."""
+        before = await everything(store)
+        with pytest.raises(TypeError):
+            await store.create(  # type: ignore[call-arg]
+                [act("x1")], home=RecordHome.owners(), actor=_OWNER
+            )
+        with pytest.raises(ValidationError):
+            StorySummaryDraft(outside=False)  # type: ignore[call-arg]
         assert await everything(store) == before
 
     # --- a write stays in its home (ADR-0383 §4:7) -----------------------------
@@ -451,13 +716,17 @@ class StoryStoreContract:
         alike = await homed(store, home, act("a2"))
         before = await everything(store)
 
-        outcome = await store.create([act("a3"), sub(elsewhere)], home=home, actor=_OWNER)
+        outcome = await store.create(
+            [act("a3"), sub(elsewhere)], home=home, actor=_OWNER, placement=OWNERS_SCORE
+        )
 
         refused(outcome, StoryRefusalReason.ANOTHER_HOME)
         assert outcome.refusal is not None
         assert outcome.refusal.story_id == elsewhere
         assert await everything(store) == before
-        same = await store.create([act("a3"), sub(alike)], home=home, actor=_OWNER)
+        same = await store.create(
+            [act("a3"), sub(alike)], home=home, actor=_OWNER, placement=OWNERS_SCORE
+        )
         assert same.refusal is None, same
 
     @pytest.mark.parametrize(("home", "other"), _TWO_HOMES, ids=_TWO_HOMES_IDS)
@@ -495,13 +764,15 @@ class StoryStoreContract:
         elsewhere = await homed(store, other, act("a3"))
         before = await everything(store)
 
-        outcome = await store.split(story_id, [sub(alike), sub(elsewhere)], actor=_OWNER)
+        outcome = await store.split(
+            story_id, [sub(alike), sub(elsewhere)], actor=_OWNER, placement=OWNERS_SCORE
+        )
 
         refused(outcome, StoryRefusalReason.ANOTHER_HOME)
         assert outcome.refusal is not None
         assert outcome.refusal.story_id == elsewhere
         assert await everything(store) == before
-        same = await store.split(story_id, [sub(alike)], actor=_OWNER)
+        same = await store.split(story_id, [sub(alike)], actor=_OWNER, placement=OWNERS_SCORE)
         assert same.story_id is not None, same
         made_off = await store.header(same.story_id)
         assert made_off is not None
@@ -763,13 +1034,17 @@ class StoryStoreContract:
 
         match operation:
             case "create":
-                outcome = await store.create([sub(first)], home=home, actor=_PASS, answers=flag)
+                outcome = await store.create(
+                    [sub(first)], home=home, actor=_PASS, answers=flag, placement=OWNERS_SCORE
+                )
             case "link":
                 outcome = await store.link(first, [sub(second)], actor=_PASS, answers=flag)
             case "merge":
                 outcome = await store.merge(second, first, actor=_PASS, answers=flag)
             case "split":
-                outcome = await store.split(first, [act("a1")], actor=_PASS, answers=flag)
+                outcome = await store.split(
+                    first, [act("a1")], actor=_PASS, answers=flag, placement=OWNERS_SCORE
+                )
             case _:
                 outcome = await store.move(first, second, [act("a1")], actor=_PASS, answers=flag)
 
@@ -780,7 +1055,9 @@ class StoryStoreContract:
         assert await held(store, second) == [act("b1")]
         assert await store.position() == position
         assert await everything(store) == before
-        decided = await store.split(flagged, [act("f1")], actor=_PASS, answers=flag)
+        decided = await store.split(
+            flagged, [act("f1")], actor=_PASS, answers=flag, placement=OWNERS_SCORE
+        )
         assert decided.refusal is None, decided
         assert [line.answers for line in await logged(store, flagged)][-1] == flag
 
@@ -845,9 +1122,15 @@ class StoryStoreContract:
 
         left = await store.leave_flag(flag, actor=_PASS, outcome=StoryDecision.NOT_APPLIED)
         owners_write = await store.create(
-            [sub(alike)], home=RecordHome.owners(), actor=_PASS, answers=flag
+            [sub(alike)],
+            home=RecordHome.owners(),
+            actor=_PASS,
+            answers=flag,
+            placement=OWNERS_SCORE,
         )
-        shared_write = await store.split(lent, [act("x1")], actor=_PASS, answers=flag)
+        shared_write = await store.split(
+            lent, [act("x1")], actor=_PASS, answers=flag, placement=OWNERS_SCORE
+        )
 
         for outcome, named_story in ((left, named), (owners_write, moved), (shared_write, stayed)):
             refused(outcome, StoryRefusalReason.ANOTHER_HOME)
@@ -891,7 +1174,9 @@ class StoryStoreContract:
 
     async def test_create_mints_a_story_with_its_members_in_order(self, store: StoryStore) -> None:
         """Create mints a ``story:`` id, logs ``created`` then each member ``added``."""
-        outcome = await store.create([act("a1"), act("a2")], home=RecordHome.owners(), actor=_OWNER)
+        outcome = await store.create(
+            [act("a1"), act("a2")], home=RecordHome.owners(), actor=_OWNER, placement=OWNERS_SCORE
+        )
         assert outcome.refusal is None
         assert outcome.logged == 3
         story_id = outcome.story_id
@@ -926,14 +1211,17 @@ class StoryStoreContract:
         self, store: StoryStore
     ) -> None:
         refused(
-            await store.create([], home=RecordHome.owners(), actor=_OWNER),
+            await store.create([], home=RecordHome.owners(), actor=_OWNER, placement=OWNERS_SCORE),
             StoryRefusalReason.NO_MEMBERS,
         )
         assert (await store.stories()).stories == ()
 
     async def test_a_member_named_twice_is_added_once(self, store: StoryStore) -> None:
         outcome = await store.create(
-            [act("a"), act("a"), act("b")], home=RecordHome.owners(), actor=_OWNER
+            [act("a"), act("a"), act("b")],
+            home=RecordHome.owners(),
+            actor=_OWNER,
+            placement=OWNERS_SCORE,
         )
         assert outcome.logged == 3
         assert outcome.story_id is not None
@@ -950,7 +1238,10 @@ class StoryStoreContract:
 
     async def test_create_naming_an_unknown_story_is_refused(self, store: StoryStore) -> None:
         outcome = await store.create(
-            [act("a"), sub("story:nowhere")], home=RecordHome.owners(), actor=_OWNER
+            [act("a"), sub("story:nowhere")],
+            home=RecordHome.owners(),
+            actor=_OWNER,
+            placement=OWNERS_SCORE,
         )
         refused(outcome, StoryRefusalReason.UNKNOWN_STORY)
         assert outcome.refusal is not None
@@ -959,7 +1250,11 @@ class StoryStoreContract:
 
     async def test_a_trigger_is_recorded_on_every_line(self, store: StoryStore) -> None:
         outcome = await store.create(
-            [act("a")], home=RecordHome.owners(), actor=_OWNER, trigger="activation-7"
+            [act("a")],
+            home=RecordHome.owners(),
+            actor=_OWNER,
+            trigger="activation-7",
+            placement=OWNERS_SCORE,
         )
         assert outcome.story_id is not None
         lines = await logged(store, outcome.story_id)
@@ -1017,7 +1312,8 @@ class StoryStoreContract:
     ) -> None:
         story_id = await made(store, act("a"))
         before = await everything(store)
-        outcome = await getattr(store, operation)(story_id, [], actor=_OWNER)
+        scored = {"placement": OWNERS_SCORE} if operation == "split" else {}
+        outcome = await getattr(store, operation)(story_id, [], actor=_OWNER, **scored)
         refused(outcome, StoryRefusalReason.NO_MEMBERS)
         assert await everything(store) == before
 
@@ -1025,7 +1321,10 @@ class StoryStoreContract:
     async def test_a_write_to_an_unknown_story_is_refused(
         self, store: StoryStore, operation: str
     ) -> None:
-        outcome = await getattr(store, operation)("story:nowhere", [act("a")], actor=_OWNER)
+        scored = {"placement": OWNERS_SCORE} if operation == "split" else {}
+        outcome = await getattr(store, operation)(
+            "story:nowhere", [act("a")], actor=_OWNER, **scored
+        )
         refused(outcome, StoryRefusalReason.UNKNOWN_STORY)
         assert outcome.refusal.story_id == "story:nowhere"
         assert (await store.stories()).stories == ()
@@ -1204,10 +1503,12 @@ class StoryStoreContract:
         attempts = [
             store.link(absorbed, [act("d")], actor=_OWNER),
             store.unlink(absorbed, [act("a")], actor=_OWNER),
-            store.split(absorbed, [act("a")], actor=_OWNER),
+            store.split(absorbed, [act("a")], actor=_OWNER, placement=OWNERS_SCORE),
             store.merge(absorbed, other, actor=_OWNER),
             store.merge(other, absorbed, actor=_OWNER),
-            store.create([sub(absorbed)], home=RecordHome.owners(), actor=_OWNER),
+            store.create(
+                [sub(absorbed)], home=RecordHome.owners(), actor=_OWNER, placement=OWNERS_SCORE
+            ),
             store.link(other, [sub(absorbed)], actor=_OWNER),
         ]
         for attempt in attempts:
@@ -1235,7 +1536,9 @@ class StoryStoreContract:
         self, store: StoryStore
     ) -> None:
         source = await made(store, act("x"), act("y"), act("z"))
-        outcome = await store.split(source, [act("z"), act("x")], actor=_OWNER)
+        outcome = await store.split(
+            source, [act("z"), act("x")], actor=_OWNER, placement=OWNERS_SCORE
+        )
         assert outcome.refusal is None
         split_off = outcome.story_id
         assert split_off is not None
@@ -1259,7 +1562,7 @@ class StoryStoreContract:
 
     async def test_a_split_may_take_every_member(self, store: StoryStore) -> None:
         source = await made(store, act("x"))
-        outcome = await store.split(source, [act("x")], actor=_OWNER)
+        outcome = await store.split(source, [act("x")], actor=_OWNER, placement=OWNERS_SCORE)
         assert outcome.story_id is not None
         assert await held(store, source) == []
         assert await held(store, outcome.story_id) == [act("x")]
@@ -1267,7 +1570,9 @@ class StoryStoreContract:
     async def test_a_split_naming_a_non_member_is_refused(self, store: StoryStore) -> None:
         source = await made(store, act("x"), act("y"))
         before = await everything(store)
-        outcome = await store.split(source, [act("x"), act("nope")], actor=_OWNER)
+        outcome = await store.split(
+            source, [act("x"), act("nope")], actor=_OWNER, placement=OWNERS_SCORE
+        )
         refused(outcome, StoryRefusalReason.NOT_A_MEMBER)
         assert outcome.refusal is not None
         assert outcome.refusal.member == act("nope")
@@ -1294,7 +1599,7 @@ class StoryStoreContract:
         source = await made(store, act("a"), act("b"))
         earlier = await logged(store, source)
         target = await made(store, act("c"))
-        await store.split(source, [act("a")], actor=_OWNER)
+        await store.split(source, [act("a")], actor=_OWNER, placement=OWNERS_SCORE)
         await store.merge(source, target, actor=_OWNER)
         assert (await logged(store, source))[: len(earlier)] == earlier
 
@@ -1379,7 +1684,12 @@ class StoryStoreContract:
         self, store: StoryStore, members: object
     ) -> None:
         with pytest.raises(ValueError, match="member"):
-            await store.create(members, home=RecordHome.owners(), actor=_OWNER)  # type: ignore[arg-type]
+            await store.create(
+                members,  # type: ignore[arg-type]
+                home=RecordHome.owners(),
+                actor=_OWNER,
+                placement=OWNERS_SCORE,
+            )
         assert (await store.stories()).stories == ()
 
     async def test_a_blank_story_id_or_unknown_actor_is_a_value_error(
@@ -1388,7 +1698,12 @@ class StoryStoreContract:
         with pytest.raises(ValueError):  # noqa: PT011 — any validation message will do
             await store.link("  ", [act("a")], actor=_OWNER)
         with pytest.raises(ValueError):  # noqa: PT011 — any validation message will do
-            await store.create([act("a")], home=RecordHome.owners(), actor="planner")  # type: ignore[arg-type]
+            await store.create(
+                [act("a")],
+                home=RecordHome.owners(),
+                actor="planner",  # type: ignore[arg-type]
+                placement=OWNERS_SCORE,
+            )
         assert (await store.stories()).stories == ()
 
     # --- the actors ADR-0300 adds (§3:15) ------------------------------------
@@ -1399,7 +1714,9 @@ class StoryStoreContract:
     async def test_each_new_actor_is_recorded_as_it_writes(
         self, store: StoryStore, actor: StoryActor
     ) -> None:
-        outcome = await store.create([act("a")], home=RecordHome.owners(), actor=actor, trigger="a")
+        outcome = await store.create(
+            [act("a")], home=RecordHome.owners(), actor=actor, trigger="a", placement=OWNERS_SCORE
+        )
         assert outcome.story_id is not None
         view = await store.view(outcome.story_id)
         assert view is not None
@@ -1458,6 +1775,7 @@ class StoryStoreContract:
                 author=author,  # type: ignore[arg-type]
                 written_during=written_during,  # type: ignore[arg-type]
                 outside=outside,  # type: ignore[arg-type]
+                placement=OWNERS_SCORE,
             )
         assert await everything(store) == before
 
@@ -1472,6 +1790,7 @@ class StoryStoreContract:
                 text,  # type: ignore[arg-type]
                 author=StoryNoteAuthor.PLANNING,
                 written_during="a1",
+                placement=OWNERS_SCORE,
             )
         assert await notes_of(store, story_id) == []
 
@@ -1488,12 +1807,18 @@ class StoryStoreContract:
         await store.merge(absorbed, target, actor=_OWNER)
         before = await everything(store)
         unknown = await store.append_note(
-            "story:nowhere", "n", author=StoryNoteAuthor.PLANNING, written_during="a"
+            "story:nowhere",
+            "n",
+            author=StoryNoteAuthor.PLANNING,
+            written_during="a",
+            placement=OWNERS_SCORE,
         )
         summary_refused(unknown, StorySummaryRefusalReason.UNKNOWN_STORY)
         assert unknown.refusal is not None
         assert unknown.refusal.story_id == "story:nowhere"
-        merged = await store.append_note(absorbed, "n", author=StoryNoteAuthor.OWNER)
+        merged = await store.append_note(
+            absorbed, "n", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        )
         summary_refused(merged, StorySummaryRefusalReason.MERGED_STORY)
         assert merged.refusal is not None
         assert merged.refusal.merged_into == target
@@ -2021,6 +2346,7 @@ class StoryStoreContract:
             [act("x")],
             actor=_OWNER,
             notes=[named.note_id, on_y.note_id, foreign.note_id, 999_999, on_y.note_id],
+            placement=OWNERS_SCORE,
         )
         assert outcome.refusal is None
         assert outcome.logged == 5 + 4
@@ -2045,7 +2371,7 @@ class StoryStoreContract:
     async def test_a_split_naming_no_note_carries_none(self, store: StoryStore) -> None:
         source = await made(store, act("x"), act("y"))
         on_x = await noted(store, source, "On x.", on="x")
-        outcome = await store.split(source, [act("x")], actor=_OWNER)
+        outcome = await store.split(source, [act("x")], actor=_OWNER, placement=OWNERS_SCORE)
         assert outcome.story_id is not None
         assert outcome.logged == 5
         assert await notes_of(store, outcome.story_id) == []
@@ -2061,7 +2387,7 @@ class StoryStoreContract:
         target = await made(store, act("t"))
         before = await everything(store)
         with pytest.raises(ValueError, match="note"):
-            await store.split(source, [act("x")], actor=_OWNER, notes=notes)  # type: ignore[arg-type]
+            await store.split(source, [act("x")], actor=_OWNER, notes=notes, placement=OWNERS_SCORE)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="note"):
             await store.move(source, target, [act("x")], actor=_OWNER, notes=notes)  # type: ignore[arg-type]
         assert await everything(store) == before
@@ -2348,7 +2674,7 @@ class StoryStoreContract:
         notes = [kept.note_id, missing]
         stamp: dict[str, Any] = {"actor": StoryActor.PLANNING, "trigger": "act-7", "notes": notes}
         if operation == "split":
-            outcome = await store.split(source, [act("x")], **stamp)
+            outcome = await store.split(source, [act("x")], placement=OWNERS_SCORE, **stamp)
         elif operation == "move":
             outcome = await store.move(source, target, [act("x")], **stamp)
         else:
@@ -2384,6 +2710,7 @@ class StoryStoreContract:
                 [act("x")],
                 actor=StoryActor.PLANNING,
                 notes=[first.note_id, second.note_id],
+                placement=OWNERS_SCORE,
             ),
         ):
             refused(outcome, StoryRefusalReason.NOTE_NOT_HELD)
@@ -2406,7 +2733,9 @@ class StoryStoreContract:
             source, target, [act("x")], actor=actor, notes=[on_x.note_id, 999_999]
         )
         assert moved == StoryOutcome(story_id=target, logged=2 + 2)
-        split = await store.split(source, [act("y")], actor=actor, notes=[on_y.note_id, 999_999])
+        split = await store.split(
+            source, [act("y")], actor=actor, notes=[on_y.note_id, 999_999], placement=OWNERS_SCORE
+        )
         assert split.story_id is not None
         assert await notes_of(store, target) == [on_x]
         assert await notes_of(store, split.story_id) == [on_y]
@@ -2444,7 +2773,13 @@ class StoryStoreContract:
             StoryRefusalReason.NOT_A_MEMBER,
         )
         refused(
-            await store.split(source, [act("nope")], actor=StoryActor.PLANNING, notes=[999_999]),
+            await store.split(
+                source,
+                [act("nope")],
+                actor=StoryActor.PLANNING,
+                notes=[999_999],
+                placement=OWNERS_SCORE,
+            ),
             StoryRefusalReason.NOT_A_MEMBER,
         )
         assert flag.version is not None
@@ -2459,7 +2794,12 @@ class StoryStoreContract:
                 answers=unknown,
             ),
             await store.split(
-                source, [act("a1")], actor=StoryActor.PLANNING, notes=[999_999], answers=unknown
+                source,
+                [act("a1")],
+                actor=StoryActor.PLANNING,
+                notes=[999_999],
+                answers=unknown,
+                placement=OWNERS_SCORE,
             ),
             await store.move(
                 source, other, actor=StoryActor.PLANNING, notes=[999_999], answers=unknown
@@ -2577,7 +2917,11 @@ class StoryStoreContract:
             store.merge(first, second, actor=_PASS, answers=flag),
             store.move(first, second, [act("a2")], actor=_PASS, answers=flag),
             store.create(
-                [sub(first), sub(second)], home=RecordHome.owners(), actor=_PASS, answers=flag
+                [sub(first), sub(second)],
+                home=RecordHome.owners(),
+                actor=_PASS,
+                answers=flag,
+                placement=OWNERS_SCORE,
             ),
         ):
             outcome = await attempt
@@ -2647,7 +2991,7 @@ class StoryStoreContract:
         flag = await raised(store, story_id, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
         outcomes = await asyncio.gather(
             store.leave_flag(flag, actor=_PASS),
-            store.split(story_id, [act("a2")], actor=_PASS, answers=flag),
+            store.split(story_id, [act("a2")], actor=_PASS, answers=flag, placement=OWNERS_SCORE),
         )
         reasons = sorted(
             "applied" if outcome.refusal is None else outcome.refusal.reason.value
@@ -2686,7 +3030,9 @@ class StoryStoreContract:
     ) -> None:
         story_id = await made(store, act("a1"), act("a2"))
         flag = await raised(store, story_id, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-        outcome = await store.split(story_id, [act("a2")], actor=_PASS, answers=flag)
+        outcome = await store.split(
+            story_id, [act("a2")], actor=_PASS, answers=flag, placement=OWNERS_SCORE
+        )
         assert outcome.story_id is not None
         assert outcome.logged == 3 + 2 + 1
         lines = await logged(store, story_id)
@@ -2724,7 +3070,11 @@ class StoryStoreContract:
         members = [sub(story_id), sub(other)]
         if operation == "create":
             outcome = await store.create(
-                members, home=RecordHome.owners(), actor=_PASS, answers=flag
+                members,
+                home=RecordHome.owners(),
+                actor=_PASS,
+                answers=flag,
+                placement=OWNERS_SCORE,
             )
             assert outcome.logged == 1 + 2 + 2
         else:
@@ -2747,7 +3097,11 @@ class StoryStoreContract:
         before = await everything(store)
         attempt = (
             store.create(
-                [sub(story_id), act("a9")], home=RecordHome.owners(), actor=_PASS, answers=flag
+                [sub(story_id), act("a9")],
+                home=RecordHome.owners(),
+                actor=_PASS,
+                answers=flag,
+                placement=OWNERS_SCORE,
             )
             if operation == "create"
             else store.link(story_id, [act("a9")], actor=_PASS, answers=flag)
@@ -2785,7 +3139,13 @@ class StoryStoreContract:
         before = await everything(store)
         for attempt, reason in [
             (
-                store.create([], home=RecordHome.owners(), actor=_PASS, answers=unknown),
+                store.create(
+                    [],
+                    home=RecordHome.owners(),
+                    actor=_PASS,
+                    answers=unknown,
+                    placement=OWNERS_SCORE,
+                ),
                 StoryRefusalReason.NO_MEMBERS,
             ),
             (
@@ -2809,7 +3169,9 @@ class StoryStoreContract:
                 StoryRefusalReason.LOOP,
             ),
             (
-                store.split(target, [act("nope")], actor=_PASS, answers=unknown),
+                store.split(
+                    target, [act("nope")], actor=_PASS, answers=unknown, placement=OWNERS_SCORE
+                ),
                 StoryRefusalReason.NOT_A_MEMBER,
             ),
             (
@@ -2844,11 +3206,15 @@ class StoryStoreContract:
         before = await everything(store)
         for attempt in (
             store.create(
-                [sub(story_id), sub(other)], home=RecordHome.owners(), actor=_PASS, answers=flag
+                [sub(story_id), sub(other)],
+                home=RecordHome.owners(),
+                actor=_PASS,
+                answers=flag,
+                placement=OWNERS_SCORE,
             ),
             store.link(other, [sub(story_id)], actor=_PASS, answers=flag),
             store.merge(story_id, other, actor=_PASS, answers=flag),
-            store.split(story_id, [act("a2")], actor=_PASS, answers=flag),
+            store.split(story_id, [act("a2")], actor=_PASS, answers=flag, placement=OWNERS_SCORE),
             store.move(story_id, other, [act("a2")], actor=_PASS, answers=flag),
         ):
             refused(await attempt, StoryRefusalReason.ALREADY_DECIDED)
@@ -2876,7 +3242,13 @@ class StoryStoreContract:
         with pytest.raises(ValueError, match="StoryFlagName"):
             await store.leave_flag("a1", actor=_PASS)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="StoryFlagName"):
-            await store.split(story_id, [act("a1")], actor=_PASS, answers="a1")  # type: ignore[arg-type]
+            await store.split(
+                story_id,
+                [act("a1")],
+                actor=_PASS,
+                answers="a1",  # type: ignore[arg-type]
+                placement=OWNERS_SCORE,
+            )
         with pytest.raises(ValueError, match="actor"):
             await store.leave_flag(StoryFlagName(activation="a1"), actor=7)  # type: ignore[arg-type]
         assert await everything(store) == before
@@ -2890,7 +3262,7 @@ class StoryStoreContract:
         story_id = await made(store, act("a-1"), act("a-2"))
         note = await noted(store, story_id, "On a-1.", on="a-1")
         read = await state_of(store, story_id)
-        await store.split(story_id, [act("a-2")], actor=_OWNER)
+        await store.split(story_id, [act("a-2")], actor=_OWNER, placement=OWNERS_SCORE)
         before = await everything(store)
         outcome = await store.write_summary(
             story_id,
@@ -3251,18 +3623,22 @@ class StoryStoreContract:
         for outcome in (
             await bound.link(owners, [act("x")], actor=_OWNER),
             await bound.link(shared, [sub(owners)], actor=_OWNER),
-            await bound.create([sub(owners)], home=RecordHome.shared(), actor=_OWNER),
+            await bound.create(
+                [sub(owners)], home=RecordHome.shared(), actor=_OWNER, placement=OWNERS_SCORE
+            ),
             await bound.unlink(owners, [act("a1")], actor=_OWNER),
             await bound.merge(owners, shared, actor=_OWNER),
             await bound.merge(shared, owners, actor=_OWNER),
-            await bound.split(owners, [act("a1")], actor=_OWNER),
+            await bound.split(owners, [act("a1")], actor=_OWNER, placement=OWNERS_SCORE),
             await bound.move(owners, shared, [act("a1")], actor=_OWNER),
             await bound.move(shared, owners, [act("s1")], actor=_OWNER),
         ):
             refused(outcome, StoryRefusalReason.UNKNOWN_STORY)
             assert outcome.refusal is not None
             assert outcome.refusal.story_id == owners
-        note = await bound.append_note(owners, "Note.", author=StoryNoteAuthor.OWNER)
+        note = await bound.append_note(
+            owners, "Note.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        )
         summary_refused(note, StorySummaryRefusalReason.UNKNOWN_STORY)
         as_of = await store.position()
         for written_to, summary in (
@@ -3397,7 +3773,9 @@ class StoryStoreContract:
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         bound = store.bound(SIGHTS["unidentified-senders-work"])
-        outcome = await bound.create([act("x")], home=RecordHome.owners(), actor=_OWNER)
+        outcome = await bound.create(
+            [act("x")], home=RecordHome.owners(), actor=_OWNER, placement=OWNERS_SCORE
+        )
         assert outcome.refusal is None, outcome
         assert outcome.story_id is not None
         assert await bound.header(outcome.story_id) is None
@@ -3488,7 +3866,9 @@ class StoryStoreContract:
             assert counted[0]["reader"] == "run"
         with structlog.testing.capture_logs() as events:
             await bound.link(shared, [act("later")], actor=_OWNER)
-            await bound.append_note(shared, "Later.", author=StoryNoteAuthor.OWNER)
+            await bound.append_note(
+                shared, "Later.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+            )
         assert not [event for event in events if event["event"] == "sight_counted"]
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
@@ -3596,7 +3976,9 @@ class StoryStoreContract:
                 refused(outcome, StoryRefusalReason.UNKNOWN_STORY)
                 assert outcome.refusal is not None
                 assert outcome.refusal.story_id == unseen
-            note = await bound.append_note(unseen, "Note.", author=StoryNoteAuthor.OWNER)
+            note = await bound.append_note(
+                unseen, "Note.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+            )
             summary_refused(note, StorySummaryRefusalReason.UNKNOWN_STORY)
             assert await bound.header(unseen) is None
         assert await everything(store) == before
@@ -3777,14 +4159,22 @@ class StoryStoreContract:
         with_notes = sight_store_factory(SightMode.WITHHOLD)
         appended = sight_store_factory(SightMode.WITHHOLD)
         firsts = (
-            StoryFirstNote(text="Asked about the trip.", author=_PLANNING, written_during="a1"),
+            StoryFirstNote(
+                text="Asked about the trip.",
+                author=_PLANNING,
+                written_during="a1",
+                placement=OWNERS_SCORE,
+            ),
             StoryFirstNote(
                 text="Read a page about it.",
                 author=_PLANNING,
                 written_during="a2",
                 outside=True,
+                placement=OWNERS_SCORE,
             ),
-            StoryFirstNote(text="Keep this one.", author=StoryNoteAuthor.OWNER),
+            StoryFirstNote(
+                text="Keep this one.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+            ),
         )
         outcomes: list[StoryOutcome] = []
         for store in (with_notes, appended):
@@ -3793,11 +4183,20 @@ class StoryStoreContract:
             members = [act("a1"), sub(earlier), act("a2"), act("a1")]
             if store is with_notes:
                 outcome = await store.create(
-                    members, home=home, actor=StoryActor.PLANNING, trigger="a1", notes=firsts
+                    members,
+                    home=home,
+                    actor=StoryActor.PLANNING,
+                    trigger="a1",
+                    notes=firsts,
+                    placement=OWNERS_SCORE,
                 )
             else:
                 outcome = await store.create(
-                    members, home=home, actor=StoryActor.PLANNING, trigger="a1"
+                    members,
+                    home=home,
+                    actor=StoryActor.PLANNING,
+                    trigger="a1",
+                    placement=OWNERS_SCORE,
                 )
                 assert outcome.story_id is not None
                 for first in firsts:
@@ -3807,6 +4206,7 @@ class StoryStoreContract:
                         author=first.author,
                         written_during=first.written_during,
                         outside=first.outside,
+                        placement=OWNERS_SCORE,
                     )
                     assert appended_note.refusal is None, appended_note
             outcomes.append(outcome)
@@ -3833,8 +4233,12 @@ class StoryStoreContract:
         """§3:3: the first notes are empty by default, and an empty list is the default."""
         default = sight_store_factory(SightMode.WITHHOLD)
         empty = sight_store_factory(SightMode.WITHHOLD)
-        first = await default.create([act("a1")], home=RecordHome.owners(), actor=_OWNER)
-        second = await empty.create([act("a1")], home=RecordHome.owners(), actor=_OWNER, notes=[])
+        first = await default.create(
+            [act("a1")], home=RecordHome.owners(), actor=_OWNER, placement=OWNERS_SCORE
+        )
+        second = await empty.create(
+            [act("a1")], home=RecordHome.owners(), actor=_OWNER, notes=[], placement=OWNERS_SCORE
+        )
         assert first == second
         assert first.story_id is not None
         assert await notes_of(default, first.story_id) == []
@@ -3843,26 +4247,59 @@ class StoryStoreContract:
     @pytest.mark.parametrize(
         "notes",
         [
-            (StoryFirstNote(text="By the tidy-up.", author=_TIDY_UP, written_during="a1"),),
             (
-                StoryFirstNote(text="Fine.", author=_PLANNING, written_during="a1"),
-                StoryFirstNote(text="By the tidy-up.", author=_TIDY_UP, written_during="a1"),
-            ),
-            (StoryFirstNote.model_construct(text="  ", author=_PLANNING, written_during="a1"),),
-            (
-                StoryFirstNote.model_construct(
-                    text="x" * (STORY_NOTE_MAX_CHARS + 1), author=_PLANNING, written_during="a1"
-                ),
-            ),
-            (StoryFirstNote.model_construct(text="Mine.", author=_PLANNING, written_during=None),),
-            (
-                StoryFirstNote.model_construct(
-                    text="Mine.", author=StoryNoteAuthor.OWNER, written_during="a1", outside=False
+                StoryFirstNote(
+                    text="By the tidy-up.",
+                    author=_TIDY_UP,
+                    written_during="a1",
+                    placement=OWNERS_SCORE,
                 ),
             ),
             (
+                StoryFirstNote(
+                    text="Fine.", author=_PLANNING, written_during="a1", placement=OWNERS_SCORE
+                ),
+                StoryFirstNote(
+                    text="By the tidy-up.",
+                    author=_TIDY_UP,
+                    written_during="a1",
+                    placement=OWNERS_SCORE,
+                ),
+            ),
+            (
                 StoryFirstNote.model_construct(
-                    text="Mine.", author=StoryNoteAuthor.OWNER, written_during=None, outside=True
+                    text="  ", author=_PLANNING, written_during="a1", placement=OWNERS_SCORE
+                ),
+            ),
+            (
+                StoryFirstNote.model_construct(
+                    text="x" * (STORY_NOTE_MAX_CHARS + 1),
+                    author=_PLANNING,
+                    written_during="a1",
+                    placement=OWNERS_SCORE,
+                ),
+            ),
+            (
+                StoryFirstNote.model_construct(
+                    text="Mine.", author=_PLANNING, written_during=None, placement=OWNERS_SCORE
+                ),
+            ),
+            (
+                StoryFirstNote.model_construct(
+                    text="Mine.",
+                    author=StoryNoteAuthor.OWNER,
+                    written_during="a1",
+                    outside=False,
+                    placement=OWNERS_SCORE,
+                ),
+            ),
+            (
+                StoryFirstNote.model_construct(
+                    text="Mine.",
+                    author=StoryNoteAuthor.OWNER,
+                    written_during=None,
+                    outside=True,
+                    placement=OWNERS_SCORE,
                 ),
             ),
             ("A bare string.",),
@@ -3893,22 +4330,36 @@ class StoryStoreContract:
         before = await everything(store)
         with pytest.raises(ValueError):  # noqa: PT011 — each note's own message
             await store.create(
-                [act("a1"), sub(earlier)], home=RecordHome.owners(), actor=_OWNER, notes=notes
+                [act("a1"), sub(earlier)],
+                home=RecordHome.owners(),
+                actor=_OWNER,
+                notes=notes,
+                placement=OWNERS_SCORE,
             )
         assert await everything(store) == before
         assert await store.stories_of(act("a1")) == ()
 
     async def test_a_create_refused_for_its_members_writes_no_note(self, store: StoryStore) -> None:
         """§3:3: a create with notes is refused for what one without them is, whole."""
-        first = (StoryFirstNote(text="Note.", author=_PLANNING, written_during="a1"),)
+        first = (
+            StoryFirstNote(
+                text="Note.", author=_PLANNING, written_during="a1", placement=OWNERS_SCORE
+            ),
+        )
         before = await everything(store)
         refused(
-            await store.create([], home=RecordHome.owners(), actor=_OWNER, notes=first),
+            await store.create(
+                [], home=RecordHome.owners(), actor=_OWNER, notes=first, placement=OWNERS_SCORE
+            ),
             StoryRefusalReason.NO_MEMBERS,
         )
         refused(
             await store.create(
-                [act("a1"), sub("story:never")], home=RecordHome.owners(), actor=_OWNER, notes=first
+                [act("a1"), sub("story:never")],
+                home=RecordHome.owners(),
+                actor=_OWNER,
+                notes=first,
+                placement=OWNERS_SCORE,
             ),
             StoryRefusalReason.UNKNOWN_STORY,
         )
@@ -3916,7 +4367,11 @@ class StoryStoreContract:
         before = await everything(store)
         refused(
             await store.create(
-                [act("a1"), sub(shared)], home=RecordHome.owners(), actor=_OWNER, notes=first
+                [act("a1"), sub(shared)],
+                home=RecordHome.owners(),
+                actor=_OWNER,
+                notes=first,
+                placement=OWNERS_SCORE,
             ),
             StoryRefusalReason.ANOTHER_HOME,
         )
@@ -3946,15 +4401,30 @@ class StoryStoreContract:
         store = sight_store_factory(SightMode.WITHHOLD)
         unbound = sight_store_factory(SightMode.WITHHOLD)
         firsts = (
-            StoryFirstNote(text="A stranger asked.", author=_PLANNING, written_during="own"),
-            StoryFirstNote(text="And again.", author=_PLANNING, written_during="own"),
+            StoryFirstNote(
+                text="A stranger asked.",
+                author=_PLANNING,
+                written_during="own",
+                placement=OWNERS_SCORE,
+            ),
+            StoryFirstNote(
+                text="And again.", author=_PLANNING, written_during="own", placement=OWNERS_SCORE
+            ),
         )
         bound = store.bound(sight)
         outcome = await bound.create(
-            [act("own")], home=RecordHome.owners(), actor=StoryActor.PLANNING, notes=firsts
+            [act("own")],
+            home=RecordHome.owners(),
+            actor=StoryActor.PLANNING,
+            notes=firsts,
+            placement=OWNERS_SCORE,
         )
         alike = await unbound.create(
-            [act("own")], home=RecordHome.owners(), actor=StoryActor.PLANNING, notes=firsts
+            [act("own")],
+            home=RecordHome.owners(),
+            actor=StoryActor.PLANNING,
+            notes=firsts,
+            placement=OWNERS_SCORE,
         )
         assert outcome == alike
         assert outcome.refusal is None, outcome
@@ -3969,7 +4439,11 @@ class StoryStoreContract:
         assert await bound.current_summary(outcome.story_id) is None
         summary_refused(
             await bound.append_note(
-                outcome.story_id, "A later note.", author=_PLANNING, written_during="own"
+                outcome.story_id,
+                "A later note.",
+                author=_PLANNING,
+                written_during="own",
+                placement=OWNERS_SCORE,
             ),
             StorySummaryRefusalReason.UNKNOWN_STORY,
         )
@@ -3981,9 +4455,20 @@ class StoryStoreContract:
         """ADR-0383 §7:10: counting, the story and its notes are read back as unbound."""
         store = sight_store_factory(SightMode.COUNT)
         bound = store.bound(SIGHTS["unidentified-senders-work"])
-        firsts = (StoryFirstNote(text="A stranger asked.", author=_PLANNING, written_during="own"),)
+        firsts = (
+            StoryFirstNote(
+                text="A stranger asked.",
+                author=_PLANNING,
+                written_during="own",
+                placement=OWNERS_SCORE,
+            ),
+        )
         outcome = await bound.create(
-            [act("own")], home=RecordHome.owners(), actor=StoryActor.PLANNING, notes=firsts
+            [act("own")],
+            home=RecordHome.owners(),
+            actor=StoryActor.PLANNING,
+            notes=firsts,
+            placement=OWNERS_SCORE,
         )
         assert outcome.story_id is not None, outcome
         assert await notes_of(bound, outcome.story_id) == await notes_of(store, outcome.story_id)
@@ -4044,6 +4529,7 @@ async def _sight_history(store: StoryStore) -> dict[str, str]:
         [act("a2")],
         actor=_OWNER,
         notes=(owners_note.note_id,),
+        placement=OWNERS_SCORE,
     )
     assert split.story_id is not None, split
     names["owners-split"] = split.story_id

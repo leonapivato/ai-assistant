@@ -303,7 +303,7 @@ CAME_THROUGH_CONVERSATION_RECORD_FORMAT: Final[int] = 14
 #: (ADR-0326 §5:3).
 HOMED_CONVERSATION_RECORD_FORMAT: Final[int] = 15
 
-#: The conversation store's own label, the one this build writes. It advances to 16 for
+#: The conversation store's label for ADR-0389 §3:1's record. It advances to 16 for
 #: ADR-0389 §3:1's record: a conversation's deletion in the change stream carries its
 #: conversation's home, as the ``home_kind`` and ``home_id`` columns of its
 #: ``chat_changes`` table, set on a ``conversation_deleted`` row alone (ADR-0326 §2:3).
@@ -311,7 +311,21 @@ HOMED_CONVERSATION_RECORD_FORMAT: Final[int] = 15
 #: deletion it holds its conversation row's home where that row stands, and the owner's
 #: domain where it does not (ADR-0389 §3:3); an older build, which serves 12 to 15,
 #: refuses a file at 16 (ADR-0326 §5:3).
-CONVERSATION_RECORD_FORMAT: Final[int] = 16
+DELETION_HOMES_CONVERSATION_RECORD_FORMAT: Final[int] = 16
+
+#: The conversation store's own label, the one this build writes: ADR-0393 §8:1's one
+#: step for the conversation store (§8:2). It advances to 17 for ADR-0393 §4's record:
+#: each conversation and each message gains its score, a ``Placement`` whose ``reach`` is
+#: a ``PeopleSet`` carrying the closed ``PeopleSetKind`` and whose setter is the closed
+#: ``PlacementSetter``, as the ``placement`` column of its ``conversations`` and
+#: ``messages`` rows, required on ``Conversation``, ``TranscriptMessage`` and
+#: ``NewMessage`` (§4:2; ADR-0326 §2:3). A file at 16 is upgraded in place by adding the
+#: column and writing into every conversation and every message it holds, a deleted
+#: message's marker included, its home's people set by derivation with no instant, so
+#: none is anyone's (§4:6). Beside the score this build writes nothing under the say or
+#: the level (:data:`SCORE_RESERVED_NAMES`). An older build, which serves 12 to 16,
+#: refuses a file at 17 (ADR-0326 §5:3).
+CONVERSATION_RECORD_FORMAT: Final[int] = 17
 
 #: The conversation store's labels a build opens: its own, and each it upgrades from,
 #: in order (ADR-0326 §4:5, §5:1).
@@ -321,6 +335,7 @@ CONVERSATION_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         CLAIMED_CONVERSATION_RECORD_FORMAT,
         CAME_THROUGH_CONVERSATION_RECORD_FORMAT,
         HOMED_CONVERSATION_RECORD_FORMAT,
+        DELETION_HOMES_CONVERSATION_RECORD_FORMAT,
         CONVERSATION_RECORD_FORMAT,
     }
 )

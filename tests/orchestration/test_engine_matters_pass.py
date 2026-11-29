@@ -36,7 +36,13 @@ from ai_assistant.orchestration.matters_pass import (
     MattersPass,
     MattersPassReport,
 )
-from ai_assistant.testing import FakeMemoryStore, FakeModelProvider, FakeStoryStore, default_prompt
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakeModelProvider,
+    FakeStoryStore,
+    default_prompt,
+)
 
 _BUDGET: Final = timedelta(seconds=10)
 
@@ -66,11 +72,16 @@ async def test_it_runs_the_pass_and_answers_its_report() -> None:
     stories = _stories()
     memory = await memory_of(episode("a-1"))
     created = await stories.create(
-        [activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER
+        [activation("a-1")],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     trip = created.story_id
     assert trip is not None
-    note = await stories.append_note(trip, "Riverside.", author=StoryNoteAuthor.OWNER)
+    note = await stories.append_note(
+        trip, "Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     assert note.note is not None
     state = await stories.current_summary(trip)
     assert state is not None
@@ -81,6 +92,7 @@ async def test_it_runs_the_pass_and_answers_its_report() -> None:
             took_in_notes=(note.note.note_id,),
             flags=(StoryFlag(kind=StoryFlagKind.TWO_MATTERS),),
             outside=False,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )
@@ -100,10 +112,14 @@ async def test_it_runs_the_pass_and_answers_its_report() -> None:
 
 async def _flagged(stories: FakeStoryStore, home: RecordHome, activation_id: str) -> str:
     """A story of ``home`` holding ``activation_id``, whose tidy-up raised two matters."""
-    created = await stories.create([activation(activation_id)], home=home, actor=StoryActor.OWNER)
+    created = await stories.create(
+        [activation(activation_id)], home=home, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+    )
     story_id = created.story_id
     assert story_id is not None
-    note = await stories.append_note(story_id, "Riverside.", author=StoryNoteAuthor.OWNER)
+    note = await stories.append_note(
+        story_id, "Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+    )
     assert note.note is not None
     state = await stories.current_summary(story_id)
     assert state is not None
@@ -114,6 +130,7 @@ async def _flagged(stories: FakeStoryStore, home: RecordHome, activation_id: str
             took_in_notes=(note.note.note_id,),
             flags=(StoryFlag(kind=StoryFlagKind.TWO_MATTERS),),
             outside=False,
+            placement=OWNERS_SCORE,
         ),
         as_of=state.as_of,
     )

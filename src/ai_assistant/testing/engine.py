@@ -132,11 +132,13 @@ from ai_assistant.core.types import (
     describe_untrusted,
     encodable_text,
     episode_view,
+    home_score,
     named_domain,
     owners_act_may_name,
     person_model_lists,
     profile_field,
     profile_value,
+    score_of,
     secret_value,
     stamped_support,
     start_level_arguments,
@@ -152,6 +154,7 @@ from ai_assistant.orchestration import permission_lines as owners_lines
 from ai_assistant.orchestration import person_panel, place_acts
 from ai_assistant.orchestration.candidates import held_candidates
 from ai_assistant.orchestration.change_stream import Activity, ChangeStream
+from ai_assistant.orchestration.channel_kinds import place_of
 from ai_assistant.orchestration.channels import (
     UNCAPTURED,
     ChannelProjection,
@@ -165,6 +168,7 @@ from ai_assistant.orchestration.chat import (
 from ai_assistant.orchestration.conversations import (
     check_devices_fit,
     check_message_fits,
+    conversation_channel,
     conversation_state,
     episode_conversation,
     episodes_on_place,
@@ -903,9 +907,13 @@ class FakeAssistantEngine:
         self.calls.append(("create_story", {"members": named}))
         if refusal := await unknown_activation(self.episode_memory, named):
             return self._checked(StoryOutcome(refusal=refusal), "create_story")
-        # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5).
+        # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), scored
+        # for its people, as a record brought in outside any work (ADR-0393 §4:3).
         outcome = await self.story_store.create(
-            named, home=RecordHome.owners(), actor=StoryActor.OWNER
+            named,
+            home=RecordHome.owners(),
+            placement=home_score(RecordHome.owners(), at=_AT),
+            actor=StoryActor.OWNER,
         )
         return self._checked(outcome, "create_story")
 
@@ -967,7 +975,11 @@ class FakeAssistantEngine:
             notes=going,
         )
         self.calls.append(("split_story", {"story_id": source, "members": named, "notes": going}))
-        outcome = await self.story_store.split(source, named, actor=StoryActor.OWNER, notes=going)
+        # ADR-0393 §4:3: the new story is written from the story split, whose score the
+        # store meets in, as the engine hands it.
+        outcome = await self.story_store.split(
+            source, named, placement=Placement(), actor=StoryActor.OWNER, notes=going
+        )
         return self._checked(outcome, "split_story")
 
     async def story(
@@ -1081,7 +1093,16 @@ class FakeAssistantEngine:
             "add_story_note", max_bytes=self._max_payload_bytes, story_id=target, text=written
         )
         self.calls.append(("add_story_note", {"story_id": target, "text": written}))
-        outcome = await self.story_store.append_note(target, written, author=StoryNoteAuthor.OWNER)
+        # The owner's note takes its story's home, and that home's people as its score
+        # (ADR-0393 §4:3), as the engine reads them.
+        header = await self.story_store.header(target)
+        home = RecordHome.owners() if header is None else header.home
+        outcome = await self.story_store.append_note(
+            target,
+            written,
+            author=StoryNoteAuthor.OWNER,
+            placement=home_score(home, at=_AT),
+        )
         return self._checked(outcome, "add_story_note")
 
     async def move_story_members(
@@ -1961,7 +1982,8 @@ class FakeAssistantEngine:
             self._joining.append(conversation_id)
             # A conversation a device starts: whoever its connection belongs to, by the
             # one rule the engine reads (ADR-0383 §4:3).
-            await self.chat.start(home=source_home())
+            home = source_home()
+            await self.chat.start(home=home, placement=home_score(home, at=_AT))
             self._in_chat.add(conversation_id)
 
     async def start_conversation(self) -> ConversationSummary:
@@ -2035,8 +2057,14 @@ class FakeAssistantEngine:
         )
         self.calls.append(("write_message", {"conversation_id": named, "message": sent}))
         await self._joined(named)
+        # ADR-0393 §5:1: the label fixed at this write, as the place's start level now,
+        # stored as the message's score, as the engine fixes it.
+        label = await place_acts.start_level_now(
+            self.place_settings, place_of(conversation_channel(named))
+        )
         receipt = await self.chat.append_message(
-            named, sent.as_new_message(home=home, came_through=through)
+            named,
+            sent.as_new_message(home=home, placement=score_of(label, at=_AT), came_through=through),
         )
         # The reader is told after the record, as the engine tells it (ADR-0293 §6:1),
         # a repeat included: the message it repeats may still be waiting.
@@ -2127,7 +2155,13 @@ class FakeAssistantEngine:
                 # ends the pass as one does anywhere, its episode still captured.
                 try:
                     with contextlib.suppress(Exception):
-                        await self._say(activation, couldnt_finish(home=RecordHome.owners()))
+                        await self._say(
+                            activation,
+                            couldnt_finish(
+                                home=RecordHome.owners(),
+                                placement=home_score(RecordHome.owners(), at=_AT),
+                            ),
+                        )
                 except asyncio.CancelledError as cancelled:
                     failure = cancelled
         try:
@@ -2160,8 +2194,10 @@ class FakeAssistantEngine:
         text = f"This fake engine composed no real answer to {taken.text.strip()!r}."
         return NewMessage(
             author=MessageAuthor.ASSISTANT,
-            # The fake's activation is the owner's work, as its episode's home says.
+            # The fake's activation is the owner's work, as its episode's home says, and
+            # its message is scored for that home's people (ADR-0393 §4:4).
             home=RecordHome.owners(),
+            placement=home_score(RecordHome.owners(), at=_AT),
             text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
             cut_off=len(text) > TRANSCRIPT_MESSAGE_MAX_CHARS,
         )

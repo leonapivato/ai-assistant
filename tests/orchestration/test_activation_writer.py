@@ -56,7 +56,12 @@ from ai_assistant.orchestration.conversations import (
     conversation_state,
     episodes_on_place,
 )
-from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeConversationStore,
+    FakeMemoryStore,
+    FakeStoryStore,
+)
 from ai_assistant.testing.parties import OWNER_SENDER
 
 if TYPE_CHECKING:
@@ -173,7 +178,9 @@ class Wiring:
     ) -> ActivationState:
         """One admitted text activation, optionally with canonical conversational facts."""
         conversation = (
-            None if standalone else await self.conversations.start(home=RecordHome.owners())
+            None
+            if standalone
+            else await self.conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         )
         state = admit_channel(
             ChannelInput(
@@ -821,6 +828,7 @@ async def _story_with_a_summary(stories: FakeStoryStore) -> tuple[str, int]:
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-earlier")],
         home=RecordHome.owners(),
         actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert made.story_id is not None
     return made.story_id, await _summarised(stories, made.story_id, "Before.")
@@ -831,7 +839,9 @@ async def _summarised(stories: FakeStoryStore, story_id: str, text: str) -> int:
     assert read is not None
     outcome = await stories.write_summary(
         story_id,
-        StorySummaryDraft(lines=(StorySummaryLine(text=text),), outside=False),
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text=text),), outside=False, placement=OWNERS_SCORE
+        ),
         as_of=read.as_of,
     )
     assert outcome.version is not None, outcome

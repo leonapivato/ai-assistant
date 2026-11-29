@@ -69,6 +69,7 @@ from ai_assistant.orchestration.understanding import (
     place_window_links,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeModelProvider,
     FakeStoryStore,
@@ -104,6 +105,7 @@ def _note(note_id: int, text: str, **fields: Any) -> StoryNote:
         "written_during": "a-1",
         "outside": False,
         "written_at": AT,
+        "placement": OWNERS_SCORE,
     }
     return StoryNote.model_validate(values | fields)
 
@@ -331,13 +333,17 @@ async def test_a_spoken_pass_with_a_pending_owner_note_is_told_nothing_of_notes(
     ids = itertools.count(1)
     stories = FakeStoryStore(now=lambda: AT, new_id=lambda: f"{next(ids)}")
     created = await stories.create(
-        (activation("a-1"),), home=RecordHome.owners(), actor=StoryActor.OWNER
+        (activation("a-1"),),
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
     )
     assert created.story_id is not None
     await stories.append_note(
         created.story_id,
         "Plans changed again: we'll arrive at Riverside on Friday evening after all.",
         author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
     )
     window = (episode("a-1"),)
     assembler = StoryCandidates(
@@ -656,6 +662,7 @@ def _message(
         device_id="phone" if author is MessageAuthor.USER else None,
         message_id=f"m-{position}" if author is MessageAuthor.USER else None,
         home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 

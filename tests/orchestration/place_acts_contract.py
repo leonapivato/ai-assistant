@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     ThingKind,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeAssistantEngine,
     FakeConversationStore,
     FakePlaceSettingsStore,
@@ -125,7 +126,7 @@ def _held_views() -> list[PlaceView]:
 
 async def _conversation(subject: PlaceActsSubject) -> str:
     """Start one conversation in the owner's domain, and give back its place."""
-    started = await subject.chat.start(home=RecordHome.owners())
+    started = await subject.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
     return f"conversation:{started.id}"
 
 

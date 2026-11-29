@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     RecordHome,
     StoryHeader,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -62,7 +63,11 @@ def test_the_log_carries_an_entry_naming_these_decisions_and_their_ground() -> N
 
 def _header() -> StoryHeader:
     return StoryHeader(
-        story_id="story:1", created_at=_AT, merged_into=None, home=RecordHome.owners()
+        story_id="story:1",
+        created_at=_AT,
+        merged_into=None,
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
     )
 
 
