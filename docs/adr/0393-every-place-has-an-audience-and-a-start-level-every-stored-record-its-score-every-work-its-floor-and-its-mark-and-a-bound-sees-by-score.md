@@ -235,15 +235,18 @@ person can widen later, one too wide cannot be taken back. The seam's words are 
 
 > **Normative.** In this milestone a bound sees by score two kinds of record and no other: a
 > `TranscriptMessage`, a bound store holding its `Conversation` wherever it holds a message of it;
-> and an `EpisodicMemory` that names, by any of ADR-0383 §8:3's names, no `Memory` and no
-> episode seen by home alone, which the memory store decides from its own records alone.
+> and an `EpisodicMemory` every record of whose names, by any of ADR-0383 §8:3's names, a story
+> link or a shown record included, is a `TranscriptMessage` or an episode itself seen by score,
+> which the memory store decides from the recorded kinds of those names and its own records alone.
 
 > **Normative.** Every other stored record is seen by its home alone, those ADR-0392 §7:3 names
 > among them, and each keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
 
 §6:2 is narrower than ADR-0390 §5:4: whether a story, a note, a pin or an observation names a
 memory, or names an episode that does, lies in another store's records, and no store reads
-another's (ADR-0289 §1:3). A message and an episode are judged in their own store. Until §4:4
+another's (ADR-0289 §1:3). An episode is judged by what kinds it names, so none seen by score names
+a story, a memory or any record seen by home alone; a message it names is seen wherever it is, its
+score taking in the episode's (ADR-0390 §5:5). Until §4:4
 ends, every other record a work writes is scored for its home's people, so seeing it by score
 would add nothing. The one-person promise (AUD-22): a sender arriving by no link lapses its chat
 (§3:4), so its messages there carry anyone (§5:1), and its work's sight (ADR-0383 §6:4) sees by
@@ -309,7 +312,7 @@ of an earlier build included; their type, meaning and compatibility are wholly i
 | ADR-0217 §3:15's *never on a record already in the store*; §4:1's *no new model seam*; §4:5's *no proposal over records in the store* | In the addition alone: the seam of §4:7 narrows a block of its work's home, stored or not (ADR-0372 §3:6) |
 | ADR-0298 §5:1's table | In the addition alone: `places` and `set_start_level` in the command-or-query row (§3:7) |
 | ADR-0370 §2:4, a declaration stopping where a person outside sends | In its reach: by no link or another person's link; not a message whose links could not be read, nor a lowering (§3:4) |
-| ADR-0390 §5:4, sight by score | In its reach: in this milestone, a message and an episode naming no memory and no episode seen by home alone; every other record by its home. In the addition alone: a conversation held with any message of it (§6:2, §6:3) |
+| ADR-0390 §5:4, sight by score | In its reach: in this milestone, a message and an episode naming nothing but messages and episodes so seen; every other record by its home. In the addition alone: a conversation held with any message of it (§6:2, §6:3) |
 
 Read through and standing: ADR-0370 §2:1 to §2:3, §3:1, §4:6, §4:7; ADR-0372 §2, §3, §5:1;
 ADR-0390 §2, §3, §5:5, §8; ADR-0392 §7; ADR-0383 §5:4, §6, §7:3, §8:3, §11; ADR-0385 §3:3, §3:5;
