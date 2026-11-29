@@ -87,8 +87,11 @@ _SEPARATOR: Final = ":"
 #: account and the forecast alike).
 _ACCOUNT: Final = ACCOUNT_PREFIX.removesuffix(_SEPARATOR)
 
-#: How many conversations one read of the conversation store takes, paging through all.
-_PAGE: Final = 200
+#: The page that takes in every conversation in one read: the most ``recent`` admits
+#: (``[0, 2**63)``). One read, not offset pages, because the order is by last activity,
+#: which moves while a listing pages through it: a conversation made active between two
+#: pages moves onto one already read, and offset paging would then miss it.
+_EVERY: Final = 2**63 - 1
 
 _PLACE: Final = TypeAdapter[str](PlaceString)
 
@@ -157,10 +160,12 @@ def held_places(held: Iterable[ThingKey]) -> frozenset[str]:
 
 
 async def conversation_places(conversations: Bound[ConversationStore]) -> tuple[str, ...]:
-    """Each conversation the store holds, as its place string, read a page at a time.
+    """Each conversation the store holds, as its place string, in one read.
 
     ``conversations`` is the conversation store bound to the owner's sight (ADR-0385
     §3:1), so a conversation that sight does not see, or one stamped deleted, is not one.
+    One read of the whole ordered sequence, so no conversation made active while the
+    listing is read can be skipped, as one between two offset pages could (:data:`_EVERY`).
 
     Args:
         conversations: The conversation store, bound to the owner's sight.
@@ -171,14 +176,8 @@ async def conversation_places(conversations: Bound[ConversationStore]) -> tuple[
     Raises:
         ConversationStoreError: If the store cannot be read.
     """
-    held: dict[str, None] = {}
-    offset = 0
-    while True:
-        page = await conversations.recent(limit=_PAGE, offset=offset)
-        held.update((place_of(conversation_channel(one.id)), None) for one in page)
-        if len(page) < _PAGE:
-            return tuple(held)
-        offset += len(page)
+    every = await conversations.recent(limit=_EVERY, offset=0)
+    return tuple(dict.fromkeys(place_of(conversation_channel(one.id)) for one in every))
 
 
 def _people_of_both(first: PeopleSet, second: PeopleSet) -> PeopleSet:

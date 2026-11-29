@@ -41,6 +41,7 @@ from ai_assistant.orchestration.telegram import TELEGRAM
 from ai_assistant.permissions import SqlitePlaceSettingsStore
 from ai_assistant.testing import (
     FakeAuditTrail,
+    FakeConversationStore,
     FakeMemoryStore,
     FakePlanStore,
     FakeSourceReadTrail,
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ai_assistant.core.protocols import ConversationStore, PlaceSettingsStore
+    from ai_assistant.core.types import Conversation
 
 _OWNER: Final = PeopleSet.owner()
 _ANYONE: Final = PeopleSet.anyone()
@@ -196,3 +198,36 @@ async def test_the_engine_sets_and_lists_over_the_sqlite_stores(
         ]
     finally:
         reopened.close()
+
+
+class _Moving(FakeConversationStore):
+    """A conversation store that makes its least recent conversation active after each read.
+
+    So a listing paging by offset through activity order, which a conversation made active
+    between two pages moves through, would miss one; a listing in one read misses none.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    async def recent(self, *, limit: int = 50, offset: int = 0) -> list[Conversation]:
+        self.reads += 1
+        page = await super().recent(limit=limit, offset=offset)
+        every = await super().recent(limit=2**63 - 1)
+        if every:
+            await self.mark_active(every[-1].id)
+        return page
+
+
+async def test_every_conversation_is_listed_while_activity_moves() -> None:
+    """§3:6: each conversation, past any page size, read once so none is skipped."""
+    chat = _Moving()
+    started = [await chat.start(home=RecordHome.owners()) for _ in range(250)]
+
+    # Unbound, so the read this case moves is the one the listing makes; the engine and
+    # the fake hand it the store bound to the owner's sight.
+    places = await place_acts.conversation_places(chat)
+
+    assert sorted(places) == sorted(f"conversation:{one.id}" for one in started)
+    assert chat.reads == 1
