@@ -82,7 +82,6 @@ from ai_assistant.core.errors import (
     PlanningError,
     SpeechError,
     StoryStoreError,
-    TelegramIntakeRecordError,
     ThingRecordStoreError,
     TraceStoreError,
     UnderstandingError,
@@ -5599,18 +5598,20 @@ class Engine:
         Fixed through the line's intake record as the chat's start level now, where the
         update holds none: an update an intake retries, its marking having failed, keeps
         the label its first intake fixed, a restart between them included, so a level set
-        since never reaches it. A record that cannot be written reads each as the chat's
-        audience, the narrowest its level can be (ADR-0372 §2:1); the fault is logged.
+        since never reaches it.
+
+        No label is read that is not held: an input whose labels cannot be fixed is not
+        admitted, so no episode records a label a retry could fix otherwise. Its updates
+        are then neither marked nor dealt with, and the reader takes them in again, as it
+        does an input whose marking failed.
+
+        Raises:
+            TelegramIntakeRecordError: If the record cannot fix or read the labels.
         """
         intake = self._line_intake
         assert intake is not None  # noqa: S101 — only the line's intake calls this
-        place = place_of(taken.channel)
-        level = await place_acts.start_level_now(self._place_settings, place)
-        try:
-            held = await intake.fix_labels(taken.update_ids, level)
-        except TelegramIntakeRecordError:
-            _log.warning("line_labels_unfixed", stage="telegram_reader", reason="store_failed")
-            return tuple(place_acts.audience_of(place) for _ in taken.update_ids)
+        level = await place_acts.start_level_now(self._place_settings, place_of(taken.channel))
+        held = await intake.fix_labels(taken.update_ids, level)
         return tuple(held[one] for one in taken.update_ids)
 
     async def composing(self, conversation_id: Identifier) -> None:
@@ -7457,6 +7458,7 @@ class Engine:
 
         Raises:
             CancelledError: If the activation, or this read, was cancelled.
+            TelegramIntakeRecordError: If its labels cannot be fixed; nothing is admitted.
         """
         reader = self._telegram_reader
         writer = self._telegram_writer

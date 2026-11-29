@@ -296,19 +296,24 @@ async def test_an_intake_retried_after_a_restart_keeps_the_label_first_fixed() -
         assert record.floor == PeopleSet.owner()
 
 
-async def test_a_label_the_record_cannot_fix_reads_as_the_chats_audience() -> None:
-    """ADR-0393 §5:1, ADR-0372 §2:1: a fault fixing the label reads the chat's audience,
-    the narrowest its level can be, and the message is taken in as ever."""
+async def test_an_input_whose_label_cannot_be_fixed_is_not_admitted_and_is_taken_in_again() -> None:
+    """ADR-0393 §5:1: no episode records a label the record does not hold.
+
+    Fixing the label fails once, and the owner sets the line's chat to anyone meanwhile:
+    nothing is admitted for that attempt, the update is not marked, and the reader takes it
+    in again, fixing its label then. So the one episode that records the message records
+    the label the record holds, and no earlier episode records another.
+    """
     line = _Line()
     line.fake.hold(text(1, "What's on today?", message_id=40))
     settings = FakePlaceSettingsStore()
-    await settings.set_start_level(PLACE, PeopleSet.anyone())
     fixing = line.intake.fix_labels
     faults: list[bool] = []
 
     async def failing_once(update_ids: Sequence[int], label: PeopleSet) -> Any:
         if not faults:
             faults.append(True)
+            await settings.set_start_level(PLACE, PeopleSet.anyone())
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
         return await fixing(update_ids, label)
@@ -324,8 +329,10 @@ async def test_a_label_the_record_cannot_fix_reads_as_the_chats_audience() -> No
     assert faults
     assert line.sent() == [DEFAULT_ROUND_TEXT]
     assert set(await line.intake.recorded([1])) == {1}
-    assert processing(episode).trigger.labels == (PeopleSet.owner(),)
-    assert (await line.intake.export()).labels == ()
+    (held,) = (await line.intake.export()).labels
+    assert held.label == PeopleSet.anyone()
+    assert processing(episode).trigger.labels == (held.label,)
+    assert len(await frozen(harness)) == 1, "the attempt that failed admitted nothing"
 
 
 async def test_planning_is_shown_the_lines_chat_as_a_connection_reaching_the_owner() -> None:
