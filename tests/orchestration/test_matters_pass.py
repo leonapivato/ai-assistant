@@ -317,6 +317,56 @@ async def test_a_story_a_run_mints_is_scored_for_the_meet_of_what_it_was_shown(
     assert header.placement == (Placement() if narrowed == "none" else OWNERS_SCORE)
 
 
+@pytest.mark.parametrize("kind", [StoryFlagKind.TWO_MATTERS, StoryFlagKind.LIKE_ANOTHER])
+async def test_a_decision_is_met_with_the_version_that_raised_its_flag(kind: StoryFlagKind) -> None:
+    """ADR-0393 §4:3, §4:5: a decision on a flag is written from the flag, which the
+    version that raised it records, so its score is met into each story decided on, the
+    flag followed through a merge: by a completion's leave, and by the rule's leave where
+    the flag's two stories have become one."""
+    stories = _stories()
+    memory = await memory_of(episode("a-1"), episode("b-1"))
+    raising, kept = [
+        await stories.create(
+            [activation(member)],
+            home=RecordHome.owners(),
+            actor=StoryActor.OWNER,
+            placement=Placement(),
+        )
+        for member in ("a-1", "b-1")
+    ]
+    assert raising.story_id is not None
+    assert kept.story_id is not None
+    state = await stories.current_summary(raising.story_id)
+    assert state is not None
+    flag = StoryFlag(kind=kind, story=kept.story_id if kind is StoryFlagKind.LIKE_ANOTHER else None)
+    raised = await stories.write_summary(
+        raising.story_id,
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text="Two matters."),),
+            flags=(flag,),
+            outside=False,
+            placement=OWNERS_SCORE,
+        ),
+        as_of=state.as_of,
+    )
+    assert raised.version is not None
+    assert (
+        await stories.merge(raising.story_id, kept.story_id, actor=StoryActor.OWNER)
+    ).refusal is None
+    survivor = await stories.header(kept.story_id)
+    assert survivor is not None
+    assert survivor.placement == Placement(), "the merge alone narrows nothing here"
+    model = FakeModelProvider(_LEAVE)
+
+    report = await _pass(model, stories, memory).run()
+
+    by_rule = kind is StoryFlagKind.LIKE_ANOTHER
+    assert (report.decided, report.left_by_rule) == ((0, 1) if by_rule else (1, 0))
+    decided = await stories.header(kept.story_id)
+    assert decided is not None
+    assert decided.placement == OWNERS_SCORE
+
+
 async def test_a_decision_to_leave_is_recorded_and_the_flag_is_not_decided_again() -> None:
     stories = _stories()
     memory = await memory_of(episode("a-1"))

@@ -569,6 +569,9 @@ class _Reading:
     """
 
     flag: RaisedFlag
+    #: The score of the version that raised the flag shown, which the run's writes for it
+    #: are written from (ADR-0393 §4:3); nothing of it is shown.
+    flag_score: Placement
     tends: RecordHome
     stories: dict[str, _Story]
     episodes: dict[str, _Episode]
@@ -602,12 +605,14 @@ class _Reading:
     def written_from(self) -> Placement:
         """The meet of the scores of every record the completion was shown (ADR-0393 §4:3).
 
-        Each story it concerns, met with the version that wrote the summary shown of it,
-        each note shown and each episode shown: what a story the run mints for this flag
-        is written from (ADR-0390 §3:3, ADR-0217 §3's every input supplied).
+        The version that raised the flag shown, each story it concerns, met with the
+        version that wrote the summary shown of it, each note shown and each episode
+        shown: what a story the run mints for this flag is written from (ADR-0390 §3:3,
+        ADR-0217 §3's every input supplied).
         """
         return Placement.narrowest_of(
             (
+                self.flag_score,
                 *(story.shown_score for story in self.stories.values()),
                 *(note.placement for story in self.stories.values() for note in story.notes),
                 *(episode.placement for episode in self.episodes.values()),
@@ -1004,7 +1009,11 @@ class MattersPass:
             tally.count(_Result.RACED)
             return
         if _together(flag.name, concerned):
-            left = await run.stories.leave_flag(flag.name, actor=_ACTOR)
+            # ADR-0393 §4:3, §4:5: the decision is written from the flag, which the version
+            # that raised it records, so its score is met into each story decided on.
+            left = await run.stories.leave_flag(
+                flag.name, actor=_ACTOR, placement=_flag_score(run, flag.name)
+            )
             tally.count(_Result.LEFT_BY_RULE if left.refusal is None else _Result.RACED)
             return
         if run.calls >= self._flags_per_run:
@@ -1128,6 +1137,7 @@ class MattersPass:
         decisions = _decisions_shown(records, flag.name, concerned, self._decisions)
         return _Reading(
             flag=flag,
+            flag_score=_flag_score(run, flag.name),
             tends=run.tends,
             stories={f"S{index}": story for index, story in enumerate(read, start=1)},
             episodes=self._shown_episodes(episodes, read),
@@ -1278,6 +1288,19 @@ async def _apply(
                 choice.to, members, actor=_ACTOR, answers=flag, placement=reading.written_from()
             )
     return await stories.leave_flag(flag, actor=_ACTOR, placement=reading.written_from())
+
+
+def _flag_score(run: _Run, flag: StoryFlagName) -> Placement:
+    """The score of the version that raised ``flag``, as the run's records read it.
+
+    A decision on a flag is written from it, and the flag is what that version records
+    (ADR-0393 §4:3). A flag no version the records hold raised, as understanding's flags
+    are, adds nothing: anyone, the score nothing narrowed.
+    """
+    for version in run.records.versions.get(flag.story or "", ()):
+        if version.version == flag.version:
+            return version.placement
+    return Placement()
 
 
 async def _held_notes(stories: Bound[StoryStore], story_id: str) -> list[StoryNote]:
