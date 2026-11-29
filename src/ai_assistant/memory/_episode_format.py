@@ -225,8 +225,8 @@ HOME_RECORD_FORMAT: Final[int] = 28
 #: without the columns (ADR-0326 §5:3).
 HOME_COLUMNS_RECORD_FORMAT: Final[int] = 29
 
-#: The memory store's own label, the one this build writes: ADR-0393 §8:1's one step for
-#: the memory store. It advances to 30 for ADR-0393 §4 and §5's record: each
+#: The memory store's label for ADR-0393 §8:1's one step for the memory store. It
+#: advances to 30 for ADR-0393 §4 and §5's record: each
 #: ``Placement``'s ``reach``, on ``EpisodicMemory`` and ``Memory``, is a ``PeopleSet``
 #: carrying the closed ``PeopleSetKind``, and the score is required (§4:1, §4:2); each
 #: ``RecordedChannelTrigger`` and each ``JoinedInput`` gains ``labels``, its messages'
@@ -239,7 +239,18 @@ HOME_COLUMNS_RECORD_FORMAT: Final[int] = 29
 #: as their label and its processing record as its floor, and no mark is written
 #: (:func:`~ai_assistant.memory._scores_upgrade.scored_record`). An older build, which
 #: serves 12 to 29, refuses a file at 30, whose records it would not read (§5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 30
+SCORED_RECORD_FORMAT: Final[int] = 30
+
+#: The memory store's own label, the one this build writes. It advances to 31 for
+#: ADR-0394 §3:2's and §4:6's record, in a step of its own (§9): ``ActivationUnderstanding``,
+#: ``PlanningRound`` and ``ActivationDigest`` each gain ``shown``, a ``PeopleSet``, and the
+#: processing record gains ``rerun``, an ``ActivationRerun``: fields of ``core`` models
+#: the store serialises in every episode with a processing record (ADR-0326 §2:3). A file
+#: at 30 is upgraded in place by the label alone, since a record written at 30 validates
+#: unchanged with every new field unset, which is what each holds until a build writes it
+#: (ADR-0394 §3:3, §4:6), and an older build, which serves 12 to 30, refuses a file at 31,
+#: whose episodes it would not read (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 31
 
 #: The two names ADR-0393 §8:1 reserves beside each score and each input's label, the
 #: **say** and the **level**: this build writes nothing into either and gives neither a
@@ -270,6 +281,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         CAME_THROUGH_RECORD_FORMAT,
         HOME_RECORD_FORMAT,
         HOME_COLUMNS_RECORD_FORMAT,
+        SCORED_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

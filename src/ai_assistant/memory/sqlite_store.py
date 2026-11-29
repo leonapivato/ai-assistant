@@ -108,6 +108,7 @@ from ai_assistant.memory._episode_format import (
     PINNED_RECORD_FORMAT,
     PLACED_RECORD_FORMAT,
     SCHEDULED_RECORD_FORMAT,
+    SCORED_RECORD_FORMAT,
     SHOWED_RECORD_FORMAT,
     TAKEN_OVER_RECORD_FORMAT,
     UNDERSTOOD_RECORD_FORMAT,
@@ -764,6 +765,7 @@ class SqliteMemoryStore:
         self._upgrade_to_home(conn, found)
         self._upgrade_to_home_columns(conn, found)
         self._upgrade_to_scored(conn, found)
+        self._upgrade_to_shown(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -1880,7 +1882,7 @@ class SqliteMemoryStore:
         """Write each stored record's score and inputs' labels: ADR-0393 §4:6's upgrade.
 
         Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
-        :data:`MEMORY_RECORD_FORMAT`, after :meth:`_write_homes`, and completes or rolls
+        :data:`SCORED_RECORD_FORMAT`, after :meth:`_write_homes`, and completes or rolls
         back with the transaction (ADR-0326 §4:3). **Every episode and memory takes its
         home's people as its score**, with the setter and instant it had where its reach
         was ``owner`` and set by derivation with no instant otherwise, so none is
@@ -1904,7 +1906,7 @@ class SqliteMemoryStore:
             found: The label the file held when it was opened; ``None`` for a fresh
                 store, which is already written at the new label.
         """
-        if found is None or found >= MEMORY_RECORD_FORMAT:
+        if found is None or found >= SCORED_RECORD_FORMAT:
             return
         factory = conn.text_factory
         conn.text_factory = bytes
@@ -1956,6 +1958,30 @@ class SqliteMemoryStore:
         (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
         :meth:`_write_scores` wrote every record's score at the head of the chain, so
         **the label alone moves** here.
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= SCORED_RECORD_FORMAT:
+            return
+        conn.execute("UPDATE episode_record_format SET version = ?", (SCORED_RECORD_FORMAT,))
+
+    @staticmethod
+    def _upgrade_to_shown(conn: sqlite3.Connection, found: int | None) -> None:
+        """Upgrade a file at an earlier label to ADR-0394 §3:2's and §4:6's record, in place.
+
+        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
+        :meth:`_upgrade_to_scored` has carried a file to 30, so the upgrades chain
+        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
+
+        **The label alone moves.** Each understanding version, planning round and digest
+        gains ``shown``, and the processing record ``rerun``, which read as unset: a run
+        recorded before them records no shown, and a work recorded before them did not
+        re-run, which is what each holds until a build writes it (ADR-0394 §3:3, §4:6).
+        So every record a file at 30 holds validates unchanged, and none is rewritten
+        (§4:4).
 
         Args:
             conn: The connection, inside :meth:`_setup`'s transaction.

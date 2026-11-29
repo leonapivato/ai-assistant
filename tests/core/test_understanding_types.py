@@ -248,6 +248,8 @@ def test_a_recorded_understanding_carries_no_label_and_no_retired_field() -> Non
         "continues",
         # ADR-0351 §5:10: the relay mark this version records on the trigger's input.
         "relayed",
+        # ADR-0394 §3:2: the meet of the people of every block the run was shown.
+        "shown",
     }
     for retired in ("meaning_ground", "references", "relationships", "unresolved", "answers"):
         with pytest.raises(ValidationError):

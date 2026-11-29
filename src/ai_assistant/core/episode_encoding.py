@@ -337,7 +337,10 @@ def project_episode(  # noqa: PLR0913 — one read function, two views (ADR-0349
     record holds, with how many it elided when it recorded them, what each recall run
     found, each record by kind and id and never by the excerpt the run kept (§10:6), and
     each call a round proposed whose entry the record does not hold, with its arguments
-    (§10:9). Each version, and each item of evidence in every view, is placed among the
+    (§10:9). Where the work re-ran (ADR-0394 §4:6), it carries what the re-run's recall
+    found, as each run's, and marks each held version the re-run replaced: the first
+    ``replaced`` the work recorded, read by its place among them, elided ones counted, and
+    never by its number. Each version, and each item of evidence in every view, is placed among the
     rounds by the phases' order and then the clock, as
     :class:`~ai_assistant.core.types.ProjectedUnderstanding` and
     :class:`~ai_assistant.core.types.ProjectedEvidence` say, and each call, recorded
@@ -449,6 +452,10 @@ def project_episode(  # noqa: PLR0913 — one read function, two views (ADR-0349
     understood, recalled, unrecorded = (
         _full_view_parts(processing, excerpt_chars) if full else ((), (), ())
     )
+    rerun = processing.rerun
+    rerun_recall = (
+        _projected_recall(rerun.recall, second=False) if full and rerun is not None else None
+    )
     return EpisodeProjection(
         occurred_at=record.occurred_at,
         channel=trigger.channel,
@@ -484,6 +491,7 @@ def project_episode(  # noqa: PLR0913 — one read function, two views (ADR-0349
         understood=understood,
         understood_elided=processing.understanding_elided if full else 0,
         recalled=recalled,
+        rerun=rerun_recall,
         unrecorded=unrecorded,
     )
 
@@ -571,6 +579,7 @@ def _full_view_parts(
     recalled = tuple(
         _projected_recall(run, second=second) for run, second in runs if run is not None
     )
+    understood = _marked_replaced(understood, processing)
     entered = {(entry.round, entry.call_id) for entry in processing.call_records}
     unrecorded = tuple(
         ProjectedProposal(
@@ -584,6 +593,27 @@ def _full_view_parts(
         if (one.id, call.call_id) not in entered
     )
     return understood, recalled, unrecorded
+
+
+def _marked_replaced(
+    understood: tuple[ProjectedUnderstanding, ...], processing: EpisodeProcessingRecord
+) -> tuple[ProjectedUnderstanding, ...]:
+    """Each held version, marked where the work's re-run replaced it (ADR-0394 §4:6).
+
+    The re-run replaced the first ``replaced`` versions the work recorded, elided ones
+    counted. The record keeps the first version and the latest ones after what it elided
+    (ADR-0276 §7:4), so a held version's place among every version recorded is its index
+    for the first and its index past the elided ones for the rest, never its number,
+    which nothing here checks.
+    """
+    rerun = processing.rerun
+    if rerun is None:
+        return understood
+    elided = processing.understanding_elided
+    return tuple(
+        one.model_copy(update={"replaced": (0 if index == 0 else index + elided) < rerun.replaced})
+        for index, one in enumerate(understood)
+    )
 
 
 def _projected_recall(run: ActivationRecall, *, second: bool) -> ProjectedRecall:
@@ -944,8 +974,8 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
 
     - a field at its unset value taking a value: the trigger's ``channel``, a speech
       trigger's ``transcript``, ``recall``, ``recall_second_run`` (ADR-0308 §7, in the
-      addition alone) and ``outcome`` (from ``None``), and ``output_degraded`` (from
-      ``False``);
+      addition alone), ``rerun`` (ADR-0394 §4:6, in the addition alone) and ``outcome``
+      (from ``None``), and ``output_degraded`` (from ``False``);
     - entries appended at the end of ``understanding`` and of ``stages``, each under
       its bound, with its elided count grown by exactly what the bound dropped; where a
       stored version records the relay mark, every version the revision appends records
@@ -969,7 +999,9 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
       require last, and ``taken_over_by`` (ADR-0352 §6:6, as it adds to ADR-0286 §3:3),
       which takes a value in no other revision.
 
-    A field that carries a value keeps it.
+    A field that carries a value keeps it. Each run's ``shown`` (ADR-0394 §3:2) is a field
+    of an entry the revision keeps unchanged, so a shown once written is never widened,
+    narrowed or dropped, and one is written only on an entry the revision appends.
 
     **The bound is read off the two records**, because its limit is a setting the
     record does not carry (ADR-0276 §7:4, ADR-0280 §6:6). Where a sequence's elided
@@ -1031,6 +1063,7 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
                 if before.recall_second_run is None
                 else before.recall_second_run
             ),
+            "rerun": after.rerun if before.rerun is None else before.rerun,
             "output_degraded": before.output_degraded or after.output_degraded,
             "understanding": after.understanding,
             "understanding_elided": after.understanding_elided,

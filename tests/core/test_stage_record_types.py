@@ -127,6 +127,8 @@ def test_the_rule_enumeration_carries_the_table_the_guard_and_the_endings() -> N
         "recall_undigested",
         # ADR-0332 §4:5's row for the takeover.
         "takeover_undecided",
+        # ADR-0394 §4:3's row for the re-run.
+        "rerun_due",
     ]
 
 

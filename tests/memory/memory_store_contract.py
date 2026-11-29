@@ -60,6 +60,7 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ActivationDigest,
     ActivationRecall,
+    ActivationRerun,
     ActivationUnderstanding,
     Attestation,
     BeliefBand,
@@ -1144,6 +1145,48 @@ def _revised(
     return EpisodicMemory.model_validate(
         {**dict(episode), "processing_record": revised, "revision": 0, **fields}
     )
+
+
+def _with_runs(
+    episode: EpisodicMemory, *, shown: dict[str, PeopleSet], rerun: bool = False
+) -> EpisodicMemory:
+    """``episode`` holding one understanding version, round and digest (ADR-0394 §3:2).
+
+    Each carries the shown ``shown`` gives its kind of run, ``understanding``, ``round`` or
+    ``digest``, and none where it gives none; with ``rerun``, the record also holds a
+    re-run of that one version (§4:6).
+    """
+    recall = ActivationRecall(
+        outcome=RecallOutcome.NOTHING_FOUND, cues=(RecallCue.ACTIVATION_INPUT,)
+    )
+    processing: dict[str, object] = {
+        "understanding": (
+            ActivationUnderstanding(
+                version=1,
+                recorded_at=_OCCURRED,
+                producer=UnderstandingProducer.INTERPRETATION,
+                meaning="book the dentist",
+                shown=shown.get("understanding"),
+            ),
+        ),
+        "rounds": (
+            PlanningRound(
+                id="r1", recorded_at=_OCCURRED, notes="looking", shown=shown.get("round")
+            ),
+        ),
+        "digests": (
+            ActivationDigest(
+                question="What is free?",
+                outcome=DigestOutcome.ANSWERED,
+                recorded_at=_OCCURRED,
+                shown=shown.get("digest"),
+            ),
+        ),
+        "recall": recall,
+    }
+    if rerun:
+        processing["rerun"] = ActivationRerun(recall=recall, replaced=1)
+    return _revised(episode, processing=processing)
 
 
 def _appended(episode: EpisodicMemory, at: datetime) -> EpisodicMemory:
@@ -5017,6 +5060,65 @@ class MemoryStoreContract:
 
         held = {record.id: record.placement for record in await store.export()}
         assert held == scores
+
+    # --- ADR-0394 §3:2, §4:6: each run's shown, and the re-run --------------------------
+
+    @pytest.mark.parametrize("run", ["understanding", "round", "digest"])
+    @pytest.mark.parametrize(
+        "shown",
+        [PeopleSet.named(groups=("group:household",)), PeopleSet.named(people=("person:sam",))],
+        ids=["group", "another-person"],
+    )
+    async def test_a_shown_no_write_may_carry_is_refused(
+        self, store: MemoryStore, run: str, shown: PeopleSet
+    ) -> None:
+        """ADR-0393 §2:3 over ADR-0394 §3:2: a run's shown naming a group or another person
+        is refused with nothing written, by ``add`` and by a batch, as a score is."""
+        refused = _with_runs(_open_episode("e"), shown={run: shown})
+
+        with pytest.raises(MemoryStoreError):
+            await store.add(refused)
+        with pytest.raises(MemoryStoreError):
+            await store.write_atomic([MemoryWrite(record=refused)])
+
+        assert await store.export() == []
+
+    async def test_each_runs_shown_and_the_rerun_are_written_and_read_back(
+        self, store: MemoryStore
+    ) -> None:
+        """ADR-0394 §3:2, §4:6: anyone, the owner and no one, each kept on its run as
+        written, and the re-run kept beside the first pass's recall."""
+        written = _with_runs(
+            _open_episode("e"),
+            shown={
+                "understanding": PeopleSet.anyone(),
+                "round": PeopleSet.owner(),
+                "digest": PeopleSet.no_one(),
+            },
+            rerun=True,
+        )
+
+        await store.add(written)
+
+        held = await store.get("e")
+        assert isinstance(held, EpisodicMemory)
+        assert held.processing_record == written.processing_record
+
+    async def test_a_run_and_a_record_written_without_them_hold_none(
+        self, store: MemoryStore
+    ) -> None:
+        """ADR-0394 §3:3, §4:6: absent by default, so a record no build fills reads back
+        with every shown unset and no re-run."""
+        await store.add(_with_runs(_open_episode("e"), shown={}))
+
+        held = await store.get("e")
+        assert isinstance(held, EpisodicMemory)
+        processing = held.processing_record
+        assert processing is not None
+        assert [one.shown for one in processing.understanding] == [None]
+        assert [one.shown for one in processing.rounds] == [None]
+        assert [one.shown for one in processing.digests] == [None]
+        assert processing.rerun is None
 
     async def test_the_shared_things_and_the_owners_domain_are_written(
         self, store: MemoryStore

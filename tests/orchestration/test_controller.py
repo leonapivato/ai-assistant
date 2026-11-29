@@ -19,6 +19,7 @@ from structlog.testing import capture_logs
 from ai_assistant.core.diagnostics import diagnosed_activation_id, write_diagnostic
 from ai_assistant.core.errors import MemoryStoreError, ModelTimeoutError, PlanningError
 from ai_assistant.core.types import (
+    ENDING_CONTROLLER_RULES,
     ControllerRule,
     ControllerStage,
     DiagnosticKind,
@@ -889,14 +890,16 @@ def test_the_controllers_one_table_is_section_3s_rows_in_order() -> None:
     """ADR-0309 §3's thirteen rows, in order, the last always answering (§2:6, §7:1).
 
     With ADR-0332 §4:5's row, ``takeover_undecided``, immediately after
-    ``story_links_unrecorded``. The old path's rows are gone from it, and its stages and
-    rules from ``core`` (§3:6): no routing, event summary, goal, turn loop, drive or
-    compose stage or rule remains.
+    ``story_links_unrecorded``, and ADR-0394 §4:3's, ``rerun_due``, immediately before
+    ``not_understood``. The old path's rows are gone from it, and its stages and rules
+    from ``core`` (§3:6): no routing, event summary, goal, turn loop, drive or compose
+    stage or rule remains.
     """
     assert [rule.name for rule in ACTIVATION_RULES] == [
         ControllerRule.CONVERSATION_UNRESOLVED,
         ControllerRule.WINDOWS_UNASSEMBLED,
         ControllerRule.NOT_RECALLED,
+        ControllerRule.RERUN_DUE,
         ControllerRule.NOT_UNDERSTOOD,
         ControllerRule.STORY_LINKS_UNRECORDED,
         ControllerRule.TAKEOVER_UNDECIDED,
@@ -936,6 +939,58 @@ def test_the_controllers_one_table_is_section_3s_rows_in_order() -> None:
             "compose",
         }
     )
+
+
+def _rerun_row() -> Rule:
+    return next(rule for rule in ACTIVATION_RULES if rule.name is ControllerRule.RERUN_DUE)
+
+
+def test_the_rerun_row_makes_recall_due_under_a_scope_of_its_own() -> None:
+    """ADR-0394 §4:3, §4:4: it makes ``recall`` due, scoped apart from recall's other two
+    rows, so the loop guard admits recall at most once under each."""
+    row = _rerun_row()
+    assert row.makes_due is ControllerStage.RECALL
+    assert row.beside is None
+    assert row.per is not None
+    scopes = {
+        None if rule.per is None else rule.per(_PHASE_PASS)
+        for rule in ACTIVATION_RULES
+        if rule.makes_due is ControllerStage.RECALL
+    }
+    assert len(scopes) == 3
+    assert ControllerRule.RERUN_DUE not in ENDING_CONTROLLER_RULES
+
+
+_ANY_PASS: Final = (
+    _Facts(),
+    _TURN,
+    _RESOLVED,
+    _UNDERSTOOD,
+    _PHASE_PASS,
+    replace(_PHASE_PASS, recall_wired=True, recall_decided=True),
+    replace(_PHASE_PASS, understanding_decided=False, inputs_held=2),
+    _linked(),
+)
+
+
+@pytest.mark.parametrize("facts", _ANY_PASS)
+@pytest.mark.parametrize(
+    "phases", [None, _Phases(), _Phases(recalled_again=True, rounds=1, latest_round="r1")]
+)
+def test_the_rerun_row_never_answers(facts: _Facts, phases: _Phases | None) -> None:
+    """ADR-0394 §6:2: while its mode counts, ``rerun_due`` never answers; no build yet
+    takes a cut, so on every pass the first rule that answers is the one it was before."""
+    state = replace(facts, phases=phases)
+    assert not _rerun_row().answers(state)
+    without = tuple(rule for rule in ACTIVATION_RULES if rule.name is not ControllerRule.RERUN_DUE)
+    try:
+        before = next(rule for rule in without if rule.answers(state)).name
+    except RuntimeError:
+        # A phase row reached on a pass the phases do not plan raises the same either way.
+        with pytest.raises(RuntimeError):
+            next(rule for rule in ACTIVATION_RULES if rule.answers(state))
+        return
+    assert next(rule for rule in ACTIVATION_RULES if rule.answers(state)).name is before
 
 
 def test_recall_runs_again_once_understanding_has_recorded_and_before_the_first_round() -> None:
