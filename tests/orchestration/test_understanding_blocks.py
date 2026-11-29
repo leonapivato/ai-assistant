@@ -1,0 +1,207 @@
+"""Every block an understanding run renders, and its people (ADR-0394 §2:1).
+
+:func:`~ai_assistant.orchestration.understanding.understanding_blocks` lists them from what
+the stage is handed, record by record, before it renders; their people are
+:func:`~ai_assistant.orchestration.cut.people_of`'s.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+from story_support import AT, OWNER_ONLY, episode
+
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    ChannelContext,
+    ChannelContextItem,
+    ChannelIdentity,
+    DeletedMessage,
+    JoinedInput,
+    MessageAuthor,
+    PeopleSet,
+    Placement,
+    Profile,
+    RecordedChannelTrigger,
+    RecordedInputMessage,
+    RecordedTextInput,
+    RecordHome,
+    StorySummaryLine,
+    TranscriptMessage,
+    WholeTextReply,
+)
+from ai_assistant.orchestration.cut import Block, BlockKind
+from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
+from ai_assistant.orchestration.matters import InProgressEntry
+from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
+from ai_assistant.orchestration.story_links import ShortView
+from ai_assistant.orchestration.understanding import (
+    LineMessage,
+    SuppliedWindow,
+    TranscriptWindow,
+    understanding_blocks,
+)
+from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.memories import memory
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
+BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
+UNBOUNDED: Final = UnboundedAudienceSupply(speakable_attested_sources=frozenset())
+EMPTY: Final = SuppliedWindow(ChannelContext())
+
+
+def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
+    return RecordedChannelTrigger(
+        target=CHAT,
+        channel=CHAT,
+        payload=RecordedTextInput(text="Is the trip on?"),
+        context=ChannelContext(),
+        reply=WholeTextReply(),
+        parties=(),
+        labels=labels,
+    )
+
+
+def _transcript(position: int, *, owner: bool) -> TranscriptMessage:
+    return TranscriptMessage(
+        conversation_id="c-1",
+        position=position,
+        written_at=AT - timedelta(minutes=5),
+        author=MessageAuthor.USER,
+        text="Find a campsite.",
+        device_id="phone",
+        message_id=f"m-{position}",
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE if owner else Placement(),
+    )
+
+
+def _line(position: int, people: PeopleSet | None) -> LineMessage:
+    return LineMessage(
+        position=position,
+        written_at=AT,
+        author=MessageAuthor.USER,
+        text="a line message",
+        people=people,
+    )
+
+
+def _blocks(**handed: object) -> tuple[Block, ...]:
+    given: dict[str, object] = {
+        "trigger": _trigger(ANYONE),
+        "joined": (),
+        "window": EMPTY,
+        "audience": BOUNDED,
+        "episodes": (),
+        "recalled": (),
+        "stories": (),
+        "running": (),
+        "person": None,
+    }
+    given.update(handed)
+    return understanding_blocks(**given)  # type: ignore[arg-type]  # each case's knobs
+
+
+def test_the_work_s_own_inputs_are_one_block_each() -> None:
+    joined = JoinedInput(
+        joined_at=AT,
+        channel=CHAT,
+        messages=(RecordedInputMessage(text="and Saturday?", sent_at=AT),),
+        labels=(OWNER,),
+    )
+    assert _blocks(trigger=_trigger(ANYONE), joined=(joined,)) == (
+        Block(kind=BlockKind.INPUT, people=ANYONE),
+        Block(kind=BlockKind.INPUT, people=OWNER),
+    )
+
+
+def test_what_a_channel_supplied_with_the_input_is_the_input() -> None:
+    """The coordinator's reading 4: no block of its own, and never below the cut."""
+    supplied = SuppliedWindow(
+        ChannelContext(
+            history=(ChannelContextItem(text="earlier"),),
+            reply_to=ChannelContextItem(text="quoted"),
+        )
+    )
+    assert _blocks(window=supplied) == (Block(kind=BlockKind.INPUT, people=ANYONE),)
+
+
+def test_each_window_message_is_a_block_of_its_people() -> None:
+    window = TranscriptWindow(
+        conversation=CHAT,
+        messages=(_transcript(1, owner=True), _line(2, ANYONE)),
+        input_messages=(_line(4, None),),
+        replied_to=(DeletedMessage(conversation_id="c-1", position=3), _line(5, None)),
+    )
+    assert _blocks(window=window) == (
+        Block(kind=BlockKind.INPUT, people=ANYONE),
+        Block(kind=BlockKind.MESSAGE, people=OWNER),
+        Block(kind=BlockKind.MESSAGE, people=ANYONE),
+        Block(kind=BlockKind.MESSAGE, people=ANYONE),
+    )
+
+
+def test_each_episode_and_recalled_record_is_one_block_wherever_it_is_shown() -> None:
+    shared = episode("a-1", placement=OWNER_ONLY)
+    fact = memory("m-1", "Eats no meat.", placement=OWNERS_SCORE)
+    blocks = _blocks(episodes=(shared, episode("a-2")), recalled=(shared, fact))
+    assert blocks[1:] == (
+        Block(kind=BlockKind.EPISODE, people=OWNER),
+        Block(kind=BlockKind.EPISODE, people=ANYONE),
+        Block(kind=BlockKind.MEMORY, people=OWNER),
+    )
+
+
+def test_a_record_the_audience_withholds_is_no_block() -> None:
+    """§4: the stage renders only what the audience predicate admits."""
+    blocks = _blocks(audience=UNBOUNDED, episodes=(episode("a-1", placement=OWNER_ONLY),))
+    assert blocks == (Block(kind=BlockKind.INPUT, people=ANYONE),)
+
+
+def test_each_candidate_and_each_other_work_is_a_block() -> None:
+    view = ShortView(
+        story_id="s-1",
+        lines=(StorySummaryLine(text="A trip."),),
+        notes=(),
+        episodes=(),
+        written=True,
+        summary_version=1,
+        summary_score=OWNER,
+    )
+    entry = InProgressEntry(
+        activation_id="a-9",
+        channel=CHAT,
+        input=None,
+        acted=False,
+        parties=None,
+        labels=(ANYONE,),
+        score=ANYONE,
+    )
+    assert _blocks(stories=(view,), running=(entry,))[1:] == (
+        Block(kind=BlockKind.MATTER, people=OWNER),
+        Block(kind=BlockKind.WORK, people=ANYONE),
+    )
+
+
+def test_the_person_block_s_profile_and_pins_are_blocks_and_its_style_memories_are_not() -> None:
+    """ADR-0338 §7:2: understanding is shown the profile and the pinned memories alone."""
+    pinned = memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE)
+    style = memory("m-style", "Likes short answers.")
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(name="Robin", placement=OWNERS_SCORE),
+        kept=(KeptInMind(memory=pinned, pinned=True), KeptInMind(memory=style, pinned=False)),
+    )
+    assert _blocks(person=person)[1:] == (
+        Block(kind=BlockKind.PROFILE, people=OWNER),
+        Block(kind=BlockKind.MEMORY, people=OWNER),
+    )
+
+
+def test_the_profile_a_place_s_person_is_named_from_is_a_block() -> None:
+    """ADR-0375 §6:3: in a work that is no person's, the name read from their profile."""
+    blocks = _blocks(place_profile=Profile(name="Robin", placement=OWNERS_SCORE))
+    assert blocks[1:] == (Block(kind=BlockKind.PROFILE, people=OWNER),)

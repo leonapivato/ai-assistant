@@ -1,0 +1,239 @@
+"""The shapes widened to carry what a block's people are read from (ADR-0394 §2:1).
+
+A candidate story's short view carries its summary version's score; another work's
+in-progress entry its inputs' labels and its episode's score; a line's message the people
+its window read it from. None of it changes what any of them renders.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from story_support import AT, OWNER_ONLY, activation, episode, failing, memory_of
+from telegram_support import CHAT, REFERENCE, text
+from test_matters import _running
+from test_telegram_reader import _Line, _line_episode
+from understanding_support import OWNERS_SIGHT, bound_stores
+
+from ai_assistant.core.types import (
+    ChannelIdentity,
+    JoinedInput,
+    MessageAuthor,
+    PeopleSet,
+    RecordedInputMessage,
+    RecordHome,
+    StoryActor,
+    StoryNoteAuthor,
+    StorySummaryDraft,
+    StorySummaryLine,
+)
+from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
+from ai_assistant.orchestration.matters import entry_of
+from ai_assistant.orchestration.story_links import StoryCandidates
+from ai_assistant.orchestration.telegram import line_channel
+from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+pytestmark = pytest.mark.anyio
+
+BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
+OWNER: Final = PeopleSet.owner()
+ANYONE: Final = PeopleSet.anyone()
+
+
+# --- a candidate's summary version's score -----------------------------------------------
+
+
+def _stories() -> FakeStoryStore:
+    ids = iter(range(1, 100))
+    return FakeStoryStore(now=lambda: AT, new_id=lambda: f"{next(ids)}")
+
+
+async def _summarised(stories: FakeStoryStore) -> str:
+    outcome = await stories.create(
+        (activation("a-1"),),
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
+    )
+    assert outcome.story_id is not None
+    trip = outcome.story_id
+    for version in (1, 2):
+        state = await stories.current_summary(trip)
+        assert state is not None
+        written = await stories.write_summary(
+            trip,
+            StorySummaryDraft(
+                lines=(StorySummaryLine(text=f"A trip, version {version}."),),
+                outside=False,
+                placement=OWNERS_SCORE,
+            ),
+            as_of=state.as_of,
+        )
+        assert written.refusal is None
+    await stories.append_note(
+        trip,
+        "pending",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="a-1",
+        placement=OWNERS_SCORE,
+    )
+    return trip
+
+
+def _candidates(stories: FakeStoryStore, memory: FakeMemoryStore) -> StoryCandidates:
+    return StoryCandidates(
+        stores=bound_stores(memory, stories), limit=5, lines=3, notes=2, episodes=2
+    )
+
+
+async def test_a_short_view_carries_the_score_of_the_version_that_wrote_its_summary() -> None:
+    stories = _stories()
+    await _summarised(stories)
+    memory = await memory_of(episode("a-1"))
+
+    candidates = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+
+    (view,) = candidates.views
+    assert view.summary_score == OWNER
+
+
+async def test_a_version_log_that_cannot_be_read_scores_it_no_one_and_shows_the_same() -> None:
+    stories = _stories()
+    await _summarised(stories)
+    memory = await memory_of(episode("a-1"))
+    shown = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+
+    unread = await _candidates(failing(stories, "summary_versions"), memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+
+    (view,) = unread.views
+    assert view.summary_score == PeopleSet.no_one()
+    (before,) = shown.views
+    assert view.lines == before.lines
+    assert view.notes == before.notes
+    assert view.episodes == before.episodes
+    assert not unread.unreadable
+
+
+async def test_a_story_with_no_summary_carries_no_summary_score() -> None:
+    stories = _stories()
+    await stories.create(
+        (activation("a-1"),),
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
+    )
+    memory = await memory_of(episode("a-1"))
+    candidates = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+    (view,) = candidates.views
+    assert view.summary_score is None
+
+
+# --- another work's entry ---------------------------------------------------------------
+
+
+def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
+    state = _running("c-1", "5d1f0c2e-8a3b-4c7d-9e6f-1a2b3c4d5e6f", order=1)
+    state.trigger = state.trigger.model_copy(update={"labels": (ANYONE,)})
+    state.take_inputs(
+        (
+            JoinedInput(
+                joined_at=AT,
+                channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
+                messages=(RecordedInputMessage(text="and Saturday?", sent_at=AT),),
+                labels=(OWNER,),
+            ),
+        ),
+        merged=(),
+    )
+
+    entry = entry_of(state)
+
+    assert entry is not None
+    assert entry.labels == (ANYONE, OWNER)
+    assert entry.score == OWNER
+
+
+# --- a line's message ------------------------------------------------------------------
+
+
+async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
+    """A user's message, the label its input recorded; the assistant's, its episode's
+    score; a message the input quotes, none, as the input's."""
+    memory = FakeMemoryStore(now=lambda: AT)
+    channel = line_channel(REFERENCE, CHAT)
+    labelled = _line_episode(
+        "act-a",
+        (RecordedInputMessage(text="Book Friday?", sent_at=AT, position=20),),
+        rounds=(("round:1", "Shall I book Friday?"),),
+        channel=channel,
+    )
+    processing = labelled.processing_record
+    assert processing is not None
+    await memory.add(
+        labelled.model_copy(
+            update={
+                "placement": OWNER_ONLY,
+                "processing_record": processing.model_copy(
+                    update={"trigger": processing.trigger.model_copy(update={"labels": (ANYONE,)})}
+                ),
+            }
+        )
+    )
+
+    async def written(
+        place: str, activations: Sequence[str], positions: Sequence[int] | None
+    ) -> Mapping[int, WrittenBy]:
+        return {21: WrittenBy(activation_id="act-a", round="round:1")}
+
+    line = _Line(memory=memory, written=written)
+    line.fake.hold(text(30, "yes", message_id=30))
+    line.start()
+    await line.until(lambda: bool(line.inputs), what="the input was taken in")
+    await line.stop()
+
+    window = line.windows[0]
+    messages = [one for one in window.messages if isinstance(one, LineMessage)]
+    assert [(one.position, one.author, one.people) for one in messages] == [
+        (20, MessageAuthor.USER, ANYONE),
+        (21, MessageAuthor.ASSISTANT, OWNER),
+    ]
+    inputs = [one for one in window.input_messages if isinstance(one, LineMessage)]
+    assert [one.people for one in inputs] == [None]
+
+
+async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_episode_s_score() -> None:
+    memory = FakeMemoryStore(now=lambda: AT)
+    channel = line_channel(REFERENCE, CHAT)
+    unlabelled = _line_episode(
+        "act-a",
+        (RecordedInputMessage(text="Book Friday?", sent_at=AT, position=20),),
+        channel=channel,
+    )
+    await memory.add(unlabelled.model_copy(update={"placement": OWNER_ONLY}))
+
+    async def written(
+        place: str, activations: Sequence[str], positions: Sequence[int] | None
+    ) -> Mapping[int, WrittenBy]:
+        return {}
+
+    line = _Line(memory=memory, written=written)
+    line.fake.hold(text(30, "yes", message_id=30))
+    line.start()
+    await line.until(lambda: bool(line.inputs), what="the input was taken in")
+    await line.stop()
+
+    shown = line.windows[0].messages
+    assert [one.people for one in shown if isinstance(one, LineMessage)] == [OWNER]

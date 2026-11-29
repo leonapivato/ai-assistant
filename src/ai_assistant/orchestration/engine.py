@@ -265,13 +265,7 @@ from ai_assistant.orchestration.conversations import (
     fit_changes,
     fit_transcript,
 )
-from ai_assistant.orchestration.cut import (
-    Block,
-    CutMode,
-    cut_counted,
-    run_counted,
-    take_cut,
-)
+from ai_assistant.orchestration.cut import Block, CutMode, counted_run
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.device_checks import DeviceChecks, device_changes
 from ai_assistant.orchestration.disclosure import (
@@ -9786,45 +9780,21 @@ class Engine:
     ) -> None:
         """Take the work's cut at its first pass, and count each understanding run (ADR-0394).
 
-        Once the first pass's understanding is recorded, the cut is taken on the
-        activation's state (§4:1): its floor met with each member that version's
-        ``story_links`` names, read through the work's bound stores (§4:2); and, while the
-        mode counts, §6:3's event is written, and for a work with no sender the run's
-        count against its floor (§2:2). Each later run is counted against the cut as it
-        stands. Nothing here changes what any stage renders, and nothing fails the pass:
-        a read that cannot be made narrows the cut instead. A work with no floor, as a
-        pass built with no labels has, takes no cut and counts nothing.
+        :func:`~ai_assistant.orchestration.cut.counted_run`'s, through the stores bound to
+        the work's sight; a pass with no state or no sight takes no cut.
         """
         if state is None or state.sight is None:
             return
         sight = state.sight
-        counting = self._cut_mode is CutMode.COUNT
-        taken = state.taken_cut
-        if taken is None:
-            floor = state.floor
-            if floor is None or recorded.version != 1:
-                return
-            taken = await take_cut(
-                floor,
-                recorded.story_links,
-                first_pass=blocks,
-                stories=self._stores.stories(sight) if self._stories_wired else None,
-                memory=self._stores.memory(sight),
-                deadline=deadline,
-            )
-            state.take_cut(taken)
-            if not counting:
-                return
-            sender = bool(state.held_senders)
-            cut_counted(taken, floor=floor, sight=sight, sender=sender, stage="understanding")
-            if not sender:
-                run_counted(
-                    blocks, bound=floor, against="floor", sight=sight, stage="understanding"
-                )
-            return
-        cut = state.cut
-        if counting and cut is not None:
-            run_counted(blocks, bound=cut, against="cut", sight=sight, stage="understanding")
+        await counted_run(
+            state,
+            recorded,
+            blocks,
+            counting=self._cut_mode is CutMode.COUNT,
+            stories=self._stores.stories(sight) if self._stories_wired else None,
+            memory=self._stores.memory(sight),
+            deadline=deadline,
+        )
 
     async def _person_block(
         self, state: ActivationState | None, working: _ActivationPass

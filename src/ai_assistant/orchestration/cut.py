@@ -70,7 +70,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from ai_assistant.core.protocols import MemoryStore, StoryStore
-    from ai_assistant.core.types import Sight, StoryMember
+    from ai_assistant.core.types import ActivationUnderstanding, Sight, StoryMember
+    from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.bound_stores import Bound
 
 __all__ = [
@@ -84,6 +85,7 @@ __all__ = [
     "PeopleKind",
     "TakenCut",
     "below",
+    "counted_run",
     "cut_counted",
     "kept_back",
     "people_kind",
@@ -102,6 +104,9 @@ RUN_COUNTED: Final = "reading_run_counted"
 #: How many stories one cut reads, at most, walking its links' story members: a walk
 #: that would read more is not read on, and narrows the cut as one that could not be.
 STORY_WALK_LIMIT: Final = 256
+
+#: The stage whose runs this build counts.
+_UNDERSTANDING: Final = "understanding"
 
 
 class CutMode(StrEnum):
@@ -354,6 +359,8 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     """
     members = tuple(links)
     try:
+        if deadline is not None and deadline <= asyncio.get_running_loop().time():
+            raise TimeoutError
         if deadline is None:
             people, unread = await _linked_people(members, stories=stories, memory=memory)
         else:
@@ -531,3 +538,59 @@ def run_counted(
         reader=sight.reader.value,
         bounds=list(sight.codes),
     )
+
+
+async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blocks, the mode, the two stores and the deadline
+    state: ActivationState,
+    recorded: ActivationUnderstanding,
+    blocks: Sequence[Block],
+    *,
+    counting: bool,
+    stories: Bound[StoryStore] | None,
+    memory: Bound[MemoryStore],
+    deadline: float | None = None,
+) -> None:
+    """Take a work's cut at its first pass, and count an understanding run (§4:1, §6:3).
+
+    Once the first pass's understanding is recorded, its version 1, the cut is taken on
+    the activation's state (:func:`take_cut`); while the mode counts, :func:`cut_counted`
+    is written, and for a work with no sender the run's count against its floor (§2:2,
+    :func:`run_counted`). Each later run is counted against the cut as it stands. Nothing
+    here changes what any stage renders, and nothing fails the pass. A work with no floor,
+    as a pass built with no labels has, or with no sight, takes no cut and counts nothing.
+
+    Args:
+        state: The work's activation state.
+        recorded: The understanding version the run recorded.
+        blocks: The run's blocks.
+        counting: Whether the mode counts (§6:2): only then are the events written.
+        stories: The story store, bound to the work's sight; ``None`` where none is wired.
+        memory: The memory store, bound to the work's sight.
+        deadline: The pass's deadline on the running loop's clock; ``None`` for none.
+    """
+    sight = state.sight
+    if sight is None:
+        return
+    if state.taken_cut is None:
+        floor = state.floor
+        if floor is None or recorded.version != 1:
+            return
+        taken = await take_cut(
+            floor,
+            recorded.story_links,
+            first_pass=blocks,
+            stories=stories,
+            memory=memory,
+            deadline=deadline,
+        )
+        state.take_cut(taken)
+        if not counting:
+            return
+        sender = bool(state.held_senders)
+        cut_counted(taken, floor=floor, sight=sight, sender=sender, stage=_UNDERSTANDING)
+        if not sender:
+            run_counted(blocks, bound=floor, against="floor", sight=sight, stage=_UNDERSTANDING)
+        return
+    cut = state.cut
+    if counting and cut is not None:
+        run_counted(blocks, bound=cut, against="cut", sight=sight, stage=_UNDERSTANDING)
