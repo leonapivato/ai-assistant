@@ -1535,6 +1535,13 @@ UNTABLED: Final[dict[str, str]] = {
         "ADR-0093 §8's blanket wrapper collapses the clock's *own* failure into the "
         "same type — so it fails ``test_no_seam_steals_a_failure_of_the_clock_itself``"
     ),
+    "KeepPrivateCalls": (
+        "ADR-0393 §4:7: guarded, and a refused reading is the call's *not done* answer "
+        "with nothing written, as an own-records runner answers acting, rather than a "
+        "raise or a lost trace, so neither table above has its observable; "
+        "``tests/orchestration/test_narrowing.py`` drives both clocks, a refused reading "
+        "and the clock's own failure, which propagates unwrapped"
+    ),
 }
 
 
