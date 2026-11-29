@@ -952,7 +952,9 @@ class FakeAssistantEngine:
             "unlink_story", max_bytes=self._max_payload_bytes, story_id=target, members=named
         )
         self.calls.append(("unlink_story", {"story_id": target, "members": named}))
-        outcome = await self.story_store.unlink(target, named, actor=StoryActor.OWNER)
+        outcome = await self.story_store.unlink(
+            target, named, actor=StoryActor.OWNER, placement=await self._owners_score(target)
+        )
         return self._checked(outcome, "unlink_story")
 
     async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:

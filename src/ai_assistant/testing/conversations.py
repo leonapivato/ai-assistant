@@ -296,6 +296,11 @@ def _checked_effect_id(effect_id: object) -> str:
         raise ValueError(msg) from exc
 
 
+def _met(held: Placement, score: Placement | None) -> Placement:
+    """``held`` met with ``score``, where a changing write's rule gives one (ADR-0393 §4:5)."""
+    return held if score is None else Placement.narrowest_of((held, score))
+
+
 def _checked_home(home: object) -> RecordHome:
     """Refuse a home that is no ``RecordHome``, or one no write may carry (ADR-0386 §6:2).
 
@@ -972,16 +977,26 @@ class FakeConversationStore:
             self._counted("get", () if conversation is None else [conversation.home])
             return conversation
 
-    async def mark_active(self, conversation_id: str) -> Conversation:
+    async def mark_active(
+        self, conversation_id: str, *, placement: Placement | None = None
+    ) -> Conversation:
         """Record that a turn has begun, leaving ``last_turn_at`` alone.
+
+        ``placement``, where given, is met into the conversation (ADR-0393 §4:5).
 
         Raises:
             UnknownConversationError: If the id names nothing or names a stamped
                 conversation.
         """
+        score = None if placement is None else checked_score(placement)
         async with self._exclusive(conversation_id):
             conversation = self._live(conversation_id)
-            marked = conversation.model_copy(update={"last_active_at": self._now()})
+            marked = conversation.model_copy(
+                update={
+                    "last_active_at": self._now(),
+                    "placement": _met(conversation.placement, score),
+                }
+            )
             self._conversations[conversation_id] = marked
             return marked
 
@@ -991,8 +1006,11 @@ class FakeConversationStore:
         *,
         episode_id: str,
         occurred_at: datetime,
+        placement: Placement | None = None,
     ) -> Conversation | None:
         """Record that a conversational episode landed, under the exclusion (ADR-0283 §6:2).
+
+        ``placement``, where given, is met into the conversation (ADR-0393 §4:5).
 
         **Read and write inside the one exclusion**, which is what makes a ``None``
         here the writer's deletion verification (§7:2): a ``stamp_deleted`` or a
@@ -1006,11 +1024,17 @@ class FakeConversationStore:
                 aware instant.
         """
         _, checked_at = _checked_turn(episode_id, occurred_at)
+        score = None if placement is None else checked_score(placement)
         async with self._exclusive(conversation_id):
             conversation = self._standing_held(conversation_id)
             if conversation is None:
                 return None
-            recorded = conversation.model_copy(update={"last_turn_at": checked_at})
+            recorded = conversation.model_copy(
+                update={
+                    "last_turn_at": checked_at,
+                    "placement": _met(conversation.placement, score),
+                }
+            )
             self._conversations[conversation_id] = recorded
             return recorded
 

@@ -885,7 +885,7 @@ async def test_a_capture_holds_off_a_deletion_in_another_process(tmp_path: Path)
     def _hold_then_record(announce: Callable[[], None]) -> str:
         child = _store_holding_its_liveness_read(path, announce=announce, hold=_HOLD_SECONDS)
         try:
-            row = child._record_turn_sync(conversation.id, _NOW)
+            row = child._record_turn_sync(conversation.id, _NOW, None)
         finally:
             child.close()
         return "NONE" if row is None else "RECORDED"

@@ -1477,12 +1477,18 @@ class SqliteStoryStore:
         flag: StoryFlagName,
         outcome: StoryDecision,
         stamp: _Stamp,
+        score: Placement | None = None,
     ) -> list[str]:
-        """Write one ``decided`` line on each story the flag concerns, as they now stand."""
+        """Write one ``decided`` line on each story the flag concerns, as they now stand.
+
+        A ``decided`` line changes the story it is written on, so each takes the meet of
+        its score and ``score``, where the deciding write's rule gives one (ADR-0393 §4:5).
+        """
         decided = _Stamp(actor=stamp.actor, trigger=None, at=stamp.at)
         concerned = self._concerned(conn, flag)
         for story_id in concerned:
             self._append(conn, story_id, StoryChange.DECIDED, decided, decision=(flag, outcome))
+        self._narrow_each(conn, score, *concerned)
         return concerned
 
     def _add(
@@ -1685,7 +1691,11 @@ class SqliteStoryStore:
             unique = _unique(members)
             for member in unique:
                 self._add(conn, story_id, member, stamp)
-            decided = [] if flag is None else self._decide(conn, flag, StoryDecision.GROUPED, stamp)
+            decided = (
+                []
+                if flag is None
+                else self._decide(conn, flag, StoryDecision.GROUPED, stamp, placement)
+            )
             # The first notes, after the members and in the same transaction, each as an
             # append writes one to the story just minted (ADR-0388 §3:3). The story is
             # this write's own, so no sight it is bound to is asked whether it holds it
@@ -1759,7 +1769,11 @@ class SqliteStoryStore:
             for member in fresh:
                 self._add(conn, story_id, member, stamp)
             self._narrow_each(conn, score, story_id)
-            decided = [] if flag is None else self._decide(conn, flag, StoryDecision.GROUPED, stamp)
+            decided = (
+                []
+                if flag is None
+                else self._decide(conn, flag, StoryDecision.GROUPED, stamp, score)
+            )
         return StoryOutcome(story_id=story_id, logged=len(fresh) + len(decided))
 
     async def unlink(
@@ -1769,12 +1783,16 @@ class SqliteStoryStore:
         *,
         actor: StoryActor,
         trigger: Identifier | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
-        """Remove ``members`` from a story (ADR-0289 §3)."""
+        """Remove ``members`` from a story (ADR-0289 §3, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
-        return await self._locked(self._unlink_sync, target, named, checked_actor, checked_trigger)
+        score = _changing_score(placement)
+        return await self._locked(
+            self._unlink_sync, target, named, checked_actor, checked_trigger, score
+        )
 
     def _unlink_sync(
         self,
@@ -1782,6 +1800,7 @@ class SqliteStoryStore:
         members: tuple[StoryMember, ...],
         actor: StoryActor,
         trigger: str | None,
+        score: Placement | None,
     ) -> StoryOutcome:
         if not members:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
@@ -1794,6 +1813,7 @@ class SqliteStoryStore:
             held = [m for m in _unique(members) if self._holds(conn, story_id, m)]
             for member in held:
                 self._remove(conn, story_id, member, stamp)
+            self._narrow_each(conn, score, story_id)
         return StoryOutcome(story_id=story_id, logged=len(held))
 
     async def merge(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
@@ -1872,7 +1892,7 @@ class SqliteStoryStore:
                 if flag_refused is not None:
                     raise _Refused(flag_refused)
                 if flag is not None:
-                    logged += len(self._decide(conn, flag, StoryDecision.MERGED, stamp))
+                    logged += len(self._decide(conn, flag, StoryDecision.MERGED, stamp, score))
         except _Refused as refused:
             return StoryOutcome(refusal=refused.refusal)
         return StoryOutcome(story_id=target, logged=logged)
@@ -2009,7 +2029,11 @@ class SqliteStoryStore:
                 self._remove(conn, story_id, member, stamp)
                 self._add(conn, split_off, member, stamp)
             noted = self._carry_logged(conn, carried, story_id, split_off, stamp)
-            decided = [] if flag is None else self._decide(conn, flag, StoryDecision.SPLIT, stamp)
+            decided = (
+                []
+                if flag is None
+                else self._decide(conn, flag, StoryDecision.SPLIT, stamp, placement)
+            )
         return StoryOutcome(story_id=split_off, logged=3 + 2 * len(moved) + noted + len(decided))
 
     async def move(  # noqa: PLR0913 — ADR-0302 §4:2 and ADR-0303 §6:2 add keywords to this operation
@@ -2097,7 +2121,7 @@ class SqliteStoryStore:
             # ADR-0393 §4:5: each story the write changes takes the meet.
             self._narrow_each(conn, score, source, target)
             if flag is not None:
-                logged += len(self._decide(conn, flag, StoryDecision.MOVED, stamp))
+                logged += len(self._decide(conn, flag, StoryDecision.MOVED, stamp, score))
         return StoryOutcome(story_id=target, logged=logged)
 
     async def leave_flag(
@@ -2106,6 +2130,7 @@ class SqliteStoryStore:
         *,
         actor: StoryActor,
         outcome: StoryDecision = StoryDecision.LEFT,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Record a decision on a flag that changed no story (ADR-0302 §4:1, ADR-0303 §8)."""
         checked = _answers(flag)
@@ -2114,16 +2139,21 @@ class SqliteStoryStore:
             raise ValueError(msg)
         checked_actor, _ = _checked_write(actor, None)
         recorded = _leave_outcome(outcome)
-        return await self._locked(self._leave_flag_sync, checked, checked_actor, recorded)
+        score = _changing_score(placement)
+        return await self._locked(self._leave_flag_sync, checked, checked_actor, recorded, score)
 
     def _leave_flag_sync(
-        self, flag: StoryFlagName, actor: StoryActor, outcome: StoryDecision
+        self,
+        flag: StoryFlagName,
+        actor: StoryActor,
+        outcome: StoryDecision,
+        score: Placement | None,
     ) -> StoryOutcome:
         stamp = self._stamp(actor, None)
         with self._transaction("leave a flag") as conn:
             if refused := self._answer_refusal(conn, flag):
                 return StoryOutcome(refusal=refused)
-            decided = self._decide(conn, flag, outcome, stamp)
+            decided = self._decide(conn, flag, outcome, stamp, score)
         return StoryOutcome(story_id=decided[0], logged=len(decided))
 
     # --- the notes and the summary: writes (ADR-0300 §3) ----------------------

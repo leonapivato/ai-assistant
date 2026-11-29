@@ -7070,8 +7070,10 @@ class ConversationStore(Protocol):
     input, and each message carries its own as a required field of the ``NewMessage``
     :meth:`append_message` is handed; the store records each as it is given, save that a
     reply's is met with the score of the standing message it replies to, which it names
-    (ADR-0390 §5:5), and no write changes one: marking active, recording a turn, stamping
-    deleted and deleting a message leave every score as it was. The caller sets each by
+    (ADR-0390 §5:5). :meth:`mark_active` and :meth:`record_turn`, a work's changes of a
+    conversation, take an optional ``placement``, the score the writer's own rule gives,
+    and meet it into the conversation (ADR-0393 §4:5); stamping deleted and deleting a
+    message leave every score as it was, the record going. The caller sets each by
     §4:3 and §5:1, never a model. Every read that gives back a conversation or a message
     gives its score, and a deleted message's marker carries none. A score
     :func:`~ai_assistant.core.types.checked_score` refuses, a set
@@ -7226,7 +7228,9 @@ class ConversationStore(Protocol):
         """
         ...
 
-    async def mark_active(self, conversation_id: str) -> Conversation:
+    async def mark_active(
+        self, conversation_id: str, *, placement: Placement | None = None
+    ) -> Conversation:
         """Record that a turn has *begun* in this conversation, and return it (§2).
 
         Activity is "someone was here", and it is recorded **before** the turn's
@@ -7242,6 +7246,11 @@ class ConversationStore(Protocol):
         turn, and claiming one would be the worse error. It takes the same
         per-conversation exclusion as a recorded turn, a stamp and a reclaim.
 
+        Args:
+            conversation_id: The conversation a turn begins in.
+            placement: The score the writing work's rule gives the conversation, met
+                into it (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
+
         Raises:
             UnknownConversationError: If ``conversation_id`` names nothing or
                 names a conversation stamped deleted — refused, never created
@@ -7256,6 +7265,7 @@ class ConversationStore(Protocol):
         *,
         episode_id: str,
         occurred_at: datetime,
+        placement: Placement | None = None,
     ) -> Conversation | None:
         """Record that a conversational episode landed, and return the conversation.
 
@@ -7282,6 +7292,8 @@ class ConversationStore(Protocol):
                 admission (ADR-0283 §2).
             occurred_at: The episode's own ``occurred_at``, so the conversation and
                 the episode carry one instant (ADR-0283 §7:1).
+            placement: The score the writing work's rule gives the conversation, met
+                into it (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
 
         Returns:
             The conversation as written, or ``None`` where it is absent or stamped.
@@ -8179,12 +8191,13 @@ class StoryStore(Protocol):
     of its score and the absorbed story's, every side kept; and a write that narrows a
     story narrows, in the same step, each story holding it, and so on up. A write that
     changes a story gives it the meet of its score and the score the write's own rule
-    gives (§4:5): a split, the score it is handed, into the story split; a link, a merge
-    and a move, the ``placement`` they are handed, where one is, into each story they
-    change. No other write changes a score: a note carried by a merge, a split or a move
-    keeps its own, and an activation member, whose episode another store holds, bounds no
-    story's score here. A log line carries its story's score, as it carries its home. A
-    score
+    gives (§4:5): a split, the score it is handed, into the story split; a link, an
+    unlink, a merge, a move and a ``leave_flag``, the ``placement`` they are handed, where
+    one is, into each story they change; and every write answering a flag, the same into
+    each story its ``decided`` line is written on. No other write changes a score: a note
+    carried by a merge, a split or a move keeps its own, and an activation member, whose
+    episode another store holds, bounds no story's score here. A log line carries its
+    story's score, as it carries its home. A score
     :func:`~ai_assistant.core.types.checked_score` refuses, a set
     :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow among them
     (§2:3), is a malformed argument, refused with ``ValueError`` before any check or
@@ -8438,6 +8451,7 @@ class StoryStore(Protocol):
         *,
         actor: StoryActor,
         trigger: Identifier | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Remove ``members`` from a story, each logged as ``removed`` (ADR-0289 §3).
 
@@ -8450,6 +8464,8 @@ class StoryStore(Protocol):
             members: The members to remove, at least one.
             actor: Who is unlinking.
             trigger: The activation that triggered it, where there was one.
+            placement: The score the writer's own rule gives the story it changes, met
+                into it (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
 
         Returns:
             The story's id with the count of lines appended, or a refusal:
@@ -8641,6 +8657,7 @@ class StoryStore(Protocol):
         *,
         actor: StoryActor,
         outcome: StoryDecision = StoryDecision.LEFT,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Record a decision on a flag that changed no story.
 
@@ -8653,6 +8670,9 @@ class StoryStore(Protocol):
             flag: The flag decided.
             actor: Who decided.
             outcome: ``left`` by default, or ``not_applied``.
+            placement: The score the decider's own rule gives each story a ``decided``
+                line is written on, met into each (ADR-0393 §4:5); ``None`` where it
+                gives nothing narrower.
 
         Returns:
             The first story it wrote a line on, in the order the stories a flag

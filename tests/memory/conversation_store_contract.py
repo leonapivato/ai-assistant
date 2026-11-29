@@ -1115,6 +1115,33 @@ class ConversationStoreContract:
         assert isinstance(stored, TranscriptMessage)
         assert stored.placement == OWNERS_SCORE
 
+    async def test_marking_active_and_recording_a_turn_meet_the_writer_s_score_in(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0393 §4:5: a work's change of a conversation gives it the meet of its score
+        and the one the write's rule gives; a change handed none leaves it as it was."""
+        opened, turned = [
+            await store.start(home=RecordHome.owners(), placement=Placement()) for _ in range(2)
+        ]
+        await store.mark_active(opened.id)
+        unchanged = await store.get(opened.id)
+        assert unchanged is not None
+        assert unchanged.placement == Placement()
+        marked = await store.mark_active(opened.id, placement=OWNERS_SCORE)
+        assert marked.placement == OWNERS_SCORE
+        recorded = await store.record_turn(
+            turned.id,
+            episode_id="activation:a1",
+            occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
+            placement=OWNERS_SCORE,
+        )
+        assert recorded is not None
+        assert recorded.placement == OWNERS_SCORE
+        for one in (opened.id, turned.id):
+            got = await store.get(one)
+            assert got is not None
+            assert got.placement == OWNERS_SCORE
+
     async def test_a_reply_is_met_with_the_score_of_the_message_it_replies_to(
         self, store: ConversationStore
     ) -> None:

@@ -887,7 +887,8 @@ class ConversationLifecycle:
                 fresh one. Untrusted input from an adapter, refused rather than
                 silently started if the store does not know it (§1).
             home: The home a fresh one lands in, set by the caller by ADR-0383 §4;
-                a continued one keeps its own (§4:6).
+                a continued one keeps its own (§4:6), and is met with this home's people,
+                the score the turn's work gives what it changes (ADR-0393 §4:4, §4:5).
 
         Returns:
             The id of the conversation the turn runs under.
@@ -906,7 +907,11 @@ class ConversationLifecycle:
                     home=home, placement=home_score(home, at=self._now())
                 )
             ).id
-        await self._conversations.mark_active(conversation_id)
+        # ADR-0393 §4:4, §4:5: the turn's work changes the conversation, which is met with
+        # the score its records carry, the home's people of the home it runs in.
+        await self._conversations.mark_active(
+            conversation_id, placement=home_score(home, at=self._now())
+        )
         return conversation_id
 
     # --- deletion (§8) -------------------------------------------------------

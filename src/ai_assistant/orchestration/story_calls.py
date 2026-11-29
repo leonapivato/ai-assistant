@@ -1121,7 +1121,11 @@ class StoryCalls:
             )
         else:
             outcome = await held.stories.unlink(
-                story, [member], actor=StoryActor.PLANNING, trigger=activation
+                story,
+                [member],
+                actor=StoryActor.PLANNING,
+                trigger=activation,
+                placement=self._score(header.home),
             )
         if outcome.story_id is None:
             raise _refused("the story store refused the change")

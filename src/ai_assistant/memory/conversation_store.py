@@ -2015,8 +2015,13 @@ class SqliteConversationStore:
             (conversation_id, *params),
         )
 
-    async def mark_active(self, conversation_id: str) -> Conversation:
+    async def mark_active(
+        self, conversation_id: str, *, placement: Placement | None = None
+    ) -> Conversation:
         """Record that a turn has begun, leaving ``last_turn_at`` alone.
+
+        ``placement``, where given, is the score the writer's own rule gives the
+        conversation it changes, met into it (ADR-0393 §4:5); it is checked first.
 
         The clock is read **inside** the exclusion, not before it. A reading taken
         first could go stale while this call queues behind another writer — or
@@ -2030,11 +2035,12 @@ class SqliteConversationStore:
                 conversation.
             ConversationStoreError: If the store cannot be written.
         """
+        score = None if placement is None else checked_score(placement)
         async with self._lock:
-            row = await _run_to_completion(self._mark_active_sync, conversation_id)
+            row = await _run_to_completion(self._mark_active_sync, conversation_id, score)
         return self._decode_conversation(row)
 
-    def _mark_active_sync(self, conversation_id: str) -> Sequence[Any]:
+    def _mark_active_sync(self, conversation_id: str, score: Placement | None) -> Sequence[Any]:
         with self._transaction("mark a conversation active") as conn:
             now = self._now()
             if self._standing(conn, conversation_id) is None:
@@ -2043,6 +2049,7 @@ class SqliteConversationStore:
                 "UPDATE conversations SET last_active_at = ? WHERE id = ?",
                 (_to_micros(now), conversation_id),
             )
+            self._meet_score(conn, conversation_id, score)
             marked = self._row_of(conn, conversation_id)
             if marked is None:  # pragma: no cover — the row was just updated in this transaction
                 raise self._unknown(conversation_id)
@@ -2054,8 +2061,12 @@ class SqliteConversationStore:
         *,
         episode_id: str,
         occurred_at: datetime,
+        placement: Placement | None = None,
     ) -> Conversation | None:
         """Record that a conversational episode landed, under the exclusion (ADR-0283 §6:2).
+
+        ``placement``, where given, is the score the writer's own rule gives the
+        conversation it changes, met into it in the same step (ADR-0393 §4:5).
 
         The read of the conversation and the write are one ``IMMEDIATE``
         transaction, so a ``stamp_deleted`` or a ``drop_if_eligible`` lands wholly
@@ -2070,12 +2081,44 @@ class SqliteConversationStore:
             ConversationStoreError: If the store cannot be written.
         """
         _, checked_at = _checked_turn(episode_id, occurred_at)
+        score = None if placement is None else checked_score(placement)
         async with self._lock:
-            row = await _run_to_completion(self._record_turn_sync, conversation_id, checked_at)
+            row = await _run_to_completion(
+                self._record_turn_sync, conversation_id, checked_at, score
+            )
         return None if row is None else self._decode_conversation(row)
 
+    def _meet_score(
+        self, conn: sqlite3.Connection, conversation_id: str, score: Placement | None
+    ) -> None:
+        """Meet ``score``, where a changing write's rule gives one, into the conversation.
+
+        ADR-0393 §4:5: a write that changes a record gives it the meet of the score it had
+        and the score its own rule gives, every side kept.
+
+        Raises:
+            ConversationStoreError: If the stored score does not decode.
+        """
+        if score is None:
+            return
+        rows = self._fetch(
+            conn,
+            "read a conversation's score",
+            "SELECT placement FROM conversations WHERE id = ?",
+            (conversation_id,),
+        )
+        try:
+            held = _placement_from(rows[0][0])
+        except (IndexError, ValueError) as exc:
+            msg = f"a stored conversation's score could not be decoded: {exc}"
+            raise ConversationStoreError(msg) from exc
+        conn.execute(
+            "UPDATE conversations SET placement = ? WHERE id = ?",
+            (Placement.narrowest_of((held, score)).model_dump_json(), conversation_id),
+        )
+
     def _record_turn_sync(
-        self, conversation_id: str, occurred_at: datetime
+        self, conversation_id: str, occurred_at: datetime, score: Placement | None
     ) -> Sequence[Any] | None:
         with self._transaction("record a conversational episode") as conn:
             if self._standing(conn, conversation_id) is None:
@@ -2087,6 +2130,7 @@ class SqliteConversationStore:
                 "UPDATE conversations SET last_turn_at = ? WHERE id = ?",
                 (_to_micros(occurred_at), conversation_id),
             )
+            self._meet_score(conn, conversation_id, score)
             recorded = self._row_of(conn, conversation_id)
             if recorded is None:  # pragma: no cover — the row was just updated here
                 return None

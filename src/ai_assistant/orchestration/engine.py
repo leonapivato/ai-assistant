@@ -3738,7 +3738,18 @@ class Engine:
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            stories.unlink(target, named, actor=StoryActor.OWNER), "unlink_story", checked=True
+            self._owners_unlink(stories, target, named), "unlink_story", checked=True
+        )
+
+    async def _owners_unlink(
+        self, stories: StoryStore, story_id: str, members: Sequence[StoryMember]
+    ) -> StoryOutcome:
+        """Unlink as the owner, the story changed met with its home's people (§4:5)."""
+        return await stories.unlink(
+            story_id,
+            members,
+            actor=StoryActor.OWNER,
+            placement=await self._owners_score(stories, story_id),
         )
 
     async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:
