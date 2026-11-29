@@ -21,8 +21,11 @@ from typing import TYPE_CHECKING, Final
 from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.errors import PlanningError
-from ai_assistant.core.types import ObservationRecord, UtcInstant, encodable_text
-from ai_assistant.planning.activation_effects import refuse_unwritable_home
+from ai_assistant.core.types import ObservationRecord, Placement, UtcInstant, encodable_text
+from ai_assistant.planning.activation_effects import (
+    refuse_unwritable_home,
+    refuse_unwritable_people,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -49,8 +52,8 @@ def checked_observation(record: object) -> ObservationRecord:
         The validated copy, its revision as submitted (the store discards it).
 
     Raises:
-        PlanningError: If the value is not a valid ``ObservationRecord``, or its home is
-            one no write may carry.
+        PlanningError: If the value is not a valid ``ObservationRecord``, or its home, or
+            a set of people it carries, is one no write may carry.
     """
     if not isinstance(record, ObservationRecord):
         msg = (
@@ -63,6 +66,7 @@ def checked_observation(record: object) -> ObservationRecord:
         msg = f"the observation record to write does not validate: {exc}"
         raise PlanningError(msg) from exc
     refuse_unwritable_home(checked.home, record=f"the observation record of {checked.episode!r}")
+    refuse_unwritable_people(checked, what=f"the observation record of {checked.episode!r}")
     return checked
 
 
@@ -124,6 +128,30 @@ def decide_observation_home(held: ObservationRecord | None, record: ObservationR
         f"and no write changes a record's home (ADR-0383 §4:6); nothing is written"
     )
     raise PlanningError(msg)
+
+
+def kept_score(held: ObservationRecord | None, record: ObservationRecord) -> ObservationRecord:
+    """Return ``record`` scored for the meet of the score it is given and the held one's.
+
+    ADR-0393 §4:5: a write that changes a record gives it the meet of the score it had and
+    the score its own rule gives, so a record written again never carries a score wider
+    than the one it had, whatever its writer hands. Taken by the store itself, inside its
+    indivisible step and from the record it holds, as :meth:`Placement.narrowest_of`'s
+    meet, which discards no side. A first record keeps the score it is given.
+
+    Args:
+        held: The record the store holds for the episode, or ``None`` where it holds none.
+        record: The record to write.
+
+    Returns:
+        The record to store.
+    """
+    if held is None:
+        return record
+    score = Placement.narrowest_of((held.placement, record.placement))
+    if score == record.placement:
+        return record
+    return record.model_copy(update={"placement": score})
 
 
 def stamped(record: ObservationRecord, revision: int) -> ObservationRecord:
@@ -194,6 +222,7 @@ __all__ = [
     "checked_since",
     "decide_observation_home",
     "decide_observation_write",
+    "kept_score",
     "requested_episodes",
     "stamped",
 ]

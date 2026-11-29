@@ -32,9 +32,12 @@ from ai_assistant.core.types import (
     DataTier,
     DeliveryStatus,
     Idempotency,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
+    Placement,
+    PlacementSetter,
     RecordedDelivery,
     RecordHome,
     RequestedCall,
@@ -67,7 +70,7 @@ from ai_assistant.orchestration.approvals import (
     nested_call,
     ticket_of,
 )
-from ai_assistant.testing import FakePlanStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePlanStore
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -123,6 +126,7 @@ def _call() -> ToolCall:
 
 def _effect() -> ActivationEffect:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-ask",
@@ -199,6 +203,12 @@ async def test_a_request_is_written_with_every_part_code_fills_in() -> None:
     assert request.call.tool.capability == "book"
     assert request.why == "You asked me to book the table."
     assert request.expires_at == _AT + _DAY
+    # ADR-0393 §4:4, §5:4: scored for its home's people, its person's, set by the write's
+    # rule at its instant, and marked so while the mark is not kept.
+    assert request.placement == Placement(
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+    )
+    assert request.mark == PeopleSet.owner()
     (effect,) = await plans.activation_effects(["act-ask"])
     assert effect.request == request.id, "the effect record names its request (§2:9)"
     assert woken, "the sensor is woken by the write (§3:4)"
@@ -296,6 +306,8 @@ def test_request_approval_is_declared_not_safe_to_repeat_on_the_assistants_recor
 def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -> None:
     """§5:1, §5:7, §5:9, §6:1-§6:2: the outcome and the request, and no one's words."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -343,6 +355,8 @@ async def test_the_card_is_handed_what_its_request_does_not_record_and_its_deliv
 
 def _request(**fields: object) -> ApprovalRequest:
     base = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",

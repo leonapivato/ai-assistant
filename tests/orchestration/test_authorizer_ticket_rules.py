@@ -79,6 +79,8 @@ from ai_assistant.orchestration.remembering import (
     REMEMBER_CANDIDATE,
 )
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
     FakeEgressBinder,
@@ -238,6 +240,8 @@ class _Hub:
     async def approved(self, call: RequestedCall) -> ApprovalRequest:
         """A request for ``call``, written and approved by a tap (ADR-0361 §2:6, §4:9)."""
         request = ApprovalRequest(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=_REQUEST,
             person=OWNER_PERSON_ID,
             activation_id=_ASKING,
@@ -248,6 +252,7 @@ class _Hub:
             expires_at=_AT + timedelta(hours=24),
         )
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id="effect:ask",
             activation_id=_ASKING,
@@ -494,6 +499,7 @@ async def _earlier(hub: _Hub, outcome: ToolOutcome | None) -> None:
     """A booking this activation made earlier, with ``outcome``."""
     request = ActionRequest(tool=_BOOK, parameters={"q": "table for two at 8"})
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:earlier",
         activation_id=_HOLDER,
@@ -654,6 +660,7 @@ async def test_an_unknown_effect_recorded_under_an_old_name_still_needs_you() ->
     hub = _Hub(sends, policy=FakeActionPolicy(confirm_at=None))
     request = ActionRequest(tool=sends, parameters={"q": "the invoice to Maren"})
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:earlier",
         activation_id=_HOLDER,

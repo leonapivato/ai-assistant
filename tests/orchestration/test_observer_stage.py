@@ -77,7 +77,7 @@ from ai_assistant.core.types import Message as MessageType
 from ai_assistant.orchestration.observer import RunOutcome
 from ai_assistant.orchestration.observer.replies import FramingReplyShape, ScoutReplyShape
 from ai_assistant.orchestration.understanding import RecentEpisodes
-from ai_assistant.testing import FakeModelProvider
+from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
 
@@ -154,6 +154,27 @@ async def test_an_episode_that_left_the_window_is_committed_and_recorded() -> No
     assert support.added_by.value == "observer"
     assert support.holder is not None, "the writer sets the holder, never the observer"
     assert await harness.plans.observations(["activation:two", "activation:three"]) == ()
+    # ADR-0393 §4:3: the observer is a producer, so its record is scored for the meet of
+    # what it was written from: its home's people and the episode's own score, at most.
+    assert record.placement.reach == PeopleSet.owner()
+    assert record.placement.set_by is PlacementSetter.DERIVED
+
+
+async def test_a_skipped_episodes_record_is_scored_for_the_episodes_score() -> None:
+    """ADR-0393 §4:3: an episode scored for no one gives its record a score of no one."""
+    harness = Harness()
+    await _three(harness, text="")
+    (episode,) = [one for one in await harness.memory.export() if one.id == "activation:one"]
+    assert isinstance(episode, EpisodicMemory)
+    narrowed = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+    await harness.memory.add(episode.model_copy(update={"placement": narrowed}))
+    observer = harness.observer()
+
+    await observer.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert record.state is ObservationState.SKIPPED
+    assert record.placement.reach == PeopleSet.no_one()
 
 
 async def test_a_framed_memory_like_a_stored_one_is_placed_and_folded() -> None:
@@ -1038,6 +1059,7 @@ async def test_a_failing_read_of_an_episode_attempted_before_is_an_attempt() -> 
     )
     earlier = await harness.plans.write_observation(
         ObservationRecord(
+            placement=OWNERS_SCORE,
             episode="activation:one",
             home=RecordHome.shared(),
             state=ObservationState.WAITING,

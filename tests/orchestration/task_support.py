@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.task_manager import TaskManagerLimits, TaskSchedulerSeams
 from ai_assistant.orchestration.task_scheduler import SCHEDULE, SPAWN_CAPABILITY
 from ai_assistant.orchestration.work_facts import started
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -76,6 +77,7 @@ def activation() -> str:
 def spawn_effect(parent: str, *, at: datetime = AT) -> ActivationEffect:
     """The effect record a spawn made by ``parent`` is claimed under (ADR-0350 §3:3)."""
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{uuid.uuid4().hex}",
         activation_id=parent,
@@ -103,6 +105,8 @@ async def write_task(  # noqa: PLR0913 — the store, the parent, and one knob p
     """Write a task ``parent`` spawned, through the store's own step, and return it."""
     written = await plans.write_scheduled_task(
         TaskSpawn(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=f"task:{uuid.uuid4().hex}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -144,6 +148,7 @@ async def message(
 ) -> ActivationEffect:
     """A message ``activation_id`` claimed into ``place``, finished with ``outcome``."""
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{uuid.uuid4().hex}",
         activation_id=activation_id,

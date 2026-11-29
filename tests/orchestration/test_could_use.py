@@ -55,7 +55,7 @@ from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
-from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
 from ai_assistant.testing.searching import FAKE_WEB_SEARCH
 from ai_assistant.tools.send_email import EMAIL
 
@@ -258,6 +258,8 @@ def _ticket(level: Sureness) -> Ticket:
     )
     return Ticket(
         request=ApprovalRequest(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id="approval:1",
             person=OWNER_PERSON_ID,
             activation_id="act-asker",
@@ -409,6 +411,8 @@ def test_a_ticket_the_work_holds_shows_the_connection_its_call_acts_in() -> None
     listing = next(one for one in TASK_SCHEDULER_CALLS if str(one.capability) == "list_tasks")
     ticket = Ticket(
         request=ApprovalRequest(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id="approval:2",
             person=OWNER_PERSON_ID,
             activation_id="act-asker",

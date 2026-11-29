@@ -62,7 +62,7 @@ from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
-from ai_assistant.testing import OWNERS_SCORE, FakeTraceSink
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 
 if TYPE_CHECKING:
@@ -217,6 +217,7 @@ async def worlds() -> AsyncIterator[list[_World]]:
 async def _effect(plans: PlanStore, activation_id: str, home: RecordHome) -> None:
     """A finished call of ``activation_id``'s, so where its story stands lists it done."""
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=home,
         id=f"effect:{activation_id}",
         activation_id=activation_id,
@@ -467,6 +468,7 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         PlanningRound(id=f"round:{_REMEMBERED}", recorded_at=at, calls=(call,)),
     )
     remembered = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{_REMEMBERED}:1",
         activation_id=_REMEMBERED,
@@ -493,6 +495,8 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         "rests_on_outside_content": False,
     }
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id=_REQUEST,
         person=asked_for,
         activation_id="a-ask",
@@ -503,6 +507,7 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         expires_at=NOW + timedelta(days=1),
     )
     asked = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{_REQUEST}",
         activation_id="a-ask",

@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Final
 
+from record_scores import unscored
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -32,7 +34,9 @@ def unset(rows: Iterable[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
         AssertionError: If a row lacks any of them, which the step writes on every task.
     """
     held = []
-    for *columns, record in decoded(rows):
+    for *columns, stored in decoded(rows):
+        # The step past label 22 scores it too, which is taken back out first.
+        record = unscored(stored)
         assert all(one in record for one in SETTER_FIELDS), record
         held.append((*columns, {k: v for k, v in record.items() if k not in SETTER_FIELDS}))
     return held

@@ -475,6 +475,7 @@ async def _effect(  # noqa: PLR0913 — one keyword per part of the record a cas
     """Claim one effect record for ``activation_id`` and, where given, finish it."""
     if message:
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id=effect_id,
             activation_id=activation_id,
@@ -484,6 +485,7 @@ async def _effect(  # noqa: PLR0913 — one keyword per part of the record a cas
         )
     else:
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id=effect_id,
             activation_id=activation_id,

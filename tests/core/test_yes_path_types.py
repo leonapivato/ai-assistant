@@ -59,7 +59,7 @@ from ai_assistant.core.types import (
     YesToQuestion,
     label_prefix,
 )
-from ai_assistant.testing import with_phase_declaration
+from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.memories import memory, remembered_support
 
 _AT: Final = datetime(2026, 10, 15, 14, 15, tzinfo=UTC)
@@ -426,6 +426,7 @@ def test_the_approval_does_not_change_what_a_decision_authorises() -> None:
 def test_a_call_effect_carries_the_part_it_spends_and_a_message_none() -> None:
     """§4:9: the part key rides on a call's record; a message spends no part."""
     call = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="e1",
         activation_id="act-yes",
@@ -440,6 +441,7 @@ def test_a_call_effect_carries_the_part_it_spends_and_a_message_none() -> None:
     assert ActivationEffect.model_validate_json(call.model_dump_json()) == call
     with pytest.raises(ValidationError, match="spends no question part"):
         ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id="m1",
             activation_id="a",

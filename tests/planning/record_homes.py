@@ -8,13 +8,16 @@ for byte, holds it instead to be carried with the home alone added: :func:`homel
 the home off the rows the head left, checking it is the owner's, and :func:`decoded` reads
 the rows the file held, so the two compare as the values the records hold.
 :func:`owners_effect` and :func:`owners_observation` read a record the file held as the
-head reads it after the step.
+head reads it after the step. Each also takes the step past label 22 out, or puts it in
+(:mod:`record_scores`): the score that step writes on every record.
 """
 
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any, Final
+
+from record_scores import scored, unscored
 
 from ai_assistant.core.types import ActivationEffect, ObservationRecord, RecordHome
 
@@ -48,7 +51,7 @@ def homeless(table: str, rows: Iterable[tuple[Any, ...]]) -> list[tuple[Any, ...
     for row in rows:
         *columns, kind, home_id = row
         assert (kind, home_id) == OWNERS_COLUMNS, row
-        record = json.loads(str(columns[blob]))
+        record = unscored(json.loads(str(columns[blob])))
         assert record.pop("home") == OWNERS_JSON, record
         columns[blob] = record
         held.append(tuple(columns))
@@ -57,23 +60,47 @@ def homeless(table: str, rows: Iterable[tuple[Any, ...]]) -> list[tuple[Any, ...
 
 def owners_effect(blob: object) -> ActivationEffect:
     """An effect record the file held, as the head reads it once the step gave it a home."""
-    return ActivationEffect.model_validate({**json.loads(str(blob)), "home": OWNERS_JSON})
+    return ActivationEffect.model_validate(scored({**json.loads(str(blob)), "home": OWNERS_JSON}))
 
 
 def owners_observation(blob: object) -> ObservationRecord:
     """An observation record the file held, as the head reads it with its home."""
-    return ObservationRecord.model_validate({**json.loads(str(blob)), "home": OWNERS_JSON})
+    return ObservationRecord.model_validate(scored({**json.loads(str(blob)), "home": OWNERS_JSON}))
+
+
+#: The tables whose rows the step past label 22 alone rewrites, each with its blob's place:
+#: a task's and a request's blob gains its score and its mark (:mod:`record_scores`).
+SCORED: Final = {"scheduled_tasks": 4, "approval_requests": 3}
 
 
 def decoded_tables(dumped: dict[str, list[tuple[Any, ...]]]) -> dict[str, list[tuple[Any, ...]]]:
-    """A dump of the file as it was, each homed table's rows read by :func:`decoded`."""
+    """A dump of the file as it was, each homed or scored table's blobs decoded."""
     return {
-        table: decoded(table, rows) if table in HOMED else rows for table, rows in dumped.items()
+        table: decoded(table, rows)
+        if table in HOMED
+        else _blobs_decoded(SCORED[table], rows)
+        if table in SCORED
+        else rows
+        for table, rows in dumped.items()
     }
 
 
 def homeless_tables(dumped: dict[str, list[tuple[Any, ...]]]) -> dict[str, list[tuple[Any, ...]]]:
-    """A dump of the file the head left, each homed table's rows read by :func:`homeless`."""
+    """A dump of the file the head left, each homed table's rows read by :func:`homeless`,
+    and each scored table's with its score and mark taken back out."""
     return {
-        table: homeless(table, rows) if table in HOMED else rows for table, rows in dumped.items()
+        table: homeless(table, rows)
+        if table in HOMED
+        else [
+            (*one[: SCORED[table]], unscored(one[SCORED[table]]), *one[SCORED[table] + 1 :])
+            for one in _blobs_decoded(SCORED[table], rows)
+        ]
+        if table in SCORED
+        else rows
+        for table, rows in dumped.items()
     }
+
+
+def _blobs_decoded(blob: int, rows: Iterable[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    """Each row, its blob at ``blob`` decoded."""
+    return [(*row[:blob], json.loads(str(row[blob])), *row[blob + 1 :]) for row in rows]

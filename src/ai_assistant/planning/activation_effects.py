@@ -30,10 +30,14 @@ from ai_assistant.core.types import (
     ToolOutcome,
     encodable_text,
     home_may_be_written,
+    people_set_may_be_written,
+    plan_record_people_sets,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Container, Iterable
+
+    from ai_assistant.core.types import ApprovalRequest, ObservationRecord, ScheduledTask
 
 _EFFECT_ID: TypeAdapter[Identifier] = TypeAdapter(Identifier)
 
@@ -81,6 +85,31 @@ def refuse_unwritable_home(home: RecordHome, *, record: str) -> None:
         raise PlanningError(msg)
 
 
+def refuse_unwritable_people(
+    record: ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest, *, what: str
+) -> None:
+    """Refuse a record carrying a set of people no write may carry (ADR-0393 §2:3).
+
+    Every member that mints or writes an effect, an observation, a task or a request calls
+    it on the record it would store, after the record's own validation and before any I/O,
+    so the refusal writes nothing: its score, a task's and a request's mark, and each score
+    an observation record's findings carry, as
+    :func:`~ai_assistant.core.types.plan_record_people_sets` gives them. Which sets a write
+    may carry is :func:`~ai_assistant.core.types.people_set_may_be_written`'s alone. The
+    message names the record and never a person.
+
+    Args:
+        record: The record a write would store, already validated.
+        what: What the record is, for the message.
+
+    Raises:
+        PlanningError: If any set it carries is one no write may carry.
+    """
+    if not all(people_set_may_be_written(one) for one in plan_record_people_sets(record)):
+        msg = f"{what} names a set of people no write may carry (ADR-0393 §2:3); nothing is written"
+        raise PlanningError(msg)
+
+
 def revalidated_claim(effect: object) -> ActivationEffect:
     """Return the store's own copy of a record about to be claimed, or refuse it.
 
@@ -98,7 +127,8 @@ def revalidated_claim(effect: object) -> ActivationEffect:
 
     Raises:
         PlanningError: If the value is not a valid ``ActivationEffect``, it carries an
-            outcome, a reason or a position, or its home is one no write may carry.
+            outcome, a reason or a position, or its home or its score is one no write
+            may carry.
     """
     if not isinstance(effect, ActivationEffect):
         msg = f"a claim writes an ActivationEffect, and {type(effect).__name__} is not one"
@@ -115,6 +145,7 @@ def revalidated_claim(effect: object) -> ActivationEffect:
         )
         raise PlanningError(msg)
     refuse_unwritable_home(record.home, record=f"activation effect {record.id}")
+    refuse_unwritable_people(record, what=f"activation effect {record.id}")
     return record
 
 

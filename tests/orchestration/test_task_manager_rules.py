@@ -58,7 +58,7 @@ from ai_assistant.orchestration.task_scheduler import (
     task_input,
     when_text,
 )
-from ai_assistant.testing import FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.person_model import FakePersonModelStore
 
 if TYPE_CHECKING:
@@ -616,6 +616,8 @@ async def test_a_task_waiting_on_named_tasks_says_when_they_end_and_no_time() ->
 async def _assistants_task(world: _World, *, when: DueAt | DueAfterTasks) -> ScheduledTask:
     written = await world.plans.write_scheduled_task(
         TaskSpawn(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -737,6 +739,8 @@ async def test_the_schedules_window_tells_a_rules_step_by_the_occurrence_that_sp
     )
     step = await world.plans.write_scheduled_task(
         TaskSpawn(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -777,6 +781,8 @@ def test_read_back_of_a_task_due_now() -> None:
         author_person=OWNER_PERSON_ID,
         setting_level=Sureness.NORMAL,
         setting_connection=None,
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         when=DueNow(),
         places=(CHAT,),
         instruction="check the oven",

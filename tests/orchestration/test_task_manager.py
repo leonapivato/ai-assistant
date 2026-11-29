@@ -88,7 +88,13 @@ from ai_assistant.orchestration.task_scheduler import (
     encode_listing,
     spawning,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeConversationStore,
+    FakeMemoryStore,
+    FakePlanStore,
+)
 from ai_assistant.testing.parties import OWNER_SENDER
 
 if TYPE_CHECKING:
@@ -1003,6 +1009,8 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
     """
     asking = activation()
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id=f"request:{activation()}",
         person=OWNER_PERSON_ID,
         activation_id=asking,
@@ -1015,6 +1023,7 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
         expires_at=AT + timedelta(hours=24),
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{activation()}",
         activation_id=asking,

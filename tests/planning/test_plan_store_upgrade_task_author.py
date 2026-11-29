@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
 )
 from ai_assistant.planning import SqlitePlanStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -137,8 +138,8 @@ async def test_every_task_is_upgraded_to_record_who_set_it(legacy: Path) -> None
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
-    assert export.schema_version == 32
+    assert _label(legacy) == "23"
+    assert export.schema_version == 33
     tasks = {one.id: one for one in export.scheduled_tasks}
     assert list(tasks) == _TASKS
     assert {
@@ -228,6 +229,8 @@ async def test_a_task_written_after_the_upgrade_records_what_its_spawn_states(
 ) -> None:
     """A spawn lands beside the carried tasks with the setter it states, and reopens."""
     spawn = TaskSpawn(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="t-after",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -240,6 +243,7 @@ async def test_a_task_written_after_the_upgrade_records_what_its_spawn_states(
         set_at=_NOW,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="spawn-t-after",
         activation_id="act-after",

@@ -80,6 +80,8 @@ from ai_assistant.core.types import (
     Sureness,
     TaskWriteAnswer,
     TicketClaim,
+    home_people,
+    home_score,
 )
 from ai_assistant.planning._home_columns import (
     REQUEST_ASKER,
@@ -88,6 +90,7 @@ from ai_assistant.planning._home_columns import (
     register_readers,
     seen_person_sql,
     seen_sql,
+    stored_home,
     stored_value,
 )
 from ai_assistant.planning._transactions import transaction
@@ -137,6 +140,7 @@ from ai_assistant.planning.observations import (
     checked_since,
     decide_observation_home,
     decide_observation_write,
+    kept_score,
     requested_episodes,
     stamped,
 )
@@ -369,18 +373,36 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: (:meth:`SqlitePlanStore._record_homes`), whatever the works that wrote them were for
 #: (ADR-0383 §5:1). No task, request or stop record changes. A build reading 21 refuses
 #: the field as extra, so it must refuse a file at 22 (ADR-0326 §5:3).
-_SCHEMA_VERSION = 22
+#:
+#: **Version 23 is ADR-0393 §4:2's and §5:4's**: every effect, observation, task and
+#: request carries its score, ``placement``, and each task and request its ``mark``, in
+#: its blob; no column changes. Each observation record's findings carry each reach as a
+#: people set, where the file spelled it as one of two words (the coordinator's ruling on
+#: PR #3810). **A version 22 file is upgraded in place** (ADR-0326 §4:1) by rewriting
+#: every such blob (:meth:`SqlitePlanStore._record_scores`): each record's home's people
+#: as its score, set by derivation with no instant, and the person it is for as each
+#: task's and request's mark (§4:6, §5:4). The say and the level are reserved beside each
+#: score by name alone (§8:1, :data:`SCORE_RESERVED_NAMES`). A build reading 22 refuses
+#: the fields as extra, so it must refuse a file at 23 (ADR-0326 §5:3).
+_SCHEMA_VERSION = 23
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
 #: before :data:`_SCHEMA_VERSION` is here, and none is removed without the owner's
 #: ruling (§4:6).
-_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21)
+_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)
 
 #: The last label whose effect and observation records carry no home: a file at it or
 #: below has the home columns added and the owner's domain written into every such
 #: record by the open (ADR-0383 §5:1).
 _LAST_HOMELESS_LABEL = 21
+
+#: The label at which a stored observation record spelled each score's reach as one of
+#: two words, and the last whose records carry no score of their own (ADR-0393 §4:2,
+#: §5:4): a file at it or below has every effect, observation, task and request given its
+#: home's people as its score, and each task and request the person it is for as its
+#: mark, by the open (§4:6, §5:4).
+_LAST_UNSCORED_LABEL = 22
 
 #: ADR-0383 §2:2's two columns, a home's kind and its identifier, on the
 #: ``activation_effects`` and the ``observations`` table (ADR-0386 §5). Nullable, as
@@ -885,6 +907,11 @@ class SqlitePlanStore:
         # request's person's at no recorded level.
         if held <= _LAST_UNTAPPED_LABEL:
             self._record_tappers(conn)
+        # ADR-0393 §4:6, §5:4: the upgrade past 22 scores every task and request, and gives
+        # each the person it is for as its mark, before the cascades' retirement below
+        # reads a task as this build's.
+        if held <= _LAST_UNSCORED_LABEL:
+            self._record_scores(conn, ("scheduled_tasks", "approval_requests"))
         # ADR-0352 §2:6: the upgrade past 17 applies the cascade records' reach and drops
         # them, in this transaction.
         if held <= _LAST_CASCADE_LABEL:
@@ -893,6 +920,10 @@ class SqlitePlanStore:
         # and every observation record.
         if held <= _LAST_HOMELESS_LABEL:
             self._record_homes(conn)
+        # ADR-0393 §4:6: and the upgrade past 22 scores every effect and observation record,
+        # once each carries the home its score is read from.
+        if held <= _LAST_UNSCORED_LABEL:
+            self._record_scores(conn, ("activation_effects", "observations"))
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -1046,6 +1077,11 @@ class SqlitePlanStore:
         columns to both tables before it verifies them, and :meth:`_record_homes` writes
         the owner's domain into every such record once they are verified, in this same
         transaction.
+
+        **22 → 23** (ADR-0393 §4:2, §4:6, §5:4): every record but a stop record carries
+        its score, and each task and request its mark. The step moves the label here, and
+        :meth:`_record_scores` rewrites each such blob once the record tables are verified,
+        in this same transaction.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -1122,6 +1158,65 @@ class SqlitePlanStore:
                         owners.id,
                         row_key,
                     ),
+                )
+
+    def _record_scores(self, conn: sqlite3.Connection, tables: tuple[str, ...]) -> None:
+        """Score every record of ``tables`` a file stored before ADR-0393 §4:2 (§4:6, §5:4).
+
+        Run in the open's transaction, after the record tables are verified, for a file the
+        open upgraded from :data:`_LAST_UNSCORED_LABEL` or below, and before anything reads
+        a record of them as this build's. Each record's blob gains ``placement``, its home's
+        people (:func:`~ai_assistant.core.types.home_score`), set by derivation with no
+        instant: no record of the plan store had a score of its own, so none had a setter
+        or an instant to keep, and none is anyone's afterwards (§4:6). Each task's and each
+        request's blob also gains ``mark``, the person it is for, by name (§5:4's last
+        limb): its ``person``, whom ADR-0383 §3 reads as its home. An observation record's
+        findings have each score respelled from its stored word to the people set it names,
+        with its setter and instant kept (:func:`_respelled_findings`). Nothing is written
+        into the reserved names (§8:1), and every other byte's value is kept (ADR-0326
+        §4:4).
+
+        The rewrite is of the stored JSON, not through this build's model, so it meets the
+        blob every earlier step leaves. A row that is not a record as an earlier release
+        wrote one is refused as damage (ADR-0326 §5:1), and the open, with every step it
+        took, is rolled back (§4:3).
+
+        Args:
+            conn: The open's connection.
+            tables: Which of :data:`_SCORED_TABLES` to score.
+
+        Raises:
+            PlanningError: If a stored record is not a JSON object naming a home it can
+                read, already carries a score or a mark, or carries a finding's score in
+                no shape an earlier release wrote.
+        """
+        for table, key, what, marked, after in _SCORED_TABLES:
+            if table not in tables:
+                continue
+            rows = conn.execute(f"SELECT {key}, data FROM {table}").fetchall()  # noqa: S608 — constants only
+            for row_key, data in rows:
+                held = _unscored_record(what, row_key, data, marked=marked)
+                home = _upgraded_home(held, marked=marked)
+                if home is None or after not in held:  # `_unscored_record` refuses no home
+                    msg = (
+                        f"the plan store holds {what} {row_key!r} in no shape a release "
+                        f"before label {_LAST_UNSCORED_LABEL + 1} wrote; the store is "
+                        f"damaged (ADR-0326 §5:1)"
+                    )
+                    raise PlanningError(msg)
+                fields = {"placement": home_score(home, at=None).model_dump(mode="json")}
+                if marked:
+                    fields["mark"] = home_people(home).model_dump(mode="json")
+                record: dict[str, Any] = {}
+                for name, value in held.items():
+                    record[name] = value
+                    if name == after:
+                        record.update(fields)
+                if table == "observations":
+                    _respelled_findings(what, row_key, record)
+                conn.execute(
+                    f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
+                    (_encoded_record(what, row_key, record), row_key),
                 )
 
     def _record_task_setters(self, conn: sqlite3.Connection) -> None:
@@ -1873,10 +1968,8 @@ class SqlitePlanStore:
                 record.episode, held=None if held is None else held.revision, expected=expected
             )
             decide_observation_home(held, record)
-            stored = stamped(record, self._last_issued(conn) + 1)
-            # Encoded before anything is written, so a score the stored shape cannot spell
-            # is refused with nothing written.
-            data = _observation_json(stored)
+            stored = stamped(kept_score(held, record), self._last_issued(conn) + 1)
+            data = stored.model_dump_json()
             conn.execute(
                 "INSERT INTO meta(key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -3274,89 +3367,126 @@ def _last_call_us(record: ObservationRecord) -> int | None:
     return None if last is None else _micros(last)
 
 
-#: How a score's reach is spelled in an observation record as this store keeps it: the
-#: two words the record was written with before ADR-0393 (the coordinator's ruling under
-#: the owner's delegation, 2026-11-29). The plan store's own format step for ADR-0393
-#: (§8:1, §8:2) is a later lane's, which retires these and rewrites the rows; until then
-#: what this store writes for an observation record is, in shape, what the build before
-#: ADR-0393 wrote, and what it reads is translated to the people set on the way in.
+#: The two words a stored observation record spelled a score's reach with, through
+#: :data:`_LAST_UNSCORED_LABEL` (the coordinator's ruling on PR #3810, under the owner's
+#: delegation), each as the people set it names: what the upgrade past that label writes
+#: in its place.
 _STORED_REACHES: Final[dict[str, PeopleSet]] = {
     "anyone": PeopleSet.anyone(),
     "owner": PeopleSet.owner(),
 }
 
+#: The two names ADR-0393 §8:1 reserves beside each score, the **say** and the **level**:
+#: this build writes nothing into either and gives neither a meaning, so no record the
+#: store holds carries a key of either name beside its ``placement``. They are reserved by
+#: name alone; whatever a later decision writes there is its own, with its own upgrade.
+SCORE_RESERVED_NAMES: Final = ("say", "level")
 
-def _stored_reach(reach: object) -> object:
-    """A score's reach, dumped, as the stored observation record spells it.
-
-    Raises:
-        PlanningError: If the reach is a set the stored words cannot spell, as no write
-            of this build makes: refused, never dropped, with nothing written.
-    """
-    for word, people in _STORED_REACHES.items():
-        if reach == people.model_dump(mode="json"):
-            return word
-    msg = (
-        "an observation record carries a score the plan store keeps no word for: only "
-        "anyone and the owner are written until its own format step (ADR-0393 §8:1)"
-    )
-    raise PlanningError(msg)
-
-
-def _held_reach(reach: object) -> object:
-    """A stored observation record's reach, as this build's people set reads it."""
-    people = _STORED_REACHES.get(reach) if isinstance(reach, str) else None
-    return reach if people is None else people.model_dump(mode="json")
+#: Each table whose records the upgrade past :data:`_LAST_UNSCORED_LABEL` scores, its key
+#: column, what its record is, whether it carries a mark (ADR-0393 §5:4), and the field
+#: its record's model holds the score after, where the upgrade writes it, so a record
+#: carried serialises to the bytes the file holds.
+_SCORED_TABLES: Final = (
+    ("activation_effects", "id", "activation effect", False, "home"),
+    ("observations", "episode_id", "observation record", False, "home"),
+    ("scheduled_tasks", "id", "scheduled task", True, "setting_connection"),
+    ("approval_requests", "id", "approval request", True, "expires_at"),
+)
 
 
-def _observation_placements(data: dict[str, Any], spell: Callable[[object], object]) -> None:
-    """Respell, in place, every score an observation record carries, by ``spell``.
+def _unscored_record(what: str, key: object, data: object, *, marked: bool) -> dict[str, Any]:
+    """One stored record's blob, as a release before its score wrote it, decoded.
 
-    Each finding's ``supply`` and each framed memory's ``placement``: the record's only
-    scores (an annotation's narrowing keeps its one word in both builds). Only what has
-    the shape a build wrote is walked: anything else is left for validation to refuse.
-    """
-    findings = data.get("findings")
-    for finding in findings if isinstance(findings, list) else ():
-        if not isinstance(finding, dict):
-            continue
-        supply = finding.get("supply")
-        if isinstance(supply, dict):
-            supply["reach"] = spell(supply.get("reach"))
-        framed = finding.get("framed")
-        for one in framed if isinstance(framed, list) else ():
-            memory = one.get("memory") if isinstance(one, dict) else None
-            placement = memory.get("placement") if isinstance(memory, dict) else None
-            if isinstance(placement, dict):
-                placement["reach"] = spell(placement.get("reach"))
+    Args:
+        what: What the record is, for the message.
+        key: The row's promoted id, for the message.
+        data: The row's blob.
+        marked: Whether the record is a task or a request, whose home is its ``person``.
 
-
-def _observation_json(record: ObservationRecord) -> str:
-    """An observation record as this store writes it: each reach as its stored word.
+    Returns:
+        The blob as a JSON object.
 
     Raises:
-        PlanningError: If it carries a score the stored words cannot spell.
-    """
-    data = record.model_dump(mode="json")
-    _observation_placements(data, _stored_reach)
-    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-
-
-def _observation_from_json(text: str) -> ObservationRecord:
-    """A stored observation record, each reach's word read as its people set.
-
-    Raises:
-        ValidationError: If it does not validate once read so.
+        PlanningError: If it is not a JSON object, names no home it can read (an effect's
+            or an observation's ``home``, a task's or a request's ``person``), or already
+            carries a score, a mark or a reserved name.
     """
     try:
-        data = json.loads(text)
-    except ValueError:
-        return ObservationRecord.model_validate_json(text)
-    if isinstance(data, dict):
-        _observation_placements(data, _held_reach)
-    return ObservationRecord.model_validate_json(
-        json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    )
+        record = json.loads(str(data))
+    except ValueError as exc:
+        msg = f"the plan store holds {what} {key!r} as no JSON object: {exc}"
+        raise PlanningError(msg) from exc
+    if (
+        not isinstance(record, dict)
+        or any(one in record for one in ("placement", "mark", *SCORE_RESERVED_NAMES))
+        or _upgraded_home(record, marked=marked) is None
+    ):
+        msg = (
+            f"the plan store holds {what} {key!r} in no shape a release before label "
+            f"{_LAST_UNSCORED_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
+        )
+        raise PlanningError(msg)
+    return record
+
+
+def _upgraded_home(record: dict[str, Any], *, marked: bool) -> RecordHome | None:
+    """The home a stored blob names, read as the store reads it, or ``None``.
+
+    A task's and a request's is the person it is for (ADR-0383 §3), read by
+    :func:`~ai_assistant.planning._home_columns.person_home`; an effect's and an
+    observation's, its ``home``, by :func:`~ai_assistant.planning._home_columns.stored_home`.
+    """
+    if marked:
+        return person_home(record.get("person"))
+    home = record.get("home")
+    if not isinstance(home, dict) or set(home) != {"kind", "id"}:
+        return None
+    return stored_home(home.get("kind"), home.get("id"))
+
+
+def _respelled_reach(what: str, key: object, placement: object) -> None:
+    """Respell, in place, one stored score's reach from its word to its people set.
+
+    Raises:
+        PlanningError: If the score is no JSON object, or its reach is neither word.
+    """
+    reach = placement.get("reach") if isinstance(placement, dict) else None
+    people = _STORED_REACHES.get(reach) if isinstance(reach, str) else None
+    if not isinstance(placement, dict) or people is None:
+        msg = (
+            f"the plan store holds {what} {key!r} with a score no release before label "
+            f"{_LAST_UNSCORED_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
+        )
+        raise PlanningError(msg)
+    placement["reach"] = people.model_dump(mode="json")
+
+
+def _respelled_findings(what: str, key: object, record: dict[str, Any]) -> None:
+    """Respell, in place, every score a stored observation record's findings carry.
+
+    Each finding's ``supply`` and each framed memory's ``placement``, each kept with the
+    setter and instant it had: they are the observer's account of what a finding was
+    supplied and what it would write, carried as their words name them, and the record's
+    own score is the one the upgrade writes beside them. An annotation's narrowing keeps
+    its one word, as both builds spell it.
+
+    Raises:
+        PlanningError: If the findings have no shape a release before the label wrote.
+    """
+    findings = record.get("findings", [])
+    if not isinstance(findings, list):
+        _respelled_reach(what, key, None)
+    for finding in findings:
+        if not isinstance(finding, dict):
+            _respelled_reach(what, key, None)
+            continue
+        if finding.get("supply") is not None:
+            _respelled_reach(what, key, finding["supply"])
+        framed = finding.get("framed", [])
+        for one in framed if isinstance(framed, list) else [None]:
+            memory = one.get("memory") if isinstance(one, dict) else None
+            placement = memory.get("placement") if isinstance(memory, dict) else None
+            _respelled_reach(what, key, placement)
 
 
 def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
@@ -3377,7 +3507,7 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        record = _observation_from_json(str(row[3]))
+        record = ObservationRecord.model_validate_json(str(row[3]))
     except ValidationError as exc:
         msg = f"the plan store holds an observation record that no longer validates: {exc}"
         raise PlanningError(msg) from exc

@@ -94,7 +94,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
 )
-from ai_assistant.testing import with_phase_declaration
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.cancellation import settle
 from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
@@ -130,6 +130,7 @@ def _effect(
 ) -> ActivationEffect:
     """A call's effect record as acting claims it (ADR-0306 §6), with no outcome."""
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation,
@@ -162,6 +163,7 @@ def _spending(
 def _message(effect_id: str, *, activation: str = "act-1") -> ActivationEffect:
     """A message's effect record as claimed, with no outcome and no position."""
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation,
@@ -190,6 +192,7 @@ def _observation(
     )
     done = state is not ObservationState.WAITING
     return ObservationRecord(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         episode=episode,
         state=state,
@@ -544,6 +547,8 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     first_due_at: datetime | None = None,
     level: Sureness | None = None,
     connection: str | None = None,
+    placement: Placement = OWNERS_SCORE,
+    mark: PeopleSet = OWNERS_MARK,
 ) -> TaskSpawn:
     """A spawn as the actuator states it (ADR-0350 §3:6), due now unless told otherwise.
 
@@ -554,6 +559,8 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     """
     persons = author is ScheduledTaskAuthor.PERSON
     return TaskSpawn(
+        placement=placement,
+        mark=mark,
         id=task_id,
         person=person,
         author=author,
@@ -970,16 +977,20 @@ def _stay_tool() -> ToolDefinition:
     )
 
 
-def _request(
+def _request(  # noqa: PLR0913 — every part a case below varies
     request_id: str,
     *,
     person: str = _PERSON,
     activation: str = "act-ask",
     hotel: str = "the Ritz",
     written_at: datetime = _WHEN,
+    placement: Placement = OWNERS_SCORE,
+    mark: PeopleSet = OWNERS_MARK,
 ) -> ApprovalRequest:
     """A request as ``request_approval`` writes it: pending, its expiry 24 hours on."""
     return ApprovalRequest(
+        placement=placement,
+        mark=mark,
         id=request_id,
         person=person,
         activation_id=activation,
@@ -1441,6 +1452,16 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
 )
 
 
+#: A score of no one, set by derivation (ADR-0393 §2:1): a set a write may carry.
+_NO_ONE: Final = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.DERIVED, set_at=_WHEN)
+
+#: Sets no write of this milestone may carry (ADR-0393 §2:3): another person, a group.
+_UNWRITABLE: Final = (
+    PeopleSet.named(people=("person:guest",)),
+    PeopleSet.named(groups=("group:household",)),
+)
+
+
 class PlanStoreContract:
     """Behaviour every ``PlanStore`` implementation must exhibit."""
 
@@ -1523,7 +1544,7 @@ class PlanStoreContract:
         await store.record_stop("act-1")
 
         export = await store.export()
-        assert export.schema_version == 32
+        assert export.schema_version == 33
         # ADR-0309 §5: the old path's sections left the document.
         assert set(export.model_dump()) == {
             "schema_version",
@@ -2152,7 +2173,7 @@ class PlanStoreContract:
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
 
         export = await store.export()
-        assert export.schema_version == 32
+        assert export.schema_version == 33
         assert [one.id for one in export.activation_effects] == ["e1", "m1"]
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -2358,7 +2379,10 @@ class PlanStoreContract:
         )
         await store.write_observation(
             ObservationRecord(
-                home=RecordHome.owners(), episode="activation:c", state=ObservationState.SKIPPED
+                placement=OWNERS_SCORE,
+                home=RecordHome.owners(),
+                episode="activation:c",
+                state=ObservationState.SKIPPED,
             ),
             expected_revision=0,
         )
@@ -2401,7 +2425,7 @@ class PlanStoreContract:
         await store.record_stop("act-stopped")
 
         export = await store.export()
-        assert export.schema_version == 32
+        assert export.schema_version == 33
         assert export.observations == (a, b)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -3190,7 +3214,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 32
+        assert exported.schema_version == 33
         assert [one.id for one in exported.scheduled_tasks] == ["t2", "t1"]
         assert removed == 4
         cleared = await store.export()
@@ -3590,7 +3614,7 @@ class PlanStoreContract:
         exported = await store.export()
         await store.clear()
 
-        assert exported.schema_version == 32
+        assert exported.schema_version == 33
         assert exported.scheduled_tasks == (held,)
         assert len(exported.scheduled_tasks[0].occurrences) == 4
         assert (await store.export()).scheduled_tasks == ()
@@ -4365,7 +4389,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 32
+        assert exported.schema_version == 33
         assert exported.approval_requests == held
         # Two requests and their two effect records.
         assert removed == 4
@@ -5334,6 +5358,210 @@ class PlanStoreContract:
         assert [(event["member"], event["reader"]) for event in counted] == [
             ("scheduled_tasks", "run")
         ]
+
+    # --- ADR-0393 §4:2, §5:4, §5:5: each record's score, and a task's and a request's mark
+
+    async def test_a_score_and_a_mark_of_no_one_round_trip_on_every_record(
+        self, store: PlanStore
+    ) -> None:
+        """§2:1, §2:3: no one is a set a write may carry, so every record keeps it.
+
+        The coordinator's ruling on PR #3810 retired the plan store's refusal of it: an
+        effect, an observation record, a finding's supply, a task and a request each
+        written with a score of no one, and a task and a request with a mark of no one,
+        read back so on every read and in the export, as they were written.
+        """
+        supplied = _NO_ONE.model_copy(update={"set_at": _TAP_AT})
+        effect = _effect("e-no-one", activation="act-no-one").model_copy(
+            update={"placement": _NO_ONE}
+        )
+        base = _observation("activation:no-one", state=ObservationState.WAITING)
+        first, pending = base.findings
+        observation = ObservationRecord.model_validate(
+            {
+                **base.model_dump(),
+                "placement": _NO_ONE,
+                "findings": (first, pending.model_copy(update={"supply": supplied})),
+            }
+        )
+        await store.claim_activation_effect(effect, match=None)
+        await store.write_observation(observation, expected_revision=0)
+        task = await _written(store, "t-no-one", placement=_NO_ONE, mark=PeopleSet.no_one())
+        request = await _asked(
+            store, _request("q-no-one", placement=_NO_ONE, mark=PeopleSet.no_one())
+        )
+
+        (held_effect,) = await store.activation_effects(["act-no-one"])
+        (held_observation,) = await store.observations(["activation:no-one"])
+        (held_task,) = await store.scheduled_tasks(["t-no-one"])
+        (held_request,) = await store.approval_requests(["q-no-one"])
+        assert held_effect.placement == _NO_ONE
+        assert held_observation.placement == _NO_ONE
+        assert held_observation.findings[1].supply == supplied
+        for held in (task, held_task, request, held_request):
+            assert held.placement == _NO_ONE
+            assert held.mark == PeopleSet.no_one()
+        export = await store.export()
+        assert type(export).model_validate_json(export.model_dump_json()) == export
+        assert [one.placement for one in export.scheduled_tasks] == [_NO_ONE]
+        assert [one.mark for one in export.approval_requests] == [PeopleSet.no_one()]
+
+    @pytest.mark.parametrize("people", _UNWRITABLE, ids=["another-person", "a-group"])
+    @pytest.mark.parametrize(
+        "write",
+        [
+            "an-effect",
+            "an-observation",
+            "a-findings-supply",
+            "a-spawns-score",
+            "a-spawns-mark",
+            "a-spawns-effect",
+            "a-requests-score",
+            "a-requests-mark",
+            "a-requests-effect",
+            "a-tickets-call",
+        ],
+    )
+    async def test_a_set_no_write_may_carry_is_refused_before_anything_is_written(
+        self, store: PlanStore, people: PeopleSet, write: str
+    ) -> None:
+        """§2:3: every member that mints a record refuses a score or a mark naming a group,
+        or any person but the owner, with ``PlanningError``, writing nothing."""
+        await _approved(store, "q-held")
+        before = await store.export()
+        score = Placement(reach=people, set_by=PlacementSetter.DERIVED, set_at=_WHEN)
+        base = _observation("activation:refused", state=ObservationState.WAITING)
+        first, pending = base.findings
+        writes: dict[str, Callable[[], Awaitable[object]]] = {
+            "an-effect": lambda: store.claim_activation_effect(
+                _effect("e-refused").model_copy(update={"placement": score}), match=None
+            ),
+            "an-observation": lambda: store.write_observation(
+                base.model_copy(update={"placement": score}), expected_revision=0
+            ),
+            "a-findings-supply": lambda: store.write_observation(
+                base.model_copy(
+                    update={"findings": (first, pending.model_copy(update={"supply": score}))}
+                ),
+                expected_revision=0,
+            ),
+            "a-spawns-score": lambda: _write(store, "t-refused", placement=score),
+            "a-spawns-mark": lambda: _write(store, "t-refused", mark=people),
+            "a-spawns-effect": lambda: store.write_scheduled_task(
+                _spawn("t-refused"),
+                _spawn_effect("spawn-refused").model_copy(update={"placement": score}),
+                match=None,
+                chain_limit=_CHAIN_LIMIT,
+                pending_limit=_PENDING_LIMIT,
+            ),
+            "a-requests-score": lambda: store.write_approval_request(
+                _request("q-refused", placement=score),
+                _asking(_request("q-refused")),
+                match=None,
+            ),
+            "a-requests-mark": lambda: store.write_approval_request(
+                _request("q-refused", mark=people), _asking(_request("q-refused")), match=None
+            ),
+            "a-requests-effect": lambda: store.write_approval_request(
+                _request("q-refused"),
+                _asking(_request("q-refused")).model_copy(update={"placement": score}),
+                match=None,
+            ),
+            "a-tickets-call": lambda: store.claim_ticket_call(
+                _spending_ticket("e-ticket", "q-held").model_copy(update={"placement": score}),
+                match=None,
+            ),
+        }
+
+        with pytest.raises(PlanningError):
+            await writes[write]()
+
+        assert await store.export() == before
+
+    async def test_no_later_write_changes_a_tasks_mark_or_score(self, store: PlanStore) -> None:
+        """§5:5: no write widens a mark, and none here changes a task's score (§4:2).
+
+        A task written with a mark and a score of its own keeps both through every
+        change the store makes to it: its push, its outcome, and a cancel; a rule's
+        next occurrence too.
+        """
+        await _written(store, "t-once", placement=_NO_ONE, mark=PeopleSet.no_one())
+        await _rule_written(store, "t-rule", placement=_NO_ONE, mark=PeopleSet.no_one())
+        await _written(store, "t-cancelled", placement=_NO_ONE, mark=PeopleSet.no_one())
+
+        await _step(store, "t-once", "act-once")
+        await store.settle_occurrence("act-once", OccurrenceState.DONE)
+        rule = RulePush(successor=_due(1))
+        assert await store.mark_occurrence_pushed("t-rule", 1, "act-rule", rule=rule) is (
+            OccurrencePush.PUSHED
+        )
+        await store.cancel_scheduled_task("t-cancelled")
+
+        held = await store.scheduled_tasks(["t-once", "t-rule", "t-cancelled"])
+        assert len(held) == 3
+        assert {(one.placement, one.mark) for one in held} == {(_NO_ONE, PeopleSet.no_one())}
+
+    async def test_no_later_write_changes_a_requests_mark_or_score(self, store: PlanStore) -> None:
+        """§5:5: a request keeps its mark and its score through its card, its answer, its
+        ticket's spend and its outcome's push, and another through its expiry."""
+        await _asked(store, _request("q-1", placement=_NO_ONE, mark=PeopleSet.no_one()))
+        await _asked(
+            store,
+            _request("q-2", hotel="the Plaza", placement=_NO_ONE, mark=PeopleSet.no_one()),
+        )
+
+        await store.record_approval_card("q-1", _card("tok-1", position=5))
+        await store.answer_approval_request("q-1", ApprovalRequestState.APPROVED, _tap())
+        await store.claim_ticket_call(_spending_ticket("e-spent", "q-1"), match=None)
+        await store.mark_approval_outcome_pushed("q-1", "act-outcome")
+        await store.expire_approval_request("q-2", _EXPIRY)
+
+        held = await store.approval_requests(["q-1", "q-2"])
+        assert [one.state for one in held] == [
+            ApprovalRequestState.APPROVED,
+            ApprovalRequestState.EXPIRED,
+        ]
+        assert {(one.placement, one.mark) for one in held} == {(_NO_ONE, PeopleSet.no_one())}
+
+    async def test_a_record_written_again_keeps_the_meet_of_its_scores(
+        self, store: PlanStore
+    ) -> None:
+        """§4:5: an observation record written again with a wider score keeps the one it
+        had, and one written with a narrower score takes it; neither is widened."""
+        first = await store.write_observation(
+            _observation("activation:met").model_copy(update={"placement": _NO_ONE}),
+            expected_revision=0,
+        )
+        wider = await store.write_observation(
+            first.model_copy(update={"placement": Placement()}),
+            expected_revision=first.revision,
+        )
+        assert wider.placement == _NO_ONE
+        (held,) = await store.observations(["activation:met"])
+        assert held.placement == _NO_ONE
+
+        owners = await store.write_observation(
+            _observation("activation:narrowed"), expected_revision=0
+        )
+        narrower = await store.write_observation(
+            owners.model_copy(update={"placement": _NO_ONE}),
+            expected_revision=owners.revision,
+        )
+        assert narrower.placement == _NO_ONE
+
+    async def test_a_replace_meets_the_replaced_tasks_score_and_keeps_its_own_mark(
+        self, store: PlanStore
+    ) -> None:
+        """§4:3, §5:4: a replace takes the replaced task's places, so its task is scored
+        for the meet with the replaced one's score; its mark is the spawn's alone."""
+        await _written(store, "t-old", placement=_NO_ONE, mark=PeopleSet.no_one())
+
+        new = await _written(store, "t-new", replaces="t-old")
+
+        assert new.placement.reach == PeopleSet.no_one()
+        assert new.mark == OWNERS_MARK
+        (old,) = await store.scheduled_tasks(["t-old"])
+        assert (old.placement, old.mark) == (_NO_ONE, PeopleSet.no_one())
 
 
 #: A person whose domain no sight :data:`SIGHTS` holds sees: whom a task or a request

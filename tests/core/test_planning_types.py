@@ -280,28 +280,28 @@ def test_a_scalar_output_with_a_lone_surrogate_is_rejected() -> None:
 
 def test_export_is_versioned_and_defaults_to_empty() -> None:
     export = PlanExport(exported_at=_WHEN)
-    assert export.schema_version == 32
+    assert export.schema_version == 33
     assert export.activation_effects == ()
     assert export.observations == ()
     assert export.scheduled_tasks == ()
     assert export.approval_requests == ()
 
 
-def test_export_pins_the_schema_version_to_exactly_thirty_two() -> None:
+def test_export_pins_the_schema_version_to_exactly_thirty_three() -> None:
     """The label is a fact about the document, not a producer's claim (ADR-0039 §10).
 
-    ``Literal[32]`` refuses an explicit ``31`` — a document whose effect and observation
-    records carry no home (ADR-0386 §5) — and any other value, so the advertised version
-    cannot be mislabelled. The positive default is what a producer gets for free; only
-    the rejections pin it.
+    ``Literal[33]`` refuses an explicit ``32`` — a document whose records carry no score
+    (ADR-0393 §4:2) — and any other value, so the advertised version cannot be
+    mislabelled. The positive default is what a producer gets for free; only the
+    rejections pin it.
 
-    **The neighbour on each side is asserted and not only the far ones**: ``31`` is
-    the shape this contract had one decision ago and ``33`` is the shape nobody has
+    **The neighbour on each side is asserted and not only the far ones**: ``32`` is
+    the shape this contract had one decision ago and ``34`` is the shape nobody has
     decided, and a ``Literal`` that admitted either would be a document announcing a
     shape it does not have.
     """
-    assert PlanExport(exported_at=_WHEN, schema_version=32).schema_version == 32
-    for stale in (*range(1, 32), 33):
+    assert PlanExport(exported_at=_WHEN, schema_version=33).schema_version == 33
+    for stale in (*range(1, 33), 34):
         with pytest.raises(ValidationError):
             PlanExport(exported_at=_WHEN, schema_version=stale)
 

@@ -179,6 +179,7 @@ from ai_assistant.core.types import (
     Sight,
     SightMode,
     SuggestionKind,
+    home_score,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.observer.entries import Diagnosed, ObserverEntries
@@ -777,9 +778,13 @@ class Observer:
             held = next(iter(found), None)
             if held is None or due.record != DueRecord(state=held.state, revision=held.revision):
                 raise _NotRecorded
+        home = episode.home if held is None else held.home
         record = ObservationRecord(
             episode=due.episode,
-            home=episode.home if held is None else held.home,
+            home=home,
+            placement=_observation_score(
+                home, at=self._now(), held=held, episode=episode.placement
+            ),
             state=ObservationState.STUCK,
             attempts=() if held is None else _closed(held.attempts),
             findings=() if held is None else held.findings,
@@ -876,9 +881,13 @@ class Observer:
             held is None or (held.call_count() == 0 and not held.findings)
         ):
             # §16:7, after any earlier attempt that failed before reading anything.
+            home = episode.home if held is None else held.home
             skipped = ObservationRecord(
                 episode=episode_id,
-                home=episode.home if held is None else held.home,
+                home=home,
+                placement=_observation_score(
+                    home, at=started, held=held, episode=episode.placement
+                ),
                 state=ObservationState.SKIPPED,
                 attempts=(
                     *(() if held is None else _closed(held.attempts)),
@@ -895,7 +904,9 @@ class Observer:
                 skipped=True,
             )
             return ObservationState.SKIPPED
-        attempt = await self._open(seen, episode_id, held, started, episode.home)
+        attempt = await self._open(
+            seen, episode_id, held, started, episode.home, episode=episode.placement
+        )
         attempt.diagnosed = Diagnosed.of(episode, started)
         try:
             await self._processed(episode, attempt)
@@ -926,13 +937,15 @@ class Observer:
         for key in [key for key in self._unsaved if key[0] == episode_id]:
             del self._unsaved[key]
 
-    async def _open(
+    async def _open(  # noqa: PLR0913 — the stores, the episode, its record, and what it is read from
         self,
         seen: _Seen,
         episode_id: str,
         held: ObservationRecord | None,
         started: datetime,
         home: RecordHome,
+        *,
+        episode: Placement | None = None,
     ) -> _Attempt:
         """Start an attempt: the episode waits, its attempt open, recorded (§16:1).
 
@@ -941,9 +954,11 @@ class Observer:
         bound to the episode's sight (§7:5), as every later write of the attempt is.
         """
         attempts = () if held is None else _closed(held.attempts)
+        landed = home if held is None else held.home
         record = ObservationRecord(
             episode=episode_id,
-            home=home if held is None else held.home,
+            home=landed,
+            placement=_observation_score(landed, at=started, held=held, episode=episode),
             state=ObservationState.WAITING,
             attempts=(*attempts, ObservationAttempt(started_at=started)),
             findings=() if held is None else held.findings,
@@ -1777,6 +1792,29 @@ def _random_id() -> str:
     return uuid4().hex
 
 
+def _observation_score(
+    home: RecordHome,
+    *,
+    at: datetime,
+    held: ObservationRecord | None,
+    episode: Placement | None,
+) -> Placement:
+    """An observation record's score, at a write that is not an attempt's (ADR-0393 §4:3).
+
+    The observer is a producer, so its record is scored for the meet of what it was
+    written from: its home's people, set by the write's rule at ``at``; the observed
+    episode's score, where it was read; and, for a record written again, the score it had
+    (§4:5), which already holds each finding's supply. The plan store meets the held
+    score in again itself.
+    """
+    sides = [home_score(home, at=at)]
+    if held is not None:
+        sides.append(held.placement)
+    if episode is not None:
+        sides.append(episode)
+    return Placement.narrowest_of(sides)
+
+
 def _closed(attempts: Sequence[ObservationAttempt]) -> tuple[ObservationAttempt, ...]:
     """Earlier attempts, a last one left open by a crash closed as failed (§16:1)."""
     return tuple(
@@ -1795,9 +1833,14 @@ def _with_attempt(
 ) -> ObservationRecord:
     """The record with this attempt's calls and end, the findings and the state given."""
     current = ObservationAttempt(started_at=attempt.started_at, calls=tuple(attempt.calls), end=end)
+    held = attempt.record
     return ObservationRecord(
-        episode=attempt.record.episode,
-        home=attempt.record.home,
+        episode=held.episode,
+        home=held.home,
+        # ADR-0393 §4:3, §4:5: the score it had, met with each finding's supply.
+        placement=Placement.narrowest_of(
+            (held.placement, *(one.supply for one in findings if one.supply is not None))
+        ),
         state=state,
         attempts=(*attempt.record.attempts[:-1], current),
         findings=findings,

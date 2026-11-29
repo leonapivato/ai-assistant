@@ -34,6 +34,9 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MessageAuthor,
     OccurrenceState,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
     ProcessingStatus,
     ProposedCall,
     RecordHome,
@@ -49,6 +52,7 @@ from ai_assistant.orchestration.task_manager import PlaceLists
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.telegram import TelegramLineSeams
 from ai_assistant.testing import (
+    OWNERS_MARK,
     OWNERS_SCORE,
     FakeModelProvider,
     FakePlanStore,
@@ -278,7 +282,8 @@ async def test_a_spawn_from_the_owners_chat_message_records_them_its_level_and_t
             return bool((await harness.plans.export()).scheduled_tasks)
 
         await until(set_, what="the spawned task")
-        (task,) = (await harness.plans.export()).scheduled_tasks
+        exported = await harness.plans.export()
+        (task,) = exported.scheduled_tasks
     finally:
         await harness.engine.aclose()
 
@@ -287,6 +292,18 @@ async def test_a_spawn_from_the_owners_chat_message_records_them_its_level_and_t
     assert task.setting_level is Sureness.NORMAL
     assert task.setting_connection == OWN_CHAT_CONNECTION
     assert task.set_in == ChannelIdentity(channel_type="conversation", instance_id=conversation)
+    # ADR-0393 §4:4, §5:4: while the mark is not kept, the task is scored for its home's
+    # people, set by the write's rule when it was set, and marked so; and so is every
+    # effect record the work claimed, at its claim.
+    assert task.placement == Placement(
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=task.set_at
+    )
+    assert task.mark == PeopleSet.owner()
+    assert exported.activation_effects
+    for effect in exported.activation_effects:
+        assert effect.placement == Placement(
+            reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=effect.claimed_at
+        )
 
 
 async def test_a_message_naming_a_place_off_its_list_is_refused() -> None:
@@ -612,6 +629,8 @@ async def test_an_outside_marked_tasks_text_is_withheld_from_planning() -> None:
     parent = activation()
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id="task:marked",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,

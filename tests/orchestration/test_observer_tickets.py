@@ -41,7 +41,7 @@ from ai_assistant.orchestration.authorizer import values_digest
 from ai_assistant.orchestration.observer.reading import EpisodeReader, Hint
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.support_parts import part_content, requests_to_read
-from ai_assistant.testing import FakeModelProvider
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeModelProvider
 from ai_assistant.testing.memories import confirmed_support, memory
 
 _WRITTEN: Final = AT - timedelta(hours=3)
@@ -62,6 +62,8 @@ def _values() -> dict[str, Any]:
 async def _approved(harness: Harness) -> ApprovalRequest:
     """A remember asked about in ``ask``, approved by a tap, pushed to ``appr`` (§3:4)."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="ask",
@@ -72,6 +74,7 @@ async def _approved(harness: Harness) -> ApprovalRequest:
         expires_at=_WRITTEN + timedelta(hours=24),
     )
     asking = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect-ask",
         activation_id="ask",
@@ -96,6 +99,7 @@ async def _approved(harness: Harness) -> ApprovalRequest:
 async def _ran(harness: Harness, request: ApprovalRequest, ran_in: str) -> None:
     """The ticket's remember, claimed under it in ``ran_in`` and done (§5:4-§5:5)."""
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect-run",
         activation_id=ran_in,

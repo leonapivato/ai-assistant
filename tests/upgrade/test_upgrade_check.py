@@ -25,10 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import upgrade_check
 import upgrade_stores
 from upgrade_check import compare, coverage, first_difference, read, read_back, write
-from upgrade_stores import NOT_STORES, STORES, Records, Store, check_settings
+from upgrade_stores import NOT_STORES, STORES, Records, Store, check_settings, to_json
 
 from ai_assistant.app import diagnostic_record_directory
-from ai_assistant.core.types import OWNER_PERSON_ID
+from ai_assistant.core.types import OWNER_PERSON_ID, PeopleSet
 from ai_assistant.service.lock import LOCK_FILENAME
 from ai_assistant.wire.address import ADMIN_SOCKET_FILENAME, SOCKET_FILENAME
 
@@ -279,7 +279,7 @@ def test_the_plan_stores_cascade_carry_is_what_its_upgrade_does(
     # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
     carried = plans.carries[8](carried)
 
-    assert plans.shape == 9
+    assert plans.shape == 10
     assert carried == head
     assert upgrade_check.compare_records("plans", carried, head) == []
     assert upgrade_check.compare_records("plans", base, head) != []
@@ -973,7 +973,7 @@ def test_the_plan_stores_setter_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 9
+    assert plans.shape == 10
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # these values: carried to another level, the head reads back other than it says.
@@ -1029,7 +1029,7 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 9
+    assert plans.shape == 10
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # these values: carried to a recorded level, the head reads back other than it says.
@@ -1058,6 +1058,64 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
         "approval/q-before-pending": None,
         "approval/q-before-expired": None,
     }
+
+
+@pytest.mark.integration
+def test_the_plan_stores_scored_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
+    """ADR-0393 §4:6, §5:4: the carry from shape 9 says what the head's upgrade past 22 reads.
+
+    Taken over the file the previous release wrote with every kind of record in it
+    (``tests/planning/legacy/plans-before-scores.db``), a guest's task and request and the
+    shared things' effect and observation among them. The base's read-back is each record
+    as that release exported it, which is the stored blob with each finding's word read as
+    its people set; carried to shape 10, every record gains its home's people as its score,
+    set by derivation with no instant, and each task and request the person it is for as
+    its mark, the carry's values held to what the head actually reads.
+    """
+    import shutil  # noqa: PLC0415
+
+    legacy = Path(__file__).resolve().parents[1] / "planning" / "legacy"
+    shutil.copyfile(legacy / "plans-before-scores.db", tmp_path / "plans.db")
+    with sqlite3.connect(tmp_path / "plans.db") as conn:
+        base: Records = {
+            "stopped": [],
+            **{
+                f"effect/{effect_id}": json.loads(data)
+                for effect_id, data in conn.execute("SELECT id, data FROM activation_effects")
+            },
+            "observations": [
+                json.loads(data)
+                for (data,) in conn.execute("SELECT data FROM observations ORDER BY episode_id")
+            ],
+            **{
+                f"task/{task_id}": json.loads(data)
+                for task_id, data in conn.execute("SELECT id, data FROM scheduled_tasks")
+            },
+            **{
+                f"approval/{request_id}": json.loads(data)
+                for request_id, data in conn.execute("SELECT id, data FROM approval_requests")
+            },
+        }
+    (plans,) = [one for one in STORES if one.name == "plans"]
+
+    # The base read each finding's word back as its people set (ADR-0393 §4:1).
+    carried = plans.carries[9](plans.carries[8](base))
+    head = asyncio.run(plans.read(tmp_path))
+
+    assert plans.shape == 10
+    assert upgrade_check.compare_records("plans", carried, head) == []
+    # The head may read back more than the base did, so the carry is what holds it: a
+    # guest's task marked for the owner, or an effect scored anyone, reads back other.
+    guests = carried["task/t-guest"]
+    assert isinstance(guests, dict)
+    owners_mark = to_json(PeopleSet.owner())
+    wrong_mark: Records = {**carried, "task/t-guest": {**guests, "mark": owners_mark}}
+    assert upgrade_check.compare_records("plans", wrong_mark, head) != []
+    effect = carried["effect/eff-call"]
+    assert isinstance(effect, dict)
+    anyone: Json = {"reach": to_json(PeopleSet.anyone()), "set_by": None, "set_at": None}
+    wide: Records = {**carried, "effect/eff-call": {**effect, "placement": anyone}}
+    assert upgrade_check.compare_records("plans", wide, head) != []
 
 
 @pytest.mark.integration
@@ -1105,9 +1163,12 @@ def test_the_plan_stores_home_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     carried = plans.carries[7](base)
     # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
     carried = plans.carries[8](carried)
+    # And ADR-0393 §4:6, §5:4's, which scores every record and marks each task
+    # and request.
+    carried = plans.carries[9](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 9
+    assert plans.shape == 10
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # the owner's domain: carried to the shared things, the head reads back other.
@@ -1162,7 +1223,7 @@ def test_the_plan_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 9
+    assert plans.shape == 10
     assert carried["observations"] == []
     assert upgrade_check.compare_records("plans", carried, head) == []
 

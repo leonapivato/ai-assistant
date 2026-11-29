@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.planning import SqlitePlanStore, sqlite_store
 from ai_assistant.planning.sqlite_store import _run_to_completion
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 from ai_assistant.testing.cancellation import (
     ResourceLog,
     SuspendedMidWrite,
@@ -736,24 +737,26 @@ async def test_a_newer_on_disk_schema_is_refused(tmp_path: Path) -> None:
         SqlitePlanStore(path=path, now=_fixed_now)
 
 
-async def test_a_fresh_file_is_labelled_version_22_and_holds_only_its_five_tables(
+async def test_a_fresh_file_is_labelled_version_23_and_holds_only_its_five_tables(
     tmp_path: Path,
 ) -> None:
     """The absolute figure's home, and the shape it labels (ADR-0383 §3, ADR-0386 §5).
 
-    Version 22 is the store ADR-0309 §5 leaves, its effect records carrying the question
+    Version 23 is the store ADR-0309 §5 leaves, its effect records carrying the question
     part ADR-0321 §4:9 promotes, with the observation records ADR-0329 §16 and ADR-0346
     add, the Task Scheduler's scheduled tasks ADR-0350 adds, less the cascade records
     ADR-0352 retires, and the approval requests ADR-0361 adds: five record tables beside
     ``meta``, and no table of the old path; each task records who set it (ADR-0368 §6:3),
     each answer who tapped and how sure (ADR-0377 §4:1), and each effect and observation
-    record its home, in its blob and its row's two columns (ADR-0386 §5).
+    record its home, in its blob and its row's two columns (ADR-0386 §5), and each record
+    but a stop record its score, each task and request its mark, in its blob (ADR-0393
+    §4:2, §5:4).
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 22
-    assert _meta(path, "schema_version") == "22"
+    assert sqlite_store._SCHEMA_VERSION == 23
+    assert _meta(path, "schema_version") == "23"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 
@@ -1589,6 +1592,7 @@ async def test_a_stop_table_without_its_key_is_refused_at_open(tmp_path: Path) -
 def _acted(effect_id: str, *, activation: str = "act-1") -> ActivationEffect:
     """A call's effect record as acting claims it, with no outcome."""
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation,
@@ -1717,6 +1721,7 @@ async def test_a_spent_part_survives_a_restart(tmp_path: Path) -> None:
 def _observed(episode: str = "activation:act-1", *, at: datetime = _AT) -> ObservationRecord:
     """A waiting record whose one attempt made a scout call at ``at`` and then failed."""
     return ObservationRecord(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         episode=episode,
         state=ObservationState.WAITING,
@@ -1970,6 +1975,8 @@ async def test_an_issuer_no_store_could_have_written_refuses_the_write(
 def _spawned(task_id: str) -> TaskSpawn:
     """A spawn due now, set in a conversation."""
     return TaskSpawn(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id=task_id,
         person="person:owner",
         author=ScheduledTaskAuthor.ASSISTANT,
@@ -2349,6 +2356,8 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
         await _asked(store, _request("q-owner", person=OWNER_PERSON_ID, hotel="the Ritz"))
         spawned = await store.write_scheduled_task(
             TaskSpawn(
+                placement=OWNERS_SCORE,
+                mark=OWNERS_MARK,
                 id="t-bob",
                 person="person:bob",
                 author=ScheduledTaskAuthor.ASSISTANT,
@@ -2370,6 +2379,8 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
         assert spawned.answer is TaskWriteAnswer.WRITTEN
         owner_task = await store.write_scheduled_task(
             TaskSpawn(
+                placement=OWNERS_SCORE,
+                mark=OWNERS_MARK,
                 id="t-owner",
                 person=OWNER_PERSON_ID,
                 author=ScheduledTaskAuthor.ASSISTANT,

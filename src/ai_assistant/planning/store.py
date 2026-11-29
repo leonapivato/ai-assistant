@@ -95,6 +95,7 @@ from ai_assistant.planning.observations import (
     checked_since,
     decide_observation_home,
     decide_observation_write,
+    kept_score,
     requested_episodes,
     stamped,
 )
@@ -463,7 +464,7 @@ class InMemoryPlanStore:
             written.episode, held=None if held is None else held.revision, expected=expected
         )
         decide_observation_home(held, written)
-        stored = stamped(written, self._issuer.last + 1)
+        stored = stamped(kept_score(held, written), self._issuer.last + 1)
         self._issuer.last = stored.revision
         self._observations[stored.episode] = stored
         return stored.model_copy(deep=True)

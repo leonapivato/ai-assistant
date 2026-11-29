@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Final
 
+from record_scores import unscored
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -34,7 +36,9 @@ def untapped(rows: Iterable[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
             person at no recorded level, which is what the step writes on every answer.
     """
     held = []
-    for *columns, record in decoded(rows):
+    for *columns, held_record in decoded(rows):
+        # The step past label 22 scores it too, which is taken back out first.
+        record = unscored(held_record)
         answer = record.get("answer")
         if answer is None:
             held.append((*columns, record))

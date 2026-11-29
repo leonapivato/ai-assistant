@@ -75,6 +75,7 @@ from ai_assistant.orchestration.remembering import candidate_of, is_remember
 from ai_assistant.orchestration.renames import Void, current_arguments, translated
 from ai_assistant.orchestration.story_calls import LINK_STORY
 from ai_assistant.testing import (
+    OWNERS_MARK,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
@@ -417,6 +418,8 @@ async def test_an_approved_searchs_looking_for_survives_a_restart_and_reaches_it
         looking_for="When does it open on Sunday?",
     )
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="asker",
@@ -607,6 +610,8 @@ async def test_a_ticket_from_before_the_build_shows_the_call_it_runs() -> None:
     """ADR-0361 §5:1, ADR-0364 §8:4: a ticket stored as ``email`` shows its arguments
     under ``send_email``, the tool it runs as, the hub's own left out."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="asker",
@@ -680,6 +685,8 @@ async def test_a_forecast_ticket_from_before_the_build_shows_no_coordinate() -> 
     hub's then, so its ticket shows no coordinate to planning."""
     old = FORECAST_READ.model_copy(update={"capability": "forecast_read"})
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="asker",

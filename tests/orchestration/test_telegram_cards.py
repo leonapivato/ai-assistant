@@ -75,6 +75,8 @@ from ai_assistant.orchestration.telegram import (
     line_channel,
 )
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeIdentityStore,
     FakeMemoryStore,
     FakePermissionLineStore,
@@ -216,6 +218,7 @@ class _Rig:
             effect=f"effect:{n}",
         )
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id=f"effect:{n}",
             activation_id="act-ask",
@@ -803,12 +806,52 @@ async def test_a_tap_whose_token_the_store_cannot_read_is_not_answered() -> None
     assert (await rig.request(str(request.id))).state is ApprovalRequestState.APPROVED
 
 
+async def _guests_request(rig: _Rig, person: str) -> ApprovalRequest:
+    """Another person's request, its card posted: seeded in the store, as no work writes it.
+
+    ADR-0393 §2:3: a request is scored and marked for its home's people, and no write may
+    carry a set naming a person but the owner, so ``request_approval`` writes no other
+    person's request in this milestone. The store holds one only as a case seeds it, with
+    a score and a mark a write may carry.
+    """
+    request = ApprovalRequest(
+        id="approval:guest",
+        person=person,
+        activation_id="act-ask",
+        round="round:ask",
+        call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}),
+        why="You asked me to book the table.",
+        written_at=rig.clock(),
+        expires_at=rig.clock() + DAY,
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
+    )
+    effect = ActivationEffect(
+        placement=OWNERS_SCORE,
+        home=RecordHome.owners(),
+        id="effect:guest",
+        activation_id="act-ask",
+        round="round:ask",
+        capability="request_approval",
+        values_digest="0" * 64,
+        decision_id="decision:guest",
+        claimed_at=rig.clock(),
+        request="approval:guest",
+    )
+    written = await rig.plans.write_approval_request(request, effect, match=None)
+    assert written.request is not None
+    await rig.cards.post(
+        written.request, CardFacts(origin=None, read_outside=False), plans=rig.plans
+    )
+    return await rig.request("approval:guest")
+
+
 async def test_a_tap_on_another_persons_request_is_not_answered() -> None:
     """ADR-0362 §4:4, ADR-0377 §3:5: an answer goes ahead only where the tapper, read
     through the link, is the request's person; another person's request is answered
     nothing, whatever person the cards were built for (ADR-0377 §8)."""
     rig = _Rig()
-    _, request = await rig.ask(person="person:guest")
+    request = await _guests_request(rig, "person:guest")
     as_the_guests = rig.over(rig.fake, person="person:guest")
 
     await rig.tapped(rig.tap(request), 9)
@@ -996,6 +1039,8 @@ async def test_a_card_at_the_limit_whose_state_outgrows_it_shows_the_short_card(
     to post, with no buttons, rather than keeping its pending text (review round 1)."""
     rig = _Rig()
     probe = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:probe",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",

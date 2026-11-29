@@ -32,6 +32,7 @@ from typing import Any, Final
 
 import pytest
 from record_homes import decoded_tables, homeless_tables
+from record_scores import unscored
 from request_tappers import decoded, untapped
 
 from ai_assistant.core.errors import PlanningError
@@ -145,8 +146,8 @@ async def test_every_answer_is_upgraded_to_the_requests_person_at_no_recorded_le
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
-    assert export.schema_version == 32
+    assert _label(legacy) == "23"
+    assert export.schema_version == 33
     assert [one.id for one in export.approval_requests] == _REQUESTS
     assert read == export.approval_requests
     answers = {one.id: one.answer for one in read}
@@ -192,7 +193,12 @@ async def test_every_other_record_and_field_is_carried_as_it_stands(legacy: Path
     )
     assert untapped(after["approval_requests"]) == decoded(before["approval_requests"])
     unanswered = [row for row in before["approval_requests"] if row[0] in _UNANSWERED]
-    assert [row for row in after["approval_requests"] if row[0] in _UNANSWERED] == unanswered
+    # The step past 22 scores and marks every request, which is taken back out.
+    assert [
+        (*row[:-1], unscored(row[-1]))
+        for row in decoded(after["approval_requests"])
+        if row[0] in _UNANSWERED
+    ] == decoded(unanswered)
     states = {
         one[0]: (one[-1]["state"], one[-1]["ticket"]) for one in decoded(after["approval_requests"])
     }

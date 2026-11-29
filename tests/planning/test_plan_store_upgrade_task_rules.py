@@ -47,6 +47,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
 )
 from ai_assistant.planning import SqlitePlanStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -131,8 +132,8 @@ async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
-    assert export.schema_version == 32
+    assert _label(legacy) == "23"
+    assert export.schema_version == 33
     assert export.stopped_activations == ("act-before-stopped",)
     effects = {one.id: one for one in export.activation_effects}
     assert effects["spawn-pending"].outcome is ToolOutcome.SUCCEEDED
@@ -172,6 +173,8 @@ async def test_the_upgraded_file_holds_a_rule_and_keeps_what_it_carried(legacy: 
     """A rule lands beside the carried tasks, its successor is written, and it reopens."""
     first = _NOW + timedelta(hours=7)
     spawn = TaskSpawn(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="t-rule",
         person="person:owner",
         author=ScheduledTaskAuthor.PERSON,
@@ -185,6 +188,7 @@ async def test_the_upgraded_file_holds_a_rule_and_keeps_what_it_carried(legacy: 
         first_due_at=first,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="spawn-rule",
         activation_id="act-after",
@@ -219,7 +223,7 @@ async def test_the_upgraded_file_holds_a_rule_and_keeps_what_it_carried(legacy: 
         assert [one.id for one in carried] == ["t-done", "t-step"]
     finally:
         reopened.close()
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

@@ -35,6 +35,8 @@ from ai_assistant.core.types import (
     TicketState,
     UtcInstant,
     encodable_text,
+    people_set_may_be_written,
+    plan_record_people_sets,
 )
 
 if TYPE_CHECKING:
@@ -193,7 +195,8 @@ def checked_new_request(request: object) -> ApprovalRequest:
     card or pushed mark: each of those is a later step's.
 
     Raises:
-        PlanningError: If it is not a valid ``ApprovalRequest``, or is not a fresh one.
+        PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, or its
+            score or its mark is a set no write may carry (ADR-0393 §2:3).
     """
     if not isinstance(request, ApprovalRequest):
         msg = (
@@ -210,6 +213,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
             f"approval request {copy.id} is written pending, with no card and no pushed mark; "
             f"each is a later step's (ADR-0361 §2:7, §3:4, §4:3)"
         )
+        raise PlanningError(msg)
+    if not all(people_set_may_be_written(one) for one in plan_record_people_sets(copy)):
+        msg = f"approval request {copy.id} names a set of people no write may carry"
         raise PlanningError(msg)
     return copy
 

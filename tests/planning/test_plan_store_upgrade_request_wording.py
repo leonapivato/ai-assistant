@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     TicketState,
 )
 from ai_assistant.planning import SqlitePlanStore
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -142,6 +143,7 @@ def _worded_pin(held: ApprovalRequest) -> ApprovalRequest:
 
 def _asking(request: ApprovalRequest) -> ActivationEffect:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"ask-{request.id}",
         activation_id=request.activation_id,
@@ -184,7 +186,7 @@ async def test_the_head_opens_it_moving_its_label_and_its_answers_tappers_alone(
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
     after = _dump(legacy)
     assert homeless_tables({**after, "meta": before["meta"], "approval_requests": []}) == (
         decoded_tables({**before, "approval_requests": []})
@@ -266,5 +268,5 @@ async def test_the_opened_file_holds_a_worded_request_across_a_reopen(legacy: Pa
     assert [one.id for one in export.approval_requests] == [*_REQUESTS, "q-after-pin"]
     assert export.approval_requests[-1] == request
     assert export.approval_requests[-1].call.wording == "Robin takes green tea."
-    assert export.schema_version == 32
-    assert _label(legacy) == "22"
+    assert export.schema_version == 33
+    assert _label(legacy) == "23"

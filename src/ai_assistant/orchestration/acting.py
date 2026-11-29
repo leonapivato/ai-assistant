@@ -128,6 +128,7 @@ from ai_assistant.core.types import (
     ToolResult,
     canonical_json_bytes,
     home_may_be_written,
+    home_score,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
 from ai_assistant.orchestration.held_results import HeldResult
@@ -815,15 +816,19 @@ class ActingStage:
                 if approval is not None and isinstance(approval.how, TapOnCard)
                 else None
             )
+            claimed_at = self._now()
             record = ActivationEffect(
                 id=effect_id,
                 activation_id=activation_id,
                 home=home,
+                # ADR-0393 §4:4: a work's record is scored for its home's people while the
+                # mark is not kept, set by the write's rule at its own clock reading.
+                placement=home_score(home, at=claimed_at),
                 round=round_id,
                 capability=one.recorded if one.recorded is not None else tool.capability,
                 values_digest=values_digest(call),
                 decision_id=call.decision.id,
-                claimed_at=self._now(),
+                claimed_at=claimed_at,
                 part=call.decision.approved_part,
                 ticket=ticket,
             )

@@ -61,7 +61,7 @@ from ai_assistant.orchestration.person_calls import (
     PersonModelCalls,
     worded_argument,
 )
-from ai_assistant.testing import FakePersonModelStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support
 
 if TYPE_CHECKING:
@@ -565,6 +565,8 @@ _APPROVALS_OWN: Final = "act-approval"
 def _request(tool: ToolDefinition, **arguments: Any) -> ApprovalRequest:
     """A request for ``tool``'s call, approved by a tap, its ticket spent, its outcome pushed."""
     return ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="request:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",

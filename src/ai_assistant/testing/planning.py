@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     ApprovalWriteAnswer,
     Identifier,
     ObservationRecord,
+    Placement,
     PlanExport,
     QuestionPart,
     RecordHome,
@@ -66,6 +67,8 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
     home_may_be_written,
+    people_set_may_be_written,
+    plan_record_people_sets,
 )
 from ai_assistant.testing._approvals import (
     Book,
@@ -195,6 +198,21 @@ def _refuse_unwritable_home(home: RecordHome, *, record: str) -> None:
         raise PlanningError(msg)
 
 
+def _refuse_unwritable_people(held: ActivationEffect | ObservationRecord, *, record: str) -> None:
+    """Refuse a record carrying a set of people no write may carry (ADR-0393 §2:3).
+
+    Re-implemented here rather than imported from ``ai_assistant.planning``, for the
+    reason this module's docstring gives. Called before any other step of the store's,
+    so nothing is written.
+
+    Raises:
+        PlanningError: If any set it carries is one no write may carry.
+    """
+    if not all(people_set_may_be_written(one) for one in plan_record_people_sets(held)):
+        msg = f"{record} names a set of people no write may carry (ADR-0393 §2:3)"
+        raise PlanningError(msg)
+
+
 def _claimable_effect(effect: object) -> ActivationEffect:
     """Return the fake's own copy of a record about to be claimed, or refuse it.
 
@@ -219,6 +237,7 @@ def _claimable_effect(effect: object) -> ActivationEffect:
         msg = f"activation effect {record.id} is claimed before it runs, with no outcome"
         raise PlanningError(msg)
     _refuse_unwritable_home(record.home, record=f"activation effect {record.id}")
+    _refuse_unwritable_people(record, record=f"activation effect {record.id}")
     return record
 
 
@@ -423,6 +442,7 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
         msg = f"the observation record to write does not validate: {exc}"
         raise PlanningError(msg) from exc
     _refuse_unwritable_home(checked.home, record=f"the observation record of {checked.episode!r}")
+    _refuse_unwritable_people(checked, record=f"the observation record of {checked.episode!r}")
     return checked, expected
 
 
@@ -818,7 +838,14 @@ class FakePlanStore:
                 msg = "the plan store has issued every observation revision it can"
                 raise PlanningError(msg)
             self._issuer.last += 1
-            stored = written.model_copy(update={"revision": self._issuer.last})
+            # ADR-0393 §4:5: a record written again keeps the meet of the score it had and
+            # the one it is given.
+            score = (
+                written.placement
+                if held is None
+                else Placement.narrowest_of((held.placement, written.placement))
+            )
+            stored = written.model_copy(update={"revision": self._issuer.last, "placement": score})
             self._observations[stored.episode] = stored
             return stored.model_copy(deep=True)
 

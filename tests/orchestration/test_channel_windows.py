@@ -120,6 +120,7 @@ async def _by_effects(
 async def _wrote(plans: FakePlanStore, activation_id: str, place: str, position: int) -> None:
     """``activation_id``'s message at ``position`` in ``place``, by its effect record."""
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{activation_id}:{position}",
         activation_id=activation_id,

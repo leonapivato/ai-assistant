@@ -93,7 +93,7 @@ from ai_assistant.orchestration.planning import (
     PlanningStory,
 )
 from ai_assistant.orchestration.story_links import ShortView
-from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory, said_support
 
 pytestmark = pytest.mark.anyio
@@ -939,6 +939,8 @@ async def test_an_own_change_undone_before_its_report_is_news() -> None:
 async def test_an_approved_profile_change_is_not_named_again() -> None:
     """ADR-0360 §4:5, ADR-0361 §5:2, review round 5: a ticket's call is the call it ran."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asking",

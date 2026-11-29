@@ -58,7 +58,13 @@ from ai_assistant.core.types import (
     SightMode,
 )
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
-from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeConversationStore,
+    FakeMemoryStore,
+    FakePlanStore,
+)
 from ai_assistant.testing.parties import OWNER_SENDER
 
 if TYPE_CHECKING:
@@ -365,6 +371,8 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
     """``state`` holds the input of an approval of the owner's, approved by a tap, as the
     approval's own work does (§5:6)."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id=_REQUEST,
         person=OWNER_PERSON_ID,
         activation_id="ask",
@@ -383,6 +391,7 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
         expires_at=_WRITTEN + timedelta(hours=24),
     )
     asking = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect-ask",
         activation_id="ask",

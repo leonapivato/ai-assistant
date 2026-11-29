@@ -59,6 +59,8 @@ from ai_assistant.core.types import (
     TicketState,
     ToolOutcome,
     ToolResult,
+    home_people,
+    home_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import active_state, work_sight
@@ -335,6 +337,7 @@ class ApprovalCalls:
             return Unwritten(reason=_UNWORDED)
         written_at = self._now()
         try:
+            home = RecordHome.person(asker.person)
             request = ApprovalRequest(
                 id=f"approval:{uuid4().hex}",
                 person=asker.person,
@@ -344,6 +347,10 @@ class ApprovalCalls:
                 why=why.strip(),
                 written_at=written_at,
                 expires_at=written_at + self._expiry,
+                # ADR-0393 §4:4, §5:4: while the mark is not kept, the request is scored
+                # for its home's people, the person it is for, and that is its mark too.
+                placement=home_score(home, at=written_at),
+                mark=home_people(home),
             )
         except ValidationError:
             # Its bound on ``why`` (core's APPROVAL_WHY_MAX_CHARS), or a call the store

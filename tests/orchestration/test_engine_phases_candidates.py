@@ -43,6 +43,7 @@ from ai_assistant.orchestration.remembering import (
     CandidateCalls,
 )
 from ai_assistant.testing import (
+    OWNERS_SCORE,
     FakeModelProvider,
     FakeStoryStore,
     FakeToolCallingCompleter,
@@ -280,7 +281,10 @@ async def test_a_processed_episode_shows_no_candidate() -> None:
     first = await _first(harness, conversation)
     await harness.plans.write_observation(
         ObservationRecord(
-            home=RecordHome.owners(), episode=first.id, state=ObservationState.PROCESSED
+            placement=OWNERS_SCORE,
+            home=RecordHome.owners(),
+            episode=first.id,
+            state=ObservationState.PROCESSED,
         ),
         expected_revision=0,
     )
@@ -303,7 +307,10 @@ async def test_a_waiting_episode_still_shows_its_candidates() -> None:
     first = await _first(harness, conversation)
     await harness.plans.write_observation(
         ObservationRecord(
-            home=RecordHome.owners(), episode=first.id, state=ObservationState.WAITING
+            placement=OWNERS_SCORE,
+            home=RecordHome.owners(),
+            episode=first.id,
+            state=ObservationState.WAITING,
         ),
         expected_revision=0,
     )

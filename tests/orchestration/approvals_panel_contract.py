@@ -74,6 +74,7 @@ from ai_assistant.core.types import (
     WholeTextReply,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts, card_text
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS
 
@@ -167,6 +168,8 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
     """
     at = APPROVALS_AT - ago
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id=request_id,
         person=person,
         activation_id=activation,
@@ -177,6 +180,7 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
         expires_at=at + DAY,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{request_id}",
         activation_id=activation,
