@@ -235,6 +235,24 @@ async def test_the_result_says_how_the_card_went(outcome: CardOutcome | None, sa
     assert len(cards.posted) == 1
 
 
+async def test_a_card_held_off_the_line_is_not_posted_and_its_request_waits_on_the_panel() -> None:
+    """ADR-0396 §5:3: a card the check of a send holds off the line is not posted, and the
+    request is written as ever, waiting on the panel alone (ADR-0361 §2:7)."""
+    plans = FakePlanStore()
+    cards = _Cards(CardOutcome.SENT)
+    runner = ApprovalCalls(stores=holder(plans=plans), expiry=_DAY, now=lambda: _AT, cards=cards)
+    held = replace(_asker(), off_the_line=frozenset({"decision:ask"}))
+    with in_a_work(at=_AT), asking(held):
+        answer = await runner.run_claiming(_call(), _effect(), match=None, deliberate_repeat=False)
+
+    assert isinstance(answer, ToolResult)
+    assert isinstance(answer.output, Mapping)
+    assert answer.output["card"] == "not sent, so only the approvals panel shows it"
+    assert cards.posted == []
+    assert len((await plans.export()).approval_requests) == 1
+    assert runner.card_delivery("decision:ask") is None
+
+
 async def test_a_duplicate_of_a_pending_request_writes_nothing_and_says_since_when() -> None:
     """§2:8: the same capability, values and binding for the same person."""
     plans = FakePlanStore()

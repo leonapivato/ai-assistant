@@ -95,6 +95,23 @@ One into such a place stays outside the check. A stage handed no line store chec
 nothing, so the composition root always hands it one. Every reason is code's own and names
 no line and no bar (ADR-0367 §3:7).
 
+**The check of a send runs last** (ADR-0396 §4:1), after every other check and the place,
+and reaches only a send no other check leaves not done: an email, through a connection
+whose kind reaches the addresses a call names, a ``text`` call, the round's own message,
+and a ``request_approval``'s card (§2:1, :mod:`~ai_assistant.orchestration.send_check`). It
+reads the send's audience, handed in with the round for a message and its card, and read
+from an email's recipients (§3), and the mark the work carries, handed in with the round as
+``check_for`` is, or, where it carries none, the home's people of the records it writes
+(§4:2). Whether it decides is fixed at construction (§9:1). **Counting**, nothing it finds
+changes any verdict, and each send it would not pass writes one ``send_check_counted``
+event in codes alone; a call under a ticket writes none (§9:2, §9:3). **Deciding**, a send
+beyond the mark needs the person's yes, under the first check's reason where another
+needs one (§4:4); one whose work's person is outside the mark, or in a work that is no
+person's, is not done (§4:5); a text beyond the mark is not sent, never asked about
+(§4:8); a ticket passes the mark where its person answered it (§4:7); and a card the line's
+chat would show beyond the mark, not asking for the mark's yes, is held off the line, its
+request on the panel alone (§5:3).
+
 **It logs stage and code-owned reason only**, never arguments or rulings' text (ADR-0275
 §8).
 
