@@ -29,7 +29,7 @@ from telegram_support import (
 )
 from test_engine import AT as ENGINE_AT
 
-from ai_assistant.core.errors import ModelError
+from ai_assistant.core.errors import ModelError, TelegramIntakeRecordError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
@@ -218,6 +218,37 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
     record = processing(episode)
     assert record.trigger.labels == (expected,)
     assert record.floor == expected
+
+
+async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_fixed() -> None:
+    """ADR-0393 §5:1: the label is fixed once, at the line's first intake of the update; a
+    level the owner sets before the reader retries an intake that failed never reaches it."""
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=40))
+    settings = FakePlaceSettingsStore()
+    taking = line.intake.take_in
+    failed: list[bool] = []
+
+    async def failing_once(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
+        if not failed:
+            failed.append(True)
+            await settings.set_start_level(PLACE, PeopleSet.anyone())
+            msg = "the intake record failed, as the test arranged"
+            raise TelegramIntakeRecordError(msg)
+        return await taking(update_ids, activation_id=activation_id)
+
+    line.intake.take_in = failing_once  # type: ignore[method-assign]  # one arranged fault
+    harness = _harness(line, place_settings=settings)
+    await harness.engine.start()
+
+    episodes = await _settled(harness, 2)
+    await harness.engine.aclose()
+
+    assert failed
+    for episode in episodes:
+        record = processing(episode)
+        assert record.trigger.labels == (PeopleSet.owner(),)
+        assert record.floor == PeopleSet.owner()
 
 
 async def test_planning_is_shown_the_lines_chat_as_a_connection_reaching_the_owner() -> None:

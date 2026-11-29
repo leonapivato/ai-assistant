@@ -2487,6 +2487,9 @@ class Engine:
         # ADR-0393 §5:1: each hub chat message's label, fixed at its transcript write and
         # held, by conversation and position, until the chat's reader takes it in.
         self._message_labels: dict[tuple[str, int], PeopleSet] = {}
+        # ADR-0393 §5:1: each line update's label, fixed at the line's first intake of it
+        # and held, by update id, so an intake retried after its marking failed reads it.
+        self._line_labels: dict[int, PeopleSet] = {}
         if self._phases is not None:
             # ADR-0349 §4:6, §6:1, §7:20: planning's stop call, its findings look-up and
             # its answer to an offer, and the waits acting and planning hold (§7:12,
@@ -5504,6 +5507,20 @@ class Engine:
         while len(self._message_labels) > _LABELS_HELD:
             del self._message_labels[next(iter(self._message_labels))]
 
+    def _line_labels_fixed(
+        self, update_ids: Iterable[int], label: PeopleSet
+    ) -> tuple[PeopleSet, ...]:
+        """Each line update's label: fixed at its first intake, as ``label``, and kept (§5:1).
+
+        An update an intake retries, its marking having failed, keeps the label its first
+        intake fixed, so a level set since never reaches it. At most :data:`_LABELS_HELD`
+        are held, the oldest let go first.
+        """
+        held = tuple(self._line_labels.setdefault(one, label) for one in update_ids)
+        while len(self._line_labels) > _LABELS_HELD:
+            del self._line_labels[next(iter(self._line_labels))]
+        return held
+
     def _labels_taken(
         self, conversation_id: str, positions: Iterable[int]
     ) -> tuple[PeopleSet, ...]:
@@ -7380,7 +7397,10 @@ class Engine:
                 stage="telegram_reader",
             ),
         )
-        label = await place_acts.start_level_now(self._place_settings, place_of(taken.channel))
+        labels = self._line_labels_fixed(
+            taken.update_ids,
+            await place_acts.start_level_now(self._place_settings, place_of(taken.channel)),
+        )
         if self._closing:
             return False
         accepted = ChannelInput(target=taken.channel, payload=TextChannelPayload(text=taken.text))
@@ -7391,9 +7411,9 @@ class Engine:
             id_factory=lambda: taken.activation_id,
             stage_limit=self._stage_record_limit,
             messages=taken.recorded,
-            # ADR-0393 §5:1: its messages' label, fixed once at the line's intake, as the
-            # line's chat's start level now.
-            labels=(label,),
+            # ADR-0393 §5:1: its messages' labels, each fixed once at the line's first
+            # intake of it, as the line's chat's start level then.
+            labels=labels,
         )
         target = PlaceTarget(channel=taken.channel, writer=writer.for_place(taken.channel))
         marked: list[int] = []
