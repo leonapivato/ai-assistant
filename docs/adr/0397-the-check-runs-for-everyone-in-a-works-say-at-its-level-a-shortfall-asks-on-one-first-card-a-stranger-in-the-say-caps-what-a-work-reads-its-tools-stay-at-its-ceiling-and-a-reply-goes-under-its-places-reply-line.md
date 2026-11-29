@@ -1,6 +1,6 @@
 # 397. The check runs for everyone in a work's say at its level, a shortfall asks on one first card, a stranger in the say caps what a work reads, its tools stay at its ceiling, and a reply goes under its place's reply line
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: decision D4 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
