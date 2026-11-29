@@ -28,6 +28,7 @@ from typing import Final
 
 import pytest
 from memory_home_carry import scored
+from memory_reading_side_carry import without_reading_side
 
 from ai_assistant.core.types import EpisodicMemory
 from ai_assistant.memory import SqliteMemoryStore
@@ -104,7 +105,8 @@ async def test_the_episode_reads_back_as_the_previous_release_wrote_it(legacy: P
     assert [one.tool.default_grant for one in round_.asked] == [None, None]
     for asked, current in zip(round_.asked, (EMAIL, PIN), strict=True):
         assert asked.tool == current.model_copy(update={"default_grant": None})
-    assert json.loads(episode.model_dump_json(exclude={"revision"})) == scored(
-        json.loads(_stored(legacy)[_EPISODE])
-    )
+    # ADR-0394 §3:2's and §4:6's fields, unset, are held by their own test.
+    assert without_reading_side(
+        json.loads(episode.model_dump_json(exclude={"revision"}))
+    ) == scored(json.loads(_stored(legacy)[_EPISODE]))
     assert _label(legacy) == MEMORY_RECORD_FORMAT

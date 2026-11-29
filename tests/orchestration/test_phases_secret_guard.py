@@ -526,6 +526,11 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     on a record judged above, is a closed kind and identity ids, set by code. It is not a
     credential, and no briefing renders it: it joins the graph as a field of a record.
 
+    **A work's re-run and each run's shown** (ADR-0394 §3:2, §4:6). ``ActivationRerun``, on
+    an ``EpisodeProcessingRecord`` judged above, is an ``ActivationRecall`` judged here and
+    a count, set by code; each run's ``shown`` is a ``PeopleSet``, judged above. Neither is
+    a credential, and no briefing renders either.
+
     **The person block** (ADR-0338 §7). ``PersonBlock``, on understanding's ``person``
     and planning's, is a person's id, their ``Profile`` — five fields they typed, the
     person's own words, Tier 1 — the slot as ``KeptInMind``, each a ``Memory`` judged
@@ -544,6 +549,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "ActivationDigest",
         "ActivationLabels",
         "ActivationRecall",
+        "ActivationRerun",
         "ActivationUnderstanding",
         "ApprovalCard",
         "ApprovalRequest",

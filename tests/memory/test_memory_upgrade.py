@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 from memory_home_carry import scored, without_home
+from memory_reading_side_carry import without_reading_side
 
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
@@ -207,9 +208,9 @@ async def test_no_episode_is_rewritten(legacy: Path) -> None:
         # §7:2's ``joined`` and ADR-0347 §4:1's ``stories_position`` on the processing
         # record.
         # ADR-0383 §5:1's home, set by the chain's end, is held by its own test.
-        assert without_home(episode.model_dump(mode="json", exclude={"revision"})) == scored(
-            _with_later_defaults(before[record_id][1])
-        )
+        # ADR-0394 §3:2's and §4:6's fields, unset, are held by their own test.
+        dumped = without_reading_side(episode.model_dump(mode="json", exclude={"revision"}))
+        assert without_home(dumped) == scored(_with_later_defaults(before[record_id][1]))
 
 
 async def test_each_legacy_record_becomes_a_memory_at_its_id(legacy: Path) -> None:

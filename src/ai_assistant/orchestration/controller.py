@@ -334,6 +334,28 @@ def recall_digest_due(phases: PhaseFacts) -> bool:
     return phases.recalled_again and phases.recall_kept_outside and not phases.recall_digested
 
 
+def _rerun_due(_: PassFacts) -> bool:
+    """ADR-0394 §4:3: a work re-runs once without what is below its cut.
+
+    It answers where the work's cut is taken, it has not re-run, and its first pass was
+    put in front of a block below its cut. While ADR-0394 §6:1's mode counts it never
+    answers (§6:2), and no build yet takes a cut or holds that mode, so it answers on no
+    pass and decides nothing any other row would.
+    """
+    return False
+
+
+def _rerun(_: PassFacts) -> object:
+    """The loop guard's scope for the re-run's run of recall (ADR-0394 §4:4).
+
+    Recall runs under ``not_recalled``, unscoped, under ``understood_not_recalled`` and
+    under ``rerun_due``, each scoped apart, so at most once under each and at most three
+    times on a pass, and ADR-0280 §4:6's guard ends a pass that would run it again under
+    any of them.
+    """
+    return ControllerRule.RERUN_DUE
+
+
 def _recall_digest(_: PassFacts) -> object:
     """The loop guard's scope for recall's digest (ADR-0309 §3:5).
 
@@ -365,6 +387,14 @@ ACTIVATION_RULES: Final[tuple[Rule, ...]] = (
         ControllerRule.NOT_RECALLED,
         lambda f: f.recall_wired and f.understanding_wired and not f.recall_decided,
         ControllerStage.RECALL,
+    ),
+    # ADR-0394 §4:3: the re-run, decided before understanding runs again and so before
+    # the story-links decision. It answers on no pass yet (§6:2).
+    Rule(
+        ControllerRule.RERUN_DUE,
+        _rerun_due,
+        ControllerStage.RECALL,
+        per=_rerun,
     ),
     # ADR-0332 §3:9: understanding runs again where an input joined that no decision
     # covers, at most once for each count of inputs held.

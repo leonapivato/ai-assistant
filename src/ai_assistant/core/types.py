@@ -3692,8 +3692,9 @@ def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]
     """Every people set a record the memory store holds carries (ADR-0393 §4, §5).
 
     Its score's reach and, on an episode with a processing record, each of its inputs'
-    labels, its floor and its mark where set: each a set a write must judge by
-    :func:`people_set_may_be_written` before it stores the record (§2:3).
+    labels, its floor and its mark where set, and each shown its runs record where set
+    (ADR-0394 §3:2, :attr:`EpisodeProcessingRecord.runs_shown`): each a set a write must
+    judge by :func:`people_set_may_be_written` before it stores the record (§2:3).
 
     Args:
         record: The record a write would store.
@@ -3706,6 +3707,7 @@ def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]
     if processing is not None:
         held.extend(processing.inputs_labels)
         held.extend(one for one in (processing.floor, processing.mark) if one is not None)
+        held.extend(processing.runs_shown)
     return tuple(held)
 
 
@@ -5699,6 +5701,12 @@ class ActivationUnderstanding(BaseModel):
     validates unchanged and marks nothing (§9:6). Once a version records it, every later
     one does, which :class:`EpisodeProcessingRecord` holds (§5:9).
 
+    ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the run's
+    rendering put in front of its model, written by code and never by a model (§3:6).
+    ``None`` is a run whose shown is not written: every run of a build before the deploy
+    ADR-0394 §3:3 names, and every version recorded before the field, which validates
+    unchanged. A version is never edited, so a shown once written is never changed.
+
     Raises:
         ValueError: If ``continues`` names one activation twice, or ``story_links`` one
             member twice.
@@ -5715,6 +5723,7 @@ class ActivationUnderstanding(BaseModel):
     story_links: tuple[StoryMember, ...] = ()
     continues: tuple[Identifier, ...] = ()
     relayed: bool = False
+    shown: PeopleSet | None = None
 
     @model_validator(mode="after")
     def _continues_each_once(self) -> Self:
@@ -5828,6 +5837,12 @@ class ControllerRule(StrEnum):
     takeover decision for that version (ADR-0349 §10:8): ``takeover`` is due. Its row
     sits immediately after ``story_links_unrecorded``. It makes a stage due, so it is not
     among the ending rules."""
+    RERUN_DUE = "rerun_due"
+    """The work's cut is taken, it has not re-run, and its first pass was put in front of
+    a block below its cut (ADR-0394 §4:3): ``recall`` is due, the second pass's run. Its
+    row sits immediately before ``not_understood``, so it is decided before the
+    story-links decision. It makes a stage due, so it is not among the ending rules.
+    While ADR-0394 §6's mode counts it never answers (§6:2)."""
 
 
 #: The rules that end a pass rather than make a stage due (ADR-0280 §4, §5).
@@ -6015,6 +6030,23 @@ class ActivationRecall(BaseModel):
             msg = "a recall result carries items exactly when its outcome is found"
             raise ValueError(msg)
         return self
+
+
+class ActivationRerun(BaseModel):
+    """A work's re-run, as its episode records it (ADR-0394 §4:6).
+
+    ``recall`` is the second pass's run of recall, held beside the processing record's
+    ``recall``, which keeps the first pass's; ``replaced`` is how many understanding
+    versions the work had recorded when it re-ran, the versions its record elided counted
+    (ADR-0276 §7:4), each a replaced version of its first pass (ADR-0372 §6:9). The
+    versions it replaced are so the first ``replaced`` the work recorded, in order; none
+    of them changes. Written once, when that run of recall ends, and never changed after
+    (ADR-0286 §3:3, as ADR-0394 §8 adds to it).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    recall: ActivationRecall
+    replaced: int = Field(strict=True, ge=1, lt=2**31)
 
 
 # --- planning's round (ADR-0307 §2, §5, §10) -----------------------------------
@@ -6329,6 +6361,11 @@ class PlanningRound(BaseModel):
     whose message goes into the place its input came from, and on a round with no
     message. A round written before the field validates unchanged.
 
+    ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the round's
+    rendering put in front of its model, as :attr:`ActivationUnderstanding.shown` is:
+    written by code, ``None`` where it is not written (§3:3), and a round written before
+    the field validates unchanged.
+
     Raises:
         ValueError: If it follows itself, marks notes it does not carry, carries two
             calls under one id, its asked calls are not parts ``1`` to ``n`` in order,
@@ -6351,6 +6388,7 @@ class PlanningRound(BaseModel):
     # says why this one type reaches forward.
     asked: tuple[AskedCall, ...] = ()
     place: ChannelIdentity | None = None
+    shown: PeopleSet | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
@@ -6421,6 +6459,11 @@ class ActivationDigest(BaseModel):
     its items, in part order, empty where it failed (§4:12); and ``recorded_at``. A
     digest is never edited.
 
+    ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the digest's
+    rendering put in front of its model, as :attr:`ActivationUnderstanding.shown` is:
+    written by code, ``None`` where it is not written (§3:3), and a digest written before
+    the field validates unchanged.
+
     Raises:
         ValueError: If ``result`` is not a result's label, or a failed digest carries
             evidence.
@@ -6432,6 +6475,7 @@ class ActivationDigest(BaseModel):
     outcome: DigestOutcome
     evidence: tuple[EvidenceItem, ...] = ()
     recorded_at: UtcInstant
+    shown: PeopleSet | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
@@ -7009,6 +7053,14 @@ class EpisodeProcessingRecord(BaseModel):
     before them, and no mark (ADR-0393 §8:1). ``schema_version`` does not move for
     either, as ``joined`` was added.
 
+    ``rerun`` is the work's re-run (ADR-0394 §4:6), an :class:`ActivationRerun`: unset
+    until the second pass's run of recall ends and then set once, as a field at its unset
+    value takes a value (ADR-0286 §3:3), and never changed or unset after. It never
+    counts more versions replaced than the record has recorded, elided ones included.
+    ``None`` by default, so a record written before the field validates unchanged and
+    ``schema_version`` does not move, as ``joined`` was added. Each run's ``shown`` is on
+    the run (§3:2).
+
     ``schema_version`` is 12 because the record gains ``call_records`` (ADR-0356 §13),
     which a version-11 record does not carry; the episode store's upgrade carries every
     stored record to 12 with ``call_records`` empty (§13:5). Version 11 was the record
@@ -7045,11 +7097,38 @@ class EpisodeProcessingRecord(BaseModel):
     facts: WorkFacts | None = None
     floor: PeopleSet | None = None
     mark: PeopleSet | None = None
+    rerun: ActivationRerun | None = None
 
     @property
     def inputs_labels(self) -> tuple[PeopleSet, ...]:
         """Every label its inputs record: its trigger's, then each joined input's."""
         return (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
+
+    @property
+    def runs_shown(self) -> tuple[PeopleSet, ...]:
+        """Each shown its runs record (ADR-0394 §3:2), where written.
+
+        Each understanding version's, then each round's, then each digest's, in the order
+        the record holds them; a run whose shown is not written gives none.
+        """
+        runs: tuple[ActivationUnderstanding | PlanningRound | ActivationDigest, ...] = (
+            *self.understanding,
+            *self.rounds,
+            *self.digests,
+        )
+        return tuple(one.shown for one in runs if one.shown is not None)
+
+    @model_validator(mode="after")
+    def _a_rerun_replaces_only_what_was_recorded(self) -> Self:
+        # ADR-0394 §4:6: the versions the work had recorded when it re-ran, elided ones
+        # counted, and none recorded after; so never more than the record has recorded.
+        if (
+            self.rerun is not None
+            and self.rerun.replaced > len(self.understanding) + self.understanding_elided
+        ):
+            msg = "a re-run replaces only versions the work recorded (ADR-0394 §4:6)"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _the_floor_is_its_inputs_meet(self) -> Self:
@@ -7522,6 +7601,8 @@ class ProjectedUnderstanding(BaseModel):
         meaning: What it understood, whole, as the projection carries the latest
             version's ``meaning``.
         unclear: What it found unclear, each point with its readings.
+        replaced: Whether it is a version of the first pass the work's re-run replaced
+            (ADR-0394 §4:6, ADR-0358 §10:3); ``False`` for a work that did not re-run.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7529,6 +7610,7 @@ class ProjectedUnderstanding(BaseModel):
     version: int = Field(strict=True, ge=1, lt=2**31)
     meaning: NonBlankEncodableText
     unclear: tuple[UnclearPoint, ...] = ()
+    replaced: bool = False
 
 
 class ProjectedRecall(BaseModel):
@@ -7672,6 +7754,10 @@ class EpisodeProjection(BaseModel):
             keeps (§10:9); ``0`` otherwise.
         recalled: In the full view, under the same audience, what each recall run
             found, the first run before the second (§10:3); none otherwise.
+        rerun: In the full view, under the same audience, what the work's re-run's
+            recall found (ADR-0394 §4:6), by reference alone as ``recalled`` holds a
+            run; ``None`` for a work that did not re-run, and otherwise. Which versions it
+            replaced is each ``understood`` version's ``replaced``.
         unrecorded: In the full view, under the same audience, each call a round
             proposed whose entry the record does not hold, in round order (§10:3,
             §10:9); none otherwise.
@@ -7702,6 +7788,7 @@ class EpisodeProjection(BaseModel):
     understood: tuple[ProjectedUnderstanding, ...] = ()
     understood_elided: int = Field(default=0, strict=True, ge=0, lt=2**31)
     recalled: tuple[ProjectedRecall, ...] = ()
+    rerun: ProjectedRecall | None = None
     unrecorded: tuple[ProjectedProposal, ...] = ()
 
     @model_validator(mode="after")
@@ -7711,6 +7798,7 @@ class EpisodeProjection(BaseModel):
             self.understood
             or self.understood_elided
             or self.recalled
+            or self.rerun is not None
             or self.unrecorded
             or any(call.showed is not None for call in self.calls)
         ):

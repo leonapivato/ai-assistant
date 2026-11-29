@@ -2115,6 +2115,12 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     export, gain their required score, which a peer at 147 refuses as extra (ADR-0124
     §9:2). **The method set does not move and stays at 81.**
 
+    **149 is ADR-0394 §3:2, §4:3 and §4:6, on wire-carried core types alone.** Each
+    understanding version, planning round and digest gains its ``shown``, the processing
+    record its ``rerun``, on every episode a frame carries, and ``ControllerRule`` its
+    ``rerun_due``, which a peer at 148 refuses (ADR-0124 §9:2). **The method set does not
+    move and stays at 81.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2123,7 +2129,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 148), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 149), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

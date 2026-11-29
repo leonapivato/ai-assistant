@@ -26,6 +26,7 @@ from typing import Final
 import pytest
 from memory_facts_carry import without_facts
 from memory_home_carry import homed_row, scored
+from memory_reading_side_carry import without_reading_side_processing
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.types import (
@@ -148,7 +149,8 @@ async def test_every_episode_reopens_with_no_call_entry_and_every_other_record_w
         stored = scored(json.loads(before[record_id][1]))["processing_record"]
         # ADR-0368 §2's upgrade, last in the chain, adds the three facts, held by its own
         # test: what is held here is everything else.
-        dumped = without_facts(processing.model_dump(mode="json"))
+        # And ADR-0394 §3:2's and §4:6's fields, unset, held by their own test.
+        dumped = without_reading_side_processing(without_facts(processing.model_dump(mode="json")))
         assert dumped.pop("schema_version") == 12
         assert dumped.pop("call_records") == []
         assert {key: value for key, value in stored.items() if key != "schema_version"} == dumped

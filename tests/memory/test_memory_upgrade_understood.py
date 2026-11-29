@@ -34,6 +34,7 @@ import pytest
 from memory_facts_carry import without_facts
 from memory_home_carry import homed_row, scored, without_home
 from memory_parties_carry import calls_carried
+from memory_reading_side_carry import without_reading_side
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.types import (
@@ -240,7 +241,10 @@ async def test_a_rewritten_episode_changes_nothing_but_its_versions(legacy: Path
 
     after = _raw_rows(legacy)
     for record_id in _REWRITTEN:
-        old, new = scored(json.loads(before[record_id][1])), json.loads(after[record_id][1])
+        # ADR-0394 §3:2's and §4:6's fields, which a rewrite writes unset, are held by
+        # their own test.
+        old = scored(json.loads(before[record_id][1]))
+        new = without_reading_side(json.loads(after[record_id][1]))
         old_processing = old.pop("processing_record")
         # ADR-0368 §2's upgrade, last in the chain, adds the three facts, held by its own
         # test: what is held here is everything else.

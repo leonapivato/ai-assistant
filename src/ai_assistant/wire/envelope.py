@@ -2978,7 +2978,14 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     their score, required with no default. A peer at 147 refuses the field as extra, and
 #:     one at 148 refuses a record without it, so a frame carrying either is invalid for
 #:     the other. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 148
+#: 149: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0394 §3:2, §4:3 and §4:6, as its §9 names it: ``ActivationUnderstanding``,
+#:     ``PlanningRound`` and ``ActivationDigest`` each gain ``shown``, and
+#:     ``EpisodeProcessingRecord`` gains ``rerun``, an ``ActivationRerun`` no frame carried
+#:     before, on every episode a frame carries; and ``ControllerRule`` gains ``rerun_due``.
+#:     A peer at 148 refuses either field as extra, so a frame carrying one is invalid for
+#:     it, and cannot decode the value. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 149
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client
