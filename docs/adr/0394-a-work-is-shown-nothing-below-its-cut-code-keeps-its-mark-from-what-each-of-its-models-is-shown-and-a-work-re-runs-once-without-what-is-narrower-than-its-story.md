@@ -24,7 +24,7 @@
   or code. It decides `core` types (§9), so it takes the adversarial and the architecture review.
   Building it is a breaking change under golden rule 5.
 - **Partially supersedes** ADR-0286 (§3:3, in the addition alone), ADR-0309 (§3:1's table, in the
-  addition alone) and ADR-0383 (§10:1, in
+  addition alone), ADR-0390 (§8:1's `owner_records` row, in its reach) and ADR-0383 (§10:1, in
   `admits_owner_placed` alone; §10:3, in how the flag is made), as §8 records.
 
 ## Context
@@ -213,13 +213,19 @@ score. Placing the first pass apart within the episode was ADR-0372 §6:9's answ
 | `TurnSupply`, `BoundedAudienceSupply`, `UnboundedAudienceSupply`, `admitted_to_understanding` (`orchestration/disclosure.py`) | ADR-0199 §1, ADR-0204 §2, ADR-0217 §2, ADR-0383 §10:1 | Stands as who perceives a channel (ADR-0390 §8:1), minted at each pass as built, and applied before the cut as a conjunct |
 | `_speakable` | ADR-0199 §3, ADR-0217 §2:1 | Stands; its fourth read is whether the score is anyone (ADR-0393 §4:1) |
 | `admits_owner_placed` | ADR-0303 §3:9, ADR-0383 §10:3 | Removed (ADR-0390 §8:1) |
-| `owner_records` at the five passes ADR-0383 §10:3 names, and `project_episode`'s argument | ADR-0307 §6:4, ADR-0312 §4:3 | Set true at those passes, not from the posture: one score places all of a record (ADR-0390 §2:2, §5:2), so what a pass shows of a record it shows whole; the four projections ADR-0383 §10:4 leaves at `False` stay so |
+| `owner_records` at the five passes ADR-0383 §10:3 names, and `project_episode`'s argument | ADR-0307 §6:4, ADR-0312 §4:3 | Set true at those passes, not from the posture: one score places all of a record (ADR-0390 §2:2), so no audience a pass reads shows a record in part; the four projections ADR-0383 §10:4 leaves at `False` stay so (§5:3) |
 | `SummaryVisibility` (`orchestration/story_privacy.py`) | ADR-0303 §3:9, ADR-0304 §4 | Removed: a note and a summary version are shown where their own score is not below the reader's cut, after the first pass, and otherwise as the posture admits them; ADR-0304 §4:2 stands |
 | `SuppliedRecords.withheld` and the placement an episode is stamped with | ADR-0204 §2, §3 | Stand; the stamp meets the episode's score (ADR-0393 §4:5) |
 | `guard` and `unguard` on `AssistantEngine` | ADR-0217 §7 | Stand as ADR-0390 §8:1's acts on a memory's score; the cut and the mark read the score they write |
 
 > **Normative.** The posture and the cut are two conjuncts on what is put in front: neither is
 > read for the other, and neither lifts what the other withholds.
+
+> **Normative.** ADR-0390 §8:1's row retires `owner_records` as the five passes of ADR-0383 §10:3
+> make it from the posture, and no further. At the four projections ADR-0383 §10:4 leaves at
+> `False` the value is the same for every reader and reads no audience: it is a projection's choice
+> of what it renders (ADR-0312 §4:3), not a gate on who may see and none of the reduced forms
+> ADR-0390 §5:2 names, and it stands.
 
 The posture is who perceives the place a work began in, every kind of this milestone declares its
 places private but an event's, and an event's place takes no message (ADR-0276 §4), so every pass
@@ -272,7 +278,7 @@ a block kept back: its cut is the owner, and every record of this milestone take
 ### 8. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its replacements on the status lines of ADR-0286,
-> ADR-0309 and ADR-0383 and in a dated header note on each, atomically with this ADR under ADR-0070 and
+> ADR-0309, ADR-0383 and ADR-0390 and in a dated header note on each, atomically with this ADR under ADR-0070 and
 > ADR-0082, preserving their ratified bodies. They take effect on its ratification.
 
 | Clause | Becomes |
@@ -281,9 +287,10 @@ a block kept back: its cut is the owner, and every record of this milestone take
 | ADR-0309 §3:1's table, the controller's rules in order | In the addition alone: `rerun_due` immediately before `not_understood` (§4:3) |
 | ADR-0383 §10:1, the posture untouched, `admits_owner_placed` among it | In `admits_owner_placed` alone: removed at this decision's switch (§5:1), as ADR-0390 §8:1 disposes |
 | ADR-0383 §10:3, `owner_records` made from the posture by `admits_owner_placed` | In how the flag is made: set true at the five passes (§5:1); what it answers stands |
+| ADR-0390 §8:1's row retiring `owner_records`, `admits_owner_placed` and `SummaryVisibility` | In its reach: `owner_records` as the five passes make it from the posture; the four projections ADR-0383 §10:4 leaves at `False` stand (§5:3) |
 
 Read through and standing: ADR-0370 §3:1 to §3:4, §4:1 to §4:7, §8; ADR-0372 §5, §6, §7; ADR-0390
-§2, §3, §4:1, §5:2, §5:5, §8; ADR-0391 §7, §8; ADR-0392 §4; ADR-0393 §4:3 to §4:5, §5, §7, §9;
+§2, §3, §4:1, §5:2, §5:5, §8 save its row above; ADR-0391 §7, §8; ADR-0392 §4; ADR-0393 §4:3 to §4:5, §5, §7, §9;
 ADR-0396 §4:2, §8, §9;
 ADR-0383 §6, §7:10, §10:2, §10:4, §11; ADR-0384 §6:1; ADR-0199 §1, §3; ADR-0204 §2, §3; ADR-0217
 §2:2 to §2:4; ADR-0276 §4; ADR-0282; ADR-0286 §7; ADR-0289 §1:3, §4:7; ADR-0300 §6:7, §6:10, §6:11;
