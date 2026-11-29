@@ -157,7 +157,7 @@ its writer.
 > and level: accepting is no review under ADR-0391 §10's pick, which stands parked and unbuilt.
 
 > **Normative.** The relay mark changes no say or level recorded on a text (ADR-0392 §6:3); what a
-> relayed input counts at in its work is §5:3's.
+> relayed input counts at in its work is §5:4's.
 
 The forwarded row is ADR-0366 §5:1 read as a level is, of who words come from (ADR-0366 §5:8): a
 forward's writer is claimed (ADR-0351 §4:2), and ADR-0371 §6:1, which ADR-0392 §6:6 leaves
@@ -167,7 +167,7 @@ the stranger the words add would hold every default grant, each of whose who is 
 should take on the authority of that person, if its unverified, then it can be anyone". And on
 pasted text, quoted in ADR-0391 §15: "If you mean copy and pasted in my own input, then there is no
 way to verify it? so it should be treated at my authority unless the model decides that this
-shouldnt be. right?"; the model's deciding is the relay mark (§5:3).
+shouldnt be. right?"; the model's deciding is the relay mark (§5:4).
 
 The digest's row is the owner's worked case, quoted in ADR-0392 §5: "Then it does the web search,
 lowers the authority score". A web page's words reach planning only as findings (ADR-0307 §9:2),
@@ -224,6 +224,11 @@ later shown from a place's window is read as it was said.
 > moment the run hands the model its rendering, and with each joined input and the sureness its
 > facts record when it joins (ADR-0368 §2:5). No other step changes either.
 
+> **Normative.** A digest's run is separate work (ADR-0371 §4:5) and is no run for §5:1: what its
+> model is shown changes neither the asking work's say nor its level, and its findings count, as
+> §3's row gives, when a later run of the work puts them in front of its model. ADR-0394 §3:1's
+> mark still meets what the digest was shown.
+
 > **Normative.** A block's say and level are: for a stored record or an input, those recorded on it
 > (§3, §4); for a view or a result code builds from records, theirs taken together and the lowest;
 > and for findings, a typed value, a value code sets, text the code ships and a source's text shown
@@ -233,19 +238,19 @@ later shown from a place's window is read as it was said.
 > its work with a stranger taken together with its say, and at none, each input by its own mark
 > (ADR-0351 §5:6, §5:11, §5:14; ADR-0392 §6:3; ADR-0371 §6:1).
 
-> **Normative.** Where a work re-ran, its say and level are counted afresh from its start and
-> from what its second pass and every later stage are shown, its first pass counting for nothing
-> (ADR-0391 §8:4, ADR-0372 §6:8).
+> **Normative.** Where a work re-ran, the say and level on its state are counted afresh from its
+> start and from what its second pass and every later stage are shown, its first pass counting for
+> nothing (ADR-0391 §8:4, ADR-0372 §6:8); what its episode already carries stays (§5:6).
 
 > **Normative.** Every record a work writes takes the say and level its state holds when it writes
-> it. Its episode takes its inputs' at the admission write, and those its state holds after each
-> run that follows the cut (ADR-0394 §4:1) and at freezing, so none is written that a re-run would
-> raise.
+> it. Its episode takes them at every write of it, first pass included, each met with what it
+> already carries as §3:5 has a fold, so the episode carries every retained part's write-time say
+> and level, a re-run's first pass among them (ADR-0394 §4:7), and never rises.
 
 > **Normative.** These values are kept and written from the first build, and no model is shown,
 > sets or changes them (ADR-0391 §3:1, ADR-0371 §6:3).
 
-This is ADR-0394 §3:1's moment and seam, so one pass over a rendering yields the mark, the say and
+This is ADR-0394 §3:1's moment and seam, so one pass over a rendering, a digest's aside, yields the mark, the say and
 the level. It is taken here, not left to the checking decision, because the first build writes both
 onto everything a work writes, and fixes them (§3:1). The owner, quoted in ADR-0391 §15: "The
 difference is authority at input and output. At input, the authority is the least authority of all
@@ -343,7 +348,7 @@ they go with the stand-in; §5:1 counts what a run is shown, planning's reading.
 findings carry weak as every digest's; whether it is digested is digesting's. **#3453**: its
 instruction carries its setting work's level; the withholding is the mark's reader, the shed a
 re-run ground. **#3514, #3515, #3516, #3560**: they decide what a reader shows, which no say or
-level decides; §5:3 reads each input by its own mark.
+level decides; §5:4 reads each input by its own mark.
 
 ### 12. What this decision leaves to others
 
