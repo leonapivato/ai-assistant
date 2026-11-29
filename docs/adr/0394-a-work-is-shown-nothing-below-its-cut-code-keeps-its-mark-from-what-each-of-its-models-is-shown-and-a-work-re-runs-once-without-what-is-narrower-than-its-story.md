@@ -37,7 +37,8 @@ cut after the first pass from the stories it links, and re-runs a work once with
 and disposed of the posture and its flags (ADR-0390 §8:1). ADR-0393 put the score on every stored
 record, recorded the floor, and kept room for the mark (ADR-0393 §4, §5:3), leaving how the mark is
 kept, the posture, the re-run and their counts to the second decision of the half (ADR-0393 §9:1).
-That decision is two documents: this one, the reading side, and the sending decision, beside it.
+That decision is two documents: this one, the reading side, and ADR-0396, the sending side, which
+merged first and reads the mark this one keeps (ADR-0396 §4:2).
 
 **The code today** (`origin/main` at `4c643b2cc`). Every pass the engine starts mints
 `BoundedAudienceSupply` (`Engine._line_turn`, `_phases_turn`, `_phases_event`, `_approval_turn`,
@@ -55,9 +56,9 @@ ADR-0383's; the people set and its meet ADR-0393 §2's; the posture ADR-0383 §1
 **people** are those who may see it for the mark (§2:1), and it is **below** a set where they do not
 take in everyone in that set (ADR-0372 §6:4). A **run** is one run of a stage whose
 model is shown a rendering: understanding, a planning round, a digest. The **sending decision** is
-the decision beside this one on which calls are sends, a send's audience, the check and its card;
-the **authority decision** is milestone 23's contract decision for its authority half; both
-unwritten. ADR-0393's "send decision" is this decision and the sending decision together. A bare
+ADR-0396, which calls this one "the reading decision"; the **authority decision** is milestone 23's
+contract decision for its authority half, unwritten. ADR-0393's "send decision" is this decision and
+the sending decision together. A bare
 section reference, such as §4:3, is to this decision.
 
 ## Decision
@@ -130,9 +131,10 @@ work is then shown only what is scored anyone; no connection pushes events (#379
 > which ADR-0393 §4:4 ends, and not before; no mark is written before the cut is taken, so none is
 > written that a re-run would widen (ADR-0393 §5:5).
 
-> **Normative.** ADR-0393 §4:4 ends at the first deploy in which this decision's mode (§6:1)
-> and the sending decision's check of a send both decide; a build that only counts either has not
-> built it. From then, a record a work writes is scored as ADR-0393 §4:3 rules.
+> **Normative.** For ADR-0393 §4:4 and ADR-0396 §8:2, this decision's keeping of the mark is built
+> in the build of §6's switch, in which its mode decides; the build in which it only counts is not
+> it. So ADR-0393 §4:4 ends in the first build holding both that switch and ADR-0396 §9's, and from
+> then a record a work writes is scored as ADR-0393 §4:3 rules.
 
 > **Normative.** A task records as its mark (ADR-0393 §5:4) the mark of the work that set it,
 > on the activation's state when acting runs the call that sets it; an approval request, the
@@ -143,7 +145,7 @@ work is then shown only what is scored anyone; no connection pushes events (#379
 > but a re-run (§4:4) takes anything out of what a mark has met.
 
 The mark is in memory, on `ActivationState`, from the first build, so the sending decision's
-check, and its count, read the mark as it stands when a call is authorized. A pass the hub's stop
+check, and its count, read the mark as it stands when a call is authorized (ADR-0396 §4:2, §9:2). A pass the hub's stop
 closes ends with its work (ADR-0286 §7), so nothing needs the mark across a restart before it is
 written.
 
@@ -226,9 +228,9 @@ both are left to that decision.
 
 ### 6. The count, and the switch
 
-> **Normative.** Whether this decision's reads decide or only count is one new `core/types.py`
-> value, beside `SightMode` and ADR-0393 §7:1's and apart from both, fixed at construction by the
-> composition root and read from no setting or running act; the build that adds the cut counts,
+> **Normative.** Whether this decision's reads decide or only count is one value of
+> orchestration's, beside `SightMode`, ADR-0393 §7:1's mode and ADR-0396 §9:1's and apart from
+> each, fixed at construction by the composition root and read from no setting or running act; the build that adds the cut counts,
 > and a later build switches it.
 
 > **Normative.** While it counts, every stage puts in front of a work what it puts today,
@@ -256,8 +258,8 @@ owner, and every record of this milestone takes the owner in.
 
 > **Normative.** This decision decides none of the following, each the sending decision's but
 > the last two, the authority decision's, and each joins at the place named: which calls are
-> sends, a send's audience, the check and its card, and its count, at the mark on the activation's
-> state (§3:3) and §3:4's deploy; a task's fetch, at §2:5; and the say's ground for the re-run
+> sends, a send's audience, the check and its card, and its count, which ADR-0396 decides, at the
+> mark on the activation's state (§3:3) and §3:4's build; a task's fetch, at §2:5; and the say's ground for the re-run
 > (ADR-0391 §8:3) with the sight made again after it (ADR-0391 §8:4), at `rerun_due`'s "any ground"
 > (§4:3), so one re-run serves both scores.
 
@@ -276,6 +278,7 @@ owner, and every record of this milestone takes the owner in.
 
 Read through and standing: ADR-0370 §3:1 to §3:4, §4:1 to §4:7, §8; ADR-0372 §5, §6, §7; ADR-0390
 §2, §3, §4:1, §5:2, §5:5, §8; ADR-0391 §7, §8; ADR-0392 §4; ADR-0393 §4:3 to §4:5, §5, §7, §9;
+ADR-0396 §4:2, §8, §9;
 ADR-0383 §6, §7:10, §10:2, §10:4, §11; ADR-0384 §6:1; ADR-0199 §1, §3; ADR-0204 §2, §3; ADR-0217
 §2:2 to §2:4; ADR-0276 §4; ADR-0282; ADR-0286 §7; ADR-0289 §1:3, §4:7; ADR-0300 §6:7, §6:10, §6:11;
 ADR-0303 §3:9 and ADR-0304 §4, each read through ADR-0390 §2:2; ADR-0307 §5:7, §6; ADR-0308 §2;
@@ -290,7 +293,7 @@ score, which §4:7 reads as the episode's.
 Named so the build is scoped, and made by none of this decision. Golden rule 5 makes each breaking.
 
 - **`core/types.py`:** shown on `ActivationUnderstanding`, `PlanningRound` and `ActivationDigest`
-  (§3:2); `rerun` on `EpisodeProcessingRecord`, with `episode_extends` admitting it (§4:6); `ControllerRule.rerun_due` (§4:3); the mode of §6:1 and its count events (§6:3).
+  (§3:2); `rerun` on `EpisodeProcessingRecord`, with `episode_extends` admitting it (§4:6); `ControllerRule.rerun_due` (§4:3). The mode of §6:1 and its events are orchestration's.
 - **`core/episode_encoding.py`:** `episode_extends` admitting `rerun` taking a value (ADR-0286
   §3:2); `project_episode` projecting `rerun` and which versions it replaced in its full view
   (ADR-0358 §10:3); its `owner_records` argument unchanged (§5:1).
@@ -308,7 +311,7 @@ Every other name is the build's.
 An outline, in order, each with what it touches in `core`; the coordinator redraws it.
 
 1. The fields, the rule's member and the mode (`types`: the three runs, `EpisodeProcessingRecord`,
-   `ControllerRule`, the mode and its events; `episode_encoding`: `episode_extends`, the full view). Follows ADR-0393's lanes 1 to 3.
+   `ControllerRule`; `episode_encoding`: `episode_extends`, the full view). Follows ADR-0393's lanes 1 to 3.
 2. Each block's people at each stage that renders, the floor and the cut on the activation's
    state, and the count of what the cut would keep back (no `core` change).
 3. The re-run: `rerun_due`, the counts that admit its runs, the second pass and `rerun`,
@@ -319,7 +322,7 @@ An outline, in order, each with what it touches in `core`; the coordinator redra
 
 ### 11. What this decision leaves to others
 
-- **The sending decision:** each point §7 names as its.
+- **ADR-0396:** each point §7 names as the sending decision's.
 - **The authority decision:** the say, its ground for the re-run and the sight after it, a task's
   fetch, the outside-content stand-in with #2846 and #2878, and which tools a work is shown.
 - **Milestone 24:** a second person's place, record or bound; a group; a person's act on a score.
