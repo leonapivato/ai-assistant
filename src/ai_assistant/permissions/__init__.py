@@ -22,7 +22,10 @@ by the one :class:`~ai_assistant.permissions.reads.SqliteSourceReadTrail`; and
 connection and source is, implemented by
 :class:`~ai_assistant.permissions.thing_records.SqliteThingRecordStore`, which the
 hub's start fills with the owner's name for each thing it holds (§4:1) and which
-nothing reads yet.
+nothing reads yet; and :class:`~ai_assistant.core.protocols.PlaceSettingsStore`
+(ADR-0393 §3:1), each place's start level, implemented by
+:class:`~ai_assistant.permissions.place_settings.SqlitePlaceSettingsStore`, which the
+composition root does not yet open and nothing reads yet.
 
 **Lines are not source grants** (ADR-0367 §14). A line says who may do what, how
 and at what bar; a source grant lets a reader read a source for a use. The line
@@ -66,6 +69,7 @@ from __future__ import annotations
 from ai_assistant.permissions.audit import SqliteAuditTrail
 from ai_assistant.permissions.grants import SqliteSourceGrantStore
 from ai_assistant.permissions.lines import SqlitePermissionLineStore
+from ai_assistant.permissions.place_settings import SqlitePlaceSettingsStore
 from ai_assistant.permissions.policy import (
     ConfiguredForecastDestination,
     ConfiguredSearchDestination,
@@ -79,6 +83,7 @@ __all__ = [
     "ConfiguredSearchDestination",
     "SqliteAuditTrail",
     "SqlitePermissionLineStore",
+    "SqlitePlaceSettingsStore",
     "SqliteSourceGrantStore",
     "SqliteSourceReadTrail",
     "SqliteThingRecordStore",

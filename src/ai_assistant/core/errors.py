@@ -2037,6 +2037,21 @@ class ThingRecordStoreError(AssistantError):
     """
 
 
+class PlaceSettingsStoreError(AssistantError):
+    """The store of place settings could not read or write its records (ADR-0393 §3:1).
+
+    Its own class because a place's settings are none of the things the existing errors
+    name: a caller reading a place's start level can catch a fault of this store without
+    catching another store's.
+
+    **It is raised only for a store fault**, a stored row that is not a place's settings
+    included, never for a write the store declines: a malformed *argument*, a place string
+    that is not one or a people set ADR-0393 §2:3 refuses included, is a ``ValueError``. A
+    fault changes no place's settings (§3:5): a write it interrupts leaves the record as it
+    stood.
+    """
+
+
 class PersonModelOffError(AssistantError):
     """The person model is not switched on on this hub (ADR-0338 §8:1, §11:2).
 

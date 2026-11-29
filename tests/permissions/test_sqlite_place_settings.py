@@ -1,0 +1,307 @@
+"""SqlitePlaceSettingsStore passes the shared suite, and what only a file owes (ADR-0393 §3).
+
+The binding runs the store through
+:class:`~place_settings_store_contract.PlaceSettingsStoreContract`. Below it, what only a
+persistent store has: an owner-only file; records that survive a reopen; two handles on
+one file acting as one store; the first schema label (ADR-0393 §8:2) and ADR-0326 §5:3's
+refusal of a file under any other; the seam's error for a backend fault and a corrupt
+row; a write the backend fails leaving the place's settings as they stood (§3:5); and a
+cancelled call that keeps the connection until its worker is done.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import sqlite3
+import stat
+import threading
+from typing import TYPE_CHECKING
+
+import pytest
+from place_settings_store_contract import (
+    CHAT,
+    EVERY_PLACE,
+    LINE,
+    MAIL,
+    PlaceSettingsStoreContract,
+    PlaceSettingsStoreFactory,
+)
+
+from ai_assistant.core.errors import PlaceSettingsStoreError
+from ai_assistant.core.types import PeopleSet, PlaceSettings
+from ai_assistant.permissions import SqlitePlaceSettingsStore
+from ai_assistant.permissions.place_settings import PLACE_SETTINGS_SCHEMA_VERSION
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from ai_assistant.core.protocols import PlaceSettingsStore
+
+pytestmark = pytest.mark.anyio
+
+
+class TestSqlitePlaceSettingsStoreContract(PlaceSettingsStoreContract):
+    """Runs SqlitePlaceSettingsStore through the shared PlaceSettingsStore suite."""
+
+    @pytest.fixture
+    def opened(self) -> Iterator[list[SqlitePlaceSettingsStore]]:
+        held: list[SqlitePlaceSettingsStore] = []
+        yield held
+        for store in held:
+            store.close()
+
+    @pytest.fixture
+    def factory(
+        self, tmp_path: Path, opened: list[SqlitePlaceSettingsStore]
+    ) -> PlaceSettingsStoreFactory:
+        def build() -> PlaceSettingsStore:
+            store = SqlitePlaceSettingsStore(path=tmp_path / f"place_settings-{len(opened)}.db")
+            opened.append(store)
+            return store
+
+        return build
+
+
+def _sql(path: Path, *statements: str) -> None:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        for statement in statements:
+            conn.execute(statement)
+        conn.commit()
+
+
+def _rows(path: Path) -> list[tuple[str, str]]:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        return conn.execute("SELECT place, start_level FROM settings ORDER BY place").fetchall()
+
+
+async def _export(path: Path) -> tuple[PlaceSettings, ...]:
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        return await store.export()
+    finally:
+        store.close()
+
+
+# --- persistence ---------------------------------------------------------------------
+
+
+async def test_the_file_is_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "place_settings.db"
+    journal = tmp_path / "place_settings.db-journal"
+    journal.write_bytes(b"")
+    journal.chmod(0o644)
+
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        await store.set_start_level(CHAT, PeopleSet.anyone())
+    finally:
+        store.close()
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    with contextlib.suppress(FileNotFoundError):
+        assert stat.S_IMODE(journal.stat().st_mode) == 0o600
+
+
+async def test_every_record_survives_a_reopen(tmp_path: Path) -> None:
+    path = tmp_path / "place_settings.db"
+    first = SqlitePlaceSettingsStore(path=path)
+    try:
+        written = [await first.set_start_level(place, PeopleSet.anyone()) for place in EVERY_PLACE]
+        written[1] = await first.set_start_level(EVERY_PLACE[1], PeopleSet.owner())
+    finally:
+        first.close()
+
+    assert await _export(path) == tuple(sorted(written, key=lambda one: one.place))
+
+
+async def test_the_level_is_held_as_its_kind_and_its_ids(tmp_path: Path) -> None:
+    """Naming a group or another person later changes no stored shape (ADR-0383 §2:2)."""
+    path = tmp_path / "place_settings.db"
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        await store.set_start_level(CHAT, PeopleSet.owner())
+        await store.set_start_level(LINE, PeopleSet.anyone())
+    finally:
+        store.close()
+
+    assert _rows(path) == [
+        (CHAT, '{"kind":"named","people":["person:owner"],"groups":[]}'),
+        (LINE, '{"kind":"anyone","people":[],"groups":[]}'),
+    ]
+
+
+async def test_two_handles_on_one_file_share_one_store(tmp_path: Path) -> None:
+    path = tmp_path / "place_settings.db"
+    one = SqlitePlaceSettingsStore(path=path)
+    other = SqlitePlaceSettingsStore(path=path)
+    try:
+        await one.set_start_level(MAIL, PeopleSet.anyone())
+        again = await other.set_start_level(MAIL, PeopleSet.owner())
+
+        assert await one.settings(MAIL) == again
+        assert len(_rows(path)) == 1
+    finally:
+        one.close()
+        other.close()
+
+
+# --- the label (ADR-0326 §5:3, ADR-0393 §8:2) -----------------------------------------
+
+
+def test_a_new_store_writes_its_first_schema_version(tmp_path: Path) -> None:
+    path = tmp_path / "place_settings.db"
+    SqlitePlaceSettingsStore(path=path).close()
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        assert (
+            conn.execute("PRAGMA user_version").fetchone()[0] == PLACE_SETTINGS_SCHEMA_VERSION == 1
+        )
+
+
+@pytest.mark.parametrize("version", [0, PLACE_SETTINGS_SCHEMA_VERSION + 1, 7])
+async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, version: int) -> None:
+    """A later build's file is refused, not read (ADR-0326 §5:3), and left as it was."""
+    path = tmp_path / "place_settings.db"
+    _sql(path, "CREATE TABLE settings(place TEXT PRIMARY KEY)", f"PRAGMA user_version = {version}")
+
+    with pytest.raises(PlaceSettingsStoreError, match=f"schema version {version}"):
+        SqlitePlaceSettingsStore(path=path)
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        tables = {
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        assert tables == {"settings"}
+        assert conn.execute("SELECT count(*) FROM settings").fetchone()[0] == 0
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+
+
+@pytest.mark.parametrize("version", [1, PLACE_SETTINGS_SCHEMA_VERSION + 1, 7])
+def test_a_labelled_file_with_no_tables_is_refused_untouched(tmp_path: Path, version: int) -> None:
+    """ADR-0326 §5:3: a newer label is refused whether or not the file holds a table."""
+    path = tmp_path / "place_settings.db"
+    _sql(path, f"PRAGMA user_version = {version}")
+
+    with pytest.raises(PlaceSettingsStoreError, match=f"schema version {version}"):
+        SqlitePlaceSettingsStore(path=path)
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+
+
+# --- faults --------------------------------------------------------------------------
+
+
+def test_a_path_that_cannot_be_opened_is_the_seams_error(tmp_path: Path) -> None:
+    with pytest.raises(PlaceSettingsStoreError):
+        SqlitePlaceSettingsStore(path=str(tmp_path / "bad\0name.db"))
+    with pytest.raises(PlaceSettingsStoreError):
+        SqlitePlaceSettingsStore(path=tmp_path / "missing" / "place_settings.db")
+
+
+async def test_a_closed_backend_is_the_seams_error() -> None:
+    store = SqlitePlaceSettingsStore(path=":memory:")
+    store.close()
+
+    with pytest.raises(PlaceSettingsStoreError):
+        await store.settings(CHAT)
+    with pytest.raises(PlaceSettingsStoreError):
+        await store.set_start_level(CHAT, PeopleSet.anyone())
+    with pytest.raises(PlaceSettingsStoreError):
+        await store.export()
+
+
+@pytest.mark.parametrize(
+    ("place", "start_level"),
+    [
+        ("'conversation:chat-1'", "'not json'"),
+        ("'conversation:chat-1'", """'{"kind":"everyone","people":[],"groups":[]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"anyone","people":["person:sam"],"groups":[]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"named","people":[""],"groups":[]}'"""),
+        ("'conversation:chat-1'", "7"),
+        ("' conversation:chat-1'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
+        ("'no-separator'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
+        ("X'00'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
+    ],
+    ids=["json", "kind", "anyone-naming", "blank-id", "number", "spaced", "separator", "blob"],
+)
+async def test_a_corrupt_row_is_the_seams_error(
+    tmp_path: Path, place: str, start_level: str
+) -> None:
+    """A row that is not a place's settings is a fault, never read as a level."""
+    path = tmp_path / "place_settings.db"
+    SqlitePlaceSettingsStore(path=path).close()
+    _sql(path, f"INSERT INTO settings(place, start_level) VALUES ({place}, {start_level})")  # noqa: S608  # fixed test literals
+
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+            await store.export()
+        if place == "'conversation:chat-1'":
+            with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+                await store.settings(CHAT)
+    finally:
+        store.close()
+
+
+async def test_a_write_the_backend_fails_leaves_the_settings_as_they_stood(
+    tmp_path: Path,
+) -> None:
+    """No fault changes a place's settings (ADR-0393 §3:5)."""
+    path = tmp_path / "place_settings.db"
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        standing = await store.set_start_level(CHAT, PeopleSet.owner())
+        _sql(
+            path,
+            "CREATE TRIGGER refuse_update BEFORE UPDATE ON settings "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            "CREATE TRIGGER refuse_insert BEFORE INSERT ON settings "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+
+        with pytest.raises(PlaceSettingsStoreError, match="refused"):
+            await store.set_start_level(CHAT, PeopleSet.anyone())
+        with pytest.raises(PlaceSettingsStoreError, match="refused"):
+            await store.set_start_level(LINE, PeopleSet.anyone())
+
+        assert await store.export() == (standing,)
+    finally:
+        store.close()
+
+
+async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    store = SqlitePlaceSettingsStore(path=tmp_path / "place_settings.db")
+    write = store._set_sync  # the worker under test is held mid-write
+    readings = iter([True, False])
+
+    def slow_write(settings: PlaceSettings) -> None:
+        if next(readings):
+            entered.set()
+            release.wait(timeout=5)
+        write(settings)
+
+    monkeypatch.setattr(store, "_set_sync", slow_write)
+    try:
+        first = asyncio.create_task(store.set_start_level(CHAT, PeopleSet.anyone()))
+        await asyncio.to_thread(entered.wait, 5)
+        first.cancel()
+        second = asyncio.create_task(store.set_start_level(MAIL, PeopleSet.owner()))
+        await asyncio.sleep(0.05)
+        assert not second.done()  # the lock is still held for the running worker
+
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert (await second).place == MAIL
+        assert [one.place for one in await store.export()] == [MAIL, CHAT]
+    finally:
+        release.set()
+        store.close()

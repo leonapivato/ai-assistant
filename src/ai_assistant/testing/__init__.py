@@ -92,6 +92,7 @@ from ai_assistant.testing.permissions import (
     FakeSpendLedger,
 )
 from ai_assistant.testing.person_model import DEFAULT_PROFILE_FIELD_CHARS, FakePersonModelStore
+from ai_assistant.testing.place_settings import FakePlaceSettingsStore
 from ai_assistant.testing.planning import FakePlanStore
 from ai_assistant.testing.policy import FakeMemoryPolicy, PolicyCall
 from ai_assistant.testing.prompts import (
@@ -253,6 +254,7 @@ __all__ = [
     "FakeOutboundTransport",
     "FakePermissionLineStore",
     "FakePersonModelStore",
+    "FakePlaceSettingsStore",
     "FakePlanStore",
     "FakeReader",
     "FakeSecretStore",
