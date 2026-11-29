@@ -377,7 +377,7 @@ from ai_assistant.orchestration.controller import (
     TolerantStage,
     recall_digest_due,
 )
-from ai_assistant.orchestration.conversations import conversation_channel
+from ai_assistant.orchestration.conversations import WIDEST_SCORE, conversation_channel
 from ai_assistant.orchestration.could_use import (
     CouldUse,
     WorkAuthority,
@@ -923,13 +923,15 @@ class _ConversationWriter:
 
     def _message(self, text: str) -> NewMessage:
         cut = len(text) > TRANSCRIPT_MESSAGE_MAX_CHARS
-        home = self._home()
         return self.writer.fitted(
             self.conversation_id,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
-                home=home,
-                placement=_work_score(home),
+                home=self._home(),
+                # Fitted at the widest score a write can carry, so the score the delivery
+                # writes, read from the clock later, can only make the record smaller:
+                # what is reported delivered is what the transcript holds.
+                placement=WIDEST_SCORE,
                 text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
                 cut_off=cut,
             ),

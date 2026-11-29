@@ -21,7 +21,9 @@ hands it (ADR-0393 §4:2), refused with ``ValueError`` before any check or write
 ``checked_score`` refuses it, as the durable store refuses it: a split's new story takes
 the meet of its own and its source's, a summary version the meet of its draft's and those
 of each note it takes in, each version its run read and the version it replaces (§4:3),
-and a merge folds the absorbed story's into the target's (§4:5).
+a merge folds the absorbed story's into the target's (§4:5), and a story given a story
+member takes the meet with it, each story holding a narrowed story narrowing in turn
+(ADR-0390 §5:5).
 
 **Bound to a sight** (ADR-0383 §7), a fake is a copy sharing this one's records by
 reference, with the sight set: withholding, a story is held where its sight sees its home,
@@ -363,6 +365,28 @@ class _Shared:
     """
 
     state: _State
+
+
+def _narrow(state: _State, story_id: str, score: Placement) -> None:
+    """Give ``story_id`` the meet of its score and ``score``, and narrow what names it.
+
+    ADR-0393 §4:5, ADR-0390 §5:5, as the durable store narrows: each story holding a
+    narrowed story narrows to the meet of its own and that story's, and so on up.
+    """
+    pending = [(story_id, score)]
+    while pending:
+        current, narrower = pending.pop()
+        story = state.stories.get(current)
+        if story is None:
+            continue
+        met = Placement.narrowest_of((story.placement, narrower))
+        if met == story.placement:
+            continue
+        story.placement = met
+        held = StoryMember(kind=StoryMemberKind.STORY, id=current)
+        pending.extend(
+            (holder, met) for holder, one in state.stories.items() if held in one.entries
+        )
 
 
 def _written_from(state: _State, story_id: str, draft: StorySummaryDraft) -> list[Placement]:
@@ -765,6 +789,9 @@ class FakeStoryStore:
         )
         if member.kind is StoryMemberKind.ACTIVATION:
             story.pending[member.id] = _tick(state)
+        elif (named := state.stories.get(member.id)) is not None:
+            # ADR-0390 §5:5: adding a name gives the naming story the meet with it.
+            _narrow(state, story_id, named.placement)
 
     def _remove(self, state: _State, story_id: str, member: StoryMember, stamp: _Stamp) -> None:
         story = state.stories[story_id]
@@ -1018,9 +1045,9 @@ class FakeStoryStore:
             self._add(state, holder, target_member, stamp)
             logged += 1
         state.stories[absorbed].merged_into = target
-        # The target folds the absorbed story in: the meet of the two (ADR-0393 §4:5).
-        into = state.stories[target]
-        into.placement = into.placement.folded_with(state.stories[absorbed].placement)
+        # The target folds the absorbed story in: the meet of the two, every side kept,
+        # and every story naming the target narrows with it (ADR-0393 §4:5).
+        _narrow(state, target, state.stories[absorbed].placement)
         # The absorbed story's notes go with it (ADR-0300 §3:12).
         self._carry(
             state,

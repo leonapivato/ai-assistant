@@ -143,7 +143,11 @@ def test_the_matters_pass_and_the_tidy_up_attribute_it_and_never_show_it_as_the_
     projection = _projection()
 
     passed = matters_pass._Episode(
-        activation_id="step", home=RecordHome.owners(), linked=(), projection=projection
+        activation_id="step",
+        home=RecordHome.owners(),
+        linked=(),
+        projection=projection,
+        placement=OWNERS_SCORE,
     ).rendering("E1", {})
     tidied = story_tidy_up._Episode(
         activation_id="step", projection=projection, placement=OWNERS_SCORE

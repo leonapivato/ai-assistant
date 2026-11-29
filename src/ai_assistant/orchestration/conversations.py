@@ -417,10 +417,11 @@ async def _last_taker(memory: Bound[MemoryStore], taker: str) -> EpisodicMemory 
 _WIDEST_AT: Final = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
 _WIDEST_NUMBER: Final = 2**63 - 1
 
-#: The widest score a user's message can be recorded with (ADR-0393 §4:2, §5:1): the one
-#: named set a write may carry, with the longest setter and the widest instant, so the
-#: probe below measures the most a score can cost before the transcript write fixes it.
-_WIDEST_SCORE: Final = Placement(
+#: The widest score a message can be recorded with (ADR-0393 §4:2, §5:1): the one named
+#: set a write may carry, with the longest setter and the widest instant, so a message is
+#: measured at the most a score can cost before the write that records it fixes one: a
+#: user's by the probe below, and the phases' own by the fit they deliver what they fit.
+WIDEST_SCORE: Final = Placement(
     reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_WIDEST_AT
 )
 
@@ -490,7 +491,7 @@ def check_message_fits(
     """
     page, changes, chunk = _widest_records(
         conversation_id,
-        message.as_new_message(home=home, placement=_WIDEST_SCORE, came_through=came_through),
+        message.as_new_message(home=home, placement=WIDEST_SCORE, came_through=came_through),
     )
     check_payload(
         page,

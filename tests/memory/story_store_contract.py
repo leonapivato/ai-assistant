@@ -498,21 +498,55 @@ class StoryStoreContract:
         self, store: StoryStore
     ) -> None:
         """§4:2: a note's score is its own; a move, a split or a merge changes only which
-        story holds it."""
-        source = await made(store, act("a1"), act("a2"))
-        target = await made(store, act("t1"))
-        written_note = await store.append_note(
-            source, "Mine.", author=StoryNoteAuthor.OWNER, placement=_NARROW
-        )
-        assert written_note.note is not None
-        assert written_note.note.placement == _NARROW
-        moved = await store.move(source, target, notes=(written_note.note.note_id,), actor=_OWNER)
-        assert moved.story_id == target
-        (carried,) = await notes_of(store, target)
-        assert carried.placement == _NARROW
-        assert (await store.merge(target, source, actor=_OWNER)).story_id == source
-        (kept,) = await notes_of(store, source)
-        assert kept.placement == _NARROW
+        story holds it, whatever the score of the story it comes to."""
+        scores = {"narrow": _NARROW, "anyone": _ANYONE_SCORE}
+        for note_score, story_score in (("narrow", "anyone"), ("anyone", "narrow")):
+            source = await store.create(
+                [act(f"{note_score}-a1"), act(f"{note_score}-a2")],
+                home=RecordHome.owners(),
+                placement=scores[story_score],
+                actor=_OWNER,
+            )
+            target = await store.create(
+                [act(f"{note_score}-t1")],
+                home=RecordHome.owners(),
+                placement=scores[story_score],
+                actor=_OWNER,
+            )
+            assert source.story_id is not None
+            assert target.story_id is not None
+            moving, splitting = [
+                await store.append_note(
+                    source.story_id,
+                    text,
+                    author=StoryNoteAuthor.OWNER,
+                    placement=scores[note_score],
+                )
+                for text in ("Moved.", "Split off.")
+            ]
+            assert moving.note is not None
+            assert splitting.note is not None
+            assert moving.note.placement == scores[note_score]
+            moved = await store.move(
+                source.story_id, target.story_id, notes=(moving.note.note_id,), actor=_OWNER
+            )
+            assert moved.story_id == target.story_id
+            (carried,) = await notes_of(store, target.story_id)
+            assert carried == moving.note.model_copy(update={"placement": scores[note_score]})
+            split = await store.split(
+                source.story_id,
+                [act(f"{note_score}-a2")],
+                placement=scores[story_score],
+                actor=_OWNER,
+                notes=(splitting.note.note_id,),
+            )
+            assert split.story_id is not None
+            (split_off,) = await notes_of(store, split.story_id)
+            assert split_off.placement == scores[note_score]
+            merged = await store.merge(target.story_id, source.story_id, actor=_OWNER)
+            assert merged.story_id == source.story_id
+            held = {one.note_id: one.placement for one in await notes_of(store, source.story_id)}
+            assert held[moving.note.note_id] == scores[note_score]
 
     @pytest.mark.parametrize(
         ("source_score", "given", "expected"),
@@ -566,6 +600,79 @@ class StoryStoreContract:
         assert gone is not None
         assert into.placement == _NARROW
         assert gone.placement == _NARROW
+
+    async def test_a_merge_keeps_a_proposed_narrowing_against_an_owner_s_act(
+        self, store: StoryStore
+    ) -> None:
+        """§4:5: two stories are two records, not two placements of one belief, so the
+        meet keeps every side: a narrowing a model proposed on the absorbed story is not
+        discarded against the target's owner's act."""
+        proposed = Placement(
+            reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=STORY_AT
+        )
+        unguarded = Placement(
+            reach=PeopleSet.anyone(), set_by=PlacementSetter.OWNER_ACT, set_at=STORY_AT
+        )
+        absorbed = await store.create(
+            [act("a1")], home=RecordHome.owners(), placement=proposed, actor=_OWNER
+        )
+        target = await store.create(
+            [act("t1")], home=RecordHome.owners(), placement=unguarded, actor=_OWNER
+        )
+        assert absorbed.story_id is not None
+        assert target.story_id is not None
+        assert (await store.merge(absorbed.story_id, target.story_id, actor=_OWNER)).refusal is None
+        into = await store.header(target.story_id)
+        assert into is not None
+        assert into.placement.reach == PeopleSet.owner()
+
+    async def test_a_narrowed_story_narrows_every_story_holding_it(self, store: StoryStore) -> None:
+        """ADR-0390 §5:5, §4:5: a merge that narrows a story narrows, in the same step,
+        each story holding it, and so on up; a story given a narrower story member takes
+        the meet with it."""
+        absorbed = await store.create(
+            [act("a1")], home=RecordHome.owners(), placement=_NARROW, actor=_OWNER
+        )
+        target = await store.create(
+            [act("t1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert absorbed.story_id is not None
+        assert target.story_id is not None
+        parent = await store.create(
+            [sub(target.story_id)], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert parent.story_id is not None
+        grand = await store.create(
+            [sub(parent.story_id)], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert grand.story_id is not None
+        aside = await store.create(
+            [act("x1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert aside.story_id is not None
+
+        assert (await store.merge(absorbed.story_id, target.story_id, actor=_OWNER)).refusal is None
+
+        for story_id in (target.story_id, parent.story_id, grand.story_id):
+            header = await store.header(story_id)
+            assert header is not None
+            assert header.placement == _NARROW, story_id
+        untouched = await store.header(aside.story_id)
+        assert untouched is not None
+        assert untouched.placement == _ANYONE_SCORE
+
+        linked = await store.link(aside.story_id, [sub(target.story_id)], actor=_OWNER)
+        assert linked.refusal is None
+        holding = await store.header(aside.story_id)
+        assert holding is not None
+        assert holding.placement == _NARROW, "a story given a narrower member takes the meet"
+        grouped = await store.create(
+            [sub(target.story_id)], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert grouped.story_id is not None
+        minted = await store.header(grouped.story_id)
+        assert minted is not None
+        assert minted.placement == _NARROW
 
     async def test_a_summary_version_is_the_meet_of_its_draft_s_and_its_notes(
         self, store: StoryStore

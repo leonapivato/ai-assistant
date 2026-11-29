@@ -70,7 +70,9 @@ first with ``ValueError`` where :func:`~ai_assistant.core.types.checked_score` r
 the story a split mints takes the meet of its own and its source's, and a summary version
 the meet of its draft's and those of each note it takes in, each version its run read and
 the version it replaces (§4:3); a merge folds the absorbed story's score into the target's
-(§4:5). A row whose score is missing or does not read as one is corrupt, never anyone's.
+(§4:5); and a story given a story member takes the meet with it, each story holding a
+narrowed story narrowing in the same step (ADR-0390 §5:5). A row whose score is missing
+or does not read as one is corrupt, never anyone's.
 The two names ADR-0393 §8:1 reserves beside a score, the say and the level
 (:data:`~ai_assistant.memory._episode_format.SCORE_RESERVED_NAMES`), are no column and
 no key of any record here: this build writes nothing into either. The upgrade to the
@@ -1490,6 +1492,37 @@ class SqliteStoryStore:
                 pending,
             ),
         )
+        if member.kind is StoryMemberKind.STORY:
+            # ADR-0390 §5:5: the write that adds a name gives the naming story the meet
+            # of its score and the named one's, narrowing every story naming it in turn.
+            named = self._stored_header(conn, member.id)
+            if named is not None:
+                self._narrow(conn, story_id, named.placement)
+
+    def _narrow(self, conn: sqlite3.Connection, story_id: str, score: Placement) -> None:
+        """Give ``story_id`` the meet of its score and ``score``, and narrow what names it.
+
+        ADR-0393 §4:5, ADR-0390 §5:5: a write that narrows a story narrows, in the same
+        step, each story holding it as a member, and so on up, each to the meet of its own
+        score and the score of the story it holds. A meet that leaves a score where it was
+        narrows nothing further, so the walk ends, a loop a later check refuses included:
+        a meet only narrows, and meeting a score again leaves it as it is. Every score is
+        read and written inside the caller's transaction, over every story the file holds
+        (ADR-0383 §7:11).
+        """
+        pending = [(story_id, score)]
+        while pending:
+            current, narrower = pending.pop()
+            header = self._stored_header(conn, current)
+            if header is None:
+                continue
+            met = Placement.narrowest_of((header.placement, narrower))
+            if met == header.placement:
+                continue
+            conn.execute(
+                "UPDATE stories SET placement = ? WHERE id = ?", (met.model_dump_json(), current)
+            )
+            pending.extend((holder, met) for holder in self._holders(conn, current))
 
     def _remove(
         self, conn: sqlite3.Connection, story_id: str, member: StoryMember, stamp: _Stamp
@@ -1846,16 +1879,13 @@ class SqliteStoryStore:
             self._add(conn, holder, target_member, stamp)
             logged += 1
         conn.execute("UPDATE stories SET merged_into = ? WHERE id = ?", (target, absorbed))
-        # The target folds the absorbed story in, so its score is the meet of the two
-        # (ADR-0393 §4:5); the absorbed story's own score does not change.
-        into = self._stored_header(conn, target)
+        # The target folds the absorbed story in, so its score is the meet of the two,
+        # every side kept, since they are two records and not two placements of one
+        # belief; every story naming the target narrows with it (ADR-0393 §4:5). The
+        # absorbed story's own score does not change.
         gone = self._stored_header(conn, absorbed)
-        assert into is not None  # noqa: S101 — the refusals found it
         assert gone is not None  # noqa: S101 — the refusals found it
-        conn.execute(
-            "UPDATE stories SET placement = ? WHERE id = ?",
-            (into.placement.folded_with(gone.placement).model_dump_json(), target),
-        )
+        self._narrow(conn, target, gone.placement)
         # The absorbed story's notes go with it (ADR-0300 §3:12).
         rows = conn.execute(
             "SELECT id FROM notes WHERE story_id = ? ORDER BY id", (absorbed,)
