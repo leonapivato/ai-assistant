@@ -339,8 +339,9 @@ class SqlitePlaceSettingsStore:
         Raises:
             ValueError: If ``place`` is not a place string, or ``level`` is not one a
                 write may carry (ADR-0393 §2:3).
-            PlaceSettingsStoreError: If the store cannot be read or written; the place's
-                settings are then as they stood (§3:5).
+            PlaceSettingsStoreError: If the store cannot be read or written, or the
+                record that stands is corrupt; the place's settings are then as they
+                stood (§3:5).
         """
         held = _place(place)
         start_level = _level(level)
@@ -351,4 +352,11 @@ class SqlitePlaceSettingsStore:
 
     def _set_sync(self, settings: PlaceSettings) -> None:
         with self._transaction("set a place's start level") as conn:
+            # A standing row that is not a place's settings is a fault, and no fault
+            # changes a place's settings (ADR-0393 §3:5): it is raised, never overwritten.
+            standing: Sequence[Any] | None = conn.execute(
+                "SELECT place, start_level FROM settings WHERE place = ?", (settings.place,)
+            ).fetchone()
+            if standing is not None:
+                _settings_from(standing)
             conn.execute(_UPSERT, (settings.place, settings.start_level.model_dump_json()))

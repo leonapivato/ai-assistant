@@ -247,28 +247,56 @@ async def test_a_corrupt_row_is_the_seams_error(
         store.close()
 
 
-async def test_a_write_the_backend_fails_leaves_the_settings_as_they_stood(
+async def test_a_write_over_a_corrupt_row_is_the_seams_error_and_changes_nothing(
     tmp_path: Path,
 ) -> None:
-    """No fault changes a place's settings (ADR-0393 §3:5)."""
+    """A standing row that is not a place's settings is a fault, never overwritten (§3:5)."""
+    path = tmp_path / "place_settings.db"
+    SqlitePlaceSettingsStore(path=path).close()
+    _sql(path, f"INSERT INTO settings(place, start_level) VALUES ('{CHAT}', 'not json')")  # noqa: S608  # fixed test literals
+    before = _rows(path)
+
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+            await store.set_start_level(CHAT, PeopleSet.anyone())
+    finally:
+        store.close()
+
+    assert _rows(path) == before == [(CHAT, "not json")]
+
+
+@pytest.mark.parametrize(
+    ("event", "place"), [("UPDATE", CHAT), ("INSERT", LINE)], ids=["replace", "new"]
+)
+async def test_a_write_the_backend_fails_after_changing_a_row_is_rolled_back(
+    tmp_path: Path, event: str, place: str
+) -> None:
+    """No fault changes a place's settings (ADR-0393 §3:5), even one after the row changed.
+
+    ``RAISE(FAIL)`` in an ``AFTER`` trigger keeps the row's change in its statement, so
+    only the store's rolling back of the whole step leaves the settings as they stood.
+    """
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
         standing = await store.set_start_level(CHAT, PeopleSet.owner())
         _sql(
             path,
-            "CREATE TRIGGER refuse_update BEFORE UPDATE ON settings "
-            "BEGIN SELECT RAISE(ABORT, 'refused'); END",
-            "CREATE TRIGGER refuse_insert BEFORE INSERT ON settings "
-            "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            f"CREATE TRIGGER refuse AFTER {event} ON settings "
+            "BEGIN SELECT RAISE(FAIL, 'refused'); END",
         )
+        before = _rows(path)
 
         with pytest.raises(PlaceSettingsStoreError, match="refused"):
-            await store.set_start_level(CHAT, PeopleSet.anyone())
-        with pytest.raises(PlaceSettingsStoreError, match="refused"):
-            await store.set_start_level(LINE, PeopleSet.anyone())
+            await store.set_start_level(place, PeopleSet.anyone())
 
+        assert _rows(path) == before
         assert await store.export() == (standing,)
+
+        _sql(path, "DROP TRIGGER refuse")
+        written = await store.set_start_level(place, PeopleSet.anyone())
+        assert await store.settings(place) == written
     finally:
         store.close()
 
