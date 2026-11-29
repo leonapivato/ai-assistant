@@ -224,10 +224,17 @@ async def test_a_held_record_with_no_score_is_corrupt_never_anyone_s(legacy: Pat
 
 
 def test_an_upgrade_that_fails_leaves_the_file_as_it_was(legacy: Path) -> None:
-    """ADR-0326 §4:3: the upgrade completes or leaves the file as it found it."""
+    """ADR-0326 §4:3: the upgrade completes or leaves the file as it found it.
+
+    The column is added and every record but the last scored before the last record's
+    score is refused, so only a rollback of the whole step leaves the file as it was; once
+    nothing refuses, a later open completes it.
+    """
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
-        # A column of the score's name already there: the step's own ALTER fails.
-        conn.execute("ALTER TABLE notifications ADD COLUMN placement TEXT")
+        conn.execute(
+            "CREATE TRIGGER refuse_the_last_score BEFORE UPDATE ON notifications "
+            "WHEN OLD.id = 'note-5' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
         conn.commit()
     before = _tables(legacy)
 
@@ -236,6 +243,13 @@ def test_an_upgrade_that_fails_leaves_the_file_as_it_was(legacy: Path) -> None:
 
     assert _tables(legacy) == before
     assert _label(legacy) == HOMES_NOTIFICATION_SCHEMA_VERSION
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        conn.execute("DROP TRIGGER refuse_the_last_score")
+        conn.commit()
+    _open(legacy).close()
+    assert _label(legacy) == NOTIFICATION_SCHEMA_VERSION
+    columns, rows = _tables(legacy)["notifications"]
+    assert {row[columns.index("placement")] for row in rows} == {_UPGRADED.model_dump_json()}
 
 
 def test_a_build_at_the_earlier_label_refuses_the_upgraded_file(legacy: Path) -> None:

@@ -988,22 +988,25 @@ class Observer:
         """
         seen = attempt.seen
         reading = await seen.reader.read(episode)
-        # ADR-0393 §4:3: what the attempt read scores its record, declines and all.
-        attempt.supplied.extend(reading.supplied)
         # ADR-0338 §2:5, §7:4: the leaving episode's person's fields, read once per attempt
         # through the store bound to its sight and given to the scout and framing; none
         # where no store is wired or it is no person's.
         person = None if seen.people is None else await person_of(seen.people, episode)
+        # ADR-0393 §4:3: what the attempt read scores its record, declines and all, and
+        # every finding's supply: the episode's reading and, where the steps are shown the
+        # person's fields, the profile they are read from.
+        supplied = (*reading.supplied, *(() if person is None else (person.profile.placement,)))
+        attempt.supplied.extend(supplied)
         findings = attempt.record.findings
         unknown = any(one.outcome is None and one.supply is None for one in findings)
         if not findings or unknown:
             kept = tuple(one for one in findings if one.outcome is not None)
             self._forget(episode.id)
-            await self._scouted(reading, attempt, kept, person)
+            await self._scouted(reading, attempt, kept, person, supplied=supplied)
         else:
             # §12:6: a record read again may have been narrowed since, so every pending
             # finding takes the meet of this attempt's reading too, never wider.
-            _narrow(attempt, reading.supplied)
+            _narrow(attempt, supplied)
         for finding_id in [one.id for one in attempt.record.findings if one.outcome is None]:
             key = (episode.id, finding_id)
             current = _finding(attempt, finding_id)
@@ -1041,6 +1044,8 @@ class Observer:
         attempt: _Attempt,
         kept: tuple[ObservationFinding, ...],
         person: PersonFields | None,
+        *,
+        supplied: Sequence[Placement],
     ) -> None:
         """The scout's one call, and its findings and declines recorded (ADR-0346 §4).
 
@@ -1069,7 +1074,7 @@ class Observer:
         proposal = proposed(reply_read, reading, numbered_from=numbered_from)
         if proposal is None:
             raise _Unparsed(ObserverStep.SCOUT)
-        supply = Placement.narrowest_of(reading.supplied)
+        supply = Placement.narrowest_of(supplied)
         _log.info(
             "observer_scout",
             stage="scout",

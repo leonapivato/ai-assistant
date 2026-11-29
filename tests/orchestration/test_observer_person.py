@@ -103,6 +103,20 @@ def _store(harness: Harness) -> FakePersonModelStore:
     return FakePersonModelStore(now=harness.clock)
 
 
+def _as_wide_as_the_episodes(store: FakePersonModelStore) -> FakePersonModelStore:
+    """``store`` with the owner's profile scored for anyone, as this module's episodes are.
+
+    The steps are shown the profile, so what they write takes its score (ADR-0393 §4:3). On
+    a hub every episode and every profile is scored for its home's people (§4:4, §4:6), so
+    the profile narrows nothing; here the episodes are anyone's, and a case about where a
+    write lands, not its score, holds the profile alike. No write widens a score, so the
+    case sets it on the fake's own record.
+    """
+    held = store._people[OWNER_PERSON_ID]
+    held.profile = held.profile.model_copy(update={"placement": Placement()})
+    return store
+
+
 def _create(**extra: Any) -> str:
     return framing(framed(_CLAIM, "P1", **extra))
 
@@ -440,7 +454,7 @@ async def test_style_and_pin_left_out_or_false_record_nothing() -> None:
 async def test_a_mark_the_person_removed_is_not_made_again() -> None:
     """§5:3, §9:4: the store keeps a removed mark, so a later commit marks nothing."""
     harness = Harness()
-    store = _store(harness)
+    store = _as_wide_as_the_episodes(_store(harness))
     held = memory("m-seat", _CLAIM, said_support(address("one")))
     await harness.hold(held)
     marked = await store.add_style_mark(OWNER_PERSON_ID, "m-seat", placement=OWNERS_SCORE)
@@ -598,7 +612,7 @@ async def test_a_pin_made_since_the_runs_pass_is_confirmed_before_its_memory_is_
     """§9:9: the writer runs the pass strictly before each retrieval, so no placement is
     stale on a pin's support, and the write is made against the standing the pin gives."""
     harness = Harness()
-    store = _store(harness)
+    store = _as_wide_as_the_episodes(_store(harness))
     await _three(harness)
     held = memory("m-seat", _CLAIM, said_support(address("past")))
     await harness.hold(episode("past", at=SINCE - timedelta(days=1), text="Window seats."), held)
@@ -850,3 +864,10 @@ async def test_what_the_observer_writes_is_scored_for_the_meet_of_what_it_was_wr
     wanted = PeopleSet.no_one() if profile == "narrowed-to-no-one" else PeopleSet.owner()
     assert {one.reach for one in scores} == {wanted}
     assert {one.set_by for one in scores} == {PlacementSetter.DERIVED}
+    # The memory written from the same steps, and the record of what the run did, take
+    # the profile's score too: each is written from what the steps were shown.
+    (created,) = [one for one in await harness.memory.export() if isinstance(one, Memory)]
+    (record,) = await harness.plans.observations([address("one")])
+    assert created.placement.reach == wanted
+    assert record.placement.reach == wanted
+    assert {one.supply.reach for one in record.findings if one.supply is not None} == {wanted}
