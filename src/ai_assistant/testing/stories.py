@@ -367,6 +367,18 @@ class _Shared:
     state: _State
 
 
+def _changing_score(placement: object) -> Placement | None:
+    """The score a changing write's rule gives, checked, or ``None`` where it gives none."""
+    return None if placement is None else checked_score(placement)
+
+
+def _narrow_each(state: _State, score: Placement | None, *stories: str) -> None:
+    """Meet ``score``, where a changing write's rule gives one, into each story named."""
+    if score is not None:
+        for story_id in stories:
+            _narrow(state, story_id, score)
+
+
 def _narrow(state: _State, story_id: str, score: Placement) -> None:
     """Give ``story_id`` the meet of its score and ``score``, and narrow what names it.
 
@@ -898,7 +910,7 @@ class FakeStoryStore:
             )
         return StoryOutcome(story_id=story_id, logged=1 + len(unique) + len(decided))
 
-    async def link(
+    async def link(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
         self,
         story_id: Identifier,
         members: Sequence[StoryMember],
@@ -906,13 +918,15 @@ class FakeStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
-        """Add ``members`` to a story (ADR-0289 §3, ADR-0302 §4)."""
+        """Add ``members`` to a story (ADR-0289 §3, ADR-0302 §4, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
         _grouping(named, flag)
+        score = _changing_score(placement)
         if not named:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
         state = self._state
@@ -942,6 +956,7 @@ class FakeStoryStore:
         stamp = self._stamp(checked_actor, checked_trigger)
         for member in fresh:
             self._add(state, target, member, stamp)
+        _narrow_each(state, score, target)
         decided = [] if flag is None else self._decide(state, flag, StoryDecision.GROUPED, stamp)
         return StoryOutcome(story_id=target, logged=len(fresh) + len(decided))
 
@@ -969,7 +984,7 @@ class FakeStoryStore:
             self._remove(state, target, member, stamp)
         return StoryOutcome(story_id=target, logged=len(present))
 
-    async def merge(
+    async def merge(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
         self,
         story_id: Identifier,
         into: Identifier,
@@ -977,12 +992,14 @@ class FakeStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into`` (ADR-0289 §3, ADR-0300 §3)."""
         absorbed = _checked_id(story_id)
         target = _checked_id(into)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
+        score = _changing_score(placement)
         # A merge moves every member and note of the absorbed story into the target.
         if refused := (
             self._story_refusal(self._state, absorbed)
@@ -1008,6 +1025,8 @@ class FakeStoryStore:
         state = copy.deepcopy(self._state)
         try:
             logged = self._merge_writes(state, absorbed, target, stamp)
+            # ADR-0393 §4:5: each story the write changes takes the meet.
+            _narrow_each(state, score, target, absorbed)
         except _Refused as refused_merge:
             return StoryOutcome(refusal=refused_merge.refusal)
         if flag_refused is not None:
@@ -1120,6 +1139,8 @@ class FakeStoryStore:
             state.stories[source].home,
             Placement.narrowest_of((score, state.stories[source].placement)),
         )
+        # ADR-0393 §4:5: the story split is changed by the write too, so it takes the meet.
+        _narrow(state, source, score)
         self._append(state, source, StoryChange.SPLIT_OFF, stamp, other=split_off)
         self._append(state, split_off, StoryChange.SPLIT_OFF, stamp, other=source)
         for member in moved:
@@ -1139,6 +1160,7 @@ class FakeStoryStore:
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
         answers: StoryFlagName | None = None,
+        placement: Placement | None = None,
     ) -> StoryOutcome:
         """Move activation members, notes, or both (ADR-0300 §3, ADR-0303 §6, ADR-0304 §9)."""
         source = _checked_id(story_id)
@@ -1147,6 +1169,7 @@ class FakeStoryStore:
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         named_notes = story_note_ids(notes)
         flag = _answers(answers)
+        score = _changing_score(placement)
         # A move naming no member is a note move where it names a note (ADR-0304 §9:1-§9:2).
         if not named and not named_notes:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
@@ -1185,6 +1208,8 @@ class FakeStoryStore:
             self._add(state, target, member, stamp)
             logged += 1
         logged += self._carry_logged(state, carried, source, target, stamp)
+        # ADR-0393 §4:5: each story the write changes takes the meet.
+        _narrow_each(state, score, source, target)
         if flag is not None:
             logged += len(self._decide(state, flag, StoryDecision.MOVED, stamp))
         return StoryOutcome(story_id=target, logged=logged)

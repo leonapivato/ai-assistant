@@ -14904,8 +14904,10 @@ class TranscriptMessage(BaseModel):
 
     **Every entry carries its score** (ADR-0393 §4:2, §5:1): the one the
     :class:`NewMessage` it was written from carried, which for a user's message is its
-    audience label as the transcript write fixed it. Every later reader reads this, never
-    the place's start level as it stands. A marker carries none, as it carries no home.
+    audience label as the transcript write fixed it, met with the score of the standing
+    message it replies to, where it replies to one (ADR-0390 §5:5). Every later reader
+    reads this, never the place's start level as it stands. A marker carries none, as it
+    carries no home.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

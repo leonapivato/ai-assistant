@@ -559,8 +559,9 @@ class StoryStoreContract:
     async def test_a_split_mints_the_meet_of_its_score_and_its_source_s(
         self, store: StoryStore, source_score: str, given: str, expected: str
     ) -> None:
-        """§4:3: the story a split mints is written from the story split; its score is the
-        meet of the one it is handed and its source's, and its source's does not move."""
+        """§4:3, §4:5: the story a split mints is written from the story split; its score
+        is the meet of the one it is handed and its source's, and the source, which the
+        split changes too, takes the same meet."""
         scores = {"narrow": _NARROW, "anyone": _ANYONE_SCORE}
         created = await store.create(
             [act("a1"), act("a2")],
@@ -578,7 +579,7 @@ class StoryStoreContract:
         assert minted is not None
         assert source is not None
         assert minted.placement == scores[expected]
-        assert source.placement == scores[source_score]
+        assert source.placement == scores[expected]
 
     async def test_a_merge_folds_the_absorbed_story_s_score_into_the_target_s(
         self, store: StoryStore
@@ -673,6 +674,62 @@ class StoryStoreContract:
         minted = await store.header(grouped.story_id)
         assert minted is not None
         assert minted.placement == _NARROW
+
+    @pytest.mark.parametrize("operation", ["link", "merge", "move", "split"])
+    async def test_a_changing_write_meets_its_rule_s_score_into_each_story_it_changes(
+        self, store: StoryStore, operation: str
+    ) -> None:
+        """§4:5, ADR-0390 §3:2: a write that changes a story gives it the meet of its
+        score and the one the write's own rule gives, here a producer's narrower one."""
+        stories = []
+        for members in ([act("a1"), act("a2")], [act("b1")]):
+            created = await store.create(
+                members, home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+            )
+            assert created.story_id is not None
+            stories.append(created.story_id)
+        first, second = stories
+        if operation == "link":
+            outcome = await store.link(first, [act("c1")], actor=_OWNER, placement=_NARROW)
+            changed = [first]
+        elif operation == "merge":
+            outcome = await store.merge(first, second, actor=_OWNER, placement=_NARROW)
+            changed = [first, second]
+        elif operation == "move":
+            outcome = await store.move(first, second, [act("a2")], actor=_OWNER, placement=_NARROW)
+            changed = [first, second]
+        else:
+            outcome = await store.split(first, [act("a2")], actor=_OWNER, placement=_NARROW)
+            assert outcome.story_id is not None
+            changed = [first, outcome.story_id]
+        assert outcome.refusal is None, outcome
+        for story_id in changed:
+            header = await store.header(story_id)
+            assert header is not None
+            assert header.placement == _NARROW, story_id
+        untouched = [one for one in stories if one not in changed]
+        for story_id in untouched:
+            header = await store.header(story_id)
+            assert header is not None
+            assert header.placement == _ANYONE_SCORE
+
+    async def test_a_changing_write_handed_no_score_changes_none(self, store: StoryStore) -> None:
+        """§4:5: where the write's rule gives nothing narrower, no score moves."""
+        first = await store.create(
+            [act("a1"), act("a2")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        second = await store.create(
+            [act("b1")], home=RecordHome.owners(), placement=_ANYONE_SCORE, actor=_OWNER
+        )
+        assert first.story_id is not None
+        assert second.story_id is not None
+        assert (await store.link(first.story_id, [act("c1")], actor=_OWNER)).refusal is None
+        moved = await store.move(first.story_id, second.story_id, [act("a2")], actor=_OWNER)
+        assert moved.refusal is None
+        for story_id in (first.story_id, second.story_id):
+            header = await store.header(story_id)
+            assert header is not None
+            assert header.placement == _ANYONE_SCORE
 
     async def test_a_summary_version_is_the_meet_of_its_draft_s_and_its_notes(
         self, store: StoryStore
