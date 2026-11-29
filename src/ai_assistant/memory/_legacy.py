@@ -33,7 +33,7 @@ from ai_assistant.core.types import (
     rests_on_recorded_external_content,
 )
 from ai_assistant.memory._placed_upgrade import topic_labels
-from ai_assistant.memory._scores_upgrade import legacy_placement
+from ai_assistant.memory._scores_upgrade import ABSENT, legacy_placement
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -79,7 +79,9 @@ def _placement(record: Mapping[str, Any]) -> Placement:
     domain's people: with the setter and instant it had where its stored reach was
     ``owner``, and set by derivation with no instant otherwise.
     """
-    return legacy_placement(record.get("placement"), people=home_people(RecordHome.owners()))
+    return legacy_placement(
+        record.get("placement", ABSENT), people=home_people(RecordHome.owners())
+    )
 
 
 def legacy_support_when(

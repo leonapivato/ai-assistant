@@ -249,8 +249,21 @@ async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
         "json_set(data, '$.processing_record.joined', 1)",
         "json_set(data, '$.processing_record.trigger', 'gone')",
         'json_set(data, \'$.placement\', json(\'{"reach": "owner", "set_by": "proposed"}\'))',
+        "json_set(data, '$.placement', json('[]'))",
+        "json_set(data, '$.placement', json('{\"reach\": \"everyone\"}'))",
+        'json_set(data, \'$.placement\', json(\'{"reach": "owner", "set_by": null}\'))',
+        "json_set(data, '$.placement', json('null'))",
     ],
-    ids=["not-json", "joined-not-a-list", "trigger-not-an-object", "a-state-no-build-wrote"],
+    ids=[
+        "not-json",
+        "joined-not-a-list",
+        "trigger-not-an-object",
+        "a-state-no-build-wrote",
+        "placement-not-an-object",
+        "an-unknown-reach",
+        "owner-with-no-setter",
+        "placement-null",
+    ],
 )
 async def test_a_row_no_build_wrote_is_kept_as_it_was_and_the_rest_are_scored(
     legacy: Path, payload: str

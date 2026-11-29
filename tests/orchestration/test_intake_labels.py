@@ -38,6 +38,7 @@ from ai_assistant.core.types import (
     home_people,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
+from ai_assistant.orchestration.matters import held_inputs
 from ai_assistant.orchestration.place_acts import audience_of, start_level_now
 from ai_assistant.testing import FakePlaceSettingsStore
 
@@ -51,6 +52,7 @@ _ANYONE: Final = PeopleSet.anyone()
 _OWNER: Final = PeopleSet.owner()
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="chat-1")
 _ACTIVATION: Final = "3f2c1a9e-8b4d-4c6e-9f1a-2b3c4d5e6f70"
+_OLDER: Final = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 
 
 # --- the start level as intake reads it -----------------------------------------------
@@ -300,3 +302,34 @@ async def test_a_marking_that_failed_is_taken_in_again_at_the_label_it_was_writt
     assert harness.engine._labels_taken(conversation, [1]) == (_ANYONE,)
     over.set()
     await _answered(harness, conversation, 1)
+
+
+def test_an_absorbed_work_brings_every_input_with_the_labels_it_recorded() -> None:
+    """§5:2, §5:3: an absorption or a take brings each input the other work holds, its
+    trigger's and each it took in, with the labels each recorded, and the floor of the
+    work that takes them falls to their meet (``held_inputs``)."""
+    older = admit_channel(
+        ChannelInput(target=_CHAT, payload=TextChannelPayload(text="Book Riverside")),
+        WholeTextReply(),
+        clock=lambda: _AT,
+        id_factory=lambda: _OLDER,
+        labels=(_OWNER,),
+    )
+    older.input_messages = (RecordedInputMessage(text="Book Riverside", sent_at=_AT),)
+    older.take_inputs([_joined(_ANYONE)], merged=["act-0"])
+    newer = admit_channel(
+        ChannelInput(target=_CHAT, payload=TextChannelPayload(text="for four")),
+        WholeTextReply(),
+        clock=lambda: _AT,
+        id_factory=lambda: _ACTIVATION,
+        labels=(_ANYONE,),
+    )
+    assert newer.floor == _ANYONE
+
+    brought = held_inputs(older, at=_AT + timedelta(seconds=10))
+    newer.take_inputs(brought, merged=[_OLDER])
+
+    assert [one.labels for one in newer.joined] == [(_OWNER,), (_ANYONE,)]
+    assert all(one.taken_over_from == _OLDER for one in newer.joined)
+    record = newer.processing(_AT + timedelta(minutes=1), None)
+    assert record.floor == _OWNER
