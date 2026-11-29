@@ -36,10 +36,12 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     LabelKind,
     MemorySource,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
     Placement,
+    PlacementSetter,
     PlanningLabel,
     PlanningRound,
     ProposedCall,
@@ -1017,6 +1019,43 @@ async def _two_stories(stories: FakeStoryStore) -> tuple[str, str]:
     trip = await _story(stories, _activation_member("act-0"), _activation_member(_ACTIVATION))
     other = await _story(stories, _activation_member("act-2"))
     return trip, other
+
+
+@pytest.mark.parametrize("tool", [LINK_STORY, MOVE_STORY, MERGE_STORY])
+async def test_a_story_a_work_changes_is_met_with_the_work_s_score(tool: ToolDefinition) -> None:
+    """ADR-0393 §4:4, §4:5: a story planning's link, merge or move changes takes the meet of
+    its score and the work's, its home's people, though it was scored for anyone."""
+    stories, memory = await _stores()
+    trip, other = [
+        str(created.story_id)
+        for created in [
+            await stories.create(
+                [StoryMember(kind=StoryMemberKind.ACTIVATION, id=member)],
+                home=RecordHome.owners(),
+                actor=StoryActor.OWNER,
+                placement=Placement(),
+            )
+            for member in ("act-0", "act-9")
+        ]
+    ]
+    by_call: dict[str, tuple[dict[str, FrozenJson], tuple[str, ...]]] = {
+        str(LINK_STORY.capability): ({STORY_ARGUMENT: trip}, (trip,)),
+        str(MOVE_STORY.capability): (
+            {STORY_ARGUMENT: trip, TO_ARGUMENT: other, EPISODES_ARGUMENT: ["activation:act-0"]},
+            (trip, other),
+        ),
+        str(MERGE_STORY.capability): ({STORY_ARGUMENT: trip, INTO_ARGUMENT: other}, (trip, other)),
+    }
+    arguments, changed = by_call[str(tool.capability)]
+
+    result = await _calls(stories=stories, memory=memory).run(_call(tool, arguments))
+
+    assert result.outcome is ToolOutcome.SUCCEEDED, result
+    for story_id in changed:
+        header = await stories.header(story_id)
+        assert header is not None
+        assert header.placement.reach == PeopleSet.owner(), story_id
+        assert header.placement.set_by is PlacementSetter.DERIVED
 
 
 @pytest.mark.parametrize("tool", [MOVE_STORY, MERGE_STORY, SPLIT_STORY, GROUP_STORY])

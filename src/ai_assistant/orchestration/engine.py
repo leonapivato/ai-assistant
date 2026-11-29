@@ -3717,7 +3717,14 @@ class Engine:
             return StoryOutcome(
                 refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME, story_id=story_id)
             )
-        return await stories.link(story_id, members, actor=StoryActor.OWNER)
+        # ADR-0393 §4:3, §4:5: the story the owner's act changes is met with its home's
+        # people, as a record brought in outside any work is scored.
+        return await stories.link(
+            story_id,
+            members,
+            actor=StoryActor.OWNER,
+            placement=None if header is None else home_score(header.home, at=self._now()),
+        )
 
     async def unlink_story(
         self, story_id: Identifier, members: Sequence[StoryMember]
@@ -3744,8 +3751,26 @@ class Engine:
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            stories.merge(absorbed, target, actor=StoryActor.OWNER), "merge_stories", checked=True
+            self._owners_merge(stories, absorbed, target), "merge_stories", checked=True
         )
+
+    async def _owners_merge(self, stories: StoryStore, absorbed: str, target: str) -> StoryOutcome:
+        """Merge as the owner, each story changed met with its home's people (ADR-0393 §4:5)."""
+        return await stories.merge(
+            absorbed,
+            target,
+            actor=StoryActor.OWNER,
+            placement=await self._owners_score(stories, target),
+        )
+
+    async def _owners_score(self, stories: StoryStore, story_id: str) -> Placement | None:
+        """The score an owner's act changing ``story_id`` meets into it (ADR-0393 §4:3, §4:5).
+
+        Its home's people, by a write's rule, at this engine's clock: ``None`` where the
+        store holds no such story, which the write's own refusal answers.
+        """
+        header = await stories.header(story_id)
+        return None if header is None else home_score(header.home, at=self._now())
 
     async def split_story(
         self,
@@ -3969,9 +3994,27 @@ class Engine:
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            stories.move(source, target, named, actor=StoryActor.OWNER, notes=going),
+            self._owners_move(stories, source, target, named, going),
             "move_story_members",
             checked=True,
+        )
+
+    async def _owners_move(
+        self,
+        stories: StoryStore,
+        source: str,
+        target: str,
+        members: Sequence[StoryMember],
+        notes: Sequence[int],
+    ) -> StoryOutcome:
+        """Move as the owner, each story changed met with its home's people (ADR-0393 §4:5)."""
+        return await stories.move(
+            source,
+            target,
+            members,
+            actor=StoryActor.OWNER,
+            notes=notes,
+            placement=await self._owners_score(stories, target),
         )
 
     async def beliefs(

@@ -673,6 +673,8 @@ class _Writes:
                 [self._activation],
                 actor=StoryActor.UNDERSTANDING,
                 trigger=self._trigger,
+                # ADR-0393 §4:4, §4:5: a story the work changes is met with its score.
+                placement=self._placement,
             )
             refusal = outcome.refusal
             if refusal is None:
