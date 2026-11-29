@@ -31,7 +31,7 @@ from typing import Final
 import pytest
 from memory_home_carry import scored_json
 
-from ai_assistant.core.errors import IncompatibleStateError
+from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.types import (
     EpisodicMemory,
     MemoryRecord,
@@ -48,6 +48,7 @@ from ai_assistant.memory._episode_format import (
     SCORE_RESERVED_NAMES,
     inspect_existing,
 )
+from ai_assistant.memory._scores_upgrade import scored_record
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
 
@@ -241,17 +242,59 @@ async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
         inspect_existing(str(legacy), accepted=MEMORY_RECORD_FORMATS - {MEMORY_RECORD_FORMAT})
 
 
-async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:
-    """ADR-0326 §4:3: an open that fails part-way rolls the score's rewrite back."""
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '\'{"not": "a record"\'',
+        "json_set(data, '$.processing_record.joined', 1)",
+        "json_set(data, '$.processing_record.trigger', 'gone')",
+        'json_set(data, \'$.placement\', json(\'{"reach": "owner", "set_by": "proposed"}\'))',
+    ],
+    ids=["not-json", "joined-not-a-list", "trigger-not-an-object", "a-state-no-build-wrote"],
+)
+async def test_a_row_no_build_wrote_is_kept_as_it_was_and_the_rest_are_scored(
+    legacy: Path, payload: str
+) -> None:
+    """ADR-0326 §4:4: a row whose record no build wrote is left exactly as it was, for the
+    decoder to refuse as before, and the upgrade does not fail on it."""
     with sqlite3.connect(legacy) as conn:
-        conn.execute("UPDATE records SET data = '{\"not\": \"a record\"' WHERE id = 'mem-bare'")
-        conn.execute("DROP TABLE records_fts") if False else None
+        conn.execute(
+            f"UPDATE records SET data = {payload} WHERE id = 'mem-line'"  # noqa: S608 — module literals
+        )
+    before = _rows(legacy)
+
+    _open(legacy).close()
+
+    after = _rows(legacy)
+    assert after["mem-line"] == before["mem-line"]
+    assert after["mem-chat"][2] == scored_json(str(before["mem-chat"][2]))
+    assert _label(legacy) == MEMORY_RECORD_FORMAT
+
+
+async def test_an_upgrade_failing_part_way_leaves_the_file_as_it_found_it(
+    legacy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0326 §4:3: a failure in a later page of the score's rewrite rolls back every
+    row an earlier page rewrote and the label, and the file is not left locked."""
+    from ai_assistant.memory import sqlite_store  # noqa: PLC0415 — the seam patched
+
+    monkeypatch.setattr(sqlite_store, "_BACKFILL_CHUNK", 2)
+    seen: list[str] = []
+
+    def failing(record: dict[str, object]) -> bool:
+        seen.append(str(record.get("id")))
+        if len(seen) > 4:
+            msg = "the upgrade failed part-way"
+            raise MemoryStoreError(msg)
+        return scored_record(record)
+
+    monkeypatch.setattr(sqlite_store, "scored_record", failing)
     before = (_label(legacy), _rows(legacy))
 
-    store = _open(legacy)
-    store.close()
+    with pytest.raises(MemoryStoreError, match="part-way"):
+        _open(legacy)
 
-    # The unreadable row is kept as it was; every other row is scored.
-    after = _rows(legacy)
-    assert after["mem-bare"] == before[1]["mem-bare"]
-    assert _label(legacy) == MEMORY_RECORD_FORMAT
+    assert (_label(legacy), _rows(legacy)) == before
+    with sqlite3.connect(legacy, timeout=0) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.rollback()

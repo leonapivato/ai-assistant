@@ -144,6 +144,7 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     ReplyCapability,
+    SendOutcome,
     Sight,
     SpokenAudioFormat,
     SpokenRendering,
@@ -399,6 +400,7 @@ if TYPE_CHECKING:
         ActivationUnderstanding,
         ApprovalRequest,
         BeliefBand,
+        ChannelTarget,
         ChatChanges,
         ChatDevice,
         ChatStreamChunk,
@@ -3216,11 +3218,7 @@ class Engine:
                 _log.warning("thing_record_unwritten", stage="receive", reason="deadline")
         # ADR-0393 §5:2, ADR-0372 §3:1: an input no person sent records its place's start
         # level when it arrived.
-        labels = (
-            (await place_acts.start_level_now(self._place_settings, place_of(accepted.target)),)
-            if isinstance(accepted.target, ChannelIdentity)
-            else ()
-        )
+        labels = await self._arrived_labels(accepted.target, deadline)
         state = admit_channel(
             accepted,
             capability,
@@ -5464,19 +5462,43 @@ class Engine:
             came_through=device.connecting_device_id,
             conversations=self._stores.conversations(self._owners_sight(None)),
         )
-        if receipt.position is not None:
+        if receipt.outcome is SendOutcome.RECORDED and receipt.position is not None:
+            # A repeat names the message its first write recorded, whose label that write
+            # fixed: it is never fixed again, so a level set since never reaches it.
             self._label_fixed(conversation_id, receipt.position, label)
         if receipt.position is not None and self._chat_reader is not None:
             self._chat_reader.notice(conversation_id)
         return receipt
 
+    async def _arrived_labels(
+        self, target: ChannelTarget, deadline: float
+    ) -> tuple[PeopleSet, ...]:
+        """An event's label: its place's start level when it arrived (ADR-0393 §5:2).
+
+        Read within the event's own budget, as its place's record is written: a read the
+        deadline cuts short reads the place's audience, the narrowest its level can be
+        (ADR-0372 §2:1), and the event then ends as one whose deadline passed does.
+        """
+        if not isinstance(target, ChannelIdentity):
+            return ()
+        place = place_of(target)
+        try:
+            async with asyncio.timeout_at(deadline):
+                return (await place_acts.start_level_now(self._place_settings, place),)
+        except TimeoutError:
+            _log.warning("start_level_unread", stage="receive", reason="deadline")
+            return (place_acts.audience_of(place),)
+
     def _label_fixed(self, conversation_id: str, position: int, label: PeopleSet) -> None:
         """Hold a hub chat message's label until the chat's reader takes it in (§5:1).
 
-        Fixed once: a repeat of a message already held keeps the label the first write
-        fixed. At most :data:`_LABELS_HELD` are held, the oldest let go first; a message
-        whose label is not held when it is taken in, as after a restart, is read at its
-        place's audience (:meth:`_labels_taken`).
+        Fixed once, by the write that recorded the message: a repeat fixes nothing, and
+        a second fix of one position keeps the first. At most :data:`_LABELS_HELD` are
+        held, the oldest let go first; a message whose label is not held when it is taken
+        in, as after a restart, is read at its place's audience (:meth:`_labels_taken`),
+        the narrowest its label could have been. The message's score, where the
+        conversation store keeps it, is its durable home (§5:1), which the store's own
+        lane writes from the value fixed here.
         """
         self._message_labels.setdefault((conversation_id, position), label)
         while len(self._message_labels) > _LABELS_HELD:
@@ -5487,14 +5509,15 @@ class Engine:
     ) -> tuple[PeopleSet, ...]:
         """The labels the hub chat's transcript write fixed for the messages taken in.
 
-        Each let go as it is read, since a message is taken in once (ADR-0293 §6:6). A
-        message whose label is not held, written before this process started or let go
-        under the bound, is read at its place's audience, the narrowest its level could
-        have been (ADR-0372 §2:1), so a label is never wider than the one fixed.
+        Read and kept, so an input whose marking failed, and is taken in again, reads the
+        label its write fixed; the bound lets it go. A message whose label is not held,
+        written before this process started or let go under the bound, is read at its
+        place's audience, the narrowest its level could have been (ADR-0372 §2:1), so a
+        label is never wider than the one fixed.
         """
         audience = place_acts.audience_of(place_of(conversation_channel(conversation_id)))
         return tuple(
-            self._message_labels.pop((conversation_id, position), audience)
+            self._message_labels.get((conversation_id, position), audience)
             for position in positions
         )
 
