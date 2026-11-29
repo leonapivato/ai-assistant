@@ -1,6 +1,6 @@
 # 393. Every place has an audience and a start level, every stored record its score, every work its floor and its mark, and a bound sees by score
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: decision D1 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798)), the first of the
