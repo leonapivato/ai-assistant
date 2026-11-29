@@ -1,6 +1,6 @@
 # 394. A work is shown nothing below its cut, code keeps its mark from what each of its models is shown, and a work re-runs once without what is narrower than its story
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: decision D2a of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
