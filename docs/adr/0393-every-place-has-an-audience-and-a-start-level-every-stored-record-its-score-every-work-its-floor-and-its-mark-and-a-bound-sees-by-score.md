@@ -6,7 +6,7 @@
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798)), the first of the
   two contract decisions for its audience half: what everything carries. For a hub that admits the
   owner alone, it decides one value for a set of people (§2); a place's audience and start level,
-  where they are kept, each kind's, the lapse, and the acts that set them (§3); the score on every
+  derived or declared, where they are kept, each kind's, the lapse, and the acts (§3); the score on every
   stored record and how each write sets it (§4); the floor and the mark as values (§5); sight by
   score (§6); its count (§7); one format step for both halves (§8); and the places the two later
   decisions join (§9). §10 records what it does to earlier decisions, §11 the `core` changes, §12
@@ -24,7 +24,7 @@
   or code. It decides `core` types, one new Protocol, and members of `AssistantEngine` and seven store Protocols (§11), so it takes the
   adversarial and the architecture review. Building it is a breaking change under golden rule 5.
 - **Partially supersedes** ADR-0217 (§3:2, §3:15, §4:1 and §4:5, each in the addition alone),
-  ADR-0298 (§5:1's table, in the addition alone), ADR-0370 (§2:4, in its reach) and ADR-0390
+  ADR-0298 (§5:1's table, in the addition alone), ADR-0370 (§2:3 and §2:4, each in its reach) and ADR-0390
   (§5:4, in its reach and in the addition alone), as §10 records.
 
 ## Context
@@ -37,12 +37,10 @@ makes none (ADR-0370 §12, ADR-0372 §10, ADR-0390 §10). This decision makes th
 thing carries; the send decision decides what code does with them, and the authority decision
 the authority half (§9).
 
-**The code today** (`origin/main` at `1cf4d39bd`). The line, the task scheduler and approvals
-declare `Audience.PRIVATE` on their `ChannelKind` (`orchestration/channel_kinds.py`), the hub chat
-declares none, and nothing reads the field; `CONNECTION_KINDS` and `ACCOUNT_KINDS` list the seven
-kinds of connection. No place has a record of its own but a hub chat's `Conversation`, which holds
-times and a home. Every `RecordEnvelope` carries a `Placement`, defaulting to reach `ANYONE` with no
-setter, and no other record does. The stores withhold by home (`SIGHT_MODE` is `WITHHOLD`).
+**The code today** (`origin/main` at `1cf4d39bd`). Three kinds declare `Audience.PRIVATE` on their
+`ChannelKind`, and nothing reads it. No place has a record but a hub chat's `Conversation`. Every
+`RecordEnvelope` carries a `Placement`, defaulting to `ANYONE`, and no other record does. The stores
+withhold by home (`SIGHT_MODE` is `WITHHOLD`).
 
 **Words.** A place, its audience, a work's floor, mark and ceiling, and a send are ADR-0370's; a
 start level and an audience label ADR-0372's; a score and a stored record ADR-0390's; a home, a
@@ -51,13 +49,12 @@ and ADR-0374 §2:1's. A **place string** is `<channel type>:<instance id>` (ADR-
 `account:<reference>` for an account (ADR-0364 §3:6). A record's **home's people** are those
 ADR-0369 §7:1 says `OWNER` denotes for it. The **send decision** is the second contract decision of
 milestone 23's audience half and the **authority decision** its authority half's, both unwritten.
-A bare section reference, such as §4:2, is to this
-decision.
+A bare section reference, such as §4:2, is to this decision.
 
 ## Decision
 
-We will state every set of people in one value; keep each place's audience, start level and lapse
-in one store of place settings; put a required score on every stored record, set by code at each
+We will state every set of people in one value; derive a place's audience from who reaches it
+where the hub controls that, and keep its start level, and any declaration, in one store; put a required score on every stored record, set by code at each
 write; record a work's floor, and keep room for its mark; and have a bound see by score, counted
 before it decides.
 
@@ -92,22 +89,48 @@ shared things alike (ADR-0369 §7:1). Naming a group later changes no stored sha
 
 ### 3. A place's audience and start level
 
-> **Normative.** Each place's settings are one record of a new store of place settings, keyed by
-> its place string: its declared audience, its start level, and whether its declaration has
-> lapsed. A new Protocol states it, and its triad ships in one build lane.
+The owner, on 2026-11-29: "How cansomeone the hub cannot identify write into a private chat? If it
+has a unidentfied connection, then the prblem is that it was considered a private chat, no?"; on
+2026-11-26, "A guest writing in a chat means that chat was already opened to anyone, right?"; and
+on 2026-11-27, "the authority should be minimal and I guess the audience would be determined by
+the connection, could be really wide or narrow or somewhere in the middle".
 
-> **Normative.** A place with no record has its kind's settings: as audience, what its kind
-> declares (the table below); as start level, that audience (ADR-0372 §2:2); and no lapse.
-> `ChannelKind.audience` stays the kind's declaration and is what this reads; a kind no
-> `ChannelKind` declares reads as the table gives it.
+> **Normative.** Where the hub controls who reaches a place, its audience is **derived** from who
+> reaches it (§3:2); where it does not, its audience is **declared** by a person, or else it is
+> anyone. The table gives each kind today's and is what code reads; `ChannelKind.audience`
+> retires.
 
-| Kind (place string) | Who can perceive a place of it | Declared audience |
+| Kind (place string) | Does the hub control who reaches it? | Its audience |
 | --- | --- | --- |
-| The hub chat (`conversation:<id>`) | The devices chosen for it (ADR-0292 §9:4) | Private: the owner |
-| The line (`telegram:<instance>`) | The one chat the settings name (ADR-0323 §12:1) | Private: the owner |
-| The task scheduler; approvals | No one but through the owner's surfaces (ADR-0350 §2, ADR-0361 §3:2) | Private: the owner |
-| An email account, the search account, the forecast | The account's own pages, the person it belongs to (ADR-0381) | Private: the owner |
-| A channel no kind declares, such as an informational event's | Not bounded (ADR-0292 §9:6) | Anyone |
+| The hub chat (`conversation:<id>`) | Yes: only its ends write and read it (ADR-0298 §5) | Derived from its ends (§3:2) |
+| The line (`telegram:<instance>`) | No: a Telegram chat may hold people the hub cannot see | Declared: the owner, by connecting it (ADR-0323 §12:1) |
+| The task scheduler; approvals | Yes: only the owner's surfaces (ADR-0350 §2, ADR-0361 §3:2) | Derived: the owner |
+| An email account, the search account, the forecast | Yes: only the owner's surfaces | Derived: the owner |
+| A channel no kind declares, such as an informational event's | No | Anyone (ADR-0292 §9:6) |
+
+> **Normative.** A conversation's audience is the people the links of its ends identify, as they
+> stand when each message is taken in, and anyone wherever an end has no link. Whether an end has
+> a link is read here from the owner's act that admits a device as theirs (ADR-0373 §6:2,
+> ADR-0378 §5:2), so a device whose link write failed opens nothing, and where that cannot be read
+> the audience is read as the owner alone and nothing changes.
+
+> **Normative.** On a place whose audience is declared, the declaration lapses (ADR-0370 §2:4),
+> and its audience and start level read as anyone until the owner sets them again, where a
+> message arrives in it by no link or by the link of a person outside it, as code reads its sender
+> when the hub first takes it in. A message whose links could not be read (ADR-0374 §2:1, §5:1)
+> and a lowering of a link (ADR-0374 §4:1) lapse nothing, and no derived audience lapses.
+
+> **Normative.** Code writes a lapse before it sets the label of the message that made it (§5:1),
+> and in the same step admits one held notification to the owner through the notification store,
+> from one code-owned producer, saying which place lapsed and that it reads as anyone until they set
+> it again; its words are the build's and the next prompt review's.
+
+§3:2 reads who can perceive a place and stands in for no one's link as a sender (ADR-0374 §2:3):
+a faulted message's work is still an unidentified sender's (ADR-0374 §2:2). Who may write does not
+change: a device with no link is an end only by the owner's act (§3:9), so a stranger writes only
+into a chat already anyone's, and nothing lapses there. The line takes input only from its
+configured account (ADR-0323 §5:1, §5:2), so its lapse is a safety net. An informational event's
+place is revisited with the decision on a connection's own authority.
 
 > **Normative.** No place's audience has a provider as a member: who can perceive a place is
 > decided by its own medium, never by where a call's values travel.
@@ -115,34 +138,32 @@ shared things alike (ADR-0369 §7:1). Naming a group later changes no stored sha
 The owner, on 2026-09-11: "these withholdings are about not leaking info to people using the
 assistant themselves — a house assistant shouldn't repeat things to a roommate or house cleaner —
 but I don't care whether that goes to a search provider, that's mostly anonymous and won't affect
-my life." So a search's query is perceived by no audience of the hub's, and what a lookup returns is
-scored by §4. Whether any call is a send, and a send's audience, an email's addresses included, are
-the send decision's.
+my life." What a lookup returns is scored by §4; whether a call is a send, and a send's audience,
+are the send decision's.
 
-> **Normative.** A place's declaration lapses (ADR-0370 §2:4) where a message arrives in it by no
-> link, or by the link of a person outside its declared audience, as code reads its sender when
-> the hub first takes the message in (§5:1). A message whose links could not be read (ADR-0374 §2:1), as its sender records
-> (ADR-0374 §5:1), lapses nothing, and nor does a lowering of a link (ADR-0374 §4:1).
-
-> **Normative.** Code writes the lapse into the place's record before it sets the label of the
-> message that lapsed it, so that message carries the lapsed level; a lapsed place's audience and
-> start level read as anyone (ADR-0370 §2:4, ADR-0372 §2:2) until the owner sets them again.
-
-A fault is not a person arriving: no fault is read as a link (ADR-0374 §2:3), nor as a stranger
-come. A faulted message's work is still an unidentified sender's (ADR-0374 §2:2, ADR-0383 §6:4).
+> **Normative.** Each place's settings are one record of a new store of place settings, keyed by
+> its place string: its start level and, for a place whose audience is declared, that declaration
+> and whether it has lapsed. A new Protocol states it, and its triad ships in one build lane. A
+> place with no record has as its start level its audience (ADR-0372 §2:2) and no lapse.
 
 > **Normative.** `AssistantEngine` gains two members: `places`, listing each place the store holds,
-> each conversation and each connection, with its declared audience, start level and lapse; and
-> `set_start_level`, taking a place string and a level, the place's own audience or anyone, which
-> declares the place's audience again as its kind does, ending any lapse, and sets the level.
+> each conversation and each connection, with its audience, whether derived or declared, its start
+> level and any lapse; and `set_start_level`, taking a place string and a level, the place's own
+> audience or anyone, which sets the level and, for a declared place, declares its audience again
+> as the owner, ending any lapse.
 
 > **Normative.** Both are owner's acts (ADR-0385 §3:6), on the wire as methods of the same names in
 > ADR-0298 §5:1's command-or-query row, and on the command line as `assistant place list` and
 > `assistant place set <place> --level own|anyone`. No tool a work is offered sets or declares a
 > place.
 
-A level set acts on what is said afterwards and changes no score (ADR-0372 §2:4, ADR-0390 §4:4);
-the offer of ADR-0390 §7 is milestone 24's (#3798's third pick).
+> **Normative.** Naming a device with no link as a conversation's end, or taking the role of a
+> device that stays an end, is the owner's own act and opens that conversation to anyone from then
+> on (§3:2); the act's answer says so where its surface answers, and `places` shows it, in words
+> that are the build's.
+
+A level acts on what is said afterwards and changes no score (ADR-0372 §2:4, ADR-0390 §4:4); the
+offer of ADR-0390 §7 is milestone 24's (#3798's third pick).
 
 ### 4. The score on every stored record
 
@@ -196,18 +217,17 @@ the offer of ADR-0390 §7 is milestone 24's (#3798's third pick).
 > leave the score where it is or widen it; and no model, instruction or input widens a score
 > (ADR-0372 §3:8).
 
-§4:1 keeps one field, ADR-0217 §1's own ground, which `_speakable` reads as today (§9); with every
-pass's posture bounded, the upgrade changes nothing a pass is shown. `guard` and `unguard` stand,
-ADR-0390 §8's acts on a memory's score. §4:4 keeps any deploy from writing a score wider than its
-work saw, a reply carrying a private fetch into a chat set to anyone included: one too narrow a
-person can widen later, one too wide cannot be taken back. The seam's words are the next prompt review's; the observer's proposal (ADR-0217 §4) stands.
+§4:1 keeps one field (ADR-0217 §1), which `_speakable` reads as today (§9); `guard` and `unguard`
+stand. §4:4 keeps any deploy from writing a score wider than its work saw, a reply carrying a
+private fetch included: one too narrow can be widened later, one too wide cannot be taken back.
 
 ### 5. The floor and the mark, as values
 
 > **Normative.** Code fixes a message's audience label once, when the hub first takes it in, the
-> hub chat's transcript write or the line's intake, from its place's settings then, a lapse it
-> makes included (§3:5); it is that message's score where the message is stored, and every later
-> reader reads the recorded label, never the place's settings as they stand.
+> hub chat's transcript write or the line's intake, from its place's audience and start level
+> then, derived or declared, a lapse it makes included (§3:2 to §3:4); it is that message's score
+> where the message is stored, and every later reader reads the recorded label, never the place
+> as it stands.
 
 > **Normative.** Each input a work holds records its messages' labels, `RecordedChannelTrigger`
 > and each `JoinedInput` gaining them, and its floor is their meet (ADR-0372 §5:1); an input no
@@ -242,17 +262,14 @@ person can widen later, one too wide cannot be taken back. The seam's words are 
 > **Normative.** Every other stored record is seen by its home alone, those ADR-0392 §7:3 names
 > among them, and each keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
 
-§6:2 is narrower than ADR-0390 §5:4: whether a story, a note, a pin or an observation names a
-memory, or names an episode that does, lies in another store's records, and no store reads
-another's (ADR-0289 §1:3). An episode is judged by what kinds it names, so none seen by score names
-a story, a memory or any record seen by home alone; a message it names is seen wherever it is, its
-score taking in the episode's (ADR-0390 §5:5). Until §4:4
-ends, every other record a work writes is scored for its home's people, so seeing it by score
-would add nothing. The one-person promise (AUD-22): a sender arriving by no link lapses its chat
-(§3:4), so its messages there carry anyone (§5:1), and its work's sight (ADR-0383 §6:4) sees by
-score what was said while a place took in anyone, its chat's included, and nothing else of the
-owner's. Once §4:4 ends, its replies and episodes join them. A faulted message lapses nothing, so
-its work reads only its own, as milestone 22 built it.
+§6:2 is narrower than ADR-0390 §5:4: whether a story, a pin or an observation names a memory, or
+an episode that does, lies in another store, and no store reads another's (ADR-0289 §1:3). An
+episode is judged by the kinds it names; a message it names has a score taking in the episode's
+(ADR-0390 §5:5). The one-person promise (AUD-22): a stranger writes only from a device with no link
+the owner made a conversation's end, so every message there carries anyone from then (§3:2, §5:1),
+the owner's included. The stranger's work (ADR-0383 §6:4) sees by score what was said while a place
+took in anyone, that conversation's among it, and nothing else of the owner's; its replies and
+episodes join once §4:4 ends. A faulted message's work reads only its own, as milestone 22 built.
 
 ### 7. The count, and its mode
 
@@ -264,14 +281,11 @@ its work reads only its own, as milestone 22 built it.
 > **Normative.** While it counts, a bound store sees by home alone, as built, and each read to
 > which sight by score would have added a record writes one log event: the store, the member, the
 > reader's kind and bounds as ADR-0383 §11:2 codes them, and how many it would have added, by
-> record kind.
+> record kind. Sight by score only adds, so no event of a work bound to the owner alone fires.
 
 > **Normative.** The event carries no record's text, no person's words and no identifier, and goes
 > to the hub's log alone, as ADR-0383 §11:3 has it. A store bound to the owner's sight writes none
 > (ADR-0385 §3:5).
-
-Sight by score only adds: each bound sees by home or by score, so nothing is withheld that is not
-today. The evidence before the switch is that no event of a work bound to the owner alone fires.
 
 ### 8. One format step for both halves
 
@@ -284,10 +298,8 @@ today. The evidence before the switch is that no event of a work bound to the ow
 > store's and the notification store's, each with ADR-0326 §4's upgrade and test; the store of
 > place settings starts at its first label.
 
-One step serves both halves only where the authority decision's build lands in the same release
-as this one's, which this decision does not order. Otherwise the reserved names keep its records
-beside the score, and ADR-0326 binds whatever it writes there, its own upgrade, test and refusal
-of an earlier build included; their type, meaning and compatibility are wholly its own.
+One step serves both halves only if both builds land in one release, which this decision does not
+order; ADR-0326 binds whatever the authority decision writes there, and their type is its own.
 
 ### 9. Where the two later decisions join
 
@@ -310,38 +322,37 @@ of an earlier build included; their type, meaning and compatibility are wholly i
 | --- | --- |
 | ADR-0217 §3:2, when `DERIVED` is written | In the addition alone: also by a write's rule and the upgrade (§4:1, §4:6) |
 | ADR-0217 §3:15's *never on a record already in the store*; §4:1's *no new model seam*; §4:5's *no proposal over records in the store* | In the addition alone: the seam of §4:7 narrows a block of its work's home, stored or not (ADR-0372 §3:6) |
-| ADR-0298 §5:1's table | In the addition alone: `places` and `set_start_level` in the command-or-query row (§3:7) |
-| ADR-0370 §2:4, a declaration stopping where a person outside sends | In its reach: by no link or another person's link; not a message whose links could not be read, nor a lowering (§3:4) |
+| ADR-0298 §5:1's table | In the addition alone: `places` and `set_start_level` in the command-or-query row (§3:8) |
+| ADR-0370 §2:3, a kind's private naming its connection's person | In its reach: a place whose audience is declared; one the hub controls who reaches is derived from who reaches it (§3:1, §3:2) |
+| ADR-0370 §2:4, a declaration stopping where a person outside sends | In its reach: a declared place alone, by no link or another person's link; not a message whose links could not be read, nor a lowering (§3:3) |
 | ADR-0390 §5:4, sight by score | In its reach: in this milestone, a message and an episode naming nothing but messages and episodes so seen; every other record by its home. In the addition alone: a conversation held with any message of it (§6:2, §6:3) |
 
-Read through and standing: ADR-0370 §2:1 to §2:3, §3:1, §4:6, §4:7; ADR-0372 §2, §3, §5:1;
+Read through and standing: ADR-0370 §2:1, §2:2, §3:1, §4:6, §4:7; ADR-0372 §2, §3, §5:1;
 ADR-0390 §2, §3, §5:5, §8; ADR-0392 §7; ADR-0383 §5:4, §6, §7:3, §8:3, §11; ADR-0385 §3:3, §3:5;
 ADR-0217 §1:9, §1:10, §3:16, §3:17; ADR-0326 §4; ADR-0374 §2 to §5; ADR-0292 §9:4 to §9:6.
 
 ### 11. The `core` changes building it would need
 
-Named so the build is scoped, and made by none of this decision. Golden rule 5 makes each breaking.
+Named so the build is scoped, and made by none of this decision; each is breaking (golden rule 5),
+and every name the build's but §3:7's and §3:8's.
 
 - **`core/types.py`:** the people set, its meet and §2:3's function (§2); a place's settings and the
-  place string's type (§3:1); `Placement`'s reach as a people set and its required field on every
+  place string's type (§3:6); `Placement`'s reach as a people set and its required field on every
   type of §4's table, `RecordEnvelope`'s default removed (§4:1, §4:2); the audience label on
   `RecordedChannelTrigger` and `JoinedInput`, and the floor and mark on `EpisodeProcessingRecord`,
   `ScheduledTask` and `ApprovalRequest` (§5); `Sight`'s predicate taking the score, the mode of
   §7:1 and its count (§6, §7). `PlacementReach` retires into the people set.
 - **`core/protocols.py`:** one new Protocol, the store of place settings, shipped as a triad
-  (§3:1); `AssistantEngine.places` and `set_start_level` (§3:6); and on `MemoryStore`, `StoryStore`,
+  (§3:6); `AssistantEngine.places` and `set_start_level` (§3:7); and on `MemoryStore`, `StoryStore`,
   `ConversationStore`, `PlanStore`, `PersonModelStore`, `NotificationStore` and `MemoryWriter`, every
   member that mints a record taking its score as a required field or input, and `bound`'s
   obligation to see by score (§6), each conformance suite gaining it.
 - **Labels:** §8:2's, and `PROTOCOL_VERSION` once, in the lane that first puts a changed model on
   the wire (ADR-0124 §9:2).
 
-Every other name is the build's.
-
 ### 12. A build cut
 
-An outline, in order, each with what it touches in `core`; the coordinator redraws it.
-
+An outline, in order, with what each touches in `core`; the coordinator redraws it.
 1. The people set and the place-settings triad (`types`: the set, the settings; `protocols`: the store).
 2. The acts, the lapse and inputs' labels (`protocols`: `AssistantEngine`; `types`: the two inputs).
 3. The score in memory, the floor and the mark (`types`: `RecordEnvelope`, `EpisodeProcessingRecord`).
@@ -354,8 +365,8 @@ An outline, in order, each with what it touches in `core`; the coordinator redra
 
 - **The send decision:** each point §9 names but the say and the level.
 - **The authority decision:** the say and the level, and every other point of the authority half.
-- **Milestone 24:** a group, another person's place or record, a person's act on one record's
-  score, the offer when sharing changes (ADR-0390 §4, §7), and declaring an audience naming people.
+- **Milestone 24:** groups, another person's places and records, a person's act on one score and
+  the offer (ADR-0390 §4, §7).
 - **The memory decision:** ADR-0392 §7 for memories and the records naming one.
 - **The next prompt review:** the seam's name and words, and how a model is told a score or a level.
 
@@ -366,27 +377,31 @@ An outline, in order, each with what it touches in `core`; the coordinator redra
 
 The owner's: the milestone's order, its drafting and its scope, in the words the Authorization
 quotes, which accepted #3798's scope and seven picks and nothing more; and the 2026-09-11 sentence
-of §3. **Everything else is this decision's, the coordinator's proposal under delegated
-ratification, not an owner ruling:** the people set and its refusal (§2); the store of place
-settings, its defaults table, that no provider is an audience member (§3:3, read from the owner's
-sentence), the lapse's reach and its timing (§3:4, §3:5, the coordinator's ruling that a fault is
-not a person arriving), and the acts and their surfaces (§3:6, §3:7); the score as `Placement`
-widened, its required field, its table, the home's people until the mark is kept, the upgrade, and
-the seam and its refusals (§4); the floor's and mark's fields, and a task's mark beside its score
-(§5); which records are seen by score, and a conversation with its messages (§6); the mode and the event (§7); the reserved members (§8); and §9 to §12.
+of §3, with the three sentences of 2026-11-26, 2026-11-27 and 2026-11-29 opening it. **Everything
+else is this decision's, the coordinator's proposal under delegated ratification, not an owner
+ruling:** the people set and its refusal (§2); that the hub chat's audience is derived from its
+ends, read from the owner's admitting act (§3:2, the coordinator's reading of the owner's
+sentences, put to the owner beside the alternative of requiring a link to write); the table; the
+lapse kept on a declared place alone, never by a fault, and its notice (§3:3, §3:4); that no
+provider is an audience member (§3:5, read from the owner's sentence); the store and the acts and
+their surfaces (§3:6 to §3:9); the score as `Placement` widened, its field, table, fallback,
+upgrade and seam (§4); the floor's and mark's fields (§5); which records are seen by score (§6);
+the mode and event (§7); the reserved names (§8); and §9 to §12.
 
 ## Consequences
 
-- Every place has an audience and start level the owner lists and sets; one nobody sets is as today.
-- Every stored record says who may see it; every record from before is its home's people's.
-- A sender arriving by no link turns its chat to anyone until the owner sets it again, and its
-  assistant follows that chat's exchange and reads nothing else of the owner's.
-- **Revisit** when a second person or a group is admitted, or if lapses fire on the owner's chats.
+- Every place has an audience and a start level; every stored record a score, its home's people's
+  for every record from before.
+- A hub chat is anyone's from the moment the owner makes a device with no link one of its ends;
+  a stranger there is followed in that chat and reads nothing else of the owner's.
+- **Revisit** when a second person or a group is admitted, or if the line's lapse ever fires.
 
 ## Alternatives considered
 
-- **A new score field beside `Placement`.** Set aside: ADR-0390 §2:2 forbids a reach beside the
-  score, and two fields invite writing one and not the other (ADR-0217 §1).
-- **A place's settings on each kind's own record.** Set aside: the line's chat, the schedule,
-  approvals and accounts have none, and `ThingRecord` is written once.
+- **A new score field beside `Placement`.** Set aside: ADR-0390 §2:2 forbids a reach beside it.
+- **Settings on each kind's own record.** Set aside: most places have none.
+- **A kind's "private" names the owner for every place of it**, and a stranger's message lapses it.
+  Set aside by the owner's sentence of 2026-11-29: such a chat was never private.
+- **Require a link to write** (ADR-0298 §5's Writing row). Set aside: a change to `service/`; a
+  browser device with no role could no longer write; and no stranger would remain to follow.
 - **A fault lapses its place.** Set aside: it would turn the owner's own chat to anyone.
