@@ -87,6 +87,8 @@ from ai_assistant.orchestration.phase_path import authorized_round
 from ai_assistant.orchestration.task_manager import TaskManager
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeActionPolicy,
     FakeMemoryStore,
     FakePlanStore,
@@ -173,6 +175,8 @@ class _Withholding(_Hub):
         the tap is the owner's own act.
         """
         request = ApprovalRequest(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=_REQUEST,
             person=OWNER_PERSON_ID,
             activation_id=_ASKING,
@@ -183,6 +187,7 @@ class _Withholding(_Hub):
             expires_at=_AT + timedelta(hours=24),
         )
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id="effect:ask",
             activation_id=_ASKING,
@@ -412,6 +417,7 @@ def _ask_call() -> ToolCall:
 
 def _ask_effect(activation_id: str) -> ActivationEffect:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{activation_id}",
         activation_id=activation_id,

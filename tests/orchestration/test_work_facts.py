@@ -71,7 +71,7 @@ from ai_assistant.orchestration.work_facts import (
     started,
     work_home,
 )
-from ai_assistant.testing import FakeIdentityStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeIdentityStore
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -414,6 +414,8 @@ def test_a_kind_with_no_row_is_for_no_one() -> None:
 def _task(connection: str | None) -> ScheduledTask:
     """A task the owner set, recording where its setting work met a connection."""
     return ScheduledTask(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,

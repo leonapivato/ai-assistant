@@ -64,6 +64,7 @@ from ai_assistant.core.types import (
     parties_are_outside,
     parties_are_persons_own,
 )
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
 
 _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
@@ -155,6 +156,7 @@ def _episode(record: EpisodeProcessingRecord, *, external: bool = False) -> Epis
 
 def _call(id_: str, outcome: ToolOutcome | None, *, round_: str = "r1", **extra: Any) -> Any:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=id_,
         activation_id=_ACTIVATION,
@@ -171,6 +173,7 @@ def _call(id_: str, outcome: ToolOutcome | None, *, round_: str = "r1", **extra:
 
 def _message(id_: str, outcome: ToolOutcome | None, *, round_: str | None = "r1") -> Any:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=id_,
         activation_id=_ACTIVATION,

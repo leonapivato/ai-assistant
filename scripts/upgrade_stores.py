@@ -1400,6 +1400,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
         await store.claim_activation_effect(
             ActivationEffect(
                 home=RecordHome.owners(),
+                placement=_scored(moment),
                 id="effect-upgrade-1",
                 activation_id="act-upgrade-1",
                 round="r1",
@@ -1414,6 +1415,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
         await store.claim_activation_effect(
             ActivationEffect(
                 home=RecordHome.owners(),
+                placement=_scored(moment),
                 id="effect-upgrade-2",
                 activation_id="act-upgrade-1",
                 round="r1",
@@ -1426,6 +1428,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
         await store.write_observation(
             ObservationRecord(
                 home=RecordHome.owners(),
+                placement=_scored(moment),
                 episode="activation:act-upgrade-1",
                 state=ObservationState.WAITING,
                 attempts=(
@@ -1509,6 +1512,7 @@ async def _spawned(store: SqlitePlanStore, spawn: TaskSpawn, digest: str, moment
         spawn,
         ActivationEffect(
             home=RecordHome.owners(),
+            placement=_scored(moment),
             id=f"effect-{spawn.id}",
             activation_id=_SPAWNER,
             round="r1",
@@ -1540,6 +1544,9 @@ def _task_spawn(task_id: str, moment: Moment, **parts: object) -> TaskSpawn:
             "author_person": None,
             "setting_level": Sureness.NONE,
             "setting_connection": None,
+            # ADR-0393 §4:2, §5:4: its score and its mark, so a later build reads both back.
+            "placement": _scored(moment),
+            "mark": PeopleSet.owner(),
             "when": DueNow(),
             "instruction": f"Do the step {task_id}.",
             "set_in": _CHANNEL,
@@ -1643,11 +1650,14 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
             why=f"You asked me to book {hotel}.",
             written_at=moment.ago(minutes=12),
             expires_at=moment.ago(minutes=12) + timedelta(hours=24),
+            placement=_scored(moment),
+            mark=PeopleSet.owner(),
         )
         written = await store.write_approval_request(
             request,
             ActivationEffect(
                 home=RecordHome.owners(),
+                placement=_scored(moment),
                 id=f"effect-{request_id}",
                 activation_id="act-upgrade-asking",
                 round="r1",
@@ -1685,6 +1695,7 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
         await store.claim_ticket_call(
             ActivationEffect(
                 home=RecordHome.owners(),
+                placement=_scored(moment),
                 id="effect-upgrade-ticket",
                 activation_id="act-upgrade-approval",
                 round="r1",
@@ -1957,6 +1968,53 @@ def _plans_reach_carry(records: Records) -> Records:
             continue
         carried.append({**one, "findings": [_finding_back(each) for each in findings]})
     return {**records, "observations": carried}
+
+
+def _plans_scored_carry(records: Records) -> Records:
+    """What a plan store read back before ADR-0393 §4:2 reads back after it (§4:6, §5:4).
+
+    The upgrade from label 22 gives every effect, observation, task and request its home's
+    people as its score, set by derivation with no instant, since none held a score of
+    its own; and each task and request the person it is for as its mark. A task's and a
+    request's home is its person; an effect's and an observation's its home, the shared
+    things' people being the owner (ADR-0369 §7:1). Nothing else moves: an observation's
+    findings already read back each reach as a people set.
+    """
+    carried: Records = {}
+    for key, value in records.items():
+        if isinstance(value, dict) and key.startswith(("task/", "approval/")):
+            people = _people_of(value.get("person"))
+            carried[key] = {**value, "placement": _untimed(people), "mark": people}
+        elif isinstance(value, dict) and key.startswith("effect/"):
+            carried[key] = {**value, "placement": _untimed(_home_people_of(value.get("home")))}
+        else:
+            carried[key] = value
+    observations = carried.get("observations")
+    if isinstance(observations, list):
+        carried["observations"] = [
+            {**one, "placement": _untimed(_home_people_of(one.get("home")))}
+            if isinstance(one, dict)
+            else one
+            for one in observations
+        ]
+    return carried
+
+
+def _people_of(person: Json) -> Json:
+    """The people set naming a task's or a request's person, as the head reads it back."""
+    return to_json(PeopleSet.named(people=(person,))) if isinstance(person, str) else None
+
+
+def _home_people_of(home: Json) -> Json:
+    """A home's people, as the head reads them back: the shared things' are the owner's."""
+    if isinstance(home, dict) and home.get("kind") == "shared":
+        return _HOME_PEOPLE
+    return _people_of(home.get("id") if isinstance(home, dict) else None)
+
+
+def _untimed(people: Json) -> Json:
+    """A score of ``people`` the upgrade wrote: set by derivation, with no instant."""
+    return {"reach": people, "set_by": "derived", "set_at": None}
 
 
 # --- conversations.db -----------------------------------------------------------------
@@ -2727,7 +2785,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("plans.db",),
         _write_plans,
         _read_plans,
-        shape=9,
+        shape=10,
         carries={
             1: _plans_observations_carry,
             2: _plans_finding_carry,
@@ -2737,6 +2795,7 @@ STORES: Final[tuple[Store, ...]] = (
             6: _plans_tapper_carry,
             7: _plans_home_carry,
             8: _plans_reach_carry,
+            9: _plans_scored_carry,
         },
     ),
     Store("conversations", ("conversations.db",), _write_conversations, _read_conversations),

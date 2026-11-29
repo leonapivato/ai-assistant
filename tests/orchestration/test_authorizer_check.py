@@ -77,6 +77,8 @@ from ai_assistant.orchestration.authorizer import (
 )
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
     FakeDiagnosticSink,
@@ -1159,6 +1161,8 @@ async def test_a_call_falling_short_is_asked_about() -> None:
 
 async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asker",
@@ -1169,6 +1173,7 @@ async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
         expires_at=_AT + timedelta(hours=24),
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-asker",

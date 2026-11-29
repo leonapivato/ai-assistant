@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 from record_homes import OWNERS_JSON, decoded_tables, homeless_tables
+from record_scores import scored, unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
@@ -149,15 +150,15 @@ async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
     assert export.stopped_activations == ("act-legacy-stopped",)
     assert [one.id for one in export.activation_effects] == ["effect-legacy-remember"]
     assert export.observations == read
     assert [one.episode for one in read] == list(_EPISODES)
     for record in read:
-        assert record.model_dump(mode="json") == _with_empty_carry(blobs[record.episode]) | {
-            "home": OWNERS_JSON
-        }
+        assert unscored(record.model_dump(mode="json")) == _with_empty_carry(
+            blobs[record.episode]
+        ) | {"home": OWNERS_JSON}
         assert all(one.supply is None and one.written == () for one in record.findings)
     # No row is rewritten but for the home the step past 21 writes (ADR-0383 §5:1).
     after = _dump(legacy)
@@ -222,7 +223,7 @@ async def test_the_upgraded_file_takes_a_findings_carry_and_keeps_it(legacy: Pat
         assert len((await reopened.export()).observations) == len(_EPISODES)
     finally:
         reopened.close()
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:
@@ -252,7 +253,7 @@ def test_the_fixture_records_validate_as_this_build_reads_them() -> None:
     could not read would be a record the upgrade failed to carry; this pins that none is.
     """
     for blob in _blobs(_FIXTURE).values():
-        record = ObservationRecord.model_validate({**blob, "home": OWNERS_JSON})
-        assert json.loads(record.model_dump_json()) == _with_empty_carry(blob) | {
+        record = ObservationRecord.model_validate(scored({**blob, "home": OWNERS_JSON}))
+        assert unscored(json.loads(record.model_dump_json())) == _with_empty_carry(blob) | {
             "home": OWNERS_JSON
         }

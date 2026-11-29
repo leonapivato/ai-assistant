@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
 )
 from ai_assistant.planning import SqlitePlanStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -111,8 +112,8 @@ async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
-    assert export.schema_version == 32
+    assert _label(legacy) == "23"
+    assert export.schema_version == 33
     assert export.stopped_activations == ("act-before-stopped",)
     effects = {one.id: one for one in export.activation_effects}
     assert list(effects) == ["effect-before-call", "effect-before-message", "effect-before-part"]
@@ -137,6 +138,8 @@ async def test_the_upgraded_file_holds_a_scheduled_task_and_keeps_what_it_carrie
 ) -> None:
     """The carried records still decide what they decided, and a spawn lands and reopens."""
     spawn = TaskSpawn(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="t-after",
         person="person:owner",
         author=ScheduledTaskAuthor.PERSON,
@@ -149,6 +152,7 @@ async def test_the_upgraded_file_holds_a_scheduled_task_and_keeps_what_it_carrie
         set_at=_NOW,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="spawn-after",
         activation_id="act-after",
@@ -182,7 +186,7 @@ async def test_the_upgraded_file_holds_a_scheduled_task_and_keeps_what_it_carrie
         assert [one.id for one in spent] == ["effect-before-part"]
     finally:
         reopened.close()
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

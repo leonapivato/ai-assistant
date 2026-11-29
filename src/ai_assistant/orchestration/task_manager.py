@@ -85,6 +85,8 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     ToolOutcome,
     ToolResult,
+    home_people,
+    home_score,
     parties_are_assistants,
 )
 from ai_assistant.orchestration.acting import TICKET_CLAIM_TEXT, Unwritten
@@ -1284,6 +1286,8 @@ class TaskManager:
         first_due_at: datetime | None,
     ) -> ScheduledTaskWrite:
         """Write a spawn's task through ``plans``: a work's bound store, or the replace's."""
+        set_at = self._now()
+        home = RecordHome.person(spawner.person)
         spawn = TaskSpawn(
             id=self._new_task_id(),
             person=spawner.person,
@@ -1291,11 +1295,15 @@ class TaskManager:
             author_person=spawner.author_person,
             setting_level=spawner.setting_level,
             setting_connection=spawner.connection,
+            # ADR-0393 §4:4, §5:4: while the mark is not kept, the task is scored for its
+            # home's people, the person it is for, and that is its mark too.
+            placement=home_score(home, at=set_at),
+            mark=home_people(home),
             when=when,
             places=places,
             instruction=instruction,
             set_in=spawner.set_in,
-            set_at=self._now(),
+            set_at=set_at,
             outside_content=spawner.read_outside_content,
             replaces=replaces,
             first_due_at=first_due_at,
@@ -1537,10 +1545,13 @@ def _command_effect(command: str, at: datetime) -> ActivationEffect:
     the record takes the owner's domain (ADR-0383 §4:5), never one a model or the
     replaced task names.
     """
+    home = RecordHome.owners()
     return ActivationEffect(
         id=f"effect:{uuid.uuid4().hex}",
         activation_id=command,
-        home=RecordHome.owners(),
+        home=home,
+        # ADR-0393 §4:3: a record brought in outside any work is its home's people's.
+        placement=home_score(home, at=at),
         round=f"command:{command}",
         capability=SPAWN_CAPABILITY,
         values_digest="0" * 64,

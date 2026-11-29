@@ -100,6 +100,8 @@ from ai_assistant.orchestration.telegram import (
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow, WrittenBy
 from ai_assistant.orchestration.work_facts import LINE_ACCOUNT_KIND
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeIdentityStore,
     FakeMemoryStore,
     FakePlanStore,
@@ -1447,6 +1449,8 @@ async def test_a_stop_from_another_account_linked_to_the_owner_is_still_gated_ou
 async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalRequest:
     """A request written by ``act-ask``'s round ``round:1``, its card posted on the line."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -1460,6 +1464,7 @@ async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalReques
         expires_at=AT + timedelta(hours=24),
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-ask",
@@ -1689,6 +1694,8 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
     asked: list[ApprovalRequest] = []
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=f"approval:{n}",
             person=OWNER_PERSON_ID,
             activation_id="act-ask",
@@ -1702,6 +1709,7 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
             expires_at=AT + timedelta(hours=24),
         )
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id=f"effect:{n}",
             activation_id="act-ask",
@@ -1769,6 +1777,8 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
     entries: list[RecordedCall] = []
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id=f"approval:{n}",
             person=OWNER_PERSON_ID,
             activation_id="act-ask",
@@ -1782,6 +1792,7 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
             expires_at=AT + timedelta(hours=24),
         )
         effect = ActivationEffect(
+            placement=OWNERS_SCORE,
             home=RecordHome.owners(),
             id=f"effect:{n}",
             activation_id="act-ask",

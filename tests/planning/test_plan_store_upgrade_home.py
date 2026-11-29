@@ -34,6 +34,7 @@ from typing import Any, Final
 import pytest
 from pydantic import BaseModel
 from record_homes import OWNERS_COLUMNS, OWNERS_JSON, decoded_tables, homeless_tables
+from record_scores import unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
@@ -44,6 +45,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
 )
 from ai_assistant.planning import SqlitePlanStore
+from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -139,6 +141,10 @@ def _homeless(value: Any) -> Any:
     its ``claimed_at``, an observation record by its ``attempts``.
     """
     if isinstance(value, dict):
+        # The step past 22 scores every effect, observation, task and request, which is
+        # taken back out first (:mod:`record_scores`).
+        if any(one in value for one in ("claimed_at", "attempts", "chain_length", "why")):
+            value = unscored(value)
         if "claimed_at" in value or "attempts" in value:
             assert value.get("home") == OWNERS_JSON, value
             value = {key: one for key, one in value.items() if key != "home"}
@@ -192,10 +198,10 @@ async def test_every_record_reads_back_as_that_release_read_it_with_the_owners_h
 
     head = await _read_back(legacy)
 
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
     export = head["export"]
     assert isinstance(export, dict)
-    assert export["schema_version"] == 32
+    assert export["schema_version"] == 33
     assert read_back["export"]["schema_version"] == 31
     head["export"] = {**export, "schema_version": 31}
     assert _homeless(head) == read_back
@@ -217,7 +223,7 @@ async def test_every_other_byte_is_carried_as_it_stands(legacy: Path) -> None:
     assert homeless_tables({table: after[table] for table in records}) == decoded_tables(
         {table: before[table] for table in records}
     )
-    assert dict(after["meta"]) == {**dict(before["meta"]), "schema_version": "22"}
+    assert dict(after["meta"]) == {**dict(before["meta"]), "schema_version": "23"}
 
 
 async def test_the_upgraded_file_reopens_as_it_is(legacy: Path) -> None:
@@ -248,6 +254,7 @@ async def test_the_upgraded_file_keeps_each_record_its_own_home_across_writes(
         )
         await store.claim_activation_effect(
             ActivationEffect(
+                placement=OWNERS_SCORE,
                 id="effect-after",
                 activation_id="act-after",
                 home=shared,

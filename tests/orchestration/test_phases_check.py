@@ -67,7 +67,12 @@ from ai_assistant.orchestration.phase_path import (
 )
 from ai_assistant.orchestration.planning import ConnectionShown, PlaceWindow
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
-from ai_assistant.testing import FakeIdentityStore, FakePermissionLineStore
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeIdentityStore,
+    FakePermissionLineStore,
+)
 from ai_assistant.testing.tool_calling import FakeToolCallingCompleter
 
 if TYPE_CHECKING:
@@ -273,6 +278,8 @@ def test_a_condition_naming_a_connection_the_hub_no_longer_has_is_met_for_no_wor
     for the task's author at the level it records, as its work's facts record it in
     advance (ADR-0368 §6:1, §6:3)."""
     task = ScheduledTask(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -346,6 +353,8 @@ def test_a_tasks_work_is_offered_the_stop_call_where_it_carries_its_authors_auth
     author's authority in advance is offered the stop call; one carrying none is not. The
     look-up stays with a work whose input's author its place establishes."""
     task = ScheduledTask(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,

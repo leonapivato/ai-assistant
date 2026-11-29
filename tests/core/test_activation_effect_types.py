@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
 )
+from ai_assistant.testing import OWNERS_SCORE
 
 _AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 
@@ -155,6 +156,7 @@ def _call(**overrides: Any) -> dict[str, Any]:
         "id": "e1",
         "activation_id": "act-1",
         "home": RecordHome.owners(),
+        "placement": OWNERS_SCORE,
         "round": "r1",
         "capability": "book_stay",
         "values_digest": "a" * 64,
@@ -170,6 +172,7 @@ def _message(**overrides: Any) -> dict[str, Any]:
         "id": "m1",
         "activation_id": "act-1",
         "home": RecordHome.owners(),
+        "placement": OWNERS_SCORE,
         "round": "r1",
         "place": "c-1",
         "claimed_at": _AT,

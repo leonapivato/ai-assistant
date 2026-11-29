@@ -110,6 +110,8 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.orchestration.understanding import UNDERSTANDING_PROMPT
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeToolCallingCompleter,
     default_prompt,
@@ -2159,6 +2161,8 @@ async def test_a_ticket_no_longer_offered_shows_planning_none_of_its_arguments(
     """
     at = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person="owner",
         activation_id="act-asking",

@@ -49,6 +49,8 @@ from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
 )
 from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
     FakeAuditTrail,
     FakeMemoryStore,
     FakePlanStore,
@@ -236,6 +238,8 @@ async def _approved(
 ) -> ApprovalRequest:
     """A request written and answered by a tap, as ``request_approval`` and a tap leave it."""
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=person,
         activation_id=_ASKER,
@@ -246,6 +250,7 @@ async def _approved(
         expires_at=_AT + _DAY,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:ask",
         activation_id=_ASKER,
@@ -385,6 +390,8 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
     hub = _Hub()
     await _approved(hub.plans, state=ApprovalRequestState.APPROVED)
     pending = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:2",
         person=OWNER_PERSON_ID,
         activation_id=_ASKER,
@@ -395,6 +402,7 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
         expires_at=_AT + _DAY,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:ask-2",
         activation_id=_ASKER,
@@ -462,6 +470,8 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
     before = current.model_copy(update={"capability": "web_search"})
     hub = _Hub(tools=(current,))
     pending = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:2",
         person=OWNER_PERSON_ID,
         activation_id=_ASKER,
@@ -472,6 +482,7 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
         expires_at=_AT + _DAY,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="effect:ask-2",
         activation_id=_ASKER,

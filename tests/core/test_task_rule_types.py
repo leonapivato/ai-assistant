@@ -9,7 +9,7 @@ conformance suite's.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from pydantic import ValidationError
@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     TaskRuleKind,
     TaskSpawn,
 )
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 
 _AT = datetime(2026, 10, 26, 11, tzinfo=UTC)
 _DAY = timedelta(days=1)
@@ -44,15 +45,28 @@ def _rule(**fields: Any) -> DueOnRule:
     )
 
 
+#: A task's score and its mark (ADR-0393 §4:2, §5:4), each required: the owner's.
+_SCORED: Final[dict[str, Any]] = {"placement": OWNERS_SCORE, "mark": OWNERS_MARK}
+
+
 def _set_by(author: object) -> dict[str, Any]:
-    """Who set a task of ``author`` (ADR-0368 §6:1): the person at normal, or no one at none."""
+    """Who set a task of ``author`` (ADR-0368 §6:1): the person at normal, or no one at none.
+
+    With the task's score and mark beside them, which every task and spawn carries.
+    """
     if author is ScheduledTaskAuthor.PERSON:
         return {
             "author_person": "person:owner",
             "setting_level": Sureness.NORMAL,
             "setting_connection": None,
+            **_SCORED,
         }
-    return {"author_person": None, "setting_level": Sureness.NONE, "setting_connection": None}
+    return {
+        "author_person": None,
+        "setting_level": Sureness.NONE,
+        "setting_connection": None,
+        **_SCORED,
+    }
 
 
 def _task(*occurrences: ScheduledOccurrence, **fields: Any) -> ScheduledTask:
@@ -321,5 +335,5 @@ def test_the_export_carries_a_task_with_a_rule() -> None:
     task = _task(_done(1, _AT, "a1"), ScheduledOccurrence(number=2, due_at=_AT + _DAY))
     export = PlanExport(exported_at=_AT, scheduled_tasks=(task,))
 
-    assert export.schema_version == 32
+    assert export.schema_version == 33
     assert PlanExport.model_validate_json(export.model_dump_json()) == export

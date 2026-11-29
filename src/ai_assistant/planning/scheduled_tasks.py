@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     NonBlankEncodableText,
     OccurrencePush,
     OccurrenceState,
+    Placement,
     RulePush,
     ScheduledDue,
     ScheduledOccurrence,
@@ -55,6 +56,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     UtcInstant,
     encodable_text,
+    people_set_may_be_written,
 )
 
 if TYPE_CHECKING:
@@ -175,19 +177,32 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     """Return the store's own copy of a spawn, or refuse it (ADR-0350 §3:6).
 
     Rebuilt through validation, so a caller that mutates its value after the call
-    cannot change what the store writes.
+    cannot change what the store writes. Its score and its mark are each a set a write
+    may carry, judged by :func:`~ai_assistant.core.types.people_set_may_be_written` alone
+    (ADR-0393 §2:3), before anything is written.
 
     Raises:
-        PlanningError: If it is not a valid ``TaskSpawn``.
+        PlanningError: If it is not a valid ``TaskSpawn``, or its score or its mark is a
+            set no write may carry.
     """
     if not isinstance(spawn, TaskSpawn):
         msg = f"a scheduled task is written from a TaskSpawn, not {type(spawn).__name__}"
         raise PlanningError(msg)
     try:
-        return TaskSpawn.model_validate(spawn.model_dump())
+        checked = TaskSpawn.model_validate(spawn.model_dump())
     except ValidationError as exc:
         msg = f"the spawn to write does not validate: {exc}"
         raise PlanningError(msg) from exc
+    if not (
+        people_set_may_be_written(checked.placement.reach)
+        and people_set_may_be_written(checked.mark)
+    ):
+        msg = (
+            f"the spawn of {checked.id} names a set of people no write may carry "
+            f"(ADR-0393 §2:3); nothing is written"
+        )
+        raise PlanningError(msg)
+    return checked
 
 
 def checked_rule_push(value: object) -> RulePush | None:
@@ -592,6 +607,15 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             author_person=spawn.author_person,
             setting_level=spawn.setting_level,
             setting_connection=spawn.setting_connection,
+            # ADR-0393 §4:3, §4:5: a replace takes the replaced task's places, so the new
+            # task is scored for the meet with the replaced one's; its mark is the setting
+            # work's alone (§5:4).
+            placement=(
+                spawn.placement
+                if replaced is None
+                else Placement.narrowest_of((spawn.placement, replaced.placement))
+            ),
+            mark=spawn.mark,
             when=when,
             places=spawn.places if replaced is None else replaced.places,
             instruction=spawn.instruction,

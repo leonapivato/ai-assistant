@@ -71,7 +71,12 @@ from ai_assistant.core.types import (
     RoundResponse,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
-from ai_assistant.testing import FakeModelProvider, FakeToolCallingCompleter
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeModelProvider,
+    FakeToolCallingCompleter,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -1555,6 +1560,8 @@ async def test_a_waiting_round_is_shown_no_ticket_and_the_round_after_it_is(
     phases = harness.engine._phases
     assert phases is not None
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asking",

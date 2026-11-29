@@ -32,7 +32,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
 )
 from ai_assistant.orchestration.approval_sensor import ApprovalsSensor
-from ai_assistant.testing import FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
 
 _AT: Final = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
 _DAY: Final = timedelta(hours=24)
@@ -98,6 +98,8 @@ def _sensor(
 
 async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT) -> ApprovalRequest:
     request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id=request_id,
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -108,6 +110,7 @@ async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT)
         expires_at=at + _DAY,
     )
     effect = ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id=f"effect:{request_id}",
         activation_id="act-ask",

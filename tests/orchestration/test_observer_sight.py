@@ -272,6 +272,7 @@ async def test_withholding_a_record_the_sight_does_not_see_is_set_aside_whole() 
     declined = CandidateDecline(candidate="effect-x", reason="Trivia.")
     earlier = await harness.plans.write_observation(
         ObservationRecord(
+            placement=OWNERS_SCORE,
             episode=_SUBJECT,
             home=RecordHome.owners(),
             state=ObservationState.WAITING,
@@ -316,7 +317,10 @@ async def test_withholding_a_record_moved_since_it_was_queued_is_not_set_aside()
     await _seeded(harness, stranger=True)
     earlier = await harness.plans.write_observation(
         ObservationRecord(
-            episode=_SUBJECT, home=RecordHome.owners(), state=ObservationState.WAITING
+            placement=OWNERS_SCORE,
+            episode=_SUBJECT,
+            home=RecordHome.owners(),
+            state=ObservationState.WAITING,
         ),
         expected_revision=0,
     )
@@ -474,6 +478,7 @@ async def test_an_episode_processed_after_it_was_queued_is_not_opened_again() ->
     observer = harness.observer(scout=scout, commit=commit)
     queued = observer.due
     done = ObservationRecord(
+        placement=OWNERS_SCORE,
         episode=_SUBJECT,
         home=RecordHome.owners(),
         state=ObservationState.PROCESSED,

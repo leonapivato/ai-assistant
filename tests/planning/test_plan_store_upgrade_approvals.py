@@ -53,7 +53,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
 )
 from ai_assistant.planning import SqlitePlanStore
-from ai_assistant.testing import with_phase_declaration
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
 
 pytestmark = pytest.mark.integration
 
@@ -138,6 +138,8 @@ def _request() -> ApprovalRequest:
         )
     )
     return ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="q-after",
         person="person:owner",
         activation_id="act-after",
@@ -151,6 +153,7 @@ def _request() -> ApprovalRequest:
 
 def _asking(request: ApprovalRequest) -> ActivationEffect:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=RecordHome.owners(),
         id="ask-after",
         activation_id=request.activation_id,
@@ -190,8 +193,8 @@ async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back
     finally:
         store.close()
 
-    assert _label(legacy) == "22"
-    assert export.schema_version == 32
+    assert _label(legacy) == "23"
+    assert export.schema_version == 33
     assert export.stopped_activations == ("act-before-stopped",)
     effects = {one.id: one for one in export.activation_effects}
     assert list(effects) == _EFFECTS
@@ -261,7 +264,7 @@ async def test_the_upgraded_file_holds_a_request_and_keeps_what_it_carried(
         assert [one.id for one in spent] == ["effect-before-part"]
     finally:
         reopened.close()
-    assert _label(legacy) == "22"
+    assert _label(legacy) == "23"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

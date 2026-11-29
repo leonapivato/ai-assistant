@@ -80,6 +80,7 @@ from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.task_scheduler import SPAWN_CAPABILITY
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import (
+    OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeNotificationOutbox,
@@ -267,6 +268,7 @@ def _candidate(key: str) -> NotificationCandidate:
 
 def _effect(name: str, home: RecordHome) -> ActivationEffect:
     return ActivationEffect(
+        placement=OWNERS_SCORE,
         home=home,
         id=f"effect:{name}",
         activation_id=f"act-{name}",
@@ -303,7 +305,10 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     await world.plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED)
     await world.plans.write_observation(
         ObservationRecord(
-            home=home, episode=f"activation:act-{name}", state=ObservationState.PROCESSED
+            placement=OWNERS_SCORE,
+            home=home,
+            episode=f"activation:act-{name}",
+            state=ObservationState.PROCESSED,
         ),
         expected_revision=0,
     )
@@ -326,6 +331,8 @@ async def _seed_the_owners(world: _World) -> None:
     await _seed(world, "shared", _SHARED)
     written = await world.plans.write_scheduled_task(
         TaskSpawn(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
             id="task:own",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,

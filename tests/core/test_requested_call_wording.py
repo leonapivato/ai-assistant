@@ -29,7 +29,7 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
 )
-from ai_assistant.testing import with_phase_declaration
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
 
 _AT: Final = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 _WORDING: Final = "Robin is vegetarian."
@@ -70,6 +70,8 @@ def _call(capability: str = "pin", **overrides: Any) -> RequestedCall:
 
 def _request(call: RequestedCall) -> ApprovalRequest:
     return ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
         id="q1",
         person="person:owner",
         activation_id="act-ask",
@@ -164,7 +166,7 @@ def test_an_export_holding_a_worded_request_round_trips_at_the_current_label() -
     """
     export = PlanExport(exported_at=_AT, approval_requests=(_request(_call(wording=_WORDING)),))
 
-    assert export.schema_version == 32
+    assert export.schema_version == 33
     assert PlanExport.model_validate_json(export.model_dump_json()) == export
     with pytest.raises(ValidationError):
         PlanExport.model_validate({**export.model_dump(mode="json"), "schema_version": 27})

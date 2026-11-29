@@ -3709,6 +3709,34 @@ def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]
     return tuple(held)
 
 
+def plan_record_people_sets(
+    record: ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest,
+) -> tuple[PeopleSet, ...]:
+    """Every people set a record the plan store holds carries (ADR-0393 §4, §5:4).
+
+    Its score's reach; on a task and a request, its mark; and on an observation record,
+    each finding's supply and the score of each memory it framed, which the record holds
+    as the observer's account of what it was supplied and what it would write. Each is a
+    set a write must judge by :func:`people_set_may_be_written` before it stores the
+    record (§2:3).
+
+    Args:
+        record: The record a write would store.
+
+    Returns:
+        Each set it carries, its score's first.
+    """
+    held = [record.placement.reach]
+    if isinstance(record, (ScheduledTask, ApprovalRequest)):
+        held.append(record.mark)
+    if isinstance(record, ObservationRecord):
+        for finding in record.findings:
+            if finding.supply is not None:
+                held.append(finding.supply.reach)
+            held.extend(one.memory.placement.reach for one in finding.framed)
+    return tuple(held)
+
+
 def _people_exactly(
     people: PeopleSet,
 ) -> tuple[PeopleSetKind, tuple[str, ...], tuple[str, ...]] | None:
@@ -13003,10 +13031,20 @@ class ObservationRecord(BaseModel):
     sets it. A home :func:`home_may_be_written` does not allow is refused with
     ``PlanningError``, nothing written (ADR-0386 §6).
 
+    **It carries its score** (ADR-0393 §4:1, §4:2): ``placement``, required with no
+    default, beside the scores its findings carry of what they were supplied. The observer
+    is a producer, so the record is scored for the meet of what it was written from
+    (§4:3): its home's people, the observed episode's score and each finding's supply. A
+    write of it again keeps the meet of the score it had and the one it is given (§4:5),
+    which the plan store takes itself. No model sets it. Every set it carries that
+    :func:`people_set_may_be_written` refuses is refused with ``PlanningError``, nothing
+    written (§2:3).
+
     Attributes:
         episode: The episode's id, exactly as the memory store holds it.
         home: The domain the record landed in (ADR-0383 §2:2, §3): the observed
             episode's home.
+        placement: The record's score (ADR-0393 §4:1), set by code at each write.
         state: Where it stands (§16:1).
         attempts: Its attempts, in the order they started.
         next_attempt_at: When a waiting episode may next be attempted, after a
@@ -13030,6 +13068,13 @@ class ObservationRecord(BaseModel):
             "The domain the record landed in (ADR-0383 §2:2, §3; ADR-0386 §5:2): the home "
             "of the episode it observed (§4:2), never changed by a later write (§4:6). "
             "Required, so no write can leave it out (§5:4)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The record's score (ADR-0217 §1, ADR-0393 §4:1): the meet of what it was "
+            "written from (§4:3), met with the score it had at each later write (§4:5). "
+            "Required, with no default, so no write can leave it out (§4:2)."
         ),
     )
     state: ObservationState
@@ -13499,6 +13544,15 @@ class ScheduledTask(BaseModel):
     store's upgrade wrote them. Nothing reads them yet: what they record is what the
     check of a task's calls will read.
 
+    **Its score and its mark** (ADR-0393 §4:2, §5:4): ``placement`` is who may see the
+    record, and ``mark`` the mark the setting work carried, or, while §4:4 holds, the
+    task's home's people. Both are required with no default, so no write can leave either
+    out, and both are written once, as the spawn states them: no later write changes the
+    mark, so none widens it (§5:5), and none changes the score. A task stored before them
+    reads as the plan store's upgrade wrote them: its home's people as its score, set by
+    derivation with no instant (§4:6), and the person it is for as its mark (§5:4). No
+    model sets either, and nothing reads either yet.
+
     A task with no rule is one-off, holding one occurrence: due now or at an instant,
     it falls due when its when says, and waiting on named tasks, once they have all
     ended. **A task with a rule holds more than one occurrence over its life**
@@ -13527,6 +13581,19 @@ class ScheduledTask(BaseModel):
     author_person: NonBlankEncodableText | None
     setting_level: Sureness
     setting_connection: LineConnection | None
+    placement: Placement = Field(
+        description=(
+            "The task's score (ADR-0217 §1, ADR-0393 §4:1), as its spawn states it. "
+            "Required, with no default, so no write can leave it out (§4:2)."
+        ),
+    )
+    mark: PeopleSet = Field(
+        description=(
+            "The mark the setting work carried, or, while ADR-0393 §4:4 holds, the task's "
+            "home's people (§5:4), as its spawn states it; never widened by a later write "
+            "(§5:5). Required, with no default."
+        ),
+    )
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
     instruction: NonBlankEncodableText = Field(max_length=SCHEDULED_TASK_INSTRUCTION_MAX_CHARS)
@@ -13683,6 +13750,12 @@ class TaskSpawn(BaseModel):
     stated from the spawning work's recorded facts. The store writes them as given, a
     replace's included: the work that set the new task is the replacing one.
 
+    ``placement`` and ``mark`` are the task's score and mark, as :class:`ScheduledTask`
+    records them (ADR-0393 §4:2, §5:4), each required with no default: the spawn is what
+    ``PlanStore.write_scheduled_task`` mints the task from, so it is where the minting
+    member takes both. The store writes the mark as given and the score met with a
+    replaced task's, whose places the new task takes (§4:3).
+
     Raises:
         ValueError: If it suggests a place twice, waits on itself, replaces itself,
             carries a first instant where its when is not a rule, or none where it is,
@@ -13696,6 +13769,12 @@ class TaskSpawn(BaseModel):
     author_person: NonBlankEncodableText | None
     setting_level: Sureness
     setting_connection: LineConnection | None
+    placement: Placement = Field(
+        description="The task's score (ADR-0393 §4:1, §4:2). Required, with no default.",
+    )
+    mark: PeopleSet = Field(
+        description="The task's mark (ADR-0393 §5:4). Required, with no default.",
+    )
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
     instruction: NonBlankEncodableText = Field(max_length=SCHEDULED_TASK_INSTRUCTION_MAX_CHARS)
@@ -13932,7 +14011,18 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 32 because each effect record and each observation record
+    **``schema_version`` is 33 because every record it carries gained its score**
+    (ADR-0393 §4:2, §5:4): ``placement`` on every ``ActivationEffect``,
+    ``ObservationRecord``, ``ScheduledTask`` and ``ApprovalRequest``, and ``mark`` on each
+    task and request, each required, the plan store's upgrade writing the home's people as
+    the score of every record stored before them and the person it is for as each task's
+    and request's mark (§4:6, §5:4). An observation record's findings carry each reach as
+    a people set, as every record's score does (§4:1). No member is added, since they ride
+    inside the records, but a reader of 32 refuses them as extra, so the label moves. The
+    closure rule is extended by nothing: a score and a mark name people, none of which is
+    a record the document carries.
+
+    **It was 32 because each effect record and each observation record
     gained its home** (ADR-0383 §3, ADR-0386 §5): ``home`` on every ``ActivationEffect``
     and every ``ObservationRecord``, the plan store's upgrade writing the owner's domain
     into every one stored before it (ADR-0383 §5:1). No member is added, since it rides
@@ -14065,12 +14155,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[32] = Field(
-        default=32,
+    schema_version: Literal[33] = Field(
+        default=33,
         description=(
-            "Shape of this export, pinned to exactly 32 (ADR-0039 §10, ADR-0386 §5): an "
+            "Shape of this export, pinned to exactly 33 (ADR-0039 §10, ADR-0393 §4:2): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[32]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[33]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."
@@ -19243,6 +19333,16 @@ class ApprovalRequest(BaseModel):
     activation its outcome was pushed to, marked before that activation is admitted
     (§3:4). **It carries no authority**: a yes grants only the ticket (§5:1).
 
+    **Its score and its mark** (ADR-0393 §4:2, §5:4): ``placement`` is who may see the
+    record, and ``mark`` the mark the asking work carried, or, while §4:4 holds, the
+    request's home's people. Both are required with no default, so no write can leave
+    either out, and both are written once, with the request: no later write changes the
+    mark, so none widens it (§5:5), and none changes the score. A request stored before
+    them reads as the plan store's upgrade wrote them: its home's people as its score, set
+    by derivation with no instant (§4:6), and the person it is for as its mark (§5:4). No
+    model sets either, and nothing reads either yet: no card, no panel and no outcome
+    shows them.
+
     Raises:
         ValueError: If it expires no later than it was written; its answer and its state
             disagree, or the answer falls outside its life; its ticket and its state, or
@@ -19259,6 +19359,19 @@ class ApprovalRequest(BaseModel):
     why: NonBlankEncodableText = Field(max_length=APPROVAL_WHY_MAX_CHARS)
     written_at: UtcInstant
     expires_at: UtcInstant
+    placement: Placement = Field(
+        description=(
+            "The request's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it is "
+            "written. Required, with no default, so no write can leave it out (§4:2)."
+        ),
+    )
+    mark: PeopleSet = Field(
+        description=(
+            "The mark the asking work carried, or, while ADR-0393 §4:4 holds, the "
+            "request's home's people (§5:4); never widened by a later write (§5:5). "
+            "Required, with no default."
+        ),
+    )
     state: ApprovalRequestState = ApprovalRequestState.PENDING
     answer: ApprovalTap | None = None
     ticket: TicketState | None = None
@@ -20526,12 +20639,21 @@ class ActivationEffect(BaseModel):
     :func:`home_may_be_written` does not allow is refused by every member that writes
     one, with ``PlanningError`` and nothing written (ADR-0386 §6).
 
+    **It carries its score** (ADR-0393 §4:1, §4:2): ``placement``, required with no
+    default, set by code when it is claimed and never by a model. While §4:4 holds, a
+    work's effect is scored for its home's people (:func:`home_score`), and so is an
+    owner's own act outside any work (§4:3). Finishing it and confirming a message's
+    delivery leave it as it was. A set :func:`people_set_may_be_written` refuses is
+    refused by every member that writes one, with ``PlanningError`` and nothing written
+    (§2:3).
+
     Attributes:
         id: The record's id, minted before the ruling and named by the deciding
             decision's ``effect``.
         activation_id: The activation that made the effect.
         home: The domain the record landed in (ADR-0383 §2:2, §3), set by code when it
             is claimed and never changed by a later write.
+        placement: The record's score (ADR-0393 §4:1), set by code when it is claimed.
         round: The planning round whose call or message this claims; ``None`` only on
             the *couldn't finish* message.
         capability: For a call, the capability called.
@@ -20564,6 +20686,13 @@ class ActivationEffect(BaseModel):
             "The domain the record landed in (ADR-0383 §2:2, §3; ADR-0386 §5:1), set by "
             "code when it is claimed (§4) and never changed by a later write (§4:6). "
             "Required, so no write can leave it out (§5:4)."
+        ),
+    )
+    placement: Placement = Field(
+        description=(
+            "The record's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it is "
+            "claimed (§4:3, §4:4) and never changed by a later write. Required, with no "
+            "default, so no write can leave it out (§4:2)."
         ),
     )
     round: DurableIdentifier | None = None

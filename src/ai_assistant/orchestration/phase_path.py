@@ -319,6 +319,7 @@ from ai_assistant.core.types import (
     ToolResult,
     WorkForKind,
     home_may_be_written,
+    home_score,
     parties_are_outside,
 )
 from ai_assistant.orchestration.acting import (
@@ -6928,13 +6929,17 @@ class PhasePath:
         if target is None:
             return None
         fitted = self._fitted(target, text)
+        home = _work_home()
+        claimed_at = self._now()
         effect = ActivationEffect(
             id=effect_id,
             activation_id=working.activation_id,
-            home=_work_home(),
+            home=home,
+            # ADR-0393 §4:4: the work's message's record is scored for its home's people.
+            placement=home_score(home, at=claimed_at),
             round=round_id,
             place=target.place,
-            claimed_at=self._now(),
+            claimed_at=claimed_at,
         )
         if not home_may_be_written(effect.home):
             # ADR-0383 §2:3, ADR-0386 §6: the claim refuses this home before anything is
