@@ -229,6 +229,52 @@ async def test_a_records_score_takes_in_each_stored_memory_a_placement_was_shown
     assert record.placement.reach == PeopleSet.no_one()
 
 
+async def test_a_records_score_keeps_its_framed_memories_scores_across_a_restart() -> None:
+    """ADR-0393 §4:3: a checkpoint holding a framed memory narrowed by what its placement
+    was shown scores the record for it, so a write that fails after it, a restart, and the
+    shown memory's removal still end with the record scored for no one."""
+    harness = Harness()
+    await _three(harness)
+    await _held_seat(harness)
+    (stored,) = [one for one in await harness.memory.export() if one.id == "m-seat"]
+    no_one = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+    await harness.memory.add(stored.model_copy(update={"placement": no_one}))
+    write_observation = harness.plans.write_observation
+    refused = False
+
+    async def failing_placement(record: Any, *, expected_revision: int) -> Any:
+        nonlocal refused
+        steps = [call.step for call in record.attempts[-1].calls] if record.attempts else []
+        if not refused and ObserverStep.PLACEMENT in steps:
+            refused = True
+            msg = "the plan store could not write"
+            raise PlanningError(msg)
+        return await write_observation(record, expected_revision=expected_revision)
+
+    harness.plans.write_observation = failing_placement  # type: ignore[method-assign]  # one outage
+    placed = placing(("M1", "restates", "Both say the user prefers window seats."))
+    first = harness.observer(
+        scout=FakeModelProvider.scripted(_scout("P1")),
+        commit=FakeModelProvider.scripted(_frame(), placed),
+    )
+    await first.run()
+    assert refused
+    (checkpoint,) = await harness.plans.observations(["activation:one"])
+    framed = [one.memory.placement.reach for one in checkpoint.findings[0].framed]
+    await harness.memory.delete("m-seat")
+    restarted = harness.observer(
+        scout=FakeModelProvider.scripted(_scout("P1")),
+        commit=FakeModelProvider.scripted(placed, placed),
+    )
+
+    await restarted.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert framed == [PeopleSet.no_one()]
+    assert checkpoint.placement.reach == PeopleSet.no_one()
+    assert record.placement.reach == PeopleSet.no_one()
+
+
 async def test_a_framed_memory_like_a_stored_one_is_placed_and_folded() -> None:
     """ADR-0346 §6:1-§6:6: retrieved, placed by one call, proposed as a placed proposal."""
     harness = Harness()

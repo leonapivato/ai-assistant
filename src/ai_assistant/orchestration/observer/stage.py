@@ -224,7 +224,7 @@ from ai_assistant.orchestration.work_facts import held_senders
 from ai_assistant.orchestration.writes import MemoryWriteStage
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     from pydantic import BaseModel
 
@@ -1814,15 +1814,28 @@ def _observation_score(
     The observer is a producer, so its record is scored for the meet of what it was
     written from: its home's people, set by the write's rule at ``at``; the observed
     episode's score, where it was read; and, for a record written again, the score it had
-    (§4:5), which already holds each finding's supply. The plan store meets the held
-    score in again itself.
+    (§4:5) and each score its findings carry. The plan store meets the held score in
+    again itself.
     """
     sides = [home_score(home, at=at)]
     if held is not None:
-        sides.append(held.placement)
+        sides.extend((held.placement, *_findings_scores(held.findings)))
     if episode is not None:
         sides.append(episode)
     return Placement.narrowest_of(sides)
+
+
+def _findings_scores(findings: Sequence[ObservationFinding]) -> Iterator[Placement]:
+    """Every score a record's findings carry: each supply, and each framed memory's.
+
+    A framed memory's score is narrowed by what its placement was shown, so a record
+    holding it is scored for it too, and keeps that across a failed write and a restart
+    that no longer reads what narrowed it (ADR-0393 §4:3).
+    """
+    for one in findings:
+        if one.supply is not None:
+            yield one.supply
+        yield from (framed.memory.placement for framed in one.framed)
 
 
 def _closed(attempts: Sequence[ObservationAttempt]) -> tuple[ObservationAttempt, ...]:
@@ -1847,14 +1860,10 @@ def _with_attempt(
     return ObservationRecord(
         episode=held.episode,
         home=held.home,
-        # ADR-0393 §4:3, §4:5: the score it had, met with each finding's supply and with
-        # everything the attempt read.
+        # ADR-0393 §4:3, §4:5: the score it had, met with each finding's supply and framed
+        # memories' scores, and with everything the attempt read.
         placement=Placement.narrowest_of(
-            (
-                held.placement,
-                *(one.supply for one in findings if one.supply is not None),
-                *attempt.supplied,
-            )
+            (held.placement, *_findings_scores(findings), *attempt.supplied)
         ),
         state=state,
         attempts=(*attempt.record.attempts[:-1], current),
