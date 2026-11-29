@@ -540,6 +540,7 @@ if TYPE_CHECKING:
         PermissionLine,
         Placement,
         PlanningRound,
+        Profile,
         RecordedChannelTrigger,
         RecordHome,
         RequestedCall,
@@ -3808,6 +3809,27 @@ async def place_name(
     Returns:
         The name, or ``None``.
     """
+    named = await place_named(blocks, facts, sight=sight, stage=stage)
+    return None if named is None else named[0]
+
+
+async def place_named(
+    blocks: PersonBlocks | None, facts: WorkFacts | None, *, sight: Sight, stage: str
+) -> tuple[str, Profile] | None:
+    """:func:`place_name`'s name, with the profile it was read from.
+
+    The profile is what a block naming the person is rendered from, whose score is its
+    people (ADR-0394 §2:1); nothing else of it is rendered.
+
+    Args:
+        blocks: The person blocks, whose store is read; ``None`` where none is wired.
+        facts: The work's facts as they stand; ``None`` where none were recorded.
+        sight: The sight the work carries, which binds the read.
+        stage: The stage asking, named in the log entry of a read that failed.
+
+    Returns:
+        The name and its profile, or ``None`` where :func:`place_name` gives none.
+    """
     if blocks is None or facts is None or facts.for_whom.kind is not WorkForKind.PERSON:
         return None
     person_id = facts.for_whom.id
@@ -3818,7 +3840,10 @@ async def place_name(
     except PersonModelStoreError:
         _log.warning("place_name_unread", stage=stage)
         return None
-    return None if model is None else model.profile.value(ProfileField.NAME)
+    if model is None:
+        return None
+    name = model.profile.value(ProfileField.NAME)
+    return None if name is None else (name, model.profile)
 
 
 def failing_stage(state: ActivationState | None) -> ControllerStage | None:

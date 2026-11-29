@@ -159,6 +159,7 @@ from ai_assistant.core.types import (
     TelegramPollOutcome,
     TicketState,
     ToolOutcome,
+    labels_floor,
     telegram_length,
 )
 from ai_assistant.orchestration.approval_calls import (
@@ -1211,6 +1212,8 @@ class TelegramCards:
                 written_at=request.written_at,
                 author=MessageAuthor.ASSISTANT,
                 text=text,
+                # ADR-0394 §2:1: a card's words are its request's, a stored record.
+                people=request.placement.reach,
             )
             shown[position] = (message, str(request.activation_id))
         return shown
@@ -2348,13 +2351,20 @@ class TelegramReader:
         if processing is None:
             return
         activation_id = processing.activation_id
+        score = episode.placement.reach
+        # ADR-0394 §2:1: a user's message is the input it came in, whose label is recorded
+        # on that input; the episode's score where the input recorded none.
+        trigger_people = labels_floor(processing.trigger.labels) or score
         joined = (
-            one
+            (one, labels_floor(each.labels) or score)
             for each in processing.joined
             if each.channel == self._channel and each.taken_over_from is None
             for one in each.messages
         )
-        for one in (*processing.trigger.messages, *joined):
+        for one, people in (
+            *((message, trigger_people) for message in processing.trigger.messages),
+            *joined,
+        ):
             if one.position is None or one.position < 1 or not one.text.strip():
                 continue
             shown[one.position] = LineMessage(
@@ -2362,6 +2372,7 @@ class TelegramReader:
                 written_at=one.sent_at,
                 author=MessageAuthor.USER,
                 text=one.text,
+                people=people,
             )
             links[one.position] = activation_id
             if one.forwarded_from is not None:
@@ -2373,6 +2384,7 @@ class TelegramReader:
                 written_at=at,
                 author=MessageAuthor.ASSISTANT,
                 text=text,
+                people=score,
             )
             links[position] = activation_id
 

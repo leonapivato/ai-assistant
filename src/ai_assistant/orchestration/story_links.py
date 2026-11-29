@@ -71,6 +71,7 @@ from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
     EpisodicMemory,
+    PeopleSet,
     StageOutcome,
     StoryActor,
     StoryMember,
@@ -142,6 +143,10 @@ class ShortView:
         summary_version: The version that wrote its summary, or ``None`` where none has
             been written, by which a call whose result showed it keeps it (ADR-0358
             §11:2).
+        summary_score: The score of the version that wrote its summary (ADR-0393 §4:1),
+            what its lines are read from, so its people are the meet of it and of its
+            notes' and episodes' scores (ADR-0394 §2:1); no one where that version could
+            not be read, and ``None`` where none has been written.
     """
 
     story_id: str
@@ -153,6 +158,7 @@ class ShortView:
     notes_withheld: bool = False
     written: bool = False
     summary_version: int | None = None
+    summary_score: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +197,7 @@ class _Read:
     members: tuple[str, ...]
     written: bool
     summary_version: int | None = None
+    summary_score: PeopleSet | None = None
 
     def addresses(self) -> list[str]:
         """The episodes this view's choice of episodes reads, in link order."""
@@ -231,6 +238,7 @@ class _Read:
             episodes=tuple(record for id_ in latest if (record := fetched.get(id_)) is not None),
             written=self.written,
             summary_version=self.summary_version,
+            summary_score=self.summary_score,
         )
 
 
@@ -444,6 +452,9 @@ class StoryCandidates:
             members=await self._members(stories, story_id, state),
             written=summary is not None,
             summary_version=None if summary is None else summary.version,
+            summary_score=None
+            if summary is None
+            else await _version_score(stories, story_id, summary.version),
         )
 
     async def _members(
@@ -474,6 +485,30 @@ class StoryCandidates:
                 break
             cursor = page.next_cursor
         return tuple(members)
+
+
+async def _version_score(stories: Bound[StoryStore], story_id: str, version: int) -> PeopleSet:
+    """The score of the summary version ``version`` of ``story_id`` wrote (ADR-0393 §4:1).
+
+    Read from the story's version log, page by page, oldest first, as it stands. It
+    decides nothing a short view shows, so a read that fails, or a version the log does
+    not give back, is no one, never wider, and the view is read as before.
+    """
+    cursor: int | None = None
+    try:
+        while True:
+            page = await stories.summary_versions(story_id, cursor=cursor, limit=MAX_STORY_PAGE)
+            if page is None:
+                break
+            for one in page.versions:
+                if one.version == version:
+                    return one.placement.reach
+            if page.next_cursor is None or page.next_cursor == cursor:
+                break
+            cursor = page.next_cursor
+    except StoryStoreError:
+        _log.warning("story_version_score_unread", stage="understanding")
+    return PeopleSet.no_one()
 
 
 async def admitted_episodes(
