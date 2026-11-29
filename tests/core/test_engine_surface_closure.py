@@ -488,6 +488,11 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         "StorySummaryVersion",
         "StorySummaryVersionName",
         "PersonModelExport",
+        # ADR-0393 §3:6's ``places`` and ``set_start_level``: the place as the listing
+        # shows it, and the people set of its audience and its level, with its kind.
+        "PlaceView",
+        "PeopleSet",
+        "PeopleSetKind",
     }
 )
 
@@ -965,8 +970,12 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
     **ADR-0385 §6:1 adds one**, the owner's export of one domain, ``export_domain``, so
     the count rises to seventy-nine. ADR-0177 §1:1's enumeration does not gain it
     (ADR-0385 §7:4).
+
+    **ADR-0393 §3:6 adds two**, the owner's acts on a place, ``places`` and
+    ``set_start_level`` — so the count rises to eighty-one. ADR-0177 §1:1's enumeration
+    gains neither: in this milestone only the command line calls them (§3:7).
     """
-    assert len(_method_names()) == 79
+    assert len(_method_names()) == 81
     assert "converse_spoken" not in _method_names()
     for retired in (
         "converse",
@@ -2079,6 +2088,11 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     exports, and no type a frame already carried changes. A hub at 142 answers the method
     as unknown (ADR-0124 §9:2).
 
+    **144 is ADR-0393 §11, on the method set.** ``AssistantEngine`` gains ``places`` and
+    ``set_start_level`` (§3:6), so **the method set moves to 81**; they carry
+    ``PlaceView`` and the ``PeopleSet`` of a level, which no frame carried before, and no
+    type a frame already carried changes. A hub at 143 answers either as unknown.
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2087,7 +2101,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (79, 143), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 144), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

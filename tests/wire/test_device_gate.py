@@ -50,10 +50,13 @@ from ai_assistant.core.types import (
     DeviceRole,
     GrantHow,
     MakeLineOutcome,
+    PeopleSet,
     RecordHome,
     RemoveLineOutcome,
     RequestingDevice,
     Sureness,
+    ThingKey,
+    ThingKind,
     WithdrawLoweringOutcome,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CALL
@@ -665,3 +668,29 @@ async def test_the_export_of_one_domain_is_refused_to_a_device_without_the_comma
     assert refused.value.reason is DeviceRefusal.NOT_ALLOWED
     assert exported.export is not None
     assert [name for name, _ in engine.calls] == ["export_domain"]
+
+
+async def test_the_acts_on_a_place_are_refused_to_a_device_without_the_command_role(
+    tmp_path: Path,
+) -> None:
+    """ADR-0393 §3:7, ADR-0298 §5:1: both in the command-or-query row, refused before dispatch.
+
+    A device the owner gave the command role lists places and sets a level; one without it
+    is refused before the engine is reached.
+    """
+    engine = FakeAssistantEngine()
+    engine.held_things = (ThingKey(kind=ThingKind.CONNECTION, identifier="telegram:gate-line"),)
+    roster = _Roster(devices={"bare": _BARE, "phone": _PHONE})
+    async with _client(engine, roster, tmp_path) as client:
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as listing:
+            await client.places()
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as setting:
+            await client.set_start_level("telegram:gate-line", level=PeopleSet.anyone())
+        with acting_for("phone"):
+            listed = await client.places()
+            answered = await client.set_start_level("telegram:gate-line", level=PeopleSet.anyone())
+    assert listing.value.reason is DeviceRefusal.NOT_ALLOWED
+    assert setting.value.reason is DeviceRefusal.NOT_ALLOWED
+    assert [one.place for one in listed] == ["telegram:gate-line"]
+    assert answered.start_level == PeopleSet.anyone()
+    assert [name for name, _ in engine.calls] == ["places", "set_start_level"]

@@ -2052,6 +2052,23 @@ class PlaceSettingsStoreError(AssistantError):
     """
 
 
+class StartLevelRefusedError(AssistantError):
+    """The owner's act setting a place's start level was refused (ADR-0393 §3:6).
+
+    ``set_start_level`` sets a place's start level to its own audience or to anyone, and
+    nothing else. It raises this, having written nothing, where the place string names
+    no place the hub has, or where the level is neither of those two, as a level that
+    does not take in the place's audience (ADR-0372 §2:1). Both need what the hub knows,
+    the places it has and each kind's declared audience, so neither is a malformed
+    argument: a place string that is not one, or a people set no write may carry
+    (ADR-0393 §2:3), is a ``ValueError`` before anything is read.
+
+    Its own class because a refused act is none of the things the existing errors name,
+    and a caller can tell it from a fault of the store of place settings
+    (:class:`PlaceSettingsStoreError`), which it is not.
+    """
+
+
 class PersonModelOffError(AssistantError):
     """The person model is not switched on on this hub (ADR-0338 §8:1, §11:2).
 

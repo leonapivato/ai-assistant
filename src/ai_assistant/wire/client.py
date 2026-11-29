@@ -82,6 +82,7 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     secret_value,
+    start_level_arguments,
     story_members,
     story_move_members,
     story_note_ids,
@@ -154,12 +155,14 @@ if TYPE_CHECKING:
         NotificationDelivery,
         NotificationPreferences,
         PendingCandidate,
+        PeopleSet,
         PermissionDecision,
         PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
         PersonModelView,
         Placement,
+        PlaceView,
         ProfileChange,
         ProfileField,
         RecordedInvocation,
@@ -2129,6 +2132,41 @@ class HubClient:
         """
         named = named_domain(domain)
         return await self._call("export_domain", domain=named)  # type: ignore[no-any-return]
+
+    async def places(self) -> tuple[PlaceView, ...]:
+        """Relay the owner's listing of places (ADR-0393 §3:6).
+
+        **The client relays and decides nothing**: which places there are, each one's
+        audience and its start level are the hub's.
+
+        Returns:
+            Each place, once, ordered by its place string.
+        """
+        return await self._call("places")  # type: ignore[no-any-return]
+
+    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+        """Relay the owner's setting of one place's start level (ADR-0393 §3:6).
+
+        **The client decides nothing** but the arguments' form: whether the hub has the
+        place, and whether the level is one it may take, are the hub's, which refuses
+        with ``StartLevelRefusedError``.
+
+        Args:
+            place: The place, by its place string.
+            level: Its start level: its own audience, or anyone.
+
+        Returns:
+            The place as now held.
+
+        Raises:
+            ValueError: If ``place`` is not a place string, or ``level`` is not a people
+                set a write may carry, refused here before anything is sent, as the
+                engine refuses it (ADR-0085 §9).
+        """
+        named, checked = start_level_arguments(place, level)
+        return await self._call(  # type: ignore[no-any-return]
+            "set_start_level", place=named, level=checked
+        )
 
     async def spend_totals(self) -> tuple[SpendTotal, ...]:
         """What each calendar period has cost, in ``SpendPeriod``'s fixed order.

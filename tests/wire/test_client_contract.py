@@ -106,6 +106,7 @@ from person_model_contract import (
     PersonModelSubject,
     person_model_stores,
 )
+from place_acts_contract import PLACES_LIMIT, PlaceActsSubject, fake_place_acts
 from story_surface_contract import STORY_LIMIT, STORY_SURFACE_AT, StorySurfaceSubject
 
 from ai_assistant.core.types import (
@@ -303,6 +304,18 @@ async def _domain_export(tmp_path: Path, limit: int) -> AsyncIterator[DomainExpo
 
 
 @contextlib.asynccontextmanager
+async def _place_acts(tmp_path: Path) -> AsyncIterator[PlaceActsSubject]:
+    """A client of a hub whose fake engine answers from its own store of place settings."""
+    backing = fake_place_acts()
+    async with serving(
+        backing.engine,
+        tmp_path / "places.sock",
+        max_frame_bytes=PLACES_LIMIT + ENVELOPE_RESERVE_BYTES,
+    ) as client:
+        yield replace(backing, engine=client)
+
+
+@contextlib.asynccontextmanager
 async def _person_model(tmp_path: Path, *, wired: bool) -> AsyncIterator[PersonModelSubject]:
     """A client of a hub whose fake engine holds the injected stores; wired or not."""
     people, memory = person_model_stores()
@@ -437,6 +450,12 @@ class TestHubEngineClientContract(AssistantEngineContract):
         """The same, the hub holding no line store."""
         async with _lines(tmp_path, store=False) as subject:
             yield subject.engine
+
+    @pytest.fixture
+    async def place_acts_subject(self, tmp_path: Path) -> AsyncIterator[PlaceActsSubject]:
+        """The two acts over an authenticated local socket, as the hub's machine."""
+        async with _place_acts(tmp_path) as subject:
+            yield subject
 
     @pytest.fixture
     async def domain_export_subject(self, tmp_path: Path) -> AsyncIterator[DomainExportSubject]:

@@ -134,6 +134,9 @@ class Route(StrEnum):
 #: ADR-0385 §7:2 places ``export_domain``, the owner's export of one domain, in the
 #: command-or-query row, as §10:1 records against ADR-0298 §5:1's table, so a request from
 #: a device without the command role is refused before dispatch.
+#:
+#: ADR-0393 §3:7 places ``places`` and ``set_start_level``, the owner's two acts on a place,
+#: in the command-or-query row, as §10 records against ADR-0298 §5:1's table.
 ROWS: Final[Mapping[Route, frozenset[str]]] = {
     Route.COMMAND: frozenset(
         {
@@ -175,6 +178,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "permission_lines",
             "person_model",
             "pin_memory",
+            "places",
             "profile_changes",
             "recent_connection_acts",
             "recent_decisions",
@@ -187,6 +191,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "revoke",
             "set_notification_preferences",
             "set_profile_field",
+            "set_start_level",
             "spend_totals",
             "split_story",
             "standing_grants",

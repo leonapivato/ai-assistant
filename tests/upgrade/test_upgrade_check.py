@@ -28,6 +28,7 @@ from upgrade_check import compare, coverage, first_difference, read, read_back, 
 from upgrade_stores import NOT_STORES, STORES, Records, Store, check_settings
 
 from ai_assistant.app import diagnostic_record_directory
+from ai_assistant.core.types import OWNER_PERSON_ID
 from ai_assistant.service.lock import LOCK_FILENAME
 from ai_assistant.wire.address import ADMIN_SOCKET_FILENAME, SOCKET_FILENAME
 
@@ -236,6 +237,27 @@ def test_the_plan_writer_writes_approval_requests(written: tuple[Path, Path]) ->
     ticketed = plans["effect/effect-upgrade-ticket"]
     assert isinstance(ticketed, dict)
     assert ticketed["ticket"] == "q-upgrade-approved"
+
+
+def test_the_place_settings_writer_writes_a_set_and_a_replaced_level(
+    written: tuple[Path, Path],
+) -> None:
+    """ADR-0393 §3:1, ADR-0326 §7:3: the store of place settings, so a later base writes it.
+
+    A conversation set to anyone, and the line's chat set to anyone and then back to its
+    audience, so a later head reads back a record written and one replaced.
+    """
+    places = _records(_snapshot(written[1]), "place_settings")
+    assert places == {
+        "place/conversation:upgrade-chat": {
+            "place": "conversation:upgrade-chat",
+            "start_level": {"kind": "anyone", "people": [], "groups": []},
+        },
+        "place/telegram:upgrade-line": {
+            "place": "telegram:upgrade-line",
+            "start_level": {"kind": "named", "people": [OWNER_PERSON_ID], "groups": []},
+        },
+    }
 
 
 def test_the_plan_stores_cascade_carry_is_what_its_upgrade_does(

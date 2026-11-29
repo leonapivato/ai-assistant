@@ -180,6 +180,7 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     secret_value,
+    start_level_arguments,
     story_members,
     story_move_members,
     story_note_ids,
@@ -189,7 +190,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
 from ai_assistant.orchestration import permission_lines as owners_lines
-from ai_assistant.orchestration import person_panel
+from ai_assistant.orchestration import person_panel, place_acts
 from ai_assistant.orchestration.activation_coordinator import ActivationCoordinator
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -382,6 +383,7 @@ if TYPE_CHECKING:
         NotificationPolicy,
         NotificationStore,
         PermissionLineStore,
+        PlaceSettingsStore,
         PlanStore,
         SourceReadTrail,
         SpeechSynthesizer,
@@ -420,11 +422,13 @@ if TYPE_CHECKING:
         NotificationCandidate,
         NotificationDisposition,
         NotificationPreferences,
+        PeopleSet,
         PermissionDecision,
         PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
         PersonModelView,
+        PlaceView,
         ProfileChange,
         ProfileField,
         RecordedCall,
@@ -1762,6 +1766,7 @@ class Engine:
         lines: PermissionLineStore | None = None,
         held_things: Sequence[ThingKey] = (),
         things: ThingRecordStore | None = None,
+        place_settings: PlaceSettingsStore | None = None,
         stores: BoundStores | None = None,
     ) -> None:
         """Wire the façade from injected collaborators.
@@ -2181,6 +2186,10 @@ class Engine:
                 start wrote: an event's place, which the hub comes to hold while running,
                 has its record written naming the owner before the event is admitted
                 (§4:2). The engine reads no record (§6:4). ``None`` writes none.
+            place_settings: The store of place settings (ADR-0393 §3:1), which the
+                owner's two acts on a place, :meth:`places` and :meth:`set_start_level`,
+                read and write (§3:6). Nothing else here reads it. ``None`` is a façade
+                built with none, whose two acts raise ``ConfigurationError``.
             stores: The holder that binds stores for a pass (ADR-0383 §9:1), over the
                 **same** stores handed here: the composition root's one, which the
                 running-work coordinator reads the peer view and writes a merge's stop
@@ -2464,6 +2473,10 @@ class Engine:
         # ADR-0381 §4:2: an event's place, recorded as the owner's before it is read.
         self._things = things
         self._places_recorded: set[str] = set()
+        # ADR-0393 §3:6: the store of place settings, and the places among the connections
+        # the hub holds as it starts, which the owner's two acts on a place read.
+        self._place_settings = place_settings
+        self._held_places = place_acts.held_places(held_things)
         if self._phases is not None:
             # ADR-0349 §4:6, §6:1, §7:20: planning's stop call, its findings look-up and
             # its answer to an offer, and the waits acting and planning hold (§7:12,
@@ -6774,6 +6787,82 @@ class Engine:
                 notifications=tuple(notifications),
             )
         )
+
+    # --- the owner's acts on a place (ADR-0393 §3:6, §3:7) ----------------
+
+    async def places(self) -> tuple[PlaceView, ...]:
+        """List every place, with its kind, its audience and its start level (§3:6).
+
+        The owner's own act (§3:7): the store of place settings is read as a store with
+        no home is (ADR-0385 §3:2), and the conversations through the conversation store
+        bound to the owner's sight from no domain (§3:1). What is listed and how each
+        reads is :func:`~ai_assistant.orchestration.place_acts.listing`'s.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            PlaceSettingsStoreError: If the store of place settings cannot be read.
+            ConversationStoreError: If the conversation store cannot be read.
+            ConfigurationError: If no store of place settings is wired.
+            OversizedValueError: If the listing exceeds the contract limit.
+        """
+        self._reject_if_closing()
+        return await self._tracked(self._places(), "places", checked=True)
+
+    async def _places(self) -> tuple[PlaceView, ...]:
+        return await place_acts.listing(
+            self._place_settings_store(),
+            held=self._held_places,
+            conversations=self._stores.conversations(self._owners_sight(None)),
+        )
+
+    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+        """Set a place's start level to its own audience or anyone, and nothing else.
+
+        ADR-0393 §3:6. The arguments are checked well-formed before anything else, and
+        measured; what is refused and what is written is
+        :func:`~ai_assistant.orchestration.place_acts.set_level`'s.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``place`` is not a place string, or ``level`` is not a people
+                set a write may carry (§2:3).
+            StartLevelRefusedError: If the level is neither the place's audience nor
+                anyone, or the hub has no such place.
+            PlaceSettingsStoreError: If the store of place settings cannot be read or
+                written.
+            ConversationStoreError: If the conversation store cannot be read.
+            ConfigurationError: If no store of place settings is wired.
+            OversizedValueError: If the arguments or the result exceed the contract
+                limit.
+        """
+        self._reject_if_closing()
+        named, checked = start_level_arguments(place, level)
+        check_arguments(
+            "set_start_level", max_bytes=self._max_payload_bytes, place=named, level=checked
+        )
+        return await self._tracked(
+            self._set_start_level(named, checked), "set_start_level", checked=True
+        )
+
+    async def _set_start_level(self, place: str, level: PeopleSet) -> PlaceView:
+        return await place_acts.set_level(
+            self._place_settings_store(),
+            place,
+            level,
+            held=self._held_places,
+            conversations=self._stores.conversations(self._owners_sight(None)),
+        )
+
+    def _place_settings_store(self) -> PlaceSettingsStore:
+        """The store of place settings, or a wiring defect where none was handed in.
+
+        Raises:
+            ConfigurationError: If no store of place settings is wired.
+        """
+        if self._place_settings is None:
+            msg = "no store of place settings is wired to this engine (ADR-0393 §3:1)"
+            raise ConfigurationError(msg)
+        return self._place_settings
 
     # --- what the world has cost (ADR-0194 §6) -----------------------------
 

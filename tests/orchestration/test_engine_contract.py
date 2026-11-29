@@ -88,6 +88,8 @@ from person_model_contract import (
     person_model_stores,
 )
 from phases_support import phase_path
+from place_acts_contract import HELD as PLACES_HELD
+from place_acts_contract import PLACES_LIMIT, PlaceActsSubject
 from story_surface_contract import (
     STORY_LIMIT,
     STORY_SURFACE_AT,
@@ -154,6 +156,7 @@ from ai_assistant.testing import (
     FakeNotificationStore,
     FakePermissionLineStore,
     FakePersonModelStore,
+    FakePlaceSettingsStore,
     FakePlanStore,
     FakeSourceGrantStore,
     FakeSourceReadTrail,
@@ -362,6 +365,7 @@ def _wire(  # noqa: PLR0913 — one knob per state the shared suite needs a subj
     lines: FakePermissionLineStore | None = None,
     held_things: tuple[ThingKey, ...] = (),
     notifications: FakeNotificationStore | None = None,
+    place_settings: FakePlaceSettingsStore | None = None,
 ) -> Engine:
     """Build one engine over in-memory fakes, wired as the composition root would.
 
@@ -530,6 +534,7 @@ def _wire(  # noqa: PLR0913 — one knob per state the shared suite needs a subj
         identities=identities,
         lines=lines,
         held_things=held_things,
+        place_settings=place_settings,
         # ADR-0309 §2:6: the phases plan what the chat's reader takes in and every event,
         # as they will on every deployment once the switch lane lands; they are wired
         # only beside the reader, so a subject with it off has none. Over the same
@@ -579,6 +584,23 @@ async def _lines(*, store: bool = True) -> AsyncIterator[PermissionLinesSubject]
     await built.start()
     try:
         yield PermissionLinesSubject(engine=built, lines=lines)
+    finally:
+        await built.aclose()
+
+
+async def _place_acts() -> AsyncIterator[PlaceActsSubject]:
+    """An engine holding the places' ``HELD``, over an empty store of place settings."""
+    settings = FakePlaceSettingsStore()
+    chat = FakeConversationStore()
+    built = _wire(
+        max_payload_bytes=PLACES_LIMIT,
+        conversation_store=chat,
+        held_things=PLACES_HELD,
+        place_settings=settings,
+    )
+    await built.start()
+    try:
+        yield PlaceActsSubject(engine=built, settings=settings, chat=chat)
     finally:
         await built.aclose()
 
@@ -746,6 +768,12 @@ class TestEngineContract(AssistantEngineContract):
         """The production engine handed no line store."""
         async for subject in _lines(store=False):
             yield subject.engine
+
+    @pytest.fixture
+    async def place_acts_subject(self) -> AsyncIterator[PlaceActsSubject]:
+        """The production engine over an injected store of place settings."""
+        async for subject in _place_acts():
+            yield subject
 
     @pytest.fixture
     async def domain_export_subject(self) -> AsyncIterator[DomainExportSubject]:
