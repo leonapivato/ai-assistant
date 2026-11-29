@@ -21,8 +21,9 @@ each surface it is shown on.
 **The outcome** (§4:3 to §4:5, :func:`send_outcome`): a send whose whole audience is inside
 the mark passes; one beyond it, in a person's work whose person is in the mark, needs that
 person's yes; one beyond it where that person is not in the mark, or in a work that is no
-person's, is not done. A card asking for the mark's yes passes, and any other is held off
-the line where the line's chat would show it beyond the mark (§5:3, :func:`card_outcome`).
+person's, is not done. A card asking for the mark's yes passes; any other the panel would
+show beyond the mark is not asked, and one only the line's chat would show beyond it is
+held off the line (§3:3, §5:3, :func:`card_outcome`).
 
 **The mode** (§9:1, :class:`SendCheckMode`) is one value of orchestration's, beside
 ``SightMode`` and ADR-0393 §7:1's mode and apart from both, fixed at construction by the
@@ -197,23 +198,34 @@ def send_outcome(audience: PeopleSet, mark: PeopleSet, *, person: str | None) ->
     return SendCheckOutcome.BEYOND_THE_MARK
 
 
-def card_outcome(*, line: PeopleSet, mark: PeopleSet, asks_the_marks_yes: bool) -> SendCheckOutcome:
-    """What the check makes of a card before it is posted (§5:3).
+def card_outcome(
+    *, line: PeopleSet, panel: PeopleSet | None, mark: PeopleSet, asks_the_marks_yes: bool
+) -> SendCheckOutcome:
+    """What the check makes of a card before it is posted (§3:3, §5:3).
 
     A card asking for the mark's yes passes. Any other goes only onto a surface whose
-    audience is inside the asking work's mark: one the line's chat would show beyond it is
-    not posted there, and its request waits on the panel alone (ADR-0361 §2:7), which shows
-    it to the request's person.
+    audience is inside the asking work's mark, each surface checked: where the panel, which
+    shows the request to its person, would show it beyond the mark, it goes onto no surface,
+    since its request waits there whatever else holds it, and so is not asked (§4:5); where
+    only the line's chat would, it is not posted there, and its request waits on the panel
+    alone (ADR-0361 §2:7).
 
     Args:
         line: The audience of the line's chat a card is posted into.
+        panel: The audience of the panel, the request's person; ``None`` where the asking
+            work is no person's, so no request is written for it.
         mark: The mark the asking work carries, or what stands in for it.
         asks_the_marks_yes: Whether the call it asks about is a send beyond that mark.
 
     Returns:
-        Passes, or held off the line.
+        Passes, beyond the mark on the panel (whom it is for outside the mark), or held
+        off the line.
     """
-    if asks_the_marks_yes or inside_the_mark(line, mark):
+    if asks_the_marks_yes:
+        return SendCheckOutcome.PASSES
+    if panel is not None and not inside_the_mark(panel, mark):
+        return SendCheckOutcome.FOR_OUTSIDE_THE_MARK
+    if inside_the_mark(line, mark):
         return SendCheckOutcome.PASSES
     return SendCheckOutcome.OFF_THE_LINE
 

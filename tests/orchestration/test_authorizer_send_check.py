@@ -241,6 +241,9 @@ def _unhanded(given: RoundToAuthorize) -> RoundToAuthorize:
         pytest.param(_messages(_OPEN, _ANYONE, own=True), id="texts-beyond-the-mark"),
         pytest.param(_asking(_ASK_LOOKUP, card_line=_ANYONE), id="a-card-off-the-line"),
         pytest.param(
+            _asking(_ASK_LOOKUP, mark=PeopleSet.no_one()), id="a-card-beyond-on-the-panel"
+        ),
+        pytest.param(
             _asking(_ASK_EMAIL, mark=PeopleSet.no_one()), id="asking-for-outside-the-mark"
         ),
     ],
@@ -495,6 +498,36 @@ async def test_deciding_a_card_the_line_would_show_beyond_the_mark_is_held_off_i
     (asked,) = decided.allowed
     assert asked.requested is not None
     assert asked.off_the_line
+
+
+async def test_deciding_a_card_the_panel_would_show_beyond_the_mark_is_not_asked() -> None:
+    """§3:3, §5:3, §4:5: each surface a card is shown on is checked; where the panel would
+    show it to a person outside the mark, no request is written, saying why."""
+    decided = await _Hub(SendCheckMode.DECIDE).authorize(
+        _asking(_ASK_LOOKUP, mark=PeopleSet.no_one())
+    )
+
+    (verdict,) = decided.verdicts
+    assert verdict.verdict is Verdict.NOT_DONE
+    assert verdict.reason is not None
+    assert authorizer._FOR_OUTSIDE_THE_MARK in verdict.reason
+    assert "do not ask" in verdict.reason
+    assert decided.allowed == ()
+
+
+async def test_counting_a_card_the_panel_would_show_beyond_the_mark_writes_it_and_counts() -> None:
+    """§9:2: the request is written as today, and its card counted."""
+    with capture_logs() as logs:
+        decided = await _Hub(SendCheckMode.COUNT).authorize(
+            _asking(_ASK_LOOKUP, mark=PeopleSet.no_one())
+        )
+
+    (asked,) = decided.allowed
+    assert asked.requested is not None
+    assert not asked.off_the_line
+    assert _counted(logs) == [
+        _event("card", "request_approval", "for_outside_the_mark", another=False)
+    ]
 
 
 async def test_deciding_a_card_asking_for_the_marks_yes_is_posted() -> None:

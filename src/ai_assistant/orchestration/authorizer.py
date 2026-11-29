@@ -2749,10 +2749,11 @@ class AuthorizingStage:
 
         The call it asks about is checked as a call made would be (§4:1): where that would
         leave it not done (§4:5), it is not asked about, and the verdict saying why comes
-        back. Otherwise the card is checked as a send before it is posted (§5:3): one asking
-        for the mark's yes passes, and any other the line's chat would show beyond the mark
-        is held off the line. Counting, nothing changes, and each send it would not pass
-        writes one event (§9:2).
+        back. Otherwise the card is checked as a send before it is posted, on each surface
+        it is shown on (§3:3, §5:3): one asking for the mark's yes passes; any other the
+        panel would show beyond the mark, its person outside it, is not asked, saying why
+        (§4:5); and one only the line's chat would show beyond it is held off the line.
+        Counting, nothing changes, and each send it would not pass writes one event (§9:2).
 
         Returns:
             The asked call's verdict where it is not to be asked about; otherwise whether
@@ -2766,6 +2767,7 @@ class AuthorizingStage:
             return checked if checked.verdict is Verdict.NOT_DONE else False
         card = card_outcome(
             line=PeopleSet.anyone() if state.card_line is None else state.card_line,
+            panel=None if state.person is None else PeopleSet.named(people=(state.person,)),
             mark=state.mark,
             asks_the_marks_yes=outcome is SendCheckOutcome.BEYOND_THE_MARK,
         )
@@ -2779,6 +2781,10 @@ class AuthorizingStage:
                 another_needs_yes=False,
             )
             return False
+        if card is SendCheckOutcome.FOR_OUTSIDE_THE_MARK:
+            state.note(inner, "send", Verdict.NOT_DONE.value, _FOR_OUTSIDE_THE_MARK)
+            _log.info("authorizing_call_not_allowed", stage="authorizing", verdict="not_done")
+            return replace(verdict, verdict=Verdict.NOT_DONE, reason=_FOR_OUTSIDE_THE_MARK)
         state.note(inner, "send", "off_the_line", None)
         return True
 
