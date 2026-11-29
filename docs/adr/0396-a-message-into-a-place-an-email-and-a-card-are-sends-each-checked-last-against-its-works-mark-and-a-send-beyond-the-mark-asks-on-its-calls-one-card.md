@@ -1,6 +1,6 @@
 # 396. A message into a place, an email and a card are sends, each checked last against its work's mark, and a send beyond the mark asks on its call's one card
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: the second contract decision of milestone 23's audience half, "Every place has an audience,
   and sends are checked" (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798),
