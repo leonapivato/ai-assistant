@@ -25,7 +25,7 @@
   adversarial and the architecture review. Building it is a breaking change under golden rule 5.
 - **Partially supersedes** ADR-0217 (§3:2, §3:15, §4:1 and §4:5, each in the addition alone),
   ADR-0298 (§5:1's table, in the addition alone), ADR-0370 (§2:4, in its reach) and ADR-0390
-  (§5:4, in the addition alone), as §10 records.
+  (§5:4, in its reach and in the addition alone), as §10 records.
 
 ## Context
 
@@ -120,8 +120,8 @@ scored by §4. Whether any call is a send, and a send's audience, an email's add
 the send decision's.
 
 > **Normative.** A place's declaration lapses (ADR-0370 §2:4) where a message arrives in it by no
-> link, or by the link of a person outside its declared audience, as code reads its sender at
-> admission. A message whose links could not be read (ADR-0374 §2:1), as its sender records
+> link, or by the link of a person outside its declared audience, as code reads its sender when
+> the hub first takes the message in (§5:1). A message whose links could not be read (ADR-0374 §2:1), as its sender records
 > (ADR-0374 §5:1), lapses nothing, and nor does a lowering of a link (ADR-0374 §4:1).
 
 > **Normative.** Code writes the lapse into the place's record before it sets the label of the
@@ -172,8 +172,9 @@ the offer of ADR-0390 §7 is milestone 24's (#3798's third pick).
 > written from (ADR-0372 §3:4, ADR-0390 §3:3); and a record brought in outside any work, a
 > `Conversation` a device starts among them, its home's people (ADR-0390 §3:4).
 
-> **Normative.** Until the send decision's keeping of the mark is built, a work's mark is not recorded,
-> and wherever §4:3 reads it, code reads the home's people of the record written.
+> **Normative.** Until the send decision's keeping of the mark and its check of a send are both
+> built, a work's mark is not recorded, and every record a work writes, a message it sends
+> included, is scored for the home's people of the record written, whatever §4:3 would give it.
 
 > **Normative.** A write that changes or folds a record gives it the meet of the score it had and
 > the score its own rule gives (ADR-0390 §3:2), `Placement.folded_with` and `narrowest_of` being
@@ -195,17 +196,22 @@ the offer of ADR-0390 §7 is milestone 24's (#3798's third pick).
 > leave the score where it is or widen it; and no model, instruction or input widens a score
 > (ADR-0372 §3:8).
 
-§4:1 keeps one field, ADR-0217 §1's own ground, which `_speakable` reads as today, so the
-posture's fate stays the send decision's (§9); with every pass's posture bounded, the upgrade changes
-nothing a pass is shown. `guard` and `unguard` stand as built, ADR-0390 §8's acts on a memory's
-score, which ADR-0392 §7:3 keeps seen by home alone. §4:4 keeps any deploy from writing a score
-wider than its work saw: one too narrow a person can widen later, one too wide cannot be taken
-back. The seam's words are the next prompt review's; the observer's proposal (ADR-0217 §4) stands.
+§4:1 keeps one field, ADR-0217 §1's own ground, which `_speakable` reads as today (§9); with every
+pass's posture bounded, the upgrade changes nothing a pass is shown. `guard` and `unguard` stand,
+ADR-0390 §8's acts on a memory's score. §4:4 keeps any deploy from writing a score wider than its
+work saw, a reply carrying a private fetch into a chat set to anyone included: one too narrow a
+person can widen later, one too wide cannot be taken back. The seam's words are the next prompt review's; the observer's proposal (ADR-0217 §4) stands.
 
 ### 5. The floor and the mark, as values
 
-> **Normative.** Each input a work holds records its audience label, set by code at admission
-> from its place's settings (§3): `RecordedChannelTrigger` and each `JoinedInput` gain it.
+> **Normative.** Code fixes a message's audience label once, when the hub first takes it in, the
+> hub chat's transcript write or the line's intake, from its place's settings then, a lapse it
+> makes included (§3:5); it is that message's score where the message is stored, and every later
+> reader reads the recorded label, never the place's settings as they stand.
+
+> **Normative.** Each input a work holds records its messages' labels, `RecordedChannelTrigger`
+> and each `JoinedInput` gaining them, and its floor is their meet (ADR-0372 §5:1); an input no
+> person sent records its place's start level when it arrived (ADR-0372 §3:1).
 
 > **Normative.** `EpisodeProcessingRecord` gains the work's **floor**, the meet of its inputs'
 > floors (ADR-0372 §5:1), written when its facts are first recorded and met again at each join;
@@ -215,12 +221,9 @@ back. The seam's words are the next prompt review's; the observer's proposal (AD
 > the mark the setting or asking work carried, or, while §4:4 holds, its home's people; and one
 > written before the field is read as the person it is for (ADR-0370 §4:6, §4:7).
 
-> **Normative.** No mark or floor is ever widened by a write, and no model sets either (ADR-0370
-> §4:5); a person's act on a task's or a request's score changes neither its mark nor its floor.
-
-A task's mark is what its setting work saw and its occurrence's floor (ADR-0370 §3:1); its score
-is who may see the record, which a person may change (ADR-0390 §4). Two fields keep one from moving
-the other.
+> **Normative.** No write widens a mark or a floor, and no model sets either (ADR-0370 §4:5); a
+> person's act on a task's or a request's score, who may see the record, changes neither its mark,
+> what its setting work saw, nor its floor.
 
 ### 6. Sight by score
 
@@ -230,25 +233,23 @@ the other.
 > bound where it takes in each member; and a domain bound by its home alone. The owner's sight
 > (ADR-0385 §3:3) sees by home alone.
 
-> **Normative.** By home alone, under ADR-0392 §7:3, a bound sees: every `Memory`; every `Pin`,
-> `StyleMark` and `PersonSuggestion`; every `EpisodicMemory` whose recall runs or recorded calls'
-> shown results name a memory; every `ObservationRecord` whose findings name one; and every
-> record naming a record so seen as a member, link, pin, mark, lineage, reply or evidence does
-> (ADR-0383 §8:3), a story with such an episode as a member among them.
+> **Normative.** In this milestone a bound sees by score two kinds of record and no other: a
+> `TranscriptMessage`, a bound store holding its `Conversation` wherever it holds a message of it;
+> and an `EpisodicMemory` that names, by any of ADR-0383 §8:3's names, no `Memory` and no
+> episode seen by home alone, which the memory store decides from its own records alone.
 
-> **Normative.** By score, a bound sees every other stored record of §4's table. A part of a
-> story, a note or a summary version, is seen only where its story is, and a bound store holds a
-> `Conversation` wherever it holds a message of it (ADR-0383 §7:2).
+> **Normative.** Every other stored record is seen by its home alone, those ADR-0392 §7:3 names
+> among them, and each keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
 
-> **Normative.** Each store decides from its own records alone whether one is seen by home alone,
-> by what it holds of their names (ADR-0390 §10), and reads no other store for it.
-
-The one-person promise (AUD-22): a sender arriving by no link lapses its chat (§3:4), so its
-message and the replies there carry anyone (§4:3). Its work's sight (ADR-0383 §6:4) then sees by
-score what was said while a place took in anyone, that chat's exchange since it arrived and any
-chat the owner set to anyone, and nothing else of the owner's. A faulted message lapses nothing, so
-its work reads only its own, as milestone 22 built it. The line's window is episodes, which show
-its exchange once the send decision's keeping scores them by their mark (§4:4).
+§6:2 is narrower than ADR-0390 §5:4: whether a story, a note, a pin or an observation names a
+memory, or names an episode that does, lies in another store's records, and no store reads
+another's (ADR-0289 §1:3). A message and an episode are judged in their own store. Until §4:4
+ends, every other record a work writes is scored for its home's people, so seeing it by score
+would add nothing. The one-person promise (AUD-22): a sender arriving by no link lapses its chat
+(§3:4), so its messages there carry anyone (§5:1), and its work's sight (ADR-0383 §6:4) sees by
+score what was said while a place took in anyone, its chat's included, and nothing else of the
+owner's. Once §4:4 ends, its replies and episodes join them. A faulted message lapses nothing, so
+its work reads only its own, as milestone 22 built it.
 
 ### 7. The count, and its mode
 
@@ -272,27 +273,28 @@ today. The evidence before the switch is that no event of a work bound to the ow
 ### 8. One format step for both halves
 
 > **Normative.** Each store of §4's table steps its format once for this decision, writing the
-> score, §5's fields and two reserved members beside each score, the **say** and the **level**,
-> absent until the authority decision's build writes them; a build of this decision reads and ignores either
-> where present.
+> score and §5's fields, and reserves beside each score two names, the **say** and the **level**,
+> which this decision writes nothing into and gives no meaning.
 
 > **Normative.** The labels that advance once are `MEMORY_RECORD_FORMAT`, the story store's
 > `user_version`, `CONVERSATION_RECORD_FORMAT`, the plan store's schema version, the person-model
 > store's and the notification store's, each with ADR-0326 §4's upgrade and test; the store of
 > place settings starts at its first label.
 
-Writing a value into a member a label already holds is no schema change (ADR-0326 §4:1), so
-the authority decision needs no further step and this decision's build still opens its files. The members'
-meaning, type and writes are wholly the authority decision's.
+One step serves both halves only where the authority decision's build lands in the same release
+as this one's, which this decision does not order. Otherwise the reserved names keep its records
+beside the score, and ADR-0326 binds whatever it writes there, its own upgrade, test and refusal
+of an earlier build included; their type, meaning and compatibility are wholly its own.
 
 ### 9. Where the two later decisions join
 
 > **Normative.** This decision decides none of the following, each the send decision's but the
-> last, the authority decision's, and each joins at the place named: how code keeps the mark, at §5:2's `mark` and §4:4's end; what becomes of the posture,
-> `owner_records`, `admits_owner_placed` and `SummaryVisibility`, at §4:1's score; which calls are
-> sends, a send's audience, the check and its card, at §3's settings and §5:3's marks; the re-run
-> and its fields, at §5:2's record; the counts for sends and re-runs, beside §7; and the say and
-> the level, at §8's members.
+> last, the authority decision's, and each joins at the place named: how code keeps the mark, at
+> §5:3's `mark` and §4:4's end; what becomes of the posture, `owner_records`,
+> `admits_owner_placed` and `SummaryVisibility`, at §4:1's score; which calls are sends, a send's
+> audience, the check and its card, at §3's settings and §5:4's marks; the re-run and its fields,
+> at §5:3's record; the counts for sends and re-runs, beside §7; and the say and the level, at
+> §8's names.
 
 ### 10. Relationship to earlier decisions
 
@@ -307,7 +309,7 @@ meaning, type and writes are wholly the authority decision's.
 | ADR-0217 §3:15's *never on a record already in the store*; §4:1's *no new model seam*; §4:5's *no proposal over records in the store* | In the addition alone: the seam of §4:7 narrows a block of its work's home, stored or not (ADR-0372 §3:6) |
 | ADR-0298 §5:1's table | In the addition alone: `places` and `set_start_level` in the command-or-query row (§3:7) |
 | ADR-0370 §2:4, a declaration stopping where a person outside sends | In its reach: by no link or another person's link; not a message whose links could not be read, nor a lowering (§3:4) |
-| ADR-0390 §5:4, sight by score | In the addition alone: a story's part only with its story, and a conversation with any message of it (§6:3) |
+| ADR-0390 §5:4, sight by score | In its reach: in this milestone, a message and an episode naming no memory and no episode seen by home alone; every other record by its home. In the addition alone: a conversation held with any message of it (§6:2, §6:3) |
 
 Read through and standing: ADR-0370 §2:1 to §2:3, §3:1, §4:6, §4:7; ADR-0372 §2, §3, §5:1;
 ADR-0390 §2, §3, §5:5, §8; ADR-0392 §7; ADR-0383 §5:4, §6, §7:3, §8:3, §11; ADR-0385 §3:3, §3:5;
@@ -368,8 +370,7 @@ sentence), the lapse's reach and its timing (§3:4, §3:5, the coordinator's rul
 not a person arriving), and the acts and their surfaces (§3:6, §3:7); the score as `Placement`
 widened, its required field, its table, the home's people until the mark is kept, the upgrade, and
 the seam and its refusals (§4); the floor's and mark's fields, and a task's mark beside its score
-(§5); which records are seen by home alone, a part with its story and a conversation with its
-messages (§6); the mode and the event (§7); the reserved members (§8); and §9 to §12.
+(§5); which records are seen by score, and a conversation with its messages (§6); the mode and the event (§7); the reserved members (§8); and §9 to §12.
 
 ## Consequences
 
@@ -386,5 +387,3 @@ messages (§6); the mode and the event (§7); the reserved members (§8); and §
 - **A place's settings on each kind's own record.** Set aside: the line's chat, the schedule,
   approvals and accounts have none, and `ThingRecord` is written once.
 - **A fault lapses its place.** Set aside: it would turn the owner's own chat to anyone.
-- **Score a work's records by its floor until the mark is kept.** Set aside: a work in a chat set to
-  anyone that fetched something private would write it scored anyone, for good.
