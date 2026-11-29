@@ -16099,7 +16099,8 @@ class PlaceSettingsStore(Protocol):
         Raises:
             ValueError: If ``place`` is not a place string, or ``level`` is not a people
                 set ADR-0393 §2:3 lets a write carry.
-            PlaceSettingsStoreError: If the store cannot be read or written; the place's
-                settings are then as they stood (§3:5).
+            PlaceSettingsStoreError: If the store cannot be read or written, or the
+                record that stands is corrupt; the place's settings are then as they
+                stood (§3:5).
         """
         ...
