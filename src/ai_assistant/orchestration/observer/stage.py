@@ -416,7 +416,10 @@ class _Attempt:
     ``seen`` is the stores bound to the episode's sight, which every read and write of the
     attempt goes through. ``diagnosed`` is where its diagnostic entries go (ADR-0333
     §2:8): set once the episode is read, and ``None`` before then or where the episode has
-    no processing record.
+    no processing record. ``supplied`` is the score of every record the attempt read: the
+    episode's reading and each stored memory a placement call was shown, with what was
+    read to show it; the record it writes is scored for their meet (ADR-0393 §4:3),
+    whether or not a finding carries them.
     """
 
     record: ObservationRecord
@@ -424,6 +427,7 @@ class _Attempt:
     seen: _Seen
     calls: list[ObserverCall] = field(default_factory=list)
     diagnosed: Diagnosed | None = None
+    supplied: list[Placement] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -984,6 +988,8 @@ class Observer:
         """
         seen = attempt.seen
         reading = await seen.reader.read(episode)
+        # ADR-0393 §4:3: what the attempt read scores its record, declines and all.
+        attempt.supplied.extend(reading.supplied)
         # ADR-0338 §2:5, §7:4: the leaving episode's person's fields, read once per attempt
         # through the store bound to its sight and given to the scout and framing; none
         # where no store is wired or it is no person's.
@@ -1238,6 +1244,10 @@ class Observer:
         set_aside: list[dict[str, object]] = []
 
         async def place(shown: PlacementView) -> MemoryPlacement:
+            # ADR-0393 §4:3: each stored memory shown, and what was read to show it,
+            # scores the record too.
+            for one in shown.retrieved:
+                attempt.supplied.extend((one.memory.placement, *one.supplied))
             reply = await self._call(
                 attempt,
                 ObserverStep.PLACEMENT,
@@ -1837,9 +1847,14 @@ def _with_attempt(
     return ObservationRecord(
         episode=held.episode,
         home=held.home,
-        # ADR-0393 §4:3, §4:5: the score it had, met with each finding's supply.
+        # ADR-0393 §4:3, §4:5: the score it had, met with each finding's supply and with
+        # everything the attempt read.
         placement=Placement.narrowest_of(
-            (held.placement, *(one.supply for one in findings if one.supply is not None))
+            (
+                held.placement,
+                *(one.supply for one in findings if one.supply is not None),
+                *attempt.supplied,
+            )
         ),
         state=state,
         attempts=(*attempt.record.attempts[:-1], current),
