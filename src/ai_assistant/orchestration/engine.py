@@ -82,6 +82,7 @@ from ai_assistant.core.errors import (
     PlanningError,
     SpeechError,
     StoryStoreError,
+    TelegramIntakeRecordError,
     ThingRecordStoreError,
     TraceStoreError,
     UnderstandingError,
@@ -374,7 +375,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+    from collections.abc import AsyncIterator, Mapping, Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.protocols import (
@@ -494,12 +495,6 @@ DEFAULT_CONNECTIONS_RECENT: Final = 3
 
 #: What a pass whose deadline expired before or inside the understanding stage says
 #: (ADR-0276 §5, §6): code-owned, so no provider content reaches the caller.
-#: How many line updates' labels the engine holds between their first intake and their
-#: marking (ADR-0393 §5:1): far more than wait at once on the line, so only a label long
-#: since fixed and never marked is let go. A hub chat message's label is no longer held
-#: here: it is the message's score where the conversation store keeps it.
-_LABELS_HELD: Final = 4096
-
 _UNDERSTANDING_EXPIRED: Final = "the pass's deadline expired during understanding"
 _RECALL_EXPIRED: Final = "the pass's deadline expired during recall"
 _WINDOWS_EXPIRED: Final = "the pass's deadline expired while assembling the windows"
@@ -2489,9 +2484,10 @@ class Engine:
         # the hub holds as it starts, which the owner's two acts on a place read.
         self._place_settings = place_settings
         self._held_places = place_acts.held_places(held_things)
-        # ADR-0393 §5:1: each line update's label, fixed at the line's first intake of it
-        # and held, by update id, so an intake retried after its marking failed reads it.
-        self._line_labels: dict[int, PeopleSet] = {}
+        # ADR-0393 §5:1: each line update's label is fixed at the line's first intake of it
+        # and kept beside its intake, so an intake retried after its marking failed, a
+        # restart between them included, reads it.
+        self._line_intake = None if telegram is None else telegram.intake
         if self._phases is not None:
             # ADR-0349 §4:6, §6:1, §7:20: planning's stop call, its findings look-up and
             # its answer to an offer, and the waits acting and planning hold (§7:12,
@@ -5597,19 +5593,25 @@ class Engine:
             _log.warning("start_level_unread", stage="receive", reason="deadline")
             return (place_acts.audience_of(place),)
 
-    def _line_labels_fixed(
-        self, update_ids: Iterable[int], label: PeopleSet
-    ) -> tuple[PeopleSet, ...]:
-        """Each line update's label: fixed at its first intake, as ``label``, and kept (§5:1).
+    async def _line_labels_fixed(self, taken: TelegramInput) -> tuple[PeopleSet, ...]:
+        """Each line update's label: fixed at its first intake, and kept beside it (§5:1).
 
-        An update an intake retries, its marking having failed, keeps the label its first
-        intake fixed, so a level set since never reaches it. At most :data:`_LABELS_HELD`
-        are held, the oldest let go first.
+        Fixed through the line's intake record as the chat's start level now, where the
+        update holds none: an update an intake retries, its marking having failed, keeps
+        the label its first intake fixed, a restart between them included, so a level set
+        since never reaches it. A record that cannot be written reads each as the chat's
+        audience, the narrowest its level can be (ADR-0372 §2:1); the fault is logged.
         """
-        held = tuple(self._line_labels.setdefault(one, label) for one in update_ids)
-        while len(self._line_labels) > _LABELS_HELD:
-            del self._line_labels[next(iter(self._line_labels))]
-        return held
+        intake = self._line_intake
+        assert intake is not None  # noqa: S101 — only the line's intake calls this
+        place = place_of(taken.channel)
+        level = await place_acts.start_level_now(self._place_settings, place)
+        try:
+            held = await intake.fix_labels(taken.update_ids, level)
+        except TelegramIntakeRecordError:
+            _log.warning("line_labels_unfixed", stage="telegram_reader", reason="store_failed")
+            return tuple(place_acts.audience_of(place) for _ in taken.update_ids)
+        return tuple(held[one] for one in taken.update_ids)
 
     async def composing(self, conversation_id: Identifier) -> None:
         """Take the hub chat page's signal that the person is typing (ADR-0332 §5:9).
@@ -7470,10 +7472,7 @@ class Engine:
                 stage="telegram_reader",
             ),
         )
-        labels = self._line_labels_fixed(
-            taken.update_ids,
-            await place_acts.start_level_now(self._place_settings, place_of(taken.channel)),
-        )
+        labels = await self._line_labels_fixed(taken)
         if self._closing:
             return False
         accepted = ChannelInput(target=taken.channel, payload=TextChannelPayload(text=taken.text))

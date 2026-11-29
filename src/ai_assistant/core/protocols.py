@@ -15281,6 +15281,14 @@ class TelegramIntakeRecord(Protocol):
     to send, so what a poll confirms is only what this record holds as dealt with
     (§11:11).
 
+    **Each update's label is kept beside its intake** (ADR-0393 §5:1). The line stores
+    no message, so the audience label its first intake of an update fixes, the line's
+    chat's start level then, is held here by update id (:meth:`fix_labels`), and every
+    later intake of that update reads it back, a restart between them included. A
+    label is not an intake entry: holding one makes no update dealt with, and changes
+    nothing :meth:`take_in`, :meth:`recorded`, :meth:`claim_reply` or the confirm rule
+    decide.
+
     **The confirm rule** (§5:6). The reader confirms an update to Telegram once it is
     dealt with — input once its activation is admitted and :meth:`take_in` has
     marked it, a non-text message once :meth:`claim_reply` has answered it, and an
@@ -15290,14 +15298,17 @@ class TelegramIntakeRecord(Protocol):
     and then owes nothing, so a later poll sends no offset at all.
 
     **What it keeps.** An update Telegram has forgotten is never handed back, so once
-    a poll whose offset confirmed it comes back done, the record drops the update and
-    every finished fixed-reply record for it: what was kept to tell a repeat from a
-    new update has nothing left to tell. Of the finished polls and typing indicators,
-    each implementation keeps a bounded number, the newest, and drops the rest. **A
-    claim with no outcome is never dropped**, and neither is a restart's fixed
-    message, whatever its outcome; :meth:`clear` erases everything. How long a poll's
-    or a typing indicator's record is kept is the implementation's (§13:2); like
-    every record of the line, it is the user's data and is purged with it.
+    a poll whose offset confirmed it comes back done, the record drops the update, its
+    label and every finished fixed-reply record for it: what was kept to tell a repeat
+    from a new update, and to read its first label again, has nothing left to tell. A
+    label is dropped then and by :meth:`clear` alone, so never before its update is
+    dealt with, which for input is after its activation's episode records it. Of the
+    finished polls and typing indicators, each implementation keeps a bounded number,
+    the newest, and drops the rest. **A claim with no outcome is never dropped**, and
+    neither is a restart's fixed message, whatever its outcome; :meth:`clear` erases
+    everything. How long a poll's or a typing indicator's record is kept is the
+    implementation's (§13:2); like every record of the line, it is the user's data and
+    is purged with it.
 
     **The mutation exclusion is this seam's obligation and not a caller's**, as
     :class:`ConversationStore`'s is: every member that writes observes the record,
@@ -15314,8 +15325,8 @@ class TelegramIntakeRecord(Protocol):
     anything is read. Cancelling any member is governed by this module's
     cancellation clause (ADR-0060). Input observation (ADR-0065) binds it too: every
     argument is immutable except the caller-owned ``update_ids`` sequences of
-    :meth:`take_in` and :meth:`recorded`, which an implementation reads once,
-    before its first ``await``.
+    :meth:`take_in`, :meth:`recorded` and :meth:`fix_labels`, which an implementation
+    reads once, before its first ``await``.
 
     A Tier 1 store under ``Settings.data_dir``, so the assistant's own store
     (ADR-0155 §1:2): implementations persist **locally only**.
@@ -15323,7 +15334,8 @@ class TelegramIntakeRecord(Protocol):
     **A BREAKING contract change under golden rule 5**, decided by ADR-0323 §15's
     second contract seam and landing with its conformance suite, its canonical fake
     in :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` → "Adding a
-    Protocol", ADR-0137 §2).
+    Protocol", ADR-0137 §2). :meth:`fix_labels`, building ADR-0393 §5:1 for the line,
+    is a breaking widening of it under the same rule.
     """
 
     # --- the intake record (§5:6, §5:8 to §5:10) ------------------------------------
@@ -15385,6 +15397,43 @@ class TelegramIntakeRecord(Protocol):
         Raises:
             ValueError: Before any I/O, if ``update_id`` is not such an ``int``.
             TelegramIntakeRecordError: If the record cannot be written.
+        """
+        ...
+
+    async def fix_labels(
+        self, update_ids: Sequence[int], label: PeopleSet
+    ) -> Mapping[int, PeopleSet]:
+        """Fix each named update's audience label once, and return the label each holds.
+
+        ADR-0393 §5:1 for the line: code fixes a message's label once, at the line's
+        intake, as its place's start level then. Called at each intake of the updates,
+        before their activation is admitted and so before :meth:`take_in` marks them.
+        In one step it holds ``label`` for each named update that holds none, and
+        **the first label held wins**: an update that holds one keeps it, whatever
+        ``label`` is now, so an intake retried after its marking failed reads the label
+        its first intake fixed, a restart between the two included. No member changes a
+        held label; one goes only where the class docstring's "What it keeps" drops its
+        update, or by :meth:`clear`.
+
+        It holds a label whatever the record holds of the update otherwise, and writes
+        nothing else: no update is taken in, answered or dealt with by it.
+
+        Args:
+            update_ids: As :meth:`take_in`'s: at most 1000 update ids, each an ``int``
+                in ``[0, 2**63)``; duplicates are permitted.
+            label: The label to fix where an update holds none, a set
+                :func:`~ai_assistant.core.types.people_set_may_be_written` allows.
+
+        Returns:
+            Every named update's label, keyed by update id: the one it held, or
+            ``label`` where it held none. A fresh mapping on every call.
+
+        Raises:
+            ValueError: Before any I/O, if ``update_ids`` is malformed as
+                :meth:`take_in`'s, or ``label`` is not a set
+                :func:`~ai_assistant.core.types.people_set_may_be_written` allows.
+            TelegramIntakeRecordError: If the record cannot be written, or a stored
+                label is corrupt. Nothing is written.
         """
         ...
 
@@ -15528,8 +15577,9 @@ class TelegramIntakeRecord(Protocol):
     async def export(self) -> TelegramIntakeExport:
         """Return everything the record holds (ADR-0004 §6).
 
-        The offset owed, every update held in update id ascending, and every call
-        record held in claim order, finished or not.
+        The offset owed, every update held in update id ascending, every call record
+        held in claim order, finished or not, and every label held in update id
+        ascending.
 
         Raises:
             TelegramIntakeRecordError: If the record cannot be read, or a stored row
@@ -15540,9 +15590,9 @@ class TelegramIntakeRecord(Protocol):
     async def clear(self) -> int:
         """Erase everything the record holds, returning how many records went.
 
-        Every update held and every call record count, claims with no outcome among
-        them; the offset owed goes too and counts as none. Afterwards the record is
-        as new.
+        Every update held, every call record and every label count, each once, claims
+        with no outcome among them; the offset owed goes too and counts as none.
+        Afterwards the record is as new.
 
         Raises:
             TelegramIntakeRecordError: If the record cannot be written.

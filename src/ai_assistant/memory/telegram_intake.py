@@ -2,7 +2,8 @@
 
 The Telegram line's own durable record (ADR-0323): the reader's intake — which updates
 it took in, by which activation, and which non-text messages it answered (§5:8 to
-§5:10) — and the records of the line's own calls (§13:2). It sits under
+§5:10) — each update's audience label, fixed at the line's first intake of it (ADR-0393
+§5:1), and the records of the line's own calls (§13:2). It sits under
 ``Settings.data_dir``, so it is the assistant's own store (ADR-0155 §1:2) and Tier 1,
 and it holds no message text.
 
@@ -30,9 +31,11 @@ coroutines — and an owner-only database file, restricted before the first writ
   store, and nothing is registered.
 * *Purge* (ADR-0126 §1): the unit is the directory, with no per-store list, so the
   purge destroys this file with everything else, and nothing is registered.
-* *Schema marker*: ``PRAGMA user_version`` is written at creation, and a file carrying
-  tables under any other version is refused before anything is written. The episode
-  record format marker (ADR-0275 §12) is not written: this store holds no episode.
+* *Schema marker*: ``PRAGMA user_version`` is written at creation. A file at
+  :data:`UNLABELLED_SCHEMA_VERSION`, every earlier build's, is upgraded in place as it
+  opens (ADR-0326 §4); a file carrying tables under any other version is refused before
+  anything is written (ADR-0326 §5). The episode record format marker (ADR-0275 §12) is
+  not written: this store holds no episode.
 
 Where the file goes is the composition root's, which names every store's file.
 """
@@ -54,6 +57,7 @@ from pydantic import TypeAdapter, ValidationError
 from ai_assistant.core.errors import TelegramIntakeRecordError
 from ai_assistant.core.types import (
     Identifier,
+    PeopleSet,
     TelegramCallKind,
     TelegramCallRecord,
     TelegramIntake,
@@ -61,7 +65,9 @@ from ai_assistant.core.types import (
     TelegramIntakeKind,
     TelegramOutcome,
     TelegramPollClaim,
+    TelegramUpdateLabel,
     describe_untrusted,
+    people_set_may_be_written,
 )
 from ai_assistant.memory._transactions import transaction
 
@@ -75,9 +81,14 @@ _OWNER_ONLY: Final = 0o600
 #: the database does, so ADR-0004 §4 reaches them too (#490).
 _SIDECARS: Final = ("-journal", "-wal", "-shm")
 
-#: The schema this code writes and the only one it opens. A fresh store: there is no
-#: earlier version to read or migrate.
-_SCHEMA_VERSION: Final = 1
+#: The schema every build wrote before the line kept its labels (ADR-0393 §5:1): the
+#: intake, the calls and the offset owed. This build upgrades it in place as it opens,
+#: by creating the labels' table, empty, and moves no other byte (ADR-0326 §4).
+UNLABELLED_SCHEMA_VERSION: Final = 1
+
+#: The schema this code writes: :data:`UNLABELLED_SCHEMA_VERSION`'s and each update's
+#: label beside it. The only one it opens unchanged; an earlier build refuses it.
+_SCHEMA_VERSION: Final = 2
 
 #: How many update ids one call names at most, as ``ConversationStore``'s positions.
 _MAX_NAMED: Final = 1000
@@ -110,6 +121,10 @@ _SCHEMA: Final = (
     "finished INTEGER NOT NULL DEFAULT 0, failure TEXT)",
     "CREATE INDEX IF NOT EXISTS calls_by_update ON calls(kind, update_id)",
     "CREATE INDEX IF NOT EXISTS calls_by_activation ON calls(kind, activation_id)",
+    # One row per update whose label is fixed (ADR-0393 §5:1): its id and the label, as
+    # the people set's JSON. Apart from `intake`, since a label is fixed before the
+    # update is dealt with and holding one makes nothing dealt with.
+    "CREATE TABLE IF NOT EXISTS labels(update_id INTEGER PRIMARY KEY, label TEXT NOT NULL)",
     # The confirmation owed: one row, its offset NULL where none is owed.
     "CREATE TABLE IF NOT EXISTS owed(id INTEGER PRIMARY KEY CHECK(id = 1), offset_owed INTEGER)",
     "INSERT OR IGNORE INTO owed(id, offset_owed) VALUES (1, NULL)",
@@ -223,6 +238,47 @@ def _checked_outcome(value: object) -> TelegramOutcome:
     return value
 
 
+def _checked_label(value: object) -> PeopleSet:
+    """Check :meth:`SqliteTelegramIntakeRecord.fix_labels`'s label before any I/O.
+
+    Judged by :func:`~ai_assistant.core.types.people_set_may_be_written` from its stored
+    fields alone (ADR-0393 §2:3), so a set built round validation is refused, not stored.
+
+    Raises:
+        ValueError: If ``value`` is not a set a write may carry.
+    """
+    if not isinstance(value, PeopleSet) or not people_set_may_be_written(value):
+        msg = (
+            "in this milestone a label is anyone, the owner or no one "
+            f"(ADR-0393 §2:3), got {describe_untrusted(value)}"
+        )
+        raise ValueError(msg)
+    return value
+
+
+def _label_from(row: Sequence[object]) -> TelegramUpdateLabel:
+    """Rebuild one label row, refusing a corrupt one as the seam's error.
+
+    A label no write may carry is corrupt too: the store never wrote it.
+
+    Raises:
+        TelegramIntakeRecordError: If the row does not make a label this store writes.
+    """
+    msg = "a stored label row is corrupt"
+    label = row[1]
+    if type(label) is not str:
+        raise TelegramIntakeRecordError(msg)
+    try:
+        held = TelegramUpdateLabel.model_validate(
+            {"update_id": row[0], "label": PeopleSet.model_validate_json(label)}
+        )
+    except (ValidationError, ValueError) as exc:
+        raise TelegramIntakeRecordError(msg) from exc
+    if not people_set_may_be_written(held.label):
+        raise TelegramIntakeRecordError(msg)
+    return held
+
+
 def _blocks_another(record: TelegramCallRecord) -> bool:
     """Whether an earlier claim on the same subject forbids a new one (§5:9, §6:3).
 
@@ -275,7 +331,7 @@ def _call_from(row: Sequence[object]) -> TelegramCallRecord:
 
 
 class SqliteTelegramIntakeRecord:
-    """The Telegram line's intake and call records, on SQLite (ADR-0323 §5:8, §13:2)."""
+    """The line's intake, labels and call records, on SQLite (ADR-0323, ADR-0393 §5:1)."""
 
     def __init__(
         self,
@@ -336,13 +392,18 @@ class SqliteTelegramIntakeRecord:
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
             ).fetchone()[0]
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if tables and version != _SCHEMA_VERSION:
+            if tables and version not in {UNLABELLED_SCHEMA_VERSION, _SCHEMA_VERSION}:
                 conn.execute("ROLLBACK")
                 msg = (
                     f"the telegram intake record at {self._path!r} has schema version "
-                    f"{version}; this build opens only version {_SCHEMA_VERSION}"
+                    f"{version}; this build writes version {_SCHEMA_VERSION} and upgrades "
+                    f"version {UNLABELLED_SCHEMA_VERSION}"
                 )
                 raise TelegramIntakeRecordError(msg)
+            # A new file and one at the earlier label alike: every statement creates only
+            # what the file does not hold, so the earlier label's upgrade is the labels'
+            # table, created empty in this one transaction with the label's step, or
+            # neither (ADR-0326 §4:3). Nothing it held moves (§4:4).
             for statement in _SCHEMA:
                 conn.execute(statement)
             conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
@@ -528,6 +589,45 @@ class SqliteTelegramIntakeRecord:
             if held is None or owed > held:
                 conn.execute("UPDATE owed SET offset_owed = ? WHERE id = 1", (owed,))
 
+    async def fix_labels(
+        self, update_ids: Sequence[int], label: PeopleSet
+    ) -> Mapping[int, PeopleSet]:
+        """Hold ``label`` for each named update holding none, and return each one's label.
+
+        One transaction: the first label held wins, and a stored label that is corrupt
+        refuses the call with nothing written.
+
+        Raises:
+            ValueError: If an argument is malformed.
+            TelegramIntakeRecordError: If the record cannot be written, or a stored
+                label is corrupt.
+        """
+        named = _checked_update_ids(update_ids)
+        fixed = _checked_label(label)
+        if not named:
+            return {}
+        return await self._run(
+            self._fix_labels_sync, tuple(sorted(set(named))), fixed.model_dump_json()
+        )
+
+    def _fix_labels_sync(self, named: tuple[int, ...], label: str) -> dict[int, PeopleSet]:
+        placeholders = ", ".join("?" for _ in named)
+        with self._transaction("fix updates' labels") as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO labels(update_id, label) VALUES (?, ?)",
+                [(one, label) for one in named],
+            )
+            rows = conn.execute(
+                "SELECT update_id, label FROM labels "  # noqa: S608 — only placeholders are interpolated
+                f"WHERE update_id IN ({placeholders}) ORDER BY update_id ASC",
+                named,
+            ).fetchall()
+            held = {entry.update_id: entry.label for entry in map(_label_from, rows)}
+            if set(held) != set(named):
+                msg = "the telegram intake record lost a label it was fixing"
+                raise TelegramIntakeRecordError(msg)
+            return held
+
     # --- the line's own call records -----------------------------------------------
 
     async def claim_poll(self) -> TelegramPollClaim:
@@ -677,6 +777,9 @@ class SqliteTelegramIntakeRecord:
         if owed is not None and owed <= offset:
             conn.execute("UPDATE owed SET offset_owed = NULL WHERE id = 1")
         conn.execute("DELETE FROM intake WHERE update_id < ?", (offset,))
+        # A label goes with its update, as Telegram forgets it: only an update dealt with
+        # is confirmed, input once its activation has written its episode and marked it.
+        conn.execute("DELETE FROM labels WHERE update_id < ?", (offset,))
         conn.execute(
             "DELETE FROM calls WHERE kind = ? AND finished = 1 AND update_id < ?",
             (TelegramCallKind.FIXED_REPLY.value, offset),
@@ -710,18 +813,19 @@ class SqliteTelegramIntakeRecord:
             TelegramIntakeRecordError: If the record cannot be read, or a row is
                 corrupt.
         """
-        offset, intake, calls = await self._run(self._export_sync)
+        offset, intake, calls, labels = await self._run(self._export_sync)
         try:
             return TelegramIntakeExport(
                 offset=offset,
                 intake=tuple(_intake_from(row) for row in intake),
                 calls=tuple(_call_from(row) for row in calls),
+                labels=tuple(_label_from(row) for row in labels),
             )
         except ValidationError as exc:
             msg = "the stored offset is corrupt"
             raise TelegramIntakeRecordError(msg) from exc
 
-    def _export_sync(self) -> tuple[int | None, list[Any], list[Any]]:
+    def _export_sync(self) -> tuple[int | None, list[Any], list[Any], list[Any]]:
         with self._transaction("export the record", immediate=False) as conn:
             offset = self._owed(conn)
             intake = conn.execute(
@@ -730,7 +834,10 @@ class SqliteTelegramIntakeRecord:
             calls = conn.execute(
                 f"SELECT {_CALL_COLUMNS} FROM calls ORDER BY seq ASC"  # noqa: S608 — only constants are interpolated
             ).fetchall()
-            return offset, intake, calls
+            labels = conn.execute(
+                "SELECT update_id, label FROM labels ORDER BY update_id ASC"
+            ).fetchall()
+            return offset, intake, calls, labels
 
     async def clear(self) -> int:
         """Erase everything, returning how many records went.
@@ -744,5 +851,6 @@ class SqliteTelegramIntakeRecord:
         with self._transaction("clear the record") as conn:
             intake = conn.execute("DELETE FROM intake").rowcount
             calls = conn.execute("DELETE FROM calls").rowcount
+            labels = conn.execute("DELETE FROM labels").rowcount
             conn.execute("UPDATE owed SET offset_owed = NULL WHERE id = 1")
-            return intake + calls
+            return intake + calls + labels

@@ -251,6 +251,83 @@ async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_
         assert record.floor == PeopleSet.owner()
 
 
+async def test_an_intake_retried_after_a_restart_keeps_the_label_first_fixed() -> None:
+    """ADR-0393 §5:1, #3811: the label is kept beside the update's intake, not in the engine.
+
+    The first intake's marking fails, and the owner sets the line's chat to anyone; the
+    engine is closed before it retries, and an engine rebuilt over the same records takes
+    the update in again: it reads the label the first intake fixed, never the level set
+    since.
+    """
+    memory = FakeMemoryStore(now=lambda: ENGINE_AT)
+    plans = FakePlanStore(now=lambda: ENGINE_AT)
+    settings = FakePlaceSettingsStore()
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=40))
+    failed: list[bool] = []
+
+    async def failing(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
+        del update_ids, activation_id
+        if not failed:
+            await settings.set_start_level(PLACE, PeopleSet.anyone())
+        failed.append(True)
+        msg = "the intake record failed, as the test arranged"
+        raise TelegramIntakeRecordError(msg)
+
+    line.intake.take_in = failing  # type: ignore[method-assign]  # every marking fails
+    before = _harness(line, memory=memory, plans=plans, place_settings=settings)
+    await before.engine.start()
+    cut = await _settled(before)
+    await before.engine.aclose()
+    assert failed
+    assert (await line.intake.recorded([1])) == {}, "the update was never taken in"
+    del line.intake.take_in  # the record marks again, as a restart finds it
+
+    again = _Line(fake=line.fake, intake=line.intake)
+    after = _harness(again, memory=memory, plans=plans, place_settings=settings)
+    await after.engine.start()
+    episodes = await _settled(after, len(cut) + 1)
+    await after.engine.aclose()
+
+    assert set(await line.intake.recorded([1])) == {1}
+    for episode in episodes:
+        record = processing(episode)
+        assert record.trigger.labels == (PeopleSet.owner(),)
+        assert record.floor == PeopleSet.owner()
+
+
+async def test_a_label_the_record_cannot_fix_reads_as_the_chats_audience() -> None:
+    """ADR-0393 §5:1, ADR-0372 §2:1: a fault fixing the label reads the chat's audience,
+    the narrowest its level can be, and the message is taken in as ever."""
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=40))
+    settings = FakePlaceSettingsStore()
+    await settings.set_start_level(PLACE, PeopleSet.anyone())
+    fixing = line.intake.fix_labels
+    faults: list[bool] = []
+
+    async def failing_once(update_ids: Sequence[int], label: PeopleSet) -> Any:
+        if not faults:
+            faults.append(True)
+            msg = "the intake record failed, as the test arranged"
+            raise TelegramIntakeRecordError(msg)
+        return await fixing(update_ids, label)
+
+    line.intake.fix_labels = failing_once  # type: ignore[method-assign]  # one arranged fault
+    harness = _harness(line, place_settings=settings)
+    await harness.engine.start()
+
+    (episode,) = await _settled(harness)
+    await _sent(line, 1)
+    await harness.engine.aclose()
+
+    assert faults
+    assert line.sent() == [DEFAULT_ROUND_TEXT]
+    assert set(await line.intake.recorded([1])) == {1}
+    assert processing(episode).trigger.labels == (PeopleSet.owner(),)
+    assert (await line.intake.export()).labels == ()
+
+
 async def test_planning_is_shown_the_lines_chat_as_a_connection_reaching_the_owner() -> None:
     """ADR-0364 §3:3: the stimulus's ``where`` names the line's chat, whose entry says what
     it is, who it reaches by ``P`` label, and that it takes text messages."""

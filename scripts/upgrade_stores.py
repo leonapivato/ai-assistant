@@ -2397,6 +2397,9 @@ async def _write_telegram(directory: Path, moment: Moment) -> None:
     try:
         poll = await store.claim_poll()
         await store.finish(poll.attempt, TelegramOutcome())
+        # ADR-0393 §5:1: each update's label, fixed at its first intake, one still held
+        # by an update its activation has not yet taken in.
+        await store.fix_labels((101, 102, 104), PeopleSet.owner())
         await store.take_in((101, 102), activation_id="act-upgrade-1")
         await store.confirm_through(101)
         typing = await store.claim_typing("act-upgrade-1")
@@ -2406,6 +2409,17 @@ async def _write_telegram(directory: Path, moment: Moment) -> None:
             await store.finish(reply, TelegramOutcome())
     finally:
         store.close()
+
+
+def _telegram_labels_carry(records: Records) -> Records:
+    """ADR-0393 §5:1: what the head's upgrade of a shape-1 intake record reads back.
+
+    The base held no update's label, so the head's upgrade holds none: the export gains
+    its labels, empty, and every other record reads back as the base read it.
+    """
+    carried = dict(records)
+    carried.setdefault("export/labels", [])
+    return carried
 
 
 async def _read_telegram(directory: Path) -> Records:
@@ -2814,7 +2828,14 @@ STORES: Final[tuple[Store, ...]] = (
     Store("notifications", ("notifications.db",), _write_notifications, _read_notifications),
     Store("outbox", ("outbox.db",), _write_outbox, _read_outbox),
     Store("connections", ("connections.db",), _write_connections, _read_connections),
-    Store("telegram", ("telegram-*.db",), _write_telegram, _read_telegram),
+    Store(
+        "telegram",
+        ("telegram-*.db",),
+        _write_telegram,
+        _read_telegram,
+        shape=2,
+        carries={1: _telegram_labels_carry},
+    ),
     Store("bookings", ("bookings.db",), _write_bookings, _read_bookings),
     Store("person_model", (PERSON_MODEL_FILENAME,), _write_person_model, _read_person_model),
     Store("identities", (IDENTITIES_FILENAME,), _write_identities, _read_identities),

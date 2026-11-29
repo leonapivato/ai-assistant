@@ -1,10 +1,10 @@
 """A canonical :class:`~ai_assistant.core.protocols.TelegramIntakeRecord` fake (ADR-0323 §15).
 
-The shared test double for the Telegram line's own record — its intake (§5:8 to §5:10)
-and its own call records (§13:2) — so the line's reader and writer in
-``orchestration`` can exercise a duplicate fetch, a restart over an interrupted
-activation, a fixed reply that came back retryable and a store that fails, without a
-file. It keeps everything in memory and follows the contract's every rule, the
+The shared test double for the Telegram line's own record — its intake (§5:8 to §5:10),
+each update's label (ADR-0393 §5:1) and its own call records (§13:2) — so the line's
+reader and writer in ``orchestration`` can exercise a duplicate fetch, a restart over an
+interrupted activation, a fixed reply that came back retryable and a store that fails,
+without a file. It keeps everything in memory and follows the contract's every rule, the
 retention rule included, so a consumer's test sees what the store would do.
 
 **It checks its arguments exactly as the store does**, written out rather than
@@ -32,6 +32,7 @@ from pydantic import TypeAdapter, ValidationError
 from ai_assistant.core.errors import TelegramIntakeRecordError
 from ai_assistant.core.types import (
     Identifier,
+    PeopleSet,
     TelegramCallKind,
     TelegramCallRecord,
     TelegramIntake,
@@ -39,7 +40,9 @@ from ai_assistant.core.types import (
     TelegramIntakeKind,
     TelegramOutcome,
     TelegramPollClaim,
+    TelegramUpdateLabel,
     describe_untrusted,
+    people_set_may_be_written,
 )
 
 if TYPE_CHECKING:
@@ -155,6 +158,28 @@ def _checked_outcome(value: object) -> TelegramOutcome:
     return value
 
 
+def _checked_label(value: object) -> PeopleSet:
+    """Check :meth:`FakeTelegramIntakeRecord.fix_labels`'s label before any I/O.
+
+    Args:
+        value: The candidate.
+
+    Returns:
+        The label.
+
+    Raises:
+        ValueError: If ``value`` is not a set
+            :func:`~ai_assistant.core.types.people_set_may_be_written` allows.
+    """
+    if not isinstance(value, PeopleSet) or not people_set_may_be_written(value):
+        msg = (
+            "in this milestone a label is anyone, the owner or no one "
+            f"(ADR-0393 §2:3), got {describe_untrusted(value)}"
+        )
+        raise ValueError(msg)
+    return value
+
+
 def _blocks_another(record: TelegramCallRecord) -> bool:
     """Whether an earlier claim on the same subject forbids a new one (§5:9, §6:3).
 
@@ -198,6 +223,8 @@ class FakeTelegramIntakeRecord:
         self._kept_calls = kept_calls
         self._new_id = new_id
         self._intake: dict[int, TelegramIntake] = {}
+        #: Each update's label, fixed once (ADR-0393 §5:1).
+        self._labels: dict[int, PeopleSet] = {}
         #: Every call record, in claim order: a ``dict`` keeps insertion order.
         self._calls: dict[str, TelegramCallRecord] = {}
         self._offset: int | None = None
@@ -260,6 +287,20 @@ class FakeTelegramIntakeRecord:
         owed = through + 1
         if self._offset is None or owed > self._offset:
             self._offset = owed
+
+    async def fix_labels(
+        self, update_ids: Sequence[int], label: PeopleSet
+    ) -> Mapping[int, PeopleSet]:
+        """Hold ``label`` for each named update holding none, and return each one's label.
+
+        Raises:
+            ValueError: If an argument is malformed.
+            TelegramIntakeRecordError: Where a fault was arranged.
+        """
+        named = _checked_update_ids(update_ids)
+        fixed = _checked_label(label)
+        self._fault()
+        return {one: self._labels.setdefault(one, fixed) for one in sorted(set(named))}
 
     # --- the line's own call records -----------------------------------------------
 
@@ -388,6 +429,8 @@ class FakeTelegramIntakeRecord:
             self._offset = None
         for one in [held for held in self._intake if held < offset]:
             del self._intake[one]
+        for one in [held for held in self._labels if held < offset]:
+            del self._labels[one]
         for attempt in [
             key
             for key, one in self._calls.items()
@@ -430,6 +473,10 @@ class FakeTelegramIntakeRecord:
             offset=self._offset,
             intake=tuple(self._intake[one] for one in sorted(self._intake)),
             calls=tuple(self._calls.values()),
+            labels=tuple(
+                TelegramUpdateLabel(update_id=one, label=self._labels[one])
+                for one in sorted(self._labels)
+            ),
         )
 
     async def clear(self) -> int:
@@ -439,8 +486,9 @@ class FakeTelegramIntakeRecord:
             TelegramIntakeRecordError: Where a fault was arranged.
         """
         self._fault()
-        removed = len(self._intake) + len(self._calls)
+        removed = len(self._intake) + len(self._calls) + len(self._labels)
         self._intake.clear()
         self._calls.clear()
+        self._labels.clear()
         self._offset = None
         return removed
