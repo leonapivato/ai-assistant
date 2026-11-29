@@ -495,3 +495,39 @@ async def test_a_second_write_landing_meanwhile_is_not_done_and_writes_nothing()
 
     assert _not_done(answer) == "the memory could not be read or written"
     assert (await _held(store)).placement == OPEN
+
+
+# --- the clock a narrowing is stamped by (ADR-0026 §2, §4) ------------------------------
+
+
+async def test_a_work_with_no_clock_is_stamped_by_the_runners() -> None:
+    store = await _stored(OPEN)
+    calls = KeepPrivateCalls(stores=holder(memory=store), now=lambda: ELSEWHEN)
+
+    with in_a_work(at=AT) as state:
+        state.clock = None
+        answer = await calls.run(_call(memory=MEMORY_ID))
+
+    assert not isinstance(answer, NotDone)
+    assert (await _held(store)).placement.set_at == ELSEWHEN
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [datetime(2026, 11, 29, 12, 0), datetime.max.replace(tzinfo=UTC)],  # noqa: DTZ001 — the naive reading under test
+    ids=["naive", "out-of-range"],
+)
+@pytest.mark.parametrize("whose", ["the-runners", "the-works"])
+async def test_a_reading_no_score_can_carry_is_not_done_and_writes_nothing(
+    reading: datetime, whose: str
+) -> None:
+    store = await _stored(OPEN)
+    runners = reading if whose == "the-runners" else ELSEWHEN
+    calls = KeepPrivateCalls(stores=holder(memory=store), now=lambda: runners)
+
+    with in_a_work(at=AT) as state:
+        state.clock = None if whose == "the-runners" else (lambda: reading)
+        answer = await calls.run(_call(memory=MEMORY_ID))
+
+    assert _not_done(answer) == "the memory could not be read or written"
+    assert (await _held(store)).placement == OPEN
