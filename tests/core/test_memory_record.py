@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     OpenQuestion,
     OpenQuestionKind,
     PinPart,
+    Placement,
     Provenance,
     ReadingCertainty,
     RecallCue,
@@ -622,6 +623,7 @@ def test_the_track_summary_counts_its_entries() -> None:
 
 def _episode() -> EpisodicMemory:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="e",
         content="it happened",
@@ -753,6 +755,7 @@ def test_an_attested_episodes_projection_carries_its_attestation() -> None:
     the listing and on the single view; a memory's projection carries none.
     """
     episode = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="e",
         content="a source's report",

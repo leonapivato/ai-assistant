@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -169,7 +169,7 @@ async def test_every_record_reopens_whole_and_no_sender_is_marked(legacy: Path) 
         stored = json.loads(before[record_id][1])
         stored.pop("revision", None)
         read = exported[record_id].model_dump(mode="json", exclude={"revision"})
-        _holds(read, stored)
+        _holds(read, scored(stored))
 
     assert _processing(exported["mem-chat"]).trigger.senders == (
         InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL),

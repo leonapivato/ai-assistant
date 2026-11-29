@@ -2093,6 +2093,12 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     ``PlaceView`` and the ``PeopleSet`` of a level, which no frame carried before, and no
     type a frame already carried changes. A hub at 143 answers either as unknown.
 
+    **145 is ADR-0393 §4 and §5, on wire-carried core types alone.** A ``Placement``'s
+    ``reach`` is a ``PeopleSet`` and a memory record's score is required; the trigger and
+    each joined input gain ``labels`` and the processing record ``floor`` and ``mark``,
+    which a peer at 144 refuses as extra or cannot decode (ADR-0124 §9:2). **The method
+    set does not move and stays at 81.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2101,7 +2107,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 144), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 145), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

@@ -119,8 +119,8 @@ from ai_assistant.core.types import (
     Idempotency,
     MemoryWrite,
     MemoryWriteMode,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     RecordHome,
     RequestingDevice,
@@ -1021,7 +1021,7 @@ class TestEngineContract(AssistantEngineContract):
                         said_support(when=AT, added_at=AT),
                         validity=Validity(),
                         placement=Placement(
-                            reach=PlacementReach.OWNER,
+                            reach=PeopleSet.owner(),
                             set_by=PlacementSetter.DERIVED,
                             set_at=AT,
                         ),

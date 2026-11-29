@@ -79,8 +79,8 @@ from ai_assistant.core.types import (
     MemoryStanding,
     MemoryStatus,
     MessageCallPart,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     RecordedTextInput,
     RecordHome,
@@ -150,7 +150,7 @@ __all__ = [
 ]
 
 #: The placement a story's summary or a note supplies: the owner alone (ADR-0304 §4:1).
-_OWNER_ONLY: Final = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+_OWNER_ONLY: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
 
 #: How the owner is named in what a model is shown and answers (ADR-0345 §9:4): the
 #: record names them by :data:`OWNER_PERSON_ID`, which code puts in place of this.

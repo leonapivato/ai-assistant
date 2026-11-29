@@ -25,6 +25,7 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemorySource,
     NewConversation,
+    Placement,
     PlanningRound,
     ProcessingReason,
     ProcessingStatus,
@@ -107,6 +108,7 @@ def _episode() -> EpisodicMemory:
         ),
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="activation:act-1",
         content="book Riverside for Friday",

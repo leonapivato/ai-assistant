@@ -28,8 +28,8 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     NewConversation,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -390,7 +390,7 @@ async def test_a_failed_outside_episode_is_reached() -> None:
 
 
 async def test_the_audience_predicate_filters_before_anything_is_kept() -> None:
-    owner = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT)
+    owner = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
     records = (
         _fact("owner-only", placement=owner),
         _fact("about-someone", about="Sam"),

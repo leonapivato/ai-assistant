@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemorySource,
     NewConversation,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     Provenance,
@@ -92,6 +93,7 @@ def _episode(taker: str | None) -> EpisodicMemory:
         taken_over_by=taker,
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="activation:act-absorbed",
         content="book Riverside for Friday",

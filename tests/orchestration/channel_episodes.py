@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemorySource,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     Provenance,
@@ -72,6 +73,7 @@ def conversation_episode(
     """
     channel = conversation_channel(conversation_id)
     record = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=episode_id,
         content=content if content is not None else f"the user said something in {episode_id}",

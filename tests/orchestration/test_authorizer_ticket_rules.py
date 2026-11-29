@@ -38,11 +38,11 @@ from ai_assistant.core.types import (
     Idempotency,
     MemorySource,
     NewConversation,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningRound,
     ProposedCall,
@@ -177,7 +177,7 @@ def _episode(activation_id: str) -> EpisodicMemory:
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         occurred_at=_AT,
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=record,
     )
 

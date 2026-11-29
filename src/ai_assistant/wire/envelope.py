@@ -2944,7 +2944,17 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``PeopleSetKind``, which no frame carried before; and ``StartLevelRefusedError``,
 #:     the refusal of a level or a place, is a new error code. A hub at 143 answers either
 #:     method as unknown. No type a frame already carried changes.
-PROTOCOL_VERSION: Final[int] = 144
+#: 145: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0393 §4 and §5: a ``Placement``'s ``reach``, on every memory record and
+#:     every ``guard`` and ``unguard`` answer a frame carries, is a ``PeopleSet``, and a
+#:     memory record's score is required; ``RecordedChannelTrigger`` and ``JoinedInput``
+#:     gain ``labels`` and ``EpisodeProcessingRecord`` ``floor`` and ``mark``, on every
+#:     episode a frame carries; and ``ProposedNarrowing.reach`` is the one word ``owner``.
+#:     ADR-0393 §11 names one advance for the decision, in an unmarked section; ADR-0124
+#:     §9:2's limb binds each change of a carried type, as ADR-0383's lanes each moved it.
+#:     A peer at 144 cannot decode a reach of either shape the other sends, so a frame
+#:     carrying one is invalid for it. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 145
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

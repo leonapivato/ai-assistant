@@ -28,7 +28,7 @@ from typing import Any, Final
 
 import pytest
 from memory_facts_carry import episode_without_facts
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -180,7 +180,7 @@ async def test_the_file_is_upgraded_in_place_by_its_label_alone(legacy: Path) ->
             assert after[record_id] == homed_row(row), record_id
             continue
         assert (after[record_id][0], *after[record_id][2:]) == (row[0], *row[2:])
-        _holds(episode_without_facts(json.loads(after[record_id][1])), stored)
+        _holds(episode_without_facts(json.loads(after[record_id][1])), scored(stored))
 
 
 async def test_every_entry_reads_back_whole_keeping_nothing_of_what_it_showed(
@@ -197,7 +197,7 @@ async def test_every_entry_reads_back_whole_keeping_nothing_of_what_it_showed(
         assert record.revision == revision
         stored: dict[str, Any] = json.loads(data)
         stored.pop("revision", None)
-        _holds(record.model_dump(mode="json", exclude={"revision"}), stored)
+        _holds(record.model_dump(mode="json", exclude={"revision"}), scored(stored))
     ended = _processing(exported["mem-episode"])
     assert ended.schema_version == 12
     assert [entry.outcome for entry in ended.call_records] == [

@@ -67,6 +67,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryWrite,
     MemoryWriteMode,
+    Placement,
     Provenance,
     RecordHome,
     Validity,
@@ -681,6 +682,7 @@ def _materialise(draft: Draft) -> MemoryRecord:
     provenance = draft.provenance
     if draft.kind is MemoryKind.EPISODIC:
         return EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=draft.record_id,
             content=content,

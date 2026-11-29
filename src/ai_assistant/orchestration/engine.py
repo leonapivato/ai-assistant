@@ -132,9 +132,9 @@ from ai_assistant.core.types import (
     OccurrencePush,
     OccurrenceState,
     PendingCandidate,
+    PeopleSet,
     PersonModelExport,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingStatus,
     ProvisioningState,
@@ -173,6 +173,7 @@ from ai_assistant.core.types import (
     describe_untrusted,
     episode_summary,
     episode_view,
+    home_people,
     named_domain,
     owners_act_may_name,
     part_episode,
@@ -371,7 +372,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.protocols import (
@@ -422,7 +423,6 @@ if TYPE_CHECKING:
         NotificationCandidate,
         NotificationDisposition,
         NotificationPreferences,
-        PeopleSet,
         PermissionDecision,
         PermissionLineEntry,
         PersonModelEdit,
@@ -491,6 +491,11 @@ DEFAULT_CONNECTIONS_RECENT: Final = 3
 
 #: What a pass whose deadline expired before or inside the understanding stage says
 #: (ADR-0276 §5, §6): code-owned, so no provider content reaches the caller.
+#: How many hub chat messages' labels the engine holds between their transcript write and
+#: their take-in (ADR-0393 §5:1): far more than wait at once in any conversation, so only
+#: a label long since written and never taken in is let go.
+_LABELS_HELD: Final = 4096
+
 _UNDERSTANDING_EXPIRED: Final = "the pass's deadline expired during understanding"
 _RECALL_EXPIRED: Final = "the pass's deadline expired during recall"
 _WINDOWS_EXPIRED: Final = "the pass's deadline expired while assembling the windows"
@@ -2477,6 +2482,9 @@ class Engine:
         # the hub holds as it starts, which the owner's two acts on a place read.
         self._place_settings = place_settings
         self._held_places = place_acts.held_places(held_things)
+        # ADR-0393 §5:1: each hub chat message's label, fixed at its transcript write and
+        # held, by conversation and position, until the chat's reader takes it in.
+        self._message_labels: dict[tuple[str, int], PeopleSet] = {}
         if self._phases is not None:
             # ADR-0349 §4:6, §6:1, §7:20: planning's stop call, its findings look-up and
             # its answer to an offer, and the waits acting and planning hold (§7:12,
@@ -3206,12 +3214,20 @@ class Engine:
                     await self._uninterruptibly(self._place_recorded(accepted.target))
             except TimeoutError:
                 _log.warning("thing_record_unwritten", stage="receive", reason="deadline")
+        # ADR-0393 §5:2, ADR-0372 §3:1: an input no person sent records its place's start
+        # level when it arrived.
+        labels = (
+            (await place_acts.start_level_now(self._place_settings, place_of(accepted.target)),)
+            if isinstance(accepted.target, ChannelIdentity)
+            else ()
+        )
         state = admit_channel(
             accepted,
             capability,
             clock=self._now,
             id_factory=self._activation_id_factory,
             stage_limit=self._stage_record_limit,
+            labels=labels,
         )
         projection = replace(projection, capture_report=state.reserved_report)
         target = accepted.target
@@ -4428,7 +4444,7 @@ class Engine:
         self._reject_if_closing()
         named = identifier(record_id, name="record_id")
         check_arguments("guard", max_bytes=self._max_payload_bytes, record_id=named)
-        return await self._tracked(self._place(named, PlacementReach.OWNER), "guard", checked=True)
+        return await self._tracked(self._place(named, guarding=True), "guard", checked=True)
 
     async def unguard(self, record_id: Identifier) -> Placement | None:
         """Let the record ``record_id`` names be spoken to anyone again (ADR-0217 §7).
@@ -4454,11 +4470,9 @@ class Engine:
         self._reject_if_closing()
         named = identifier(record_id, name="record_id")
         check_arguments("unguard", max_bytes=self._max_payload_bytes, record_id=named)
-        return await self._tracked(
-            self._place(named, PlacementReach.ANYONE), "unguard", checked=True
-        )
+        return await self._tracked(self._place(named, guarding=False), "unguard", checked=True)
 
-    async def _place(self, record_id: str, reach: PlacementReach) -> Placement | None:
+    async def _place(self, record_id: str, *, guarding: bool) -> Placement | None:
         """One act's read-modify-write, re-run once if the store moved under it.
 
         **Two attempts in all** (ADR-0217 §7), written as two statements rather than
@@ -4486,16 +4500,20 @@ class Engine:
         # live, as one never written.
         memory = self._stores.memory(self._owners_sight(None))
         try:
-            return await self._place_once(memory, record_id, reach)
+            return await self._place_once(memory, record_id, guarding=guarding)
         except MemoryStoreStaleError:
             # Nothing was written — ADR-0219 §3's all-or-nothing — so there is no
             # partial state to unwind before the decision runs again.
-            return await self._place_once(memory, record_id, reach)
+            return await self._place_once(memory, record_id, guarding=guarding)
 
     async def _place_once(
-        self, memory: Bound[MemoryStore], record_id: str, reach: PlacementReach
+        self, memory: Bound[MemoryStore], record_id: str, *, guarding: bool
     ) -> Placement | None:
         """Decide ADR-0217 §3's precedence over the record as read, and write once.
+
+        A ``guard`` writes the record's home's people, by name, and an ``unguard``
+        anyone (ADR-0393 §4:1, ADR-0390 §8): the two acts on a memory's score, a
+        person's own, so an ``unguard`` still writes anyone.
 
         **The read is in the call that writes**, never one read earlier (§7): the act
         follows the stored value and not the one a rendered list or a confirmation
@@ -4531,7 +4549,8 @@ class Engine:
         standing = record.placement
         if standing.set_by is PlacementSetter.DERIVED:
             return standing
-        if standing.reach is reach and standing.set_by is PlacementSetter.OWNER_ACT:
+        reach = home_people(record.home) if guarding else PeopleSet.anyone()
+        if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
             return standing
         acted = Placement(reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self._placed_at())
         await memory.write_atomic(
@@ -5431,6 +5450,13 @@ class Engine:
         input (§7:9).
         """
         await self._device_checks.writing_message(device, conversation_id, message)
+        # ADR-0393 §5:1: the message's audience label, fixed once here, at the hub chat's
+        # transcript write, as its place's start level now; every later reader reads it,
+        # never the level as it stands then. It is the message's score where the message
+        # is stored, which the store's lane writes from this value.
+        label = await place_acts.start_level_now(
+            self._place_settings, place_of(conversation_channel(conversation_id))
+        )
         receipt = await self._conversations.write(
             conversation_id,
             message,
@@ -5438,9 +5464,39 @@ class Engine:
             came_through=device.connecting_device_id,
             conversations=self._stores.conversations(self._owners_sight(None)),
         )
+        if receipt.position is not None:
+            self._label_fixed(conversation_id, receipt.position, label)
         if receipt.position is not None and self._chat_reader is not None:
             self._chat_reader.notice(conversation_id)
         return receipt
+
+    def _label_fixed(self, conversation_id: str, position: int, label: PeopleSet) -> None:
+        """Hold a hub chat message's label until the chat's reader takes it in (§5:1).
+
+        Fixed once: a repeat of a message already held keeps the label the first write
+        fixed. At most :data:`_LABELS_HELD` are held, the oldest let go first; a message
+        whose label is not held when it is taken in, as after a restart, is read at its
+        place's audience (:meth:`_labels_taken`).
+        """
+        self._message_labels.setdefault((conversation_id, position), label)
+        while len(self._message_labels) > _LABELS_HELD:
+            del self._message_labels[next(iter(self._message_labels))]
+
+    def _labels_taken(
+        self, conversation_id: str, positions: Iterable[int]
+    ) -> tuple[PeopleSet, ...]:
+        """The labels the hub chat's transcript write fixed for the messages taken in.
+
+        Each let go as it is read, since a message is taken in once (ADR-0293 §6:6). A
+        message whose label is not held, written before this process started or let go
+        under the bound, is read at its place's audience, the narrowest its level could
+        have been (ADR-0372 §2:1), so a label is never wider than the one fixed.
+        """
+        audience = place_acts.audience_of(place_of(conversation_channel(conversation_id)))
+        return tuple(
+            self._message_labels.pop((conversation_id, position), audience)
+            for position in positions
+        )
 
     async def composing(self, conversation_id: Identifier) -> None:
         """Take the hub chat page's signal that the person is typing (ADR-0332 §5:9).
@@ -7163,6 +7219,10 @@ class Engine:
             clock=self._now,
             id_factory=lambda: taken.activation_id,
             stage_limit=self._stage_record_limit,
+            # ADR-0393 §5:2: each message's label, as its transcript write fixed it.
+            labels=self._labels_taken(
+                taken.conversation_id, (one.position for one in taken.messages)
+            ),
             senders=tuple(taken.senders.values()),
             # ADR-0378 §7:1: each message's two devices, fixed on the input beside its
             # senders, as the hub chat's trigger records no messages.
@@ -7297,6 +7357,7 @@ class Engine:
                 stage="telegram_reader",
             ),
         )
+        label = await place_acts.start_level_now(self._place_settings, place_of(taken.channel))
         if self._closing:
             return False
         accepted = ChannelInput(target=taken.channel, payload=TextChannelPayload(text=taken.text))
@@ -7307,6 +7368,9 @@ class Engine:
             id_factory=lambda: taken.activation_id,
             stage_limit=self._stage_record_limit,
             messages=taken.recorded,
+            # ADR-0393 §5:1: its messages' label, fixed once at the line's intake, as the
+            # line's chat's start level now.
+            labels=(label,),
         )
         target = PlaceTarget(channel=taken.channel, writer=writer.for_place(taken.channel))
         marked: list[int] = []
@@ -8015,7 +8079,10 @@ class Engine:
                 if answer is not ApprovalOutcomePush.PUSHED:
                     return
             brings = await self._approval_context(request)
-            self._admit_approval(request, pushed_to, brings)
+            # ADR-0393 §5:2, ADR-0372 §3:1: an outcome no person sent records the
+            # approvals' start level when it arrived.
+            label = await place_acts.start_level_now(self._place_settings, place_of(THE_APPROVALS))
+            self._admit_approval(request, pushed_to, brings, label=label)
         except RuntimeError:
             # The engine began closing: left pushed, the next start pushes it again.
             if not self._closing:
@@ -8107,12 +8174,15 @@ class Engine:
         request: ApprovalRequest,
         activation_id: str,
         brings: _ApprovalBrings,
+        *,
+        label: PeopleSet,
     ) -> None:
         """Admit the activation an outcome starts, in one synchronous step (ADR-0361 §6).
 
         Its input is the outcome, stated by the hub, on the approvals, carrying no one's
         words and no authority (§6:1); it is meant for the asking activation by code's
-        link (§6:3), and runs side by side with every other activation.
+        link (§6:3), and runs side by side with every other activation. ``label`` is the
+        approvals' start level when it arrived, recorded on its trigger (ADR-0393 §5:2).
         """
         text = approval_input(request)
         state = admit_channel(
@@ -8121,6 +8191,7 @@ class Engine:
             clock=self._now,
             id_factory=lambda: activation_id,
             stage_limit=self._stage_record_limit,
+            labels=(label,),
         )
         state.meant_for = str(request.activation_id)
         # ADR-0382 §2:2, ADR-0387 §2:2: where its request was asked, as code read it from the
@@ -8621,6 +8692,10 @@ class Engine:
         if self._closing:
             return
         push = await self._occurrence_push(due)
+        # ADR-0393 §5:2, ADR-0372 §3:1: an occurrence no person sent records the
+        # schedule's start level when it arrived, read before the stop check and the
+        # admission it guards, which nothing may be awaited between.
+        label = await place_acts.start_level_now(self._place_settings, place_of(SCHEDULE))
         activation_id = self._chat_activation_id()
         self._pushed[activation_id] = False
         try:
@@ -8641,7 +8716,7 @@ class Engine:
             await self._occurrence_settled(settled)
             return
         try:
-            self._admit_task(due, activation_id, pushed_at=pushed_at, push=push)
+            self._admit_task(due, activation_id, pushed_at=pushed_at, push=push, label=label)
         except RuntimeError:
             # The engine began closing: left pushed, the next start settles it (§8:5).
             self._pushed.pop(activation_id, None)
@@ -8688,6 +8763,7 @@ class Engine:
         *,
         pushed_at: datetime,
         push: _OccurrencePush,
+        label: PeopleSet,
     ) -> None:
         """Admit the activation an occurrence starts, in one synchronous step (ADR-0350 §6).
 
@@ -8718,6 +8794,8 @@ class Engine:
             # ADR-0368 §6:1, §6:3: its work carries its author's authority in advance, at
             # the level the task records of the work that set it.
             task=task,
+            # ADR-0393 §5:2: the schedule's start level when the occurrence arrived.
+            labels=(label,),
         )
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
         work = self._activation_task(

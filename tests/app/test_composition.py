@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
     NotificationCandidate,
     NotificationPreferences,
     NotificationReach,
+    Placement,
     Provenance,
     RecordHome,
     Reversibility,
@@ -2552,6 +2553,7 @@ async def test_the_conflict_probe_asks_the_store_for_the_reported_figure() -> No
     # (ADR-0328 §4:7).
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=HELD_EPISODE,
             content="the user said they drink oat milk",

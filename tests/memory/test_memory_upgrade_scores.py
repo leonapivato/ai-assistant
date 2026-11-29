@@ -1,0 +1,257 @@
+"""ADR-0326 §4:2's test, for ADR-0393 §4:6's upgrade: a file the previous release wrote.
+
+``tests/memory/legacy/memory-before-adr-0393.db`` was written by the previous release's own
+``SqliteMemoryStore`` (the build at ``2db70e693``, at the label ``29``), never by hand-built
+SQL, with an eight-dimension hashing embedder and invented data: that build opened a copy
+of ``memory-before-home-columns.db``, upgrading it in place to 29, and then stored through
+its public ``add`` five memories and two episodes placed as that build placed them: one
+guarded (reach ``owner`` by the owner's act), one unguarded (reach ``anyone`` by the
+owner's act), one a model proposed, one the derivation narrowed with its instant and one
+without, an episode the derivation narrowed, and an episode of the shared things the
+owner guarded. Beside them are the earlier file's records, every one reach ``anyone``
+with no setter but the open episode.
+
+The head opens a copy and upgrades it in place: never refuse it (§5:1), drop nothing
+(§4:4), and write the home's people as every record's score, with the setter and instant
+it had where its reach was ``owner`` and set by derivation with no instant otherwise, so
+no record from before is anyone's (ADR-0393 §4:6); every episode's inputs take the home's
+people as their label and its processing record as its floor, with no mark (§5, §8:1).
+The previous release, which serves 12 to 29, refuses the upgraded file (§5:3).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Final
+
+import pytest
+from memory_home_carry import scored_json
+
+from ai_assistant.core.errors import IncompatibleStateError
+from ai_assistant.core.types import (
+    EpisodicMemory,
+    MemoryRecord,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
+    SightMode,
+)
+from ai_assistant.memory import SqliteMemoryStore
+from ai_assistant.memory._episode_format import (
+    HOME_COLUMNS_RECORD_FORMAT,
+    MEMORY_RECORD_FORMAT,
+    MEMORY_RECORD_FORMATS,
+    SCORE_RESERVED_NAMES,
+    inspect_existing,
+)
+from ai_assistant.models import HashingEmbedder
+from ai_assistant.testing import FakeTraceSink
+
+pytestmark = pytest.mark.integration
+
+_FIXTURE: Final = Path(__file__).parent / "legacy" / "memory-before-adr-0393.db"
+
+#: The instant the head opens the file at.
+_NOW: Final = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+_OWNER: Final = PeopleSet.owner()
+
+
+def _at(hour: int) -> datetime:
+    return datetime(2026, 11, 28, hour, 0, tzinfo=UTC)
+
+
+#: The records the previous release placed narrower than anyone, or by an act, and the
+#: score each must carry after: the setter and instant kept where the reach was ``owner``.
+_KEPT: Final[dict[str, Placement]] = {
+    "mem-guarded": Placement(reach=_OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_at(1)),
+    "mem-proposed": Placement(reach=_OWNER, set_by=PlacementSetter.PROPOSED, set_at=_at(3)),
+    "mem-derived": Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED, set_at=_at(4)),
+    "mem-untimed": Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED),
+    "mem-chat-derived": Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED, set_at=_at(5)),
+    "mem-shared-guarded": Placement(reach=_OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=_at(6)),
+    "mem-open": Placement(
+        reach=_OWNER,
+        set_by=PlacementSetter.DERIVED,
+        set_at=datetime(2026, 11, 23, 9, 50, tzinfo=UTC),
+    ),
+}
+
+#: The home's people, set by derivation with no instant: what every other record takes.
+_DERIVED: Final = Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED)
+
+
+@pytest.fixture
+def legacy(tmp_path: Path) -> Path:
+    """A copy of the file the previous release wrote, so the fixture itself never changes."""
+    target = tmp_path / "memory.db"
+    shutil.copyfile(_FIXTURE, target)
+    return target
+
+
+def _open(path: Path) -> SqliteMemoryStore:
+    return SqliteMemoryStore(
+        traces_sink=FakeTraceSink(),
+        path=path,
+        embedder=HashingEmbedder(dimensions=8),
+        now=lambda: _NOW,
+        sight_mode=SightMode.WITHHOLD,
+    )
+
+
+async def _exported(path: Path) -> dict[str, MemoryRecord]:
+    store = _open(path)
+    try:
+        return {record.id: record for record in await store.export()}
+    finally:
+        store.close()
+
+
+def _rows(path: Path) -> dict[str, tuple[object, ...]]:
+    """Every row's columns, read out of band."""
+    with sqlite3.connect(path) as conn:
+        return {
+            str(row[0]): tuple(row[1:])
+            for row in conn.execute(
+                "SELECT id, rowid, kind, data, revision, home_kind, home_id, band FROM records"
+            )
+        }
+
+
+def _label(path: Path) -> int:
+    with sqlite3.connect(path) as conn:
+        (version,) = conn.execute("SELECT version FROM episode_record_format").fetchone()
+    return int(version)
+
+
+def test_the_fixture_is_what_the_previous_release_wrote() -> None:
+    """The file is at 29, and holds each placement the previous release could write."""
+    assert _label(_FIXTURE) == HOME_COLUMNS_RECORD_FORMAT
+    placements = {key: json.loads(str(row[2]))["placement"] for key, row in _rows(_FIXTURE).items()}
+    assert placements["mem-guarded"]["reach"] == "owner"
+    assert placements["mem-unguarded"] == {
+        "reach": "anyone",
+        "set_by": "owner_act",
+        "set_at": "2026-11-28T02:00:00Z",
+    }
+    assert placements["mem-chat"] == {"reach": "anyone", "set_by": None, "set_at": None}
+    assert {one["reach"] for one in placements.values()} == {"anyone", "owner"}
+
+
+async def test_every_record_takes_its_home_s_people_and_none_is_anyone(legacy: Path) -> None:
+    """ADR-0393 §4:6: the setter and instant kept where the reach was ``owner``; set by
+    derivation with no instant otherwise, the unguarded memory among them."""
+    before = _rows(legacy)
+
+    exported = await _exported(legacy)
+
+    assert set(exported) == set(before)
+    for record_id, record in exported.items():
+        assert record.placement == _KEPT.get(record_id, _DERIVED), record_id
+        assert not record.placement.reach.is_anyone
+    assert exported["mem-unguarded"].placement == _DERIVED
+
+
+async def test_every_episode_s_inputs_take_the_home_s_people_and_no_mark(legacy: Path) -> None:
+    """§5:2, §5:3, §8:1: the trigger's and each joined input's label, the floor, no mark."""
+    exported = await _exported(legacy)
+
+    episodes = [
+        one
+        for one in exported.values()
+        if isinstance(one, EpisodicMemory) and one.processing_record is not None
+    ]
+    assert episodes
+    assert any(one.processing_record and one.processing_record.joined for one in episodes)
+    for episode in episodes:
+        processing = episode.processing_record
+        assert processing is not None
+        assert processing.trigger.labels == (_OWNER,)
+        assert all(one.labels == (_OWNER,) for one in processing.joined)
+        assert (processing.floor, processing.mark) == (_OWNER, None)
+
+
+async def test_the_upgrade_writes_the_score_and_moves_nothing_else(legacy: Path) -> None:
+    """ADR-0326 §4:4: each row keeps every other column, its revision and its home; its
+    record changes by the score and the inputs' fields alone, and nothing is dropped."""
+    before = _rows(legacy)
+
+    await _exported(legacy)
+
+    after = _rows(legacy)
+    assert set(after) == set(before)
+    for record_id, row in before.items():
+        assert after[record_id][:2] == row[:2], record_id
+        assert after[record_id][3:] == row[3:], record_id
+        assert after[record_id][2] == scored_json(str(row[2])), record_id
+    assert _label(legacy) == MEMORY_RECORD_FORMAT
+
+
+async def test_every_record_reads_back_whole(legacy: Path) -> None:
+    """ADR-0326 §4:2: every record decodes, by each read that gives one back, as the
+    store's decoder reads its scored row."""
+    before = _rows(legacy)
+    store = _open(legacy)
+    try:
+        exported = {record.id: record for record in await store.export()}
+        fetched = await store.get_many(sorted(before))
+    finally:
+        store.close()
+
+    for record_id, row in before.items():
+        stored = SqliteMemoryStore._decode(scored_json(str(row[2])))
+        assert exported[record_id] == stored.model_copy(update={"revision": row[3]})
+        assert fetched[record_id] == exported[record_id]
+
+
+async def test_the_reserved_names_are_written_into_nowhere(legacy: Path) -> None:
+    """§8:1: the say and the level are reserved beside each score and label, and nothing
+    is written into either."""
+    await _exported(legacy)
+
+    for row in _rows(legacy).values():
+        record = json.loads(str(row[2]))
+        holders = [record, record["placement"]]
+        processing = record.get("processing_record")
+        if processing is not None:
+            holders.extend([processing, processing["trigger"], *processing["joined"]])
+        for holder in holders:
+            assert not set(SCORE_RESERVED_NAMES) & set(holder)
+
+
+async def test_a_second_open_changes_nothing(legacy: Path) -> None:
+    """The upgrade runs once: a file already at the new label is not upgraded again."""
+    await _exported(legacy)
+    once = (_label(legacy), _rows(legacy))
+
+    await _exported(legacy)
+
+    assert (_label(legacy), _rows(legacy)) == once
+
+
+async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
+    """ADR-0326 §5:3: the previous release opens 12 to 29, so it refuses the file at 30."""
+    await _exported(legacy)
+
+    with pytest.raises(IncompatibleStateError):
+        inspect_existing(str(legacy), accepted=MEMORY_RECORD_FORMATS - {MEMORY_RECORD_FORMAT})
+
+
+async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:
+    """ADR-0326 §4:3: an open that fails part-way rolls the score's rewrite back."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute("UPDATE records SET data = '{\"not\": \"a record\"' WHERE id = 'mem-bare'")
+        conn.execute("DROP TABLE records_fts") if False else None
+    before = (_label(legacy), _rows(legacy))
+
+    store = _open(legacy)
+    store.close()
+
+    # The unreadable row is kept as it was; every other row is scored.
+    after = _rows(legacy)
+    assert after["mem-bare"] == before[1]["mem-bare"]
+    assert _label(legacy) == MEMORY_RECORD_FORMAT

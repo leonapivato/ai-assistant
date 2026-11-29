@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     MemorySource,
     Modality,
     NewConversation,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     ProjectedText,
@@ -148,6 +149,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a test var
         stages=stages,
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="episode",
         content="the search text, never shown as the episode",
@@ -161,6 +163,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a test var
 
 def _recordless(content: str = "The user asked: what is on today?") -> EpisodicMemory:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="harness-row",
         content=content,

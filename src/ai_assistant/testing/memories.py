@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     ObserverInferencePart,
     PinPart,
+    Placement,
     QuestionPart,
     ReadingCertainty,
     RecordHome,
@@ -492,7 +493,9 @@ def memory(
         **envelope: Any other field of the memory (``validity``, ``placement``,
             ``topics``, ``about_person``, ``expires_at``, ``operations``, ``home``...).
             An ``operations`` given here replaces the single create; the home is the
-            owner's domain unless one is given.
+            owner's domain unless one is given, and the score anyone with no setter, as
+            a test's record most often is (ADR-0393 §4:2 makes it required, and this
+            builder states it).
 
     Returns:
         The memory.
@@ -508,6 +511,7 @@ def memory(
     fields: dict[str, object] = {
         "id": record_id,
         "home": RecordHome.owners(),
+        "placement": Placement(),
         "content": content,
         "supports": held,
         "operations": (create,),

@@ -32,9 +32,9 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     DiagnosticKind,
     DiagnosticSource,
+    PeopleSet,
     PersonActHow,
     PersonModelAct,
-    PlacementReach,
     ProfileField,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -200,11 +200,12 @@ ABOUT_ADA: Final = memory(
 
 @pytest.mark.parametrize(
     ("pinned", "reach"),
-    [(DIET, PlacementReach.ANYONE), (ABOUT_ADA, PlacementReach.OWNER)],
+    # ADR-0393 §4:4: the episode is its home's people's whatever the block gave it.
+    [(DIET, PeopleSet.owner()), (ABOUT_ADA, PeopleSet.owner())],
     ids=["unrestricted-pin", "restricted-pin"],
 )
 async def test_the_episode_inherits_the_placement_of_what_the_block_gave_it(
-    pinned: Memory, reach: PlacementReach
+    pinned: Memory, reach: PeopleSet
 ) -> None:
     """ADR-0309 §5:10, ADR-0217 §3: a pin is a record the activation was given."""
     memory_store, _, blocks = await _wired(pinned)
@@ -212,7 +213,7 @@ async def test_the_episode_inherits_the_placement_of_what_the_block_gave_it(
 
     _, episode = await chat_turn(harness, "What should I cook tonight?")
 
-    assert episode.placement.reach is reach
+    assert episode.placement.reach == reach
 
 
 async def test_an_understanding_run_again_is_given_no_memory_forgotten_since() -> None:
@@ -261,7 +262,7 @@ async def test_a_pin_understanding_was_shown_is_inherited_though_dropped_before_
     always = _planned(completer)
     assert tags(always, "memory") == []
     assert "- The owner keeps nothing in mind for the system yet." in always.split("\n")
-    assert episode.placement.reach is PlacementReach.OWNER
+    assert episode.placement.reach == PeopleSet.owner()
 
 
 async def test_a_pin_understanding_was_shown_is_inherited_where_no_round_is_planned() -> None:
@@ -277,4 +278,4 @@ async def test_a_pin_understanding_was_shown_is_inherited_where_no_round_is_plan
     _, episode = await chat_turn(harness, "What should I cook tonight?")
 
     assert completer.calls == []
-    assert episode.placement.reach is PlacementReach.OWNER
+    assert episode.placement.reach == PeopleSet.owner()

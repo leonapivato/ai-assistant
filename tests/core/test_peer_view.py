@@ -38,8 +38,8 @@ from ai_assistant.core.types import (
     PeerEffect,
     PeerNotes,
     PeerView,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningRound,
     ProcessingReason,
@@ -70,7 +70,7 @@ _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
 _PLACE = ChannelIdentity(channel_type="conversation", instance_id="c-1")
 _EVENTS = ChannelIdentity(channel_type="informational_event", instance_id="calendar")
-_OWNER_ONLY = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_NOW)
+_OWNER_ONLY = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NOW)
 _ACTIVATION = "act-search"
 
 
@@ -696,6 +696,7 @@ def test_another_activations_effect_is_refused() -> None:
 
 def test_an_episode_with_no_processing_record_has_no_peer_view() -> None:
     episode = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="harness-row",
         content="The user asked: what is on today?",

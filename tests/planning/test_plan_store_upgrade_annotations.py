@@ -23,7 +23,7 @@ import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from record_homes import OWNERS_JSON, decoded_tables, homeless_tables
@@ -34,7 +34,7 @@ from ai_assistant.core.types import (
     FindingAnnotations,
     ObservationRecord,
     ObserverStep,
-    PlacementReach,
+    PeopleSet,
     ProposedNarrowing,
 )
 from ai_assistant.planning import SqlitePlanStore
@@ -91,6 +91,20 @@ def _blobs(path: Path) -> dict[str, dict[str, Any]]:
         }
 
 
+#: A score's reach as this build reads the word the store keeps (ADR-0393 §4:1).
+_READ_AS: Final[dict[str, Any]] = {
+    "anyone": PeopleSet.anyone().model_dump(mode="json"),
+    "owner": PeopleSet.owner().model_dump(mode="json"),
+}
+
+
+def _read_supply(supply: Any) -> Any:
+    """A stored supply as this build reads it: its reach's word as the people set."""
+    if not isinstance(supply, dict):
+        return supply
+    return supply | {"reach": _READ_AS.get(supply["reach"], supply["reach"])}
+
+
 def _with_nothing_new(blob: dict[str, Any]) -> dict[str, Any]:
     """A stored record as this build must read it: ADR-0346's fields empty."""
     return {
@@ -99,6 +113,7 @@ def _with_nothing_new(blob: dict[str, Any]) -> dict[str, Any]:
         "findings": [
             one
             | {
+                "supply": _read_supply(one.get("supply")),
                 "annotations": None,
                 "further_candidates": [],
                 "framed": [],
@@ -174,7 +189,7 @@ async def test_the_upgraded_file_takes_annotations_and_declines_and_keeps_them(
                 "annotations": FindingAnnotations(
                     subjects=("Ana",),
                     why="Family.",
-                    narrowing=ProposedNarrowing(reach=PlacementReach.OWNER, note="Private."),
+                    narrowing=ProposedNarrowing(reach="owner", note="Private."),
                 )
             }
         )

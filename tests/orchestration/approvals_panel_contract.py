@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     Idempotency,
     MemorySource,
     NewConversation,
+    Placement,
     PlanningRound,
     ProcessingReason,
     ProcessingStatus,
@@ -241,6 +242,7 @@ async def hold_asking_episode(
     )
     await memory.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=f"activation:{activation}",
             content="",

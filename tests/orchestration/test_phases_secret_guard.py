@@ -522,6 +522,10 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     set by code. It is not a credential, and no briefing renders it: it joins the
     graph as a field of a record, never as text a model is shown.
 
+    **A score's reach** (ADR-0393 §4:1). ``PeopleSet``, the reach of every ``Placement``
+    on a record judged above, is a closed kind and identity ids, set by code. It is not a
+    credential, and no briefing renders it: it joins the graph as a field of a record.
+
     **The person block** (ADR-0338 §7). ``PersonBlock``, on understanding's ``person``
     and planning's, is a person's id, their ``Profile`` — five fields they typed, the
     person's own words, Tier 1 — the slot as ``KeptInMind``, each a ``Memory`` judged
@@ -595,6 +599,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "ObserverInferencePart",
         "OfferedTool",
         "OpenQuestion",
+        "PeopleSet",
         "PersonBlock",
         "PinPart",
         "PlaceItem",

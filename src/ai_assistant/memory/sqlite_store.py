@@ -78,7 +78,9 @@ from ai_assistant.core.types import (
     TraceKind,
     TraceRecordSet,
     home_may_be_written,
+    people_set_may_be_written,
     record_band,
+    record_people_sets,
     record_transaction_time,
 )
 from ai_assistant.memory import traces
@@ -96,6 +98,7 @@ from ai_assistant.memory._episode_format import (
     CONTINUING_RECORD_FORMAT,
     EPISODE_RECORD_FORMAT,
     FACTS_RECORD_FORMAT,
+    HOME_COLUMNS_RECORD_FORMAT,
     HOME_RECORD_FORMAT,
     JOINED_RECORD_FORMAT,
     MEMORIES_RECORD_FORMAT,
@@ -124,6 +127,7 @@ from ai_assistant.memory._home_guard import (
 from ai_assistant.memory._legacy import LEGACY_KINDS, memory_from_legacy
 from ai_assistant.memory._parties_upgrade import parties_episode
 from ai_assistant.memory._placed_upgrade import placed_memory
+from ai_assistant.memory._scores_upgrade import scored_record
 from ai_assistant.memory._sight import (
     count_given,
     count_records,
@@ -301,6 +305,22 @@ def _refuse_home(record: MemoryRecord) -> None:
     """
     if not home_may_be_written(record.home):
         msg = f"a {record.home.kind} home is one no write may carry (ADR-0383 §2:3)"
+        raise MemoryStoreError(msg)
+
+
+def _refuse_people(record: MemoryRecord) -> None:
+    """Refuse a write of ``record`` carrying a set no write may carry (ADR-0393 §2:3).
+
+    Every set it carries (:func:`~ai_assistant.core.types.record_people_sets`), its
+    score and an episode's inputs' labels, floor and mark, is judged by
+    :func:`~ai_assistant.core.types.people_set_may_be_written` before anything is
+    embedded or written, so a refused write leaves nothing.
+
+    Raises:
+        MemoryStoreError: If any of them names a set no write may carry.
+    """
+    if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
+        msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
         raise MemoryStoreError(msg)
 
 
@@ -505,7 +525,7 @@ class SqliteMemoryStore:
     no statement decodes a row to apply a sight (#3732). :meth:`_persist_record`, the
     one body every door that stores a record writes through, writes them in the same
     statement as the record, from that record's own ``home``; the upgrade to
-    :data:`MEMORY_RECORD_FORMAT` filled them for every row stored before, from the
+    :data:`HOME_COLUMNS_RECORD_FORMAT` filled them for every row stored before, from the
     record as :meth:`_decode` reads it, and left them empty on a row it could not read
     a home from (ADR-0383 §5:3). Nothing else writes them, and no write changes a
     stored record's home (§4:6), so on every row this store wrote the columns and the
@@ -716,7 +736,8 @@ class SqliteMemoryStore:
 
         Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``. :meth:`_write_homes` comes
         first, so every upgrade that decodes a stored record reads it with the home this
-        build requires; each step after it carries a file one label on.
+        build requires, and :meth:`_write_scores` next, so it reads it with the score;
+        each step after them carries a file one label on.
 
         Args:
             conn: The connection, inside :meth:`_setup`'s transaction.
@@ -724,6 +745,7 @@ class SqliteMemoryStore:
                 store, which is already written at the new label.
         """
         self._write_homes(conn, found)
+        self._write_scores(conn, found)
         self._upgrade_to_memories(conn, found)
         self._upgrade_to_joined(conn, found)
         self._upgrade_to_pinned(conn, found)
@@ -741,6 +763,7 @@ class SqliteMemoryStore:
         self._upgrade_to_came_through(conn, found)
         self._upgrade_to_home(conn, found)
         self._upgrade_to_home_columns(conn, found)
+        self._upgrade_to_scored(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -1853,8 +1876,99 @@ class SqliteMemoryStore:
         conn.execute("UPDATE episode_record_format SET version = ?", (HOME_RECORD_FORMAT,))
 
     @classmethod
+    def _write_scores(cls, conn: sqlite3.Connection, found: int | None) -> None:
+        """Write each stored record's score and inputs' labels: ADR-0393 §4:6's upgrade.
+
+        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
+        :data:`MEMORY_RECORD_FORMAT`, after :meth:`_write_homes`, and completes or rolls
+        back with the transaction (ADR-0326 §4:3). **Every episode and memory takes its
+        home's people as its score**, with the setter and instant it had where its reach
+        was ``owner`` and set by derivation with no instant otherwise, so none is
+        anyone's; every episode's inputs take the home's people as their label and its
+        processing record as its floor, and no mark is written (§4:6, §5, §8:1;
+        :func:`~ai_assistant.memory._scores_upgrade.scored_record`). Nothing else in the
+        row moves: its ``revision``, its columns and its vector stay, since the upgrade
+        is no caller's write and a vector embeds ``content``. Nothing is dropped (§4:4).
+        A row whose bytes are not UTF-8 or not a JSON object, or whose home cannot be
+        read, is left as it is: the decoder refuses it as before, and no sight sees it
+        (ADR-0383 §5:3). A record of a kind ADR-0328 §16 upgrades is scored by that
+        upgrade (:func:`~ai_assistant.memory._legacy.memory_from_legacy`).
+
+        **It runs ahead of every earlier upgrade in the chain**, as :meth:`_write_homes`
+        does, and :meth:`_upgrade_to_scored` moves the label last (ADR-0326 §4:5): this
+        build's records require a score that is a people set, so an earlier upgrade
+        that decodes a stored record reads it with the score it will hold.
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= MEMORY_RECORD_FORMAT:
+            return
+        factory = conn.text_factory
+        conn.text_factory = bytes
+        try:
+            query = (
+                "SELECT rowid, data FROM records WHERE kind IN (?, ?) {after}ORDER BY rowid LIMIT ?"
+            )
+            kinds = (MemoryKind.EPISODIC.value, MemoryKind.MEMORY.value)
+            rows = conn.execute(query.format(after=""), (*kinds, _BACKFILL_CHUNK)).fetchall()
+            while rows:
+                written = [
+                    (scored, rowid)
+                    for rowid, data in rows
+                    if (scored := cls._scored_payload(data)) is not None
+                ]
+                conn.executemany("UPDATE records SET data = ? WHERE rowid = ?", written)
+                rows = conn.execute(
+                    query.format(after="AND rowid > ? "),
+                    (*kinds, int(rows[-1][0]), _BACKFILL_CHUNK),
+                ).fetchall()
+        finally:
+            conn.text_factory = factory
+
+    @staticmethod
+    def _scored_payload(data: object) -> str | None:
+        """One stored payload with ADR-0393 §4:6's score written, or ``None`` to leave it."""
+        try:
+            text = data.decode("utf-8") if isinstance(data, bytes) else str(data)
+            record = json.loads(text)
+        except UnicodeDecodeError, ValueError:
+            return None
+        if not isinstance(record, dict) or not scored_record(record):
+            return None
+        written = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        try:
+            written.encode("utf-8")
+        except UnicodeEncodeError:
+            # A lone surrogate its JSON escaped: kept escaped, so the value is carried
+            # whole and the decoder refuses it as before, rather than the open failing.
+            return json.dumps(record, separators=(",", ":"))
+        return written
+
+    @staticmethod
+    def _upgrade_to_scored(conn: sqlite3.Connection, found: int | None) -> None:
+        """Move a file's label to ADR-0393 §8:1's record, once the chain has run.
+
+        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
+        :meth:`_upgrade_to_home_columns` has carried a file to 29, so the upgrades chain
+        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
+        :meth:`_write_scores` wrote every record's score at the head of the chain, so
+        **the label alone moves** here.
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= MEMORY_RECORD_FORMAT:
+            return
+        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
+
+    @classmethod
     def _upgrade_to_home_columns(cls, conn: sqlite3.Connection, found: int | None) -> None:
-        """Add and fill each row's home columns: the upgrade to :data:`MEMORY_RECORD_FORMAT`.
+        """Add and fill each row's home columns: the upgrade to :data:`HOME_COLUMNS_RECORD_FORMAT`.
 
         Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, so every
         row it reads is one the chain has carried to this build's record (ADR-0326
@@ -1871,14 +1985,14 @@ class SqliteMemoryStore:
             found: The label the file held when it was opened; ``None`` for a fresh
                 store, which is already written at the new label.
         """
-        if found is None or found >= MEMORY_RECORD_FORMAT:
+        if found is None or found >= HOME_COLUMNS_RECORD_FORMAT:
             return
         columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(records)")}
         for column in ("home_kind", "home_id"):
             if column not in columns:
                 conn.execute(f"ALTER TABLE records ADD COLUMN {column} TEXT")
         cls._fill_home_columns(conn)
-        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
+        conn.execute("UPDATE episode_record_format SET version = ?", (HOME_COLUMNS_RECORD_FORMAT,))
 
     @classmethod
     def _fill_home_columns(cls, conn: sqlite3.Connection) -> None:
@@ -2280,6 +2394,7 @@ class SqliteMemoryStore:
         """
         snapshot = record.model_copy(deep=True)
         _refuse_home(snapshot)
+        _refuse_people(snapshot)
         # The store embeds no open episode (ADR-0286 §12:5); the write that freezes it
         # embeds its content.
         vector = None if is_open(snapshot) else await self._embed_one(snapshot.content)
@@ -2587,6 +2702,7 @@ class SqliteMemoryStore:
             return []
         for record, _, _ in snapshot:
             _refuse_home(record)
+            _refuse_people(record)
         prepared: list[_PreparedWrite] = []
         for record, mode, expected in snapshot:
             # No embedding for an open episode (ADR-0286 §12:5).

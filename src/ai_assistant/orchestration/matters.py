@@ -1433,6 +1433,8 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
             messages=state.input_messages,
             taken_over_from=activation_id,
             relayed=relayed_by(state.understanding),
+            # ADR-0393 §5:2: the trigger's input keeps the labels its intake fixed.
+            labels=state.trigger.labels,
         ),
         *(one.model_copy(update={"taken_over_from": activation_id}) for one in state.joined),
     )

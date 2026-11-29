@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryWrite,
     MemoryWriteMode,
+    Placement,
     Provenance,
     RecordHome,
     Validity,
@@ -144,6 +145,7 @@ async def _write(store: SqliteMemoryStore, records: Sequence[MemoryRecord]) -> N
 def _episode(record_id: str, content: str, *, validity: Validity | None = None) -> MemoryRecord:
     """One episode, so a case can decompose a store by more than one kind (ADR-0328 §2:1)."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,

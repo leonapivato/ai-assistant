@@ -40,7 +40,6 @@ from ai_assistant.core.types import (
     MemoryWriteMode,
     Modality,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -49,13 +48,14 @@ from ai_assistant.core.types import (
     RecordedSpeechInput,
     StageOutcome,
     UnderstandingOmission,
+    home_people,
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-    from datetime import timedelta
+    from datetime import datetime, timedelta
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.protocols import ConversationStore, MemoryStore
@@ -643,8 +643,8 @@ class ActivationWriter:
     ) -> EpisodicMemory:
         """The open episode as the pass stands now (ADR-0286 §1, §3).
 
-        Empty ``content`` and reach ``OWNER`` set ``DERIVED``, stamped with the
-        admission write's reading (§1:3); no response, which the freezing write sets
+        Empty ``content`` and its home's people set ``DERIVED`` (ADR-0393 §4:4), stamped
+        with the admission write's reading (§1:3); no response, which the freezing write sets
         (§4); and ADR-0223's value as the pass last held it, ``False`` until it holds
         one (§4:3).
         """
@@ -663,9 +663,7 @@ class ActivationWriter:
                 last_updated=now,
                 derived_from_external=bool(state.derived_from_external),
             ),
-            placement=Placement(
-                reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=now
-            ),
+            placement=_scored(state, now),
             processing_record=state.open_processing(),
         )
         _bounded(episode, payload_limit)
@@ -695,11 +693,9 @@ class ActivationWriter:
                 last_updated=now,
                 derived_from_external=facts is not None and facts.derived_from_external,
             ),
-            placement=(
-                Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=now)
-                if facts is not None and facts.supplied_withheld
-                else Placement()
-            ),
+            # ADR-0393 §4:4: until the mark is kept, every record a work writes is scored
+            # for its home's people, whatever the derivation found of its supply.
+            placement=_scored(state, now),
             processing_record=processing,
         )
         # ADR-0284 §7:1: one rule sets every processing-record episode's search text,
@@ -826,6 +822,17 @@ class OpenEpisodes:
         await self._conversations.record_turn(
             channel.instance_id, episode_id=stored.id, occurred_at=stored.occurred_at
         )
+
+
+def _scored(state: ActivationState, now: datetime) -> Placement:
+    """A work's episode's score while ADR-0393 §4:4 holds: its home's people, derived.
+
+    The episode lands in the work's home (ADR-0383 §5:2), and until the send decision
+    keeps the mark, every record a work writes is scored for the home's people of the
+    record written, set by a write's rule and so ``DERIVED`` (§4:1), at the write's own
+    reading.
+    """
+    return Placement(reach=home_people(state.home), set_by=PlacementSetter.DERIVED, set_at=now)
 
 
 def _trigger_modality(state: ActivationState) -> Modality:

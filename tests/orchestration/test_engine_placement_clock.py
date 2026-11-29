@@ -40,8 +40,8 @@ from ai_assistant.core.types import (
     Memory,
     MemoryWrite,
     MemoryWriteMode,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     Validity,
 )
@@ -295,7 +295,7 @@ async def test_an_act_that_writes_nothing_never_reads_the_clock_at_all(
     entitled to into an error, on a record it was never going to touch.
     """
     harness, store, clock = wavering
-    derived = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT)
+    derived = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
     await _seed(store, derived)
 
     clock.reading = _NON_CONFORMING[0][1]

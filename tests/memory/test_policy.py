@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
     MemoryRecord,
     MemorySource,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     QuestionPart,
     RecordHome,
@@ -111,6 +112,7 @@ def _episodic(
 ) -> MemoryRecord:
     """An episode: a record that something happened, whose warrant is that it did."""
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=record_id if content is None else content,

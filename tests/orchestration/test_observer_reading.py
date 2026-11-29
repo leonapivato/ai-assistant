@@ -39,8 +39,8 @@ from ai_assistant.core.types import (
     MemoryOperationKind,
     MemoryStatus,
     MemoryWriterName,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     RecallCue,
@@ -469,7 +469,7 @@ async def test_a_story_is_shown_with_its_summary_at_the_episodes_position() -> N
     (story,) = placed.stories
     assert story.summary == ("A trip to Lisbon.",)
     assert story.rendered()["summary"] == ["A trip to Lisbon."]
-    assert Placement.narrowest_of(placed.supplied).reach is PlacementReach.OWNER
+    assert Placement.narrowest_of(placed.supplied).reach == PeopleSet.owner()
     (gone,) = unplaced.stories
     assert gone.rendered() == {"story": "S1", "held": False}, "no position, so no summary"
 
@@ -782,7 +782,7 @@ async def test_the_payload_is_quoted_data_attributed_from_the_record() -> None:
 async def test_an_owner_only_episode_pointed_at_joins_the_supply() -> None:
     """ADR-0329 §12:6: every record read is supplied, an earlier episode's included."""
     harness = Harness()
-    owner_only = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    owner_only = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     await harness.hold(
         episode("asked", at=AT - timedelta(minutes=5), text="ok").model_copy(
             update={"placement": owner_only}
@@ -796,4 +796,4 @@ async def test_an_owner_only_episode_pointed_at_joins_the_supply() -> None:
 
     reading = await _read(harness, "one")
 
-    assert Placement.narrowest_of(reading.supplied).reach is PlacementReach.OWNER
+    assert Placement.narrowest_of(reading.supplied).reach == PeopleSet.owner()

@@ -52,8 +52,8 @@ from ai_assistant.core.types import (
     Memory,
     MemoryKind,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     RecallCue,
@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory, MemoryRecord
     from ai_assistant.orchestration.disclosure import TurnSupply
 
-_STAMPED: Final = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT)
+_STAMPED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
 _UNBOUNDED: Final = UnboundedAudienceSupply(speakable_attested_sources=frozenset())
 
 
@@ -295,7 +295,8 @@ def _search_then_answer() -> FakeToolCallingCompleter:
 @pytest.mark.parametrize(
     ("records", "placed"),
     [
-        pytest.param((_SAID,), Placement(), id="a placed fact: anyone"),
+        # ADR-0393 §4:4: a work's episode is its home's people's whatever it was given.
+        pytest.param((_SAID,), _STAMPED, id="a placed fact: anyone"),
         pytest.param((_stamped(_SAID),), _STAMPED, id="a stamped fact: the owner"),
         pytest.param((_REPORTED,), _STAMPED, id="a digested outside fact: the owner"),
     ],
@@ -313,8 +314,9 @@ async def test_a_memory_searchs_records_place_the_episode(
     assert frozen.placement == placed
 
 
-async def test_a_quick_question_over_nothing_leaves_the_episode_for_anyone() -> None:
-    """ADR-0204 §1:3: an activation given nothing withheld writes the default."""
+async def test_a_quick_question_over_nothing_leaves_the_episode_for_its_home_s_people() -> None:
+    """ADR-0393 §4:4: an activation given nothing withheld writes its home's people too,
+    set by the write's rule, where ADR-0204 §1:3 wrote the default."""
     completer = FakeToolCallingCompleter.scripted(RoundResponse(text="Hello!"))
     harness = _harness(completer)
     conversation = await _conversation(harness)
@@ -322,7 +324,8 @@ async def test_a_quick_question_over_nothing_leaves_the_episode_for_anyone() -> 
     await _say(harness, conversation, "hi")
     frozen = await _settled(harness, conversation)
 
-    assert frozen.placement == Placement()
+    assert frozen.placement == _STAMPED
+    assert frozen.placement != Placement()
 
 
 # --- what a story view showed --------------------------------------------------------------

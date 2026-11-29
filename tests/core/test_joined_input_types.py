@@ -22,8 +22,8 @@ from ai_assistant.core.types import (
     JoinedInput,
     MemorySource,
     NewConversation,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -43,7 +43,7 @@ from ai_assistant.testing.parties import (
 
 _NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
-_OWNER_ONLY = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_NOW)
+_OWNER_ONLY = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NOW)
 _CHAT = ChannelIdentity(channel_type="conversation", instance_id="chat-1")
 _LINE = ChannelIdentity(channel_type="telegram", instance_id="line")
 
@@ -121,8 +121,9 @@ def _extends(before: EpisodeProcessingRecord, after: EpisodeProcessingRecord) ->
 def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
     """§7:1: when it joined, the place, its messages, and the activation taken over.
 
-    ADR-0351 §5:14 adds ``relayed``, the relay mark an absorption or a take records, and
-    ADR-0368 §2:4 ``facts``, the work's three facts recorded again once it joined.
+    ADR-0351 §5:14 adds ``relayed``, the relay mark an absorption or a take records,
+    ADR-0368 §2:4 ``facts``, the work's three facts recorded again once it joined, and
+    ADR-0393 §5:2 ``labels``, its messages' audience labels.
     """
     assert set(JoinedInput.model_fields) == {
         "joined_at",
@@ -131,6 +132,7 @@ def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
         "taken_over_from",
         "relayed",
         "facts",
+        "labels",
     }
     assert _joined().taken_over_from is None
     assert not _joined().relayed

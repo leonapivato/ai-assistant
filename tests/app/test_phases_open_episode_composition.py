@@ -32,7 +32,7 @@ from ai_assistant.core.types import (
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemoryWrite,
-    PlacementReach,
+    PeopleSet,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -73,7 +73,7 @@ def _open(record: EpisodicMemory | None) -> EpisodeProcessingRecord:
     assert processing is not None
     assert processing.is_open, "the episode is open"
     assert record.content == ""
-    assert record.placement.reach is PlacementReach.OWNER
+    assert record.placement.reach == PeopleSet.owner()
     assert record.placement.set_by is PlacementSetter.DERIVED
     return processing
 
@@ -302,7 +302,7 @@ async def test_a_start_closes_an_open_episode_a_dead_process_left(
         assert end.outcome is StageOutcome.DONE
         assert end.started_at == end.ended_at == processing.ended_at
         assert processing.stages[:-1] == left.stages
-        assert closed.placement.reach is PlacementReach.OWNER
+        assert closed.placement.reach == PeopleSet.owner()
         assert closed.placement.set_by is PlacementSetter.DERIVED
         assert closed.content == episode_content(closed)
         assert turn.address in await restarted.held(conversation_id)

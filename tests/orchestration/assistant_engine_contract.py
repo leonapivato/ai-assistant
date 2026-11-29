@@ -121,11 +121,11 @@ from ai_assistant.core.types import (
     MemoryKind,
     NotificationCandidate,
     NotificationDelivery,
+    PeopleSet,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProvisioningState,
     RecordedInvocation,
@@ -277,7 +277,7 @@ def held_placement(*, guarded: bool) -> Placement | None:
     """
     if not guarded:
         return None
-    return Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=HELD_AT)
+    return Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=HELD_AT)
 
 
 def fake_belief_holder(fake: FakeAssistantEngine) -> BeliefHolder:
@@ -2187,7 +2187,7 @@ class AssistantEngineContract(
         placed = await beliefs.engine.guard(record_id)
 
         assert placed is not None
-        assert placed.reach is PlacementReach.OWNER
+        assert placed.reach == PeopleSet.owner()
         assert placed.set_by is PlacementSetter.OWNER_ACT
         assert placed.set_at is not None
 
@@ -2215,7 +2215,7 @@ class AssistantEngineContract(
         released = await beliefs.engine.unguard(record_id)
 
         assert released is not None
-        assert released.reach is PlacementReach.ANYONE
+        assert released.reach == PeopleSet.anyone()
         assert released.set_by is PlacementSetter.OWNER_ACT
         assert released.set_at is not None
         assert await beliefs.engine.unguard(record_id) == released
@@ -2254,13 +2254,13 @@ class AssistantEngineContract(
 
         standing = await beliefs.engine.guard(record_id)
         assert standing is not None
-        assert standing.reach is PlacementReach.OWNER
+        assert standing.reach == PeopleSet.owner()
         assert standing.set_by is PlacementSetter.OWNER_ACT
 
         lifted = await beliefs.engine.unguard(record_id)
 
         assert lifted is not None
-        assert lifted.reach is PlacementReach.ANYONE
+        assert lifted.reach == PeopleSet.anyone()
         assert lifted.set_by is PlacementSetter.OWNER_ACT
         assert await beliefs.engine.unguard(record_id) == lifted
 
@@ -2287,7 +2287,7 @@ class AssistantEngineContract(
         after = await derived_placement.engine.unguard(derived_placement.record_id)
 
         assert after is not None
-        assert after.reach is PlacementReach.OWNER
+        assert after.reach == PeopleSet.owner()
         assert after.set_by is PlacementSetter.DERIVED
         assert after == before
 
@@ -2306,7 +2306,7 @@ class AssistantEngineContract(
         second = await derived_placement.engine.guard(derived_placement.record_id)
 
         assert first is not None
-        assert first.reach is PlacementReach.OWNER
+        assert first.reach == PeopleSet.owner()
         assert first.set_by is PlacementSetter.DERIVED
         assert first == second
 
@@ -2329,7 +2329,7 @@ class AssistantEngineContract(
         standing = await engine.guard(derived_placement.record_id)
 
         assert standing is not None
-        assert standing.reach is PlacementReach.OWNER
+        assert standing.reach == PeopleSet.owner()
         assert standing.set_by is PlacementSetter.DERIVED
 
     # --- clause 6: an error's structured state survives (§10a) --------------

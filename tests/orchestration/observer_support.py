@@ -34,8 +34,8 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryWrite,
     MemoryWriteMode,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     PlanningRound,
@@ -138,7 +138,7 @@ def episode(  # noqa: PLR0913 — one knob per part of the record a case varies
     or, with none, ``parties`` where given and else the owner's.
     """
     frozen = not open_
-    owner = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    owner = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     trigger = RecordedChannelTrigger(
         target=channel,
         channel=channel,

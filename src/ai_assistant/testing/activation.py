@@ -28,6 +28,8 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryWrite,
     MemoryWriteMode,
+    Placement,
+    PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
     Provenance,
@@ -40,6 +42,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     UnderstandingProducer,
+    home_people,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
 
@@ -271,6 +274,12 @@ class FakeActivation:
             capture=Capture(modality=modality),
             provenance=Provenance(
                 source=MemorySource.OBSERVED, confidence=0.9, last_updated=self.at
+            ),
+            # ADR-0393 §4:4: a work's episode is scored for its home's people, derived.
+            placement=Placement(
+                reach=home_people(RecordHome.owners()),
+                set_by=PlacementSetter.DERIVED,
+                set_at=self.at,
             ),
             processing_record=EpisodeProcessingRecord(
                 activation_id=self.activation_id,

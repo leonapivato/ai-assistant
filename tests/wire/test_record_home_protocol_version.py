@@ -22,6 +22,7 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MemoryRecord,
     MemorySource,
+    Placement,
     Provenance,
     RecordHome,
 )
@@ -60,6 +61,7 @@ def test_the_log_carries_an_entry_naming_this_decision_and_its_ground() -> None:
 
 def _records() -> tuple[MemoryRecord, ...]:
     episode = EpisodicMemory(
+        placement=Placement(),
         id="e1",
         home=RecordHome.shared(),
         content="the house wifi was reset",

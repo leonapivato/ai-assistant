@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     LabelKind,
     Memory,
     MemorySource,
+    Placement,
     PlanningRound,
     ProcessingReason,
     ProcessingStatus,
@@ -221,6 +222,7 @@ def _episode(  # noqa: PLR0913 — one knob per part a short view shows
         joined=joined,
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=f"activation:{activation}",
         content="",

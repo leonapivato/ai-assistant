@@ -118,8 +118,8 @@ from ai_assistant.core.types import (
     MessageAuthor,
     MessageReceipt,
     NewMessage,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingStatus,
     RecordHome,
@@ -450,7 +450,7 @@ class TestFakeAssistantEngineContract(AssistantEngineContract):
             "rec-derived",
             content="the user's consultant said the merger is off",
             placement=Placement(
-                reach=PlacementReach.OWNER,
+                reach=PeopleSet.owner(),
                 set_by=PlacementSetter.DERIVED,
                 set_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
             ),
@@ -850,7 +850,7 @@ async def test_seeding_over_a_held_id_replaces_its_placement_rather_than_inherit
         "rec-1",
         content="the merger is off",
         placement=Placement(
-            reach=PlacementReach.OWNER,
+            reach=PeopleSet.owner(),
             set_by=PlacementSetter.DERIVED,
             set_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
         ),
@@ -861,7 +861,7 @@ async def test_seeding_over_a_held_id_replaces_its_placement_rather_than_inherit
     lifted = await engine.unguard("rec-1")
 
     assert lifted is not None
-    assert lifted.reach is PlacementReach.ANYONE
+    assert lifted.reach == PeopleSet.anyone()
     assert lifted.set_by is PlacementSetter.OWNER_ACT
 
 

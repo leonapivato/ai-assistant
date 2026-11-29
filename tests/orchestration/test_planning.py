@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     NewConversation,
     OfferedTool,
+    Placement,
     PlanningLabel,
     PlanningRound,
     ProcessingReason,
@@ -352,6 +353,7 @@ def _episode(
         rounds=tuple(rounds),
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=episode_id,
         content="",

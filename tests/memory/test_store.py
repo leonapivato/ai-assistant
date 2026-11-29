@@ -18,6 +18,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryWrite,
     MemoryWriteMode,
+    Placement,
     Provenance,
     RecordHome,
     SightMode,
@@ -52,6 +53,7 @@ def _semantic(record_id: str, content: str, *, expires_at: datetime | None = Non
 
 def _episode(record_id: str, content: str) -> MemoryRecord:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content=content,

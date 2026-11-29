@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     canonical_parties,
     parties_are_outside,
     parties_are_persons_own,
+    people_meet,
     rests_on_recorded_external_content,
 )
 
@@ -65,6 +66,7 @@ if TYPE_CHECKING:
         ActivationRecall,
         EpisodeProcessingRecord,
         JoinedInput,
+        PeopleSet,
         PlanningRound,
         ProposedCall,
         SupportHolder,
@@ -959,6 +961,9 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
       §10 adds to ADR-0286 §3:3);
     - entries appended at the end of ``call_records``, every earlier entry unchanged,
       and unbounded: each call's entry, once its outcome is known (ADR-0356 §8:6, §13);
+    - the work's ``floor`` and ``mark`` taking a value, or one no wider than they held:
+      neither is ever widened (ADR-0393 §5:5), and the floor is met again at each join
+      (§5:3);
     - in the one revision that freezes it, ``status``, ``reason``, ``ended_at`` and
       ``understanding_omitted``, with the end entry the record's own validators then
       require last, and ``taken_over_by`` (ADR-0352 §6:6, as it adds to ADR-0286 §3:3),
@@ -1005,7 +1010,11 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
         before.stages, before.stages_elided, after.stages, after.stages_elided, head=_stage_head
     ):
         return False
-    if _drops_a_relay_mark(before, after) or (
+    if (
+        _widens(before.floor, after.floor)
+        or _widens(before.mark, after.mark)
+        or _drops_a_relay_mark(before, after)
+    ) or (
         after.rounds[: len(before.rounds)] != before.rounds
         or after.labels[: len(before.labels)] != before.labels
         or after.digests[: len(before.digests)] != before.digests
@@ -1032,6 +1041,8 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
             "digests": after.digests,
             "joined": after.joined,
             "call_records": after.call_records,
+            "floor": after.floor,
+            "mark": after.mark,
             "status": after.status,
             "reason": after.reason,
             "ended_at": after.ended_at,
@@ -1043,6 +1054,17 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
         }
     )
     return settled == after
+
+
+def _widens(before: PeopleSet | None, after: PeopleSet | None) -> bool:
+    """Whether ``after`` drops or widens the floor or mark ``before`` held (ADR-0393 §5:5).
+
+    Unset may take any value; a held value may be kept or met with a narrower one, and
+    is never dropped or widened.
+    """
+    if before is None:
+        return False
+    return after is None or people_meet(before, after) != after
 
 
 def _drops_a_relay_mark(before: EpisodeProcessingRecord, after: EpisodeProcessingRecord) -> bool:

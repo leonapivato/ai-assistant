@@ -24,6 +24,12 @@ holds and each connection it holds as it starts that is a place (:func:`held_pla
 line's chat, the schedule, the approvals and each account connection. The system's own
 chat is one connection, never a place: its places are its conversations.
 
+**A message's audience label** (ADR-0393 §5:1, §5:2) is its place's start level when the
+hub first takes it in, read here once (:func:`start_level_now`), and an input no person sent
+records its place's start level when it arrived. A fault reading the store, or a store not
+wired, reads as the place having no record, its audience, which is the narrowest level a
+place can be set to (ADR-0372 §2:1): a label is never wider than the level could have been.
+
 **A place the hub has** is one of those last two: a conversation the store holds, seen
 through the store bound to the owner's sight, or a held connection. A place listed only
 because the store holds a record of it is not one, so its level cannot be set.
@@ -33,9 +39,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+import structlog
 from pydantic import TypeAdapter, ValidationError
 
-from ai_assistant.core.errors import StartLevelRefusedError
+from ai_assistant.core.errors import PlaceSettingsStoreError, StartLevelRefusedError
 from ai_assistant.core.types import (
     PeopleSet,
     PlaceString,
@@ -69,7 +76,10 @@ __all__ = [
     "kind_of",
     "listing",
     "set_level",
+    "start_level_now",
 ]
+
+_log = structlog.get_logger(__name__)
 
 #: The kinds declared in code, by channel type: what each declares is what §3:2 reads.
 _DECLARED: Final[Mapping[str, ChannelKind]] = {
@@ -194,6 +204,32 @@ def _view(place: str, level: PeopleSet | None) -> PlaceView:
     audience = audience_of(place)
     start_level = audience if level is None else _people_of_both(audience, level)
     return PlaceView(place=place, kind=kind_of(place), audience=audience, start_level=start_level)
+
+
+async def start_level_now(store: PlaceSettingsStore | None, place: str) -> PeopleSet:
+    """``place``'s start level as it stands now: a message's label there (ADR-0393 §5:1).
+
+    Its record's, read as :func:`listing` reads it, or its audience where it has none
+    (ADR-0372 §2:2). Read once, when the hub first takes a message in, and recorded: every
+    later reader reads the recorded label, never this again (§5:1). A store not wired, a
+    place string the store refuses, or a fault reading it, reads as no record, so as its
+    audience, the narrowest a place's level can be (ADR-0372 §2:1); the fault is logged.
+
+    Args:
+        store: The store of place settings, or ``None`` where none is wired.
+        place: The place, by its place string.
+
+    Returns:
+        Its start level now.
+    """
+    if store is None:
+        return audience_of(place)
+    try:
+        settings = await store.settings(place)
+    except PlaceSettingsStoreError, ValueError:
+        _log.warning("start_level_unread", stage="intake", reason="store_failed")
+        return audience_of(place)
+    return _view(place, None if settings is None else settings.start_level).start_level
 
 
 async def listing(

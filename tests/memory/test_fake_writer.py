@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryStanding,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     RecordHome,
     Validity,
@@ -54,6 +55,7 @@ async def _store(now: Callable[[], datetime] = _fixed_now) -> FakeMemoryStore:
     store = FakeMemoryStore(now=now)
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=_EPISODE,
             content="the exchange the memories rest on",

@@ -89,6 +89,7 @@ from ai_assistant.core.types import (
     PermissionRuling,
     PersonActHow,
     PersonModelAct,
+    Placement,
     PlanningRound,
     ProfileField,
     ProposedCall,
@@ -264,6 +265,7 @@ async def _held_episode(store: InMemoryMemoryStore | FakeMemoryStore) -> None:
     """The episode a proposal's support points into (ADR-0328 §4:7)."""
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=HELD_EPISODE,
             content="the user said they drink coffee",

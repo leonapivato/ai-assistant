@@ -38,6 +38,7 @@ from ai_assistant.core.types import (
     SpeechChannelPayload,
     UnderstandingOmission,
     canonical_senders,
+    labels_floor,
 )
 from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
 from ai_assistant.orchestration.controller import (
@@ -66,6 +67,7 @@ if TYPE_CHECKING:
         InputSender,
         Memory,
         Modality,
+        PeopleSet,
         PlanningLabel,
         PlanningRound,
         RecordedCall,
@@ -564,6 +566,19 @@ class ActivationState:
             taken_over_by=self.taken_over_by if reason is ProcessingReason.STOPPED else None,
             call_records=self.call_records,
             facts=self.started_facts,
+            floor=self.floor,
+        )
+
+    @property
+    def floor(self) -> PeopleSet | None:
+        """The work's floor: the meet of its inputs' floors (ADR-0393 §5:3, ADR-0372 §5:1).
+
+        Its trigger's labels met with each joined input's, so it is written with the facts
+        at admission and met again at each join, never widened (§5:5). ``None`` where no
+        input records a label.
+        """
+        return labels_floor(
+            (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
         )
 
     @property
@@ -611,6 +626,7 @@ class ActivationState:
             stories_position=self.stories_position,
             call_records=self.call_records,
             facts=self.started_facts,
+            floor=self.floor,
         )
 
     @property
@@ -797,7 +813,7 @@ def work_sight() -> Sight:
     return sight
 
 
-def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, and a task's occurrence's task
+def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, and its messages' labels
     input: ChannelInput,  # noqa: A002 — channel contract parameter
     reply: ReplyCapability | None,
     *,
@@ -809,6 +825,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     senders: Sequence[InputSender] = (),
     message_devices: Sequence[RecordedMessageDevices] = (),
     task: ScheduledTask | None = None,
+    labels: Sequence[PeopleSet] = (),
 ) -> ActivationState:
     """Allocate capture metadata after channel validation, without making it admission policy.
 
@@ -844,6 +861,12 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     **Through which devices** (ADR-0378 §7:1): ``message_devices`` are, for an input whose
     trigger records no messages, as the hub chat's, each message's device it came through
     beside the device it is written from, fixed on the trigger beside its senders.
+
+    **Its messages' labels** (ADR-0393 §5:1, §5:2): ``labels`` are the audience labels its
+    intake fixed for its messages when the hub first took each in, or, for an input no
+    person sent, its place's start level when it arrived, recorded on the trigger. The
+    work's floor is their meet, written with the facts here and met again at each join
+    (§5:3, :attr:`ActivationState.floor`). Nothing reads either to decide anything yet.
     """
     parties, recorded = declared_input(
         input.target, messages, senders=senders, carries_outside_mark=carries_outside_mark
@@ -874,6 +897,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
                 (*senders, *(one.sender for one in recorded if one.sender is not None))
             ),
             message_devices=tuple(message_devices),
+            labels=tuple(labels),
         ),
         activation_id=activation_id,
         started_at=started_at,

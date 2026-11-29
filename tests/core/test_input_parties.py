@@ -37,6 +37,7 @@ from ai_assistant.core.types import (
     MemorySupport,
     MemoryWriterName,
     NewConversation,
+    Placement,
     ProcessingReason,
     ProcessingStatus,
     ProposedActivationUnderstanding,
@@ -126,6 +127,7 @@ def _episode(
     )
     versions = tuple(_understood(n, relayed=one) for n, one in enumerate(relayed, start=1))
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=_ID,
         content="",

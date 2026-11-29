@@ -33,7 +33,7 @@ from ai_assistant.core.types import (
     MemoryWriteMode,
     Modality,
     NewConversation,
-    PlacementReach,
+    PeopleSet,
     PlacementSetter,
     ProcessingReason,
     RecordedChannelTrigger,
@@ -521,7 +521,7 @@ async def test_admission_writes_an_open_episode_each_append_extends_and_the_end_
     assert opened.processing_record.is_open
     assert opened.processing_record.stages == ()
     assert opened.content == ""
-    assert opened.placement.reach is PlacementReach.OWNER
+    assert opened.placement.reach == PeopleSet.owner()
     assert opened.placement.set_by is PlacementSetter.DERIVED
     assert opened.placement.set_at == opened.occurred_at == _AT
     stages = (

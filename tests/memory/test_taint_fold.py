@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     MemoryDecisionKind,
     MemorySource,
     MemoryUpdateProposal,
+    Placement,
     Provenance,
     QuestionPart,
     RecordHome,
@@ -141,6 +142,7 @@ async def _fold(
     store = InMemoryMemoryStore(now=_fixed_now)
     await store.add(
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id=_EPISODE,
             content="the exchange the memories rest on",

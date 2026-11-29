@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from memory_home_carry import homed_row
+from memory_home_carry import homed_row, scored
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -158,7 +158,7 @@ async def test_every_record_reopens_whole_with_no_device_recorded(legacy: Path) 
     for record_id, row in before.items():
         stored = json.loads(row[1])
         stored.pop("revision", None)
-        _holds(exported[record_id].model_dump(mode="json", exclude={"revision"}), stored)
+        _holds(exported[record_id].model_dump(mode="json", exclude={"revision"}), scored(stored))
     for record in exported.values():
         if not isinstance(record, EpisodicMemory) or record.processing_record is None:
             continue

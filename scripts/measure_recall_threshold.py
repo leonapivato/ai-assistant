@@ -37,7 +37,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-from ai_assistant.core.types import EpisodicMemory, MemoryKind, MemorySource, Provenance, RecordHome
+from ai_assistant.core.types import (
+    EpisodicMemory,
+    MemoryKind,
+    MemorySource,
+    Placement,
+    Provenance,
+    RecordHome,
+)
 from ai_assistant.memory import SqliteMemoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.models.fastembed_embedder import FastEmbedEmbedder
@@ -182,7 +189,12 @@ def _records() -> list[MemoryRecord]:
     facts: list[MemoryRecord] = [memory(key, text) for key, text in FACTS.items()]
     episodes: list[MemoryRecord] = [
         EpisodicMemory(
-            home=RecordHome.owners(), id=key, content=text, occurred_at=_AT, provenance=observed
+            placement=Placement(),
+            home=RecordHome.owners(),
+            id=key,
+            content=text,
+            occurred_at=_AT,
+            provenance=observed,
         )
         for key, text in EPISODES.items()
     ]

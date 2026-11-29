@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     MemoryRecord,
     MemorySource,
     MemoryWriterName,
+    Placement,
     Provenance,
     RecordHome,
     Sight,
@@ -435,6 +436,7 @@ async def test_the_instant_column_survives_a_re_embed(tmp_path: Path) -> None:
     store = tmp_path / "memory.db"
     when = _WHEN + timedelta(days=60)
     episode = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="captured",
         content="espresso renovation",

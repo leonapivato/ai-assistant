@@ -27,6 +27,7 @@ from ai_assistant.core.types import (
     MemoryKind,
     MemorySource,
     NewConversation,
+    Placement,
     PlanningRound,
     ProcessingReason,
     ProcessingStatus,
@@ -94,6 +95,7 @@ def _episode(
         rounds=rounds,
     )
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="activation:a1",
         content="when?",

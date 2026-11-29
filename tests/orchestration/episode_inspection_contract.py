@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemorySource,
+    Placement,
     PlanningRound,
     ProcessingReason,
     ProcessingStatus,
@@ -63,6 +64,7 @@ class EpisodeInspectionSubject:
 
 def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
     return EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id=record_id,
         content='exact café 🍵\\"' * 100,

@@ -30,8 +30,8 @@ from ai_assistant.core.types import (
     MAX_STORY_PAGE,
     ActivationEffect,
     ActivationUnderstanding,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     RecordHome,
     StoryActor,
@@ -57,9 +57,7 @@ if TYPE_CHECKING:
 
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 _UNBOUNDED: Final = UnboundedAudienceSupply(speakable_attested_sources=frozenset())
-_OWNER_ONLY: Final = Placement(
-    reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=AT
-)
+_OWNER_ONLY: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
 _DAY: Final = timedelta(days=1)
 
 #: The activation being planned: running, so its own episode is open.

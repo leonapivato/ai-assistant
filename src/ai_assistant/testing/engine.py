@@ -93,10 +93,10 @@ from ai_assistant.core.types import (
     NewMessage,
     NotificationDelivery,
     PendingCandidate,
+    PeopleSet,
     PermissionDecision,
     PersonModelExport,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingStatus,
     Provenance,
@@ -256,7 +256,6 @@ if TYPE_CHECKING:
         MessageReceipt,
         NonBlankEncodableText,
         NotificationPreferences,
-        PeopleSet,
         PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
@@ -1501,14 +1500,14 @@ class FakeAssistantEngine:
 
     async def guard(self, record_id: Identifier) -> Placement | None:
         """Keep one belief for the owner alone, or report that nothing is held."""
-        return await self._place("guard", record_id, PlacementReach.OWNER)
+        return await self._place("guard", record_id, PeopleSet.owner())
 
     async def unguard(self, record_id: Identifier) -> Placement | None:
         """Let one belief be spoken to anyone again, or report that nothing is held."""
-        return await self._place("unguard", record_id, PlacementReach.ANYONE)
+        return await self._place("unguard", record_id, PeopleSet.anyone())
 
     async def _place(
-        self, method: str, record_id: Identifier, reach: PlacementReach
+        self, method: str, record_id: Identifier, reach: PeopleSet
     ) -> Placement | None:
         """ADR-0217 §3's precedence over the placement this engine holds.
 
@@ -1534,7 +1533,7 @@ class FakeAssistantEngine:
         standing = self.placements.get(named, Placement())
         if standing.set_by is PlacementSetter.DERIVED:
             return self._checked(standing, method)
-        if standing.reach is reach and standing.set_by is PlacementSetter.OWNER_ACT:
+        if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
             return self._checked(standing, method)
         acted = Placement(
             reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self.placement_clock()
@@ -2761,6 +2760,7 @@ class FakeAssistantEngine:
             home=RecordHome.owners(),
             id=record_id,
             content=content,
+            placement=Placement() if placement is None else placement,
             supports=(support,),
             operations=(
                 MemoryOperation(
@@ -2811,6 +2811,7 @@ class FakeAssistantEngine:
                 provenance=Provenance(
                     source=MemorySource.OBSERVED, confidence=0.9, last_updated=occurred_at
                 ),
+                placement=Placement() if placement is None else placement,
             )
         )
         self.beliefs_held[record_id] = held

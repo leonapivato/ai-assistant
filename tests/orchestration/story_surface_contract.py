@@ -31,8 +31,8 @@ from ai_assistant.core.types import (
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemorySource,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
@@ -112,7 +112,7 @@ def episode(activation_id: str, *, running: bool = False) -> EpisodicMemory:
             understanding_omitted=None if running else UnderstandingOmission.NOT_REACHED,
             stages=() if running else ended_pass(at, ControllerRule.STAGE_FAILED),
         ),
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=at)
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
         if running
         else Placement(),
     )

@@ -96,9 +96,9 @@ from ai_assistant.core.types import (
     MessageAuthor,
     MessageReceipt,
     NewMessage,
+    PeopleSet,
     PermissionOutcome,
     PermissionRuling,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     PlanningRound,
@@ -738,7 +738,7 @@ async def test_a_search_is_digested_then_answered_in_a_second_round() -> None:
     # channel of unbounded audience withholds, so it is placed for the owner alone
     # (ADR-0309 §5:10).
     assert episode.provenance.derived_from_external
-    assert episode.placement.reach is PlacementReach.OWNER
+    assert episode.placement.reach == PeopleSet.owner()
     assert episode.placement.set_by is PlacementSetter.DERIVED
     record = episode.processing_record
     assert record is not None
@@ -893,7 +893,7 @@ async def test_a_forecast_pull_is_digested_under_the_hubs_attribution_then_answe
     # The pull marks the activation (§9:1), and the records it returned were held by
     # it, so the episode is placed for the owner alone (ADR-0309 §5:10).
     assert episode.provenance.derived_from_external
-    assert episode.placement.reach is PlacementReach.OWNER
+    assert episode.placement.reach == PeopleSet.owner()
     assert episode.placement.set_by is PlacementSetter.DERIVED
     assert episode.processing_record is not None
     (digest,) = episode.processing_record.digests

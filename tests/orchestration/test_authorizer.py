@@ -36,9 +36,9 @@ from ai_assistant.core.types import (
     Memory,
     MemorySource,
     NewConversation,
+    PeopleSet,
     PermissionOutcome,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     PlanningRound,
@@ -202,7 +202,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
             derived_from_external=derived_from_external,
         ),
         occurred_at=_AT,
-        placement=Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=record,
     )
 

@@ -61,8 +61,8 @@ from ai_assistant.core.types import (
     ObservationState,
     ObservationWrite,
     ObserverStep,
+    PeopleSet,
     Placement,
-    PlacementReach,
     PlacementSetter,
     PlanningLabel,
     Provenance,
@@ -247,6 +247,7 @@ async def test_an_episode_with_no_processing_record_is_skipped() -> None:
     """Its origin cannot be set from a record it does not carry (ADR-0328 §4:2)."""
     harness = Harness()
     bare = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="harness:bare",
         content="the user said they like tea",
@@ -706,13 +707,13 @@ async def test_a_retry_frames_over_the_same_reading_though_the_window_moved() ->
     (write,) = outcome.writes
     kept = await harness.memory.get(write.memory)
     assert isinstance(kept, Memory)
-    assert kept.placement.reach is PlacementReach.ANYONE, "nothing in the supply narrowed it"
+    assert kept.placement.reach == PeopleSet.anyone(), "nothing in the supply narrowed it"
 
 
 async def test_a_memory_takes_the_supply_its_finding_was_proposed_over() -> None:
     """§12:6: an owner-only episode the record points at narrows the memory."""
     harness = Harness()
-    owner_only = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    owner_only = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     await harness.hold(
         episode("zero", at=AT - timedelta(minutes=4), text="ok").model_copy(
             update={"placement": owner_only}
@@ -738,12 +739,12 @@ async def test_a_memory_takes_the_supply_its_finding_was_proposed_over() -> None
     (record,) = await harness.plans.observations(["activation:one"])
     (finding,) = record.findings
     assert finding.supply is not None
-    assert finding.supply.reach is PlacementReach.OWNER
+    assert finding.supply.reach == PeopleSet.owner()
     assert finding.outcome is not None
     (write,) = finding.outcome.writes
     kept = await harness.memory.get(write.memory)
     assert isinstance(kept, Memory)
-    assert kept.placement.reach is PlacementReach.OWNER
+    assert kept.placement.reach == PeopleSet.owner()
 
 
 async def test_a_narrowing_the_scout_proposed_is_carried_onto_the_memory() -> None:
@@ -765,7 +766,7 @@ async def test_a_narrowing_the_scout_proposed_is_carried_onto_the_memory() -> No
     (write,) = outcome.writes
     kept = await harness.memory.get(write.memory)
     assert isinstance(kept, Memory)
-    assert kept.placement.reach is PlacementReach.OWNER
+    assert kept.placement.reach == PeopleSet.owner()
     assert kept.placement.set_by is PlacementSetter.PROPOSED
 
 
@@ -802,7 +803,7 @@ async def test_after_a_restart_a_private_supply_survives_losing_its_source() -> 
     nothing is scouted again.
     """
     harness = Harness()
-    owner_only = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.DERIVED)
+    owner_only = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     await harness.hold(
         episode("zero", at=AT - timedelta(minutes=4), text="ok").model_copy(
             update={"placement": owner_only}
@@ -823,7 +824,7 @@ async def test_after_a_restart_a_private_supply_survives_losing_its_source() -> 
     (held,) = await harness.plans.observations(["activation:one"])
     (pending,) = held.findings
     assert pending.supply is not None
-    assert pending.supply.reach is PlacementReach.OWNER
+    assert pending.supply.reach == PeopleSet.owner()
     await harness.memory.delete(address("zero"))
     harness.clock.advance(timedelta(hours=25))
     scout = FakeModelProvider(reply=scouted())
@@ -841,7 +842,7 @@ async def test_after_a_restart_a_private_supply_survives_losing_its_source() -> 
     (write,) = outcome.writes
     kept = await harness.memory.get(write.memory)
     assert isinstance(kept, Memory)
-    assert kept.placement.reach is PlacementReach.OWNER
+    assert kept.placement.reach == PeopleSet.owner()
 
 
 async def test_a_pending_finding_whose_supply_was_not_recorded_is_proposed_again() -> None:
@@ -1135,6 +1136,7 @@ async def test_an_episode_with_nothing_to_read_is_skipped_after_a_failed_read() 
     """
     harness = Harness()
     bare = EpisodicMemory(
+        placement=Placement(),
         home=RecordHome.owners(),
         id="harness:bare",
         content="the user said they like tea",
@@ -1363,7 +1365,7 @@ async def test_a_retry_takes_a_source_narrowed_since_the_finding_was_proposed() 
     assert (await first.run()).held
     leaving = await harness.memory.get("activation:one")
     assert isinstance(leaving, EpisodicMemory)
-    owner_only = Placement(reach=PlacementReach.OWNER, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+    owner_only = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=AT)
     await harness.memory.write_atomic(
         [
             MemoryWrite(
@@ -1384,7 +1386,7 @@ async def test_a_retry_takes_a_source_narrowed_since_the_finding_was_proposed() 
     (write,) = outcome.writes
     kept = await harness.memory.get(write.memory)
     assert isinstance(kept, Memory)
-    assert kept.placement.reach is PlacementReach.OWNER
+    assert kept.placement.reach == PeopleSet.owner()
 
 
 async def test_a_budget_of_one_call_a_day_still_completes_a_placed_finding() -> None:

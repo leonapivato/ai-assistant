@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
     Identifier,
     MemorySource,
     Message,
+    Placement,
     Provenance,
     RecordHome,
     Role,
@@ -358,6 +359,7 @@ def test_a_memory_participant_with_no_utf8_encoding_is_refused() -> None:
     """Inside a collection, not only at the top level."""
     with pytest.raises(ValidationError, match="UTF-8"):
         EpisodicMemory(
+            placement=Placement(),
             home=RecordHome.owners(),
             id="m-1",
             content="fine",

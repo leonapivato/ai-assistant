@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
+import pytest
 from exchange_support import says, section, tag, tags
 from phases_support import NeverFinishing, frozen, input_of, phases_harness, processing
 from telegram_support import (
@@ -35,6 +36,7 @@ from ai_assistant.core.types import (
     Account,
     ApprovalGiver,
     InputSender,
+    PeopleSet,
     ProcessingReason,
     ProcessingStatus,
     RecordedInputMessage,
@@ -58,6 +60,7 @@ from ai_assistant.orchestration.telegram import (
 from ai_assistant.testing import (
     FakeIdentityStore,
     FakeMemoryStore,
+    FakePlaceSettingsStore,
     FakePlanStore,
     FakeTelegramBotClient,
     FakeTelegramIntakeRecord,
@@ -191,6 +194,30 @@ async def test_a_message_in_is_answered_in_the_chat_through_the_phases() -> None
         one for one in (await line.intake.export()).calls if one.kind is TelegramCallKind.TYPING
     ]
     assert all(one.activation_id == record.activation_id for one in typing)
+
+
+@pytest.mark.parametrize("level", ["owner", "anyone"])
+async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level(
+    level: str,
+) -> None:
+    """ADR-0393 §5:1, §5:2: the line's intake fixes its messages' label as the chat's start
+    level then, read as the listing reads it, a chat with no record reading its audience,
+    the owner; and the work's floor is that label (§5:3)."""
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=40))
+    settings = FakePlaceSettingsStore()
+    if level == "anyone":
+        await settings.set_start_level(PLACE, PeopleSet.anyone())
+    harness = _harness(line, place_settings=settings)
+    await harness.engine.start()
+
+    (episode,) = await _settled(harness)
+    await harness.engine.aclose()
+
+    expected = PeopleSet.anyone() if level == "anyone" else PeopleSet.owner()
+    record = processing(episode)
+    assert record.trigger.labels == (expected,)
+    assert record.floor == expected
 
 
 async def test_planning_is_shown_the_lines_chat_as_a_connection_reaching_the_owner() -> None:
