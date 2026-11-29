@@ -177,6 +177,58 @@ async def test_a_skipped_episodes_record_is_scored_for_the_episodes_score() -> N
     assert record.placement.reach == PeopleSet.no_one()
 
 
+async def test_a_records_score_takes_in_what_it_read_though_no_finding_carries_it() -> None:
+    """ADR-0393 §4:3: a record whose scout found nothing over an episode pointing at one
+    scored for no one is scored for no one too: its score is the meet of what the attempt
+    read, whether or not a finding carries it."""
+    harness = Harness()
+    no_one = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+    await harness.hold(
+        episode("zero", at=AT - timedelta(minutes=4), text="ok").model_copy(
+            update={"placement": no_one}
+        ),
+        episode(
+            "one",
+            at=AT - timedelta(minutes=3),
+            labels=(PlanningLabel(label="E1", kind=LabelKind.EPISODE, id=address("zero")),),
+        ),
+        episode("two", at=AT - timedelta(minutes=2), text="ok"),
+        episode("three", at=AT - timedelta(minutes=1), text="ok"),
+    )
+    observer = harness.observer(scout=FakeModelProvider.scripted(scouted(), scouted()), per_run=1)
+
+    await observer.run()
+    await observer.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert record.findings == ()
+    assert record.placement.reach == PeopleSet.no_one()
+
+
+async def test_a_records_score_takes_in_each_stored_memory_a_placement_was_shown() -> None:
+    """ADR-0393 §4:3: a stored memory scored for no one, shown to a placement call, scores
+    the observation record for no one, whatever its finding's supply."""
+    harness = Harness()
+    await _three(harness)
+    await _held_seat(harness)
+    (stored,) = [one for one in await harness.memory.export() if one.id == "m-seat"]
+    no_one = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+    await harness.memory.add(stored.model_copy(update={"placement": no_one}))
+    commit = FakeModelProvider.scripted(
+        _frame(), placing(("M1", "restates", "Both say the user prefers window seats."))
+    )
+    observer = harness.observer(scout=FakeModelProvider.scripted(_scout("P1")), commit=commit)
+
+    await observer.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert ObserverStep.PLACEMENT in [call.step for call in record.attempts[-1].calls]
+    (finding,) = record.findings
+    assert finding.supply is not None
+    assert finding.supply.reach != PeopleSet.no_one()
+    assert record.placement.reach == PeopleSet.no_one()
+
+
 async def test_a_framed_memory_like_a_stored_one_is_placed_and_folded() -> None:
     """ADR-0346 §6:1-§6:6: retrieved, placed by one call, proposed as a placed proposal."""
     harness = Harness()
