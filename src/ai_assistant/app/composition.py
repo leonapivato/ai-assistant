@@ -104,6 +104,7 @@ from ai_assistant.orchestration.channel_kinds import (
     place_of,
 )
 from ai_assistant.orchestration.chat import ChatWriter
+from ai_assistant.orchestration.cut import CutMode
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
 from ai_assistant.orchestration.episode_lookups import EpisodeLookUpReads
 from ai_assistant.orchestration.lookups import (
@@ -297,6 +298,15 @@ SIGHT_MODE: Final = SightMode.WITHHOLD
 #: not have passed writes one ``send_check_counted`` event to the hub's log (§9:2, §9:3). A
 #: later build switches it to :attr:`~SendCheckMode.DECIDE` (§9:4).
 SEND_CHECK_MODE: Final = SendCheckMode.COUNT
+
+#: **Whether ADR-0394's reads decide or only count** (§6:1): one value of orchestration's,
+#: beside :data:`SIGHT_MODE`, ADR-0393 §7:1's mode and :data:`SEND_CHECK_MODE` and apart from
+#: each, the one the engine is constructed with, read from no setting and no running act.
+#: This build **counts**: every stage puts in front of a work what it puts today, the cut is
+#: taken and kept on the activation's state, and ``reading_cut_counted`` and
+#: ``reading_run_counted`` are written to the hub's log (§6:2 to §6:4). A later build
+#: switches it to :attr:`~CutMode.DECIDE`.
+CUT_MODE: Final = CutMode.COUNT
 
 #: The composition root's numbers for a memory's situation labels (ADR-0345 §7:3,
 #: §7:5): at most eight labels on one memory, each at most eighty characters, and a new
@@ -2810,6 +2820,8 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             chat_start_wait=settings.chat_start_wait,
             chat_composing_lapse=settings.chat_composing_lapse,
             chat_composing_cap=settings.chat_composing_cap,
+            # ADR-0394 §6:1: whether the cut decides or only counts.
+            cut_mode=CUT_MODE,
         )
         # ADR-0361 §3:4: a tap on a card that changed a request wakes the Approvals sensor.
         _wake_cards(telegram_line, engine)

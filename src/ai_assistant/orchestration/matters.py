@@ -111,6 +111,7 @@ if TYPE_CHECKING:
         ActivationUnderstanding,
         InputSender,
         PeerView,
+        PeopleSet,
         Sight,
         ToolDefinition,
         WorkFacts,
@@ -532,6 +533,11 @@ class InProgressEntry:
         outside: Whether any input it holds is outside (ADR-0351 §5:1, §5:7, §8:5), by
             its parties and its relay mark (ADR-0353 §2:7), by which a withheld input is
             said to be outside.
+        labels: The audience labels each input it holds records (ADR-0393 §5:2), as its
+            state holds them: with :attr:`score`, what the entry is built from, whose
+            meet is its people (ADR-0394 §2:1).
+        score: Its episode's score as it stands, where its episode was written;
+            ``None`` otherwise.
     """
 
     activation_id: str
@@ -542,6 +548,13 @@ class InProgressEntry:
     arrived_at: datetime | None = None
     inputs: tuple[EntryInput, ...] = ()
     outside: bool = False
+    labels: tuple[PeopleSet, ...] = ()
+    score: PeopleSet | None = None
+
+
+def _held_labels(state: ActivationState) -> tuple[PeopleSet, ...]:
+    """Every audience label each input ``state`` holds records: its trigger's, then each joined."""
+    return (*state.trigger.labels, *(label for one in state.joined for label in one.labels))
 
 
 def _brief(text: str) -> str:
@@ -609,6 +622,8 @@ def entry_of(state: ActivationState) -> InProgressEntry | None:
         arrived_at=episode.occurred_at,
         inputs=inputs,
         outside=outside,
+        labels=_held_labels(state),
+        score=episode.placement.reach,
     )
 
 
@@ -952,6 +967,7 @@ class Matters:
             acted=state.committed,
             parties=state.trigger.parties,
             outside=holds_outside(state.trigger, state.understanding, state.joined),
+            labels=_held_labels(state),
         )
 
     # --- the waits (§7:12-§7:16) ---

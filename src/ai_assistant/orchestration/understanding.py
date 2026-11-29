@@ -140,6 +140,7 @@ from ai_assistant.core.types import (
     Memory,
     Message,
     MessageAuthor,
+    PeopleSet,
     ProfileField,
     ProposedActivationUnderstanding,
     RecallOutcome,
@@ -163,6 +164,7 @@ from ai_assistant.orchestration.channel_kinds import (
     sender_line,
     sender_unknown,
 )
+from ai_assistant.orchestration.cut import BlockKind, BlockList
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
 from ai_assistant.orchestration.matters import EntryInput
@@ -184,6 +186,7 @@ if TYPE_CHECKING:
         EpisodeProjection,
         InputSender,
         JoinedInput,
+        Profile,
         RecordedChannelTrigger,
         RecordedInputMessage,
         Sight,
@@ -194,6 +197,7 @@ if TYPE_CHECKING:
         UnclearPoint,
     )
     from ai_assistant.orchestration.bound_stores import BoundStores
+    from ai_assistant.orchestration.cut import Block
     from ai_assistant.orchestration.disclosure import TurnSupply
     from ai_assistant.orchestration.matters import InProgressEntry
     from ai_assistant.orchestration.person_block import PersonBlock
@@ -211,6 +215,7 @@ __all__ = [
     "UnderstandingStage",
     "WrittenBy",
     "place_window_links",
+    "understanding_blocks",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -379,6 +384,12 @@ class LineMessage:
         text: What it says.
         replies_to: The position of the earlier message it replies to, or ``None``.
         cut_off: Never set on a line: its writer splits a long message, never cuts it.
+        people: Who may see it (ADR-0394 §2:1), as its window built it from what it was
+            read from: a user's message, the audience label its input recorded, or the
+            episode's score where that input recorded none; the assistant's, the score
+            of the episode or the request whose words it is. ``None`` for a message that
+            came with the input, one taken in as it or one it quotes, whose people are
+            the input's.
     """
 
     position: int
@@ -387,6 +398,7 @@ class LineMessage:
     text: str
     replies_to: int | None = None
     cut_off: bool = False
+    people: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2915,3 +2927,100 @@ def _cut(text: str | None, bound: int) -> tuple[str | None, bool]:
 def _excerpt(text: str) -> str:
     """ADR-0276 §2's bounded prefix of a referent's rendered text."""
     return text[:UNDERSTANDING_REFERENT_EXCERPT_CHARS]
+
+
+# --- each block's people (ADR-0394 §2:1) --------------------------------------------
+
+
+def understanding_blocks(  # noqa: PLR0913 — what the run is handed, each a kind of block
+    *,
+    trigger: RecordedChannelTrigger | None,
+    joined: Sequence[JoinedInput],
+    window: ChannelWindow,
+    audience: TurnSupply,
+    episodes: Sequence[EpisodicMemory] | None,
+    recalled: Sequence[EpisodicMemory | Memory],
+    stories: Sequence[ShortView],
+    running: Sequence[InProgressEntry],
+    person: PersonBlock | None,
+    place_profile: Profile | None = None,
+) -> tuple[Block, ...]:
+    """Every block an understanding run puts in front of its model, record by record.
+
+    Listed from what :meth:`UnderstandingStage.understand` is handed, before it renders,
+    each with its kind and its people as
+    :func:`~ai_assistant.orchestration.cut.people_of` decides them (ADR-0394 §2:1):
+
+    - the work's own inputs, the trigger's and each joined one, each one block with all it
+      brought: the messages taken in as it, what a channel supplied with it (the
+      coordinator's reading 4) and a line's message it quotes;
+    - each other message of the place window: the hub chat's, by its score; a line's, by
+      the people its window recorded on it; a deleted one's marker, anyone;
+    - each episode of the episode window and each record recall kept, those the audience
+      predicate admits (§4), each once wherever it is shown;
+    - each candidate story's short view, the meet of what it is built from;
+    - each other work's in-progress entry, the meet of what it is built from (the
+      coordinator's reading 3);
+    - the person block's profile and its pinned memories, the only part of it this stage
+      renders (ADR-0338 §7:2); and, in a work that is no person's, the profile the name of
+      the person whose place it is was read from, where that name is rendered.
+
+    What code ships for every work alike (the prompt, the situation's clock and place, a
+    section's heading and its notes) is anyone, and no block of a count.
+
+    Args:
+        trigger: The work's recorded trigger, or ``None`` for a pass built without one.
+        joined: The inputs the work took in after its trigger.
+        window: The place window, as the run is handed it.
+        audience: The pass's audience posture, which the stage applies to the episodes.
+        episodes: The episode window's records, or ``None`` for no episode window.
+        recalled: The records of recall's kept items.
+        stories: The candidate stories' short views.
+        running: The other works' in-progress entries.
+        person: The work's person block, or ``None``.
+        place_profile: For a work that is no person's, the profile the name of the
+            person whose place it is was read from, where the run is shown that name.
+
+    Returns:
+        The blocks, each record once.
+    """
+    held = BlockList()
+    # A pass built with no trigger records no label: its input is the work's own all
+    # the same, never below its cut.
+    held.add(("input", 0), BlockKind.INPUT, PeopleSet.anyone() if trigger is None else trigger)
+    for index, one in enumerate(joined, start=1):
+        held.add(("input", index), BlockKind.INPUT, one)
+    if isinstance(window, TranscriptWindow):
+        _window_blocks(held, window)
+    for record in admitted_to_understanding(audience, tuple(episodes or ())):
+        held.add(record.id, BlockKind.EPISODE, record)
+    for recalled_record in admitted_to_understanding(audience, tuple(recalled)):
+        kind = (
+            BlockKind.EPISODE if isinstance(recalled_record, EpisodicMemory) else BlockKind.MEMORY
+        )
+        held.add(recalled_record.id, kind, recalled_record)
+    for view in stories:
+        held.add(("story", view.story_id), BlockKind.MATTER, view)
+    for entry in running:
+        held.add(("work", entry.activation_id), BlockKind.WORK, entry)
+    if person is not None:
+        held.add(("profile", person.person_id), BlockKind.PROFILE, person.profile)
+        for memory in person.pinned:
+            held.add(memory.id, BlockKind.MEMORY, memory)
+    if place_profile is not None:
+        held.add(("profile", "place"), BlockKind.PROFILE, place_profile)
+    return held.blocks
+
+
+def _window_blocks(held: BlockList, window: TranscriptWindow) -> None:
+    """Each message of the place window that did not come with the input, a block of its own.
+
+    A line's message built with no people came with the input, one it quotes, and is the
+    input's block; one taken in as the input is never among these.
+    """
+    for message in (*window.messages, *window.replied_to):
+        if isinstance(message, LineMessage):
+            if message.people is not None:
+                held.add(("message", message.position), BlockKind.MESSAGE, message.people)
+        else:
+            held.add(("message", message.position), BlockKind.MESSAGE, message)

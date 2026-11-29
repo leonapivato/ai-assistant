@@ -1,0 +1,533 @@
+"""Each block's people, a work's cut, and the count of what the cut would keep back.
+
+ADR-0394's reading side, as far as its first pass (§10's second item, its first part): no
+Protocol, no model, and no ``core`` change (§9). Everything here is orchestration's.
+
+**A block's people** (§2:1) are decided in one place, :func:`people_of`, from the source a
+block is rendered from: for a stored record, its score; for a work's input, the audience
+labels recorded on it (ADR-0393 §5:1, §5:2), which a message the input brought with it, a
+channel's supplied context or a quoted message, shares, since it is that input; for a
+message shown from a place's window, the label recorded on it as its score, or for a
+line's message built from an episode, the label its input recorded or the episode's
+score; for a view code builds from records, the meet of theirs; for another work's entry,
+the meet of what the entry is built from, its inputs' labels and its episode's score as it
+stands (the coordinator's reading 3); and for outside text, a record a tool or a reader
+minted, which no store holds, and the marker code leaves of a deleted message, anyone.
+A block's **kind** (:class:`BlockKind`) is the kind of record its count names.
+
+Each stage that renders for a model lists its run's blocks in a :class:`BlockList`, record
+by record, from what the run is handed, before it renders: the understanding stage's is
+:func:`~ai_assistant.orchestration.understanding.understanding_blocks`. This module is no
+phase module's and imports none, so every phase may list its blocks here (ADR-0309 §2:3).
+
+**The cut** (§4:1) is taken once a work's first pass's understanding is recorded
+(:func:`take_cut`): the meet of the work's floor and, for each member that version's
+``story_links`` names, that story's audience or that activation's episode's score, each
+read as it stands through the work's bound stores (§4:2); with no link it is the floor.
+It is kept on the activation's state, which meets it with each later join's label.
+
+**The mode** (:class:`CutMode`, §6:1) is one value of orchestration's, beside
+``SightMode``, ADR-0393 §7:1's mode and ADR-0396 §9:1's ``SendCheckMode`` and apart from
+each, fixed at construction by the composition root and read from no setting or running
+act. While it counts (§6:2), every stage puts in front of a work what it puts today, and
+code writes §6:3's two events (:func:`cut_counted`, :func:`run_counted`), in codes and
+numbers alone (§6:4).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final
+
+import structlog
+
+from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
+from ai_assistant.core.types import (
+    MAX_STORY_PAGE,
+    DeletedMessage,
+    EpisodicMemory,
+    JoinedInput,
+    Memory,
+    PeopleSet,
+    Profile,
+    RecordedChannelTrigger,
+    SemanticMemory,
+    StoryMemberKind,
+    StoryNote,
+    TranscriptMessage,
+    labels_floor,
+    people_meet,
+)
+from ai_assistant.orchestration.matters import InProgressEntry
+from ai_assistant.orchestration.stories import episode_address
+from ai_assistant.orchestration.story_links import ShortView
+from ai_assistant.orchestration.story_privacy import activation_of
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from ai_assistant.core.protocols import MemoryStore, StoryStore
+    from ai_assistant.core.types import Sight, StoryMember
+    from ai_assistant.orchestration.bound_stores import Bound
+
+__all__ = [
+    "CUT_COUNTED",
+    "RUN_COUNTED",
+    "Block",
+    "BlockKind",
+    "BlockList",
+    "BlockSource",
+    "CutMode",
+    "PeopleKind",
+    "TakenCut",
+    "below",
+    "cut_counted",
+    "kept_back",
+    "people_kind",
+    "people_of",
+    "run_counted",
+    "take_cut",
+]
+
+_log = structlog.get_logger(__name__)
+
+#: §6:3's event when code takes a work's cut, while the mode counts.
+CUT_COUNTED: Final = "reading_cut_counted"
+#: §6:3's event at each later run, and at a first run of a work with no sender (§2:2).
+RUN_COUNTED: Final = "reading_run_counted"
+
+#: How many stories one cut reads, at most, walking its links' story members: a walk
+#: that would read more is not read on, and narrows the cut as one that could not be.
+STORY_WALK_LIMIT: Final = 256
+
+
+class CutMode(StrEnum):
+    """Whether ADR-0394's reads decide or only count (§6:1).
+
+    A value the engine's construction fixes, set by the composition root, and read from
+    no ``Settings`` field and no running act. Closed, **added to and never renamed**.
+    """
+
+    COUNT = "count"
+    """Every stage puts in front of a work what it puts today; the cut and its blocks are
+    counted (§6:2, §6:3)."""
+    DECIDE = "decide"
+    """§2's bounds decide what is put in front (§6:5). Its filter is a later build's, and
+    no engine is built in it until that build lands."""
+
+
+class BlockKind(StrEnum):
+    """The kind of record a block is, as §6:3's counts name it.
+
+    Closed, **added to and never renamed**: a later build adds the kinds its stages render.
+    """
+
+    INPUT = "input"
+    """One of the work's own inputs, with everything it brought: never below its cut
+    (§2:3)."""
+    MESSAGE = "message"
+    """A message shown from a place's window."""
+    EPISODE = "episode"
+    """A stored episode."""
+    MEMORY = "memory"
+    """A stored memory, or a record a tool or a reader minted, which no store holds."""
+    MATTER = "matter"
+    """A story's short view: a view code builds from its summary, notes and episodes."""
+    WORK = "work"
+    """Another work's in-progress entry."""
+    PROFILE = "profile"
+    """A person's profile, or a field of it."""
+
+
+class PeopleKind(StrEnum):
+    """A people set's kind, as §6:3's events name a floor and a cut."""
+
+    ANYONE = "anyone"
+    OWNER = "owner"
+    NO_ONE = "no_one"
+    NAMED = "named"
+    """Any other named set, which no write of this milestone carries (ADR-0393 §2:3)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Block:
+    """One block a run puts in front of its model: its kind of record and its people."""
+
+    kind: BlockKind
+    people: PeopleSet
+
+
+type BlockSource = (
+    RecordedChannelTrigger
+    | JoinedInput
+    | EpisodicMemory
+    | Memory
+    | SemanticMemory
+    | TranscriptMessage
+    | DeletedMessage
+    | StoryNote
+    | Profile
+    | ShortView
+    | InProgressEntry
+    | PeopleSet
+)
+"""What a block is rendered from, which :func:`people_of` decides the people of.
+
+A :class:`PeopleSet` is a block's people as the reader that built the shape it is rendered
+from recorded them from the record it read, as a line's window records each message's
+(:class:`~ai_assistant.orchestration.understanding.LineMessage`): that reader read the
+record, and the record's rule is this function's."""
+
+
+def _meet(sets: Iterable[PeopleSet]) -> PeopleSet:
+    """The meet of ``sets``: anyone where there are none."""
+    met = PeopleSet.anyone()
+    for one in sets:
+        met = people_meet(met, one)
+    return met
+
+
+def _labelled(labels: Sequence[PeopleSet]) -> PeopleSet:
+    """An input's people: the meet of its labels, anyone where it records none.
+
+    An input is never below its work's cut (§2:3), whatever this answers.
+    """
+    floor = labels_floor(labels)
+    return PeopleSet.anyone() if floor is None else floor
+
+
+def people_of(source: BlockSource) -> PeopleSet:
+    """A block's people, decided from the source it is rendered from (§2:1): the one place.
+
+    Args:
+        source: The record, input, view or entry the block is rendered from.
+
+    Returns:
+        Who may see it.
+    """
+    match source:
+        case RecordedChannelTrigger() | JoinedInput():
+            return _labelled(source.labels)
+        case SemanticMemory() | DeletedMessage():
+            # A minted record, held by no store and so with no home, counts as outside
+            # text (the coordinator's ruling, 2026-11-29); a deleted message's marker is
+            # code's, carrying none of the message.
+            return PeopleSet.anyone()
+        case EpisodicMemory() | Memory() | TranscriptMessage() | StoryNote() | Profile():
+            return source.placement.reach
+        case PeopleSet():
+            return source
+        case ShortView():
+            return _meet(
+                (
+                    *(
+                        ()
+                        if not source.lines or source.summary_score is None
+                        else (source.summary_score,)
+                    ),
+                    *(people_of(note) for note in source.notes),
+                    *(people_of(record) for record in source.episodes),
+                )
+            )
+        case InProgressEntry():
+            return _meet(
+                (
+                    *source.labels,
+                    *(() if source.score is None else (source.score,)),
+                )
+            )
+
+
+def below(people: PeopleSet, bound: PeopleSet) -> bool:
+    """Whether a block of ``people`` is below ``bound`` (ADR-0372 §6:4).
+
+    It is below where its people do not take in everyone in ``bound``, read through the
+    people set's one meet (ADR-0393 §2:2): not below where the meet is ``bound`` itself.
+    """
+    return people_meet(bound, people) != bound
+
+
+def kept_back(block: Block, bound: PeopleSet) -> bool:
+    """Whether ``bound`` would keep ``block`` back: below it, and not the work's own input."""
+    return block.kind is not BlockKind.INPUT and below(block.people, bound)
+
+
+def people_kind(people: PeopleSet | None) -> str:
+    """A people set's kind, as an event names it, or ``unset`` for none."""
+    if people is None:
+        return "unset"
+    if people.is_anyone:
+        return PeopleKind.ANYONE.value
+    if people.is_no_one:
+        return PeopleKind.NO_ONE.value
+    if people == PeopleSet.owner():
+        return PeopleKind.OWNER.value
+    return PeopleKind.NAMED.value
+
+
+# --- the blocks of a run --------------------------------------------------------------
+
+
+class BlockList:
+    """The blocks of one run, each record once, in the order a stage meets them.
+
+    A stage that renders for a model adds each record it puts in front of it before it
+    renders, under a key naming the record, so a record shown twice is one block; its
+    people are :func:`people_of`'s.
+    """
+
+    def __init__(self) -> None:
+        """Hold no block yet."""
+        self._held: dict[object, Block] = {}
+
+    def add(self, key: object, kind: BlockKind, source: BlockSource) -> None:
+        """Hold the block ``source`` is rendered from under ``key``, unless one is held.
+
+        Args:
+            key: What names the record, the same wherever it is shown.
+            kind: Its kind of record.
+            source: What it is rendered from.
+        """
+        if key not in self._held:
+            self._held[key] = Block(kind=kind, people=people_of(source))
+
+    @property
+    def blocks(self) -> tuple[Block, ...]:
+        """The blocks held, in the order added."""
+        return tuple(self._held.values())
+
+
+# --- the cut ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class TakenCut:
+    """A work's cut as code took it, once its first pass's understanding was recorded.
+
+    Attributes:
+        people: The cut as taken: its floor met with each link's people (§4:1).
+        links: How many members the first pass's version named.
+        unread: How many of them could not be read, each narrowing the cut to no one.
+        first_pass: The blocks of its first pass's understanding run.
+    """
+
+    people: PeopleSet
+    links: int
+    unread: int
+    first_pass: tuple[Block, ...]
+
+    def first_pass_below(self, cut: PeopleSet) -> bool:
+        """Whether its first pass was put in front of a block below ``cut`` (§4:3)."""
+        return any(kept_back(one, cut) for one in self.first_pass)
+
+
+async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks, the two stores and the deadline
+    floor: PeopleSet,
+    links: Sequence[StoryMember],
+    *,
+    first_pass: Sequence[Block],
+    stories: Bound[StoryStore] | None,
+    memory: Bound[MemoryStore],
+    deadline: float | None = None,
+) -> TakenCut:
+    """A work's cut (§4:1): its floor met with each named story's audience or episode's score.
+
+    Each read as it stands through the work's bound stores, and a member a bound store
+    does not give back narrows nothing (§4:2). A read that fails, a deadline that passes,
+    a story walk past :data:`STORY_WALK_LIMIT` and a story link where no story store is
+    wired narrow the cut to no one, so a cut is never wider for what could not be read;
+    none of them fails the pass.
+
+    Args:
+        floor: The work's floor as it stands.
+        links: The members the first pass's version names in ``story_links``.
+        first_pass: The blocks of its first pass's understanding run.
+        stories: The story store, bound to the work's sight; ``None`` where none is wired.
+        memory: The memory store, bound to the work's sight.
+        deadline: The pass's deadline on the running loop's clock; ``None`` for none.
+
+    Returns:
+        The cut as taken.
+    """
+    members = tuple(links)
+    try:
+        if deadline is None:
+            people, unread = await _linked_people(members, stories=stories, memory=memory)
+        else:
+            async with asyncio.timeout_at(deadline):
+                people, unread = await _linked_people(members, stories=stories, memory=memory)
+    except StoryStoreError, MemoryStoreError, TimeoutError:
+        _log.warning("reading_cut_unread", stage="understanding")
+        people, unread = PeopleSet.no_one(), len(members)
+    return TakenCut(
+        people=people_meet(floor, people),
+        links=len(members),
+        unread=unread,
+        first_pass=tuple(first_pass),
+    )
+
+
+async def _linked_people(
+    links: Sequence[StoryMember],
+    *,
+    stories: Bound[StoryStore] | None,
+    memory: Bound[MemoryStore],
+) -> tuple[PeopleSet, int]:
+    """The meet of each link's people, and how many links could not be read.
+
+    A story's audience is the meet of its activation members' episodes' scores and its
+    story members' audiences (§4:2), so the meet of every link's is the meet of the score
+    of every episode reached through them: the links' own activations and each activation
+    member of each story reached, following story members and a merge to its target.
+
+    Raises:
+        StoryStoreError: If the story store cannot be read.
+        MemoryStoreError: If the memory store cannot be read.
+    """
+    activations = [one.id for one in links if one.kind is StoryMemberKind.ACTIVATION]
+    named = [one.id for one in links if one.kind is StoryMemberKind.STORY]
+    unread = 0
+    met = PeopleSet.anyone()
+    if named:
+        if stories is None:
+            unread = len(named)
+            met = PeopleSet.no_one()
+        else:
+            reached, whole = await _story_activations(stories, named)
+            activations.extend(reached)
+            if not whole:
+                unread = len(named)
+                met = PeopleSet.no_one()
+    scores = await _episode_scores(memory, activations)
+    return _meet((met, *scores.values())), unread
+
+
+async def _story_activations(
+    stories: Bound[StoryStore], named: Sequence[str]
+) -> tuple[list[str], bool]:
+    """Every activation member of the stories ``named`` and of each story they reach.
+
+    Each story read whole, page by page, once; a story the bound store does not give
+    back is left out, as one gone; a merged story is read as the story it was merged into.
+
+    Returns:
+        The activations, each once, and whether the walk stayed within
+        :data:`STORY_WALK_LIMIT`.
+
+    Raises:
+        StoryStoreError: If the store cannot be read.
+    """
+    queue = list(dict.fromkeys(named))
+    seen: set[str] = set()
+    found: dict[str, None] = {}
+    while queue:
+        story_id = queue.pop(0)
+        if story_id in seen:
+            continue
+        if len(seen) >= STORY_WALK_LIMIT:
+            return list(found), False
+        seen.add(story_id)
+        cursor: int | None = None
+        while True:
+            page = await stories.view(story_id, cursor=cursor, limit=MAX_STORY_PAGE)
+            if page is None:
+                break
+            if page.story.merged_into is not None:
+                queue.append(page.story.merged_into)
+                break
+            for entry in page.entries:
+                if entry.member.kind is StoryMemberKind.ACTIVATION:
+                    found.setdefault(entry.member.id)
+                else:
+                    queue.append(entry.member.id)
+            if page.next_cursor is None or page.next_cursor == cursor:
+                break
+            cursor = page.next_cursor
+    return list(found), True
+
+
+async def _episode_scores(
+    memory: Bound[MemoryStore], activations: Sequence[str]
+) -> Mapping[str, PeopleSet]:
+    """Each activation's episode's score as it stands, for those the bound store gives back.
+
+    Raises:
+        MemoryStoreError: If the store cannot be read.
+    """
+    wanted = list(dict.fromkeys(activations))
+    if not wanted:
+        return {}
+    found = await memory.get_many([episode_address(one) for one in wanted])
+    scores: dict[str, PeopleSet] = {}
+    for activation_id in wanted:
+        record = found.get(episode_address(activation_id))
+        if isinstance(record, EpisodicMemory) and activation_of(record) == activation_id:
+            scores[activation_id] = record.placement.reach
+    return scores
+
+
+# --- the count ----------------------------------------------------------------------
+
+
+def _by_kind(blocks: Iterable[Block], bound: PeopleSet) -> dict[str, int]:
+    """How many of ``blocks`` ``bound`` would keep back, by kind, every kind named."""
+    kept = Counter(one.kind.value for one in blocks if kept_back(one, bound))
+    return {kind.value: kept.get(kind.value, 0) for kind in BlockKind}
+
+
+def cut_counted(
+    taken: TakenCut, *, floor: PeopleSet, sight: Sight, sender: bool, stage: str
+) -> None:
+    """Write §6:3's event when code takes a work's cut, while the mode counts.
+
+    In codes and numbers alone (§6:4): the floor's and the cut's kinds, how many links the
+    first pass named and how many could not be read, whether the work would have re-run
+    (its first pass was put in front of a block below its cut, §4:3), how many blocks of
+    its first pass were below the cut, by kind, whether the work has a sender, and the
+    work's kind and bounds as ADR-0383 §11:2 codes them. No text, no person's words and
+    no identifier, and to the hub's log alone.
+    """
+    _log.info(
+        CUT_COUNTED,
+        stage=stage,
+        floor=people_kind(floor),
+        cut=people_kind(taken.people),
+        links=taken.links,
+        unread=taken.unread,
+        would_rerun=taken.first_pass_below(taken.people),
+        blocks=len(taken.first_pass),
+        below=_by_kind(taken.first_pass, taken.people),
+        sender=sender,
+        reader=sight.reader.value,
+        bounds=list(sight.codes),
+    )
+
+
+def run_counted(
+    blocks: Sequence[Block], *, bound: PeopleSet, against: str, sight: Sight, stage: str
+) -> None:
+    """Write §6:3's event at a run, while the mode counts.
+
+    How many of the run's blocks the cut, or on a first pass of a work with no sender
+    its floor (§2:2), would have kept from it, by kind; in codes and numbers alone (§6:4).
+
+    Args:
+        blocks: The run's blocks.
+        bound: The cut as it stands, or the floor.
+        against: ``cut`` or ``floor``: which ``bound`` is.
+        sight: The work's sight, whose kind and bounds the event codes.
+        stage: The stage of the run.
+    """
+    _log.info(
+        RUN_COUNTED,
+        stage=stage,
+        against=against,
+        bound=people_kind(bound),
+        blocks=len(blocks),
+        kept=_by_kind(blocks, bound),
+        reader=sight.reader.value,
+        bounds=list(sight.codes),
+    )

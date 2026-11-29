@@ -265,6 +265,13 @@ from ai_assistant.orchestration.conversations import (
     fit_changes,
     fit_transcript,
 )
+from ai_assistant.orchestration.cut import (
+    Block,
+    CutMode,
+    cut_counted,
+    run_counted,
+    take_cut,
+)
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.device_checks import DeviceChecks, device_changes
 from ai_assistant.orchestration.disclosure import (
@@ -303,7 +310,7 @@ from ai_assistant.orchestration.phase_path import (
     PlaceTarget,
     Scheduling,
     failing_stage,
-    place_name,
+    place_named,
 )
 from ai_assistant.orchestration.planning import (
     ConnectionShown,
@@ -362,6 +369,7 @@ from ai_assistant.orchestration.understanding import (
     SuppliedWindow,
     TranscriptWindow,
     place_window_links,
+    understanding_blocks,
 )
 from ai_assistant.orchestration.upkeep import RECONSIDERED, upkeep_run
 from ai_assistant.orchestration.work_facts import (
@@ -1702,6 +1710,19 @@ class _OccurrencePush:
     skipped: int = 0
 
 
+def _built_cut_mode(mode: CutMode) -> CutMode:
+    """``mode``, where an engine may be built in it (ADR-0394 §6:1, §6:2).
+
+    Raises:
+        ConfigurationError: For the deciding mode, whose filter is a later build's: until
+            it lands an engine only counts.
+    """
+    if mode is not CutMode.COUNT:
+        msg = "ADR-0394's deciding filter is not built: the cut only counts (§6:1, §6:2)"
+        raise ConfigurationError(msg)
+    return mode
+
+
 class Engine:
     """The concrete façade an interface adapter drives (ADR-0042 §1).
 
@@ -1774,6 +1795,7 @@ class Engine:
         things: ThingRecordStore | None = None,
         place_settings: PlaceSettingsStore | None = None,
         stores: BoundStores | None = None,
+        cut_mode: CutMode = CutMode.COUNT,
     ) -> None:
         """Wire the façade from injected collaborators.
 
@@ -2205,6 +2227,12 @@ class Engine:
                 through, bound to its run's sight (ADR-0384 §7:1). ``None`` builds one
                 over ``memory``, ``stories``, ``plans``, the person block's store, the
                 chat space and ``notifications``, which binds them alike.
+            cut_mode: Whether ADR-0394's reads decide or only count (§6:1), fixed here
+                by the composition root and read from no setting or running act. While
+                it counts, every stage puts in front of a work what it puts today, the
+                cut is taken and kept on the activation's state, and §6:3's events are
+                written. Its deciding filter is a later build's, so an engine is not
+                built deciding before it lands.
 
         Raises:
             TypeError: If ``max_spoken_audio_bytes`` or ``max_payload_bytes`` is
@@ -2400,6 +2428,10 @@ class Engine:
         #: notification reconsideration reads and re-rules through, bound to its run's
         #: sight (ADR-0383 §7:7, ADR-0384 §7:1).
         self._stores = held
+        self._cut_mode = _built_cut_mode(cut_mode)
+        #: Whether a story store is wired, which the cut reads a story link through, bound to
+        #: the work's sight (ADR-0394 §4:2).
+        self._stories_wired = stories is not None
         self._matters = Matters(
             running=lambda: (one.state for one in self._running if one.state is not None),
             # ADR-0383 §9:1: the peer view's reads and a merge's stop record go through
@@ -9640,6 +9672,7 @@ class Engine:
         # each one a merge brought read beside the trigger's.
         held = working.inputs_held
         joined = state.joined if state is not None else ()
+        blocks: tuple[Block, ...] = ()
         try:
             async with asyncio.timeout_at(deadline):
                 person = await self._person_block(state, working)
@@ -9655,7 +9688,7 @@ class Engine:
                 # ADR-0375 §6:3: in a work that is no person's, the name alone of the person
                 # whose place it is; a person's work names them from their block.
                 named = (
-                    await place_name(
+                    await place_named(
                         self._person_blocks,
                         state.work_facts,
                         sight=working.sight,
@@ -9665,6 +9698,20 @@ class Engine:
                     and person is None
                     and persons_work(state.work_facts, state.held_senders) is None
                     else None
+                )
+                # ADR-0394 §2:1: each block the run renders and its people, decided record
+                # by record from what it is handed, before it renders.
+                blocks = understanding_blocks(
+                    trigger=None if state is None else state.trigger,
+                    joined=joined,
+                    window=windows.channel,
+                    audience=working.supply,
+                    episodes=fetched.episodes,
+                    recalled=fetched.recalled,
+                    stories=() if stories is None else stories.views,
+                    running=running,
+                    person=person,
+                    place_profile=None if named is None else named[1],
                 )
                 understood = await self._understanding.understand(
                     input.text,
@@ -9696,7 +9743,7 @@ class Engine:
                     person_id=None
                     if state is None
                     else persons_work(state.work_facts, state.held_senders),
-                    place_name=named,
+                    place_name=None if named is None else named[0],
                     # ADR-0375 §4:1, §4:2: each message the pass took in, by its own party
                     # and sender, where the trigger records none, as the hub chat's.
                     input_messages=() if state is None else state.input_messages,
@@ -9726,7 +9773,58 @@ class Engine:
         if expired:
             # Outside the handler: the timer's own exception rides along as nothing.
             raise ModelTimeoutError(_UNDERSTANDING_EXPIRED) from None
-        self._recorded_understanding(state, working, understood, covers=held)
+        recorded = self._recorded_understanding(state, working, understood, covers=held)
+        await self._counted_run(state, recorded, blocks, deadline=deadline)
+
+    async def _counted_run(
+        self,
+        state: ActivationState | None,
+        recorded: ActivationUnderstanding,
+        blocks: Sequence[Block],
+        *,
+        deadline: float,
+    ) -> None:
+        """Take the work's cut at its first pass, and count each understanding run (ADR-0394).
+
+        Once the first pass's understanding is recorded, the cut is taken on the
+        activation's state (§4:1): its floor met with each member that version's
+        ``story_links`` names, read through the work's bound stores (§4:2); and, while the
+        mode counts, §6:3's event is written, and for a work with no sender the run's
+        count against its floor (§2:2). Each later run is counted against the cut as it
+        stands. Nothing here changes what any stage renders, and nothing fails the pass:
+        a read that cannot be made narrows the cut instead. A work with no floor, as a
+        pass built with no labels has, takes no cut and counts nothing.
+        """
+        if state is None or state.sight is None:
+            return
+        sight = state.sight
+        counting = self._cut_mode is CutMode.COUNT
+        taken = state.taken_cut
+        if taken is None:
+            floor = state.floor
+            if floor is None or recorded.version != 1:
+                return
+            taken = await take_cut(
+                floor,
+                recorded.story_links,
+                first_pass=blocks,
+                stories=self._stores.stories(sight) if self._stories_wired else None,
+                memory=self._stores.memory(sight),
+                deadline=deadline,
+            )
+            state.take_cut(taken)
+            if not counting:
+                return
+            sender = bool(state.held_senders)
+            cut_counted(taken, floor=floor, sight=sight, sender=sender, stage="understanding")
+            if not sender:
+                run_counted(
+                    blocks, bound=floor, against="floor", sight=sight, stage="understanding"
+                )
+            return
+        cut = state.cut
+        if counting and cut is not None:
+            run_counted(blocks, bound=cut, against="cut", sight=sight, stage="understanding")
 
     async def _person_block(
         self, state: ActivationState | None, working: _ActivationPass
@@ -9770,12 +9868,15 @@ class Engine:
         understood: ActivationUnderstanding,
         *,
         covers: int,
-    ) -> None:
+    ) -> ActivationUnderstanding:
         """Carry a recorded version on the state and the working set (ADR-0276 §7).
 
         It covers ``covers`` inputs, those held as its stage began (ADR-0332 §3:9), and
         planning starts over for it (§3:12). The story-links rule reads it off the
         working set (ADR-0300 §6:11).
+
+        Returns:
+            The version as recorded: for an approval's work, with code's link.
         """
         if state is not None and state.meant_for is not None:
             # ADR-0361 §6:3: an approval's input is meant for the asking activation, and
@@ -9797,6 +9898,7 @@ class Engine:
         working.understood = covers
         # ADR-0349 §7:12, §7:15: a recorded version may settle what waits on this one.
         self._matters.changed()
+        return understood
 
     def _in_progress(
         self, state: ActivationState | None, working: _ActivationPass

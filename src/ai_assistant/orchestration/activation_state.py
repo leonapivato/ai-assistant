@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     canonical_senders,
     home_score,
     labels_floor,
+    people_meet,
 )
 from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
 from ai_assistant.orchestration.controller import (
@@ -81,6 +82,7 @@ if TYPE_CHECKING:
         StageEntry,
         WorkFacts,
     )
+    from ai_assistant.orchestration.cut import TakenCut
     from ai_assistant.orchestration.matters import InputStanding, Named, Offer
     from ai_assistant.orchestration.person_block import PersonBlock
 
@@ -315,6 +317,10 @@ class ActivationState:
     #: capture's placement inherits from (ADR-0309 §5:10, ADR-0217 §3), even where no
     #: round is planned.
     person_given: tuple[Memory, ...] = field(default=(), init=False)
+    #: ADR-0394 §4:1: the work's cut as code took it, once its first pass's understanding
+    #: was recorded, with that pass's blocks; ``None`` until then. Set by :meth:`take_cut`
+    #: alone, once, and read through :attr:`cut`, which meets it with each later join.
+    taken_cut: TakenCut | None = field(default=None, init=False)
     #: The finalization reading was taken (ADR-0280 §6:2): an activation the
     #: controller never ended gains its end entry there, so for a stop it has ended
     #: from that reading on, whether or not the record carries the entry yet.
@@ -598,6 +604,32 @@ class ActivationState:
         return labels_floor(
             (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
         )
+
+    def take_cut(self, taken: TakenCut) -> None:
+        """Keep the work's cut as code took it (ADR-0394 §4:1): once, and never again.
+
+        Taken once its first pass's understanding is recorded; a second taking is not
+        kept, so nothing but a join (:attr:`cut`) ever changes it.
+
+        Args:
+            taken: The cut as taken, with its first pass's blocks.
+        """
+        if self.taken_cut is None:
+            self.taken_cut = taken
+
+    @property
+    def cut(self) -> PeopleSet | None:
+        """The work's cut as it stands (ADR-0394 §4:1): ``None`` until it is taken.
+
+        The cut as taken met with the floor as it stands, which is met again at each join
+        with the joined input's labels (ADR-0393 §5:3), so a later join meets the cut with
+        that input's label (ADR-0372 §6:6), and nothing widens it.
+        """
+        if self.taken_cut is None:
+            return None
+        floor = self.floor
+        taken = self.taken_cut.people
+        return taken if floor is None else people_meet(taken, floor)
 
     @property
     def taken_over_by(self) -> str | None:
