@@ -2340,3 +2340,40 @@ async def test_a_conversation_with_no_home_is_held_by_no_message_scored_anyone()
             await bound.delete_message("lost", 1)
     finally:
         store.close()
+
+
+async def test_a_count_cancelled_while_its_snapshot_opens_leaves_no_transaction_open() -> None:
+    """ADR-0060 §1 on the snapshot ADR-0393 §7:2's count reads in.
+
+    The read is cancelled while its worker is opening the snapshot; once the worker has
+    run, the snapshot is closed before the lock is let go, so the next write and the next
+    counted read both land.
+    """
+    store = SqliteConversationStore(
+        path=":memory:", now=_fixed_now, new_id=lambda: "one", sight_mode=SightMode.WITHHOLD
+    )
+    suspension = ThreadSuspension()
+    original = store._snapshot_sync
+    first = threading.Event()
+
+    def opening(statement: str) -> None:
+        original(statement)
+        if statement == "BEGIN" and not first.is_set():
+            first.set()
+            suspension.hold()
+
+    setattr(store, "_snapshot_sync", opening)  # noqa: B010 — the store's own seam, patched
+    try:
+        bound = store.bound(SIGHTS["owners-work"])
+        reading = asyncio.create_task(bound.recent())
+        await suspension.reached()
+        reading.cancel()
+        suspension.release()
+        with pytest.raises(asyncio.CancelledError):
+            await reading
+        assert not store._conn.in_transaction
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        assert [one.id for one in await bound.recent()] == ["one"]
+    finally:
+        suspension.release()
+        store.close()

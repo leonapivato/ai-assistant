@@ -1856,8 +1856,11 @@ class SqliteConversationStore:
             return await read(self)
         failed: ConversationStoreError | None = None
         async with self._lock:
-            await _run_to_completion(self._snapshot_sync, "BEGIN")
             try:
+                # Inside the ``try``: a cancellation that lands while ``BEGIN`` runs is
+                # re-raised once it has run (ADR-0054), and the ``finally`` then closes
+                # the snapshot it opened before the lock is let go (ADR-0060 §1).
+                await _run_to_completion(self._snapshot_sync, "BEGIN")
                 try:
                     answer = await read(self._in_snapshot(ScoreSightMode.COUNT))
                     given = held(answer)
@@ -1869,7 +1872,8 @@ class SqliteConversationStore:
                 except ConversationStoreError:
                     adding = frozenset()
             finally:
-                await _run_to_completion(self._snapshot_sync, "ROLLBACK")
+                if self._conn.in_transaction:
+                    await _run_to_completion(self._snapshot_sync, "ROLLBACK")
         added = adding - given
         count_additions(
             sight,
