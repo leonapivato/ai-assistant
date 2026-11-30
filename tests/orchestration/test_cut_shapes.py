@@ -7,7 +7,7 @@ its window read it from. None of it changes what any of them renders.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from story_support import AT, OWNER_ONLY, activation, episode, failing, memory_of
@@ -271,3 +271,36 @@ async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_episode_
 
     shown = line.windows[0].messages
     assert [one.people for one in shown if isinstance(one, LineMessage)] == [OWNER]
+
+
+async def test_a_stalled_version_log_read_scores_it_no_one_within_its_allowance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counting never holds the pass up (§6:2): the view is shown as before, in time."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    from ai_assistant.orchestration import story_links  # noqa: PLC0415 — one case's allowance
+
+    monkeypatch.setattr(story_links, "SCORE_READ_ALLOWANCE", 0.05)
+    stories = _stories()
+    await _summarised(stories)
+    memory = await memory_of(episode("a-1"))
+    shown = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+
+    async def stalled(*_args: object, **_kwargs: object) -> Any:
+        await asyncio.sleep(60)
+
+    stories.summary_versions = stalled  # type: ignore[method-assign]  # a log that never answers
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    candidates = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+
+    assert loop.time() - began < 5
+    (view,) = candidates.views
+    (before,) = shown.views
+    assert view.summary_score == PeopleSet.no_one()
+    assert (view.lines, view.notes, view.episodes) == (before.lines, before.notes, before.episodes)
