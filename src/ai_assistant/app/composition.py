@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     CanonicalDestination,
     DestinationProtocol,
     LabelBounds,
+    ScoreSightMode,
     SecretScope,
     SightMode,
     ThingKey,
@@ -290,6 +291,17 @@ CONFLICT_LIMIT: Final = 100
 #: stores withhold, its finding of what is due sets aside an episode its sight does not
 #: see (§7:13).
 SIGHT_MODE: Final = SightMode.WITHHOLD
+
+#: **Whether a store bound to a sight and withholding also sees by score, or only counts
+#: what that would add** (ADR-0393 §7:1): one value, beside :data:`SIGHT_MODE` and apart
+#: from it, read from no setting and no running act. Only the conversation store takes it,
+#: a message being the one kind a bound sees by score (§6:2, ADR-0399 §2:1); every other
+#: store sees by home alone whatever it is (§6:3, ADR-0399 §2:2). This build **counts**:
+#: every read answers by home alone, as before, and each read sight by score would have
+#: added a message or a conversation to writes one ``sight_score_counted`` event to the
+#: hub's log (§7:2, §7:3).
+#: A later build switches it to :attr:`~ScoreSightMode.ADD`.
+SCORE_SIGHT_MODE: Final = ScoreSightMode.COUNT
 
 #: **Whether the check of a send decides or only counts** (ADR-0396 §9:1): one value of
 #: orchestration's, beside :data:`SIGHT_MODE` and ADR-0393 §7:1's mode and apart from both,
@@ -1565,6 +1577,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             retention=settings.episode_retention,
             tombstone_grace=settings.conversation_tombstone_grace,
             sight_mode=SIGHT_MODE,
+            score_mode=SCORE_SIGHT_MODE,
         )
         opened.append(conversations.close)
         # The **sixth** connection-owning Tier 1 store (ADR-0102 §7), under the same

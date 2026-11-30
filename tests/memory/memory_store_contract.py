@@ -1505,6 +1505,30 @@ class MemoryStoreContract:
         assert held["unidentified-senders-work"] == {_OWN_EPISODE}
         assert held["producer-with-no-facts"] == set()
 
+    async def test_a_record_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+        self, sight_store_factory: Callable[[SightMode], MemoryStore]
+    ) -> None:
+        """ADR-0393 §6:3: an episode and a memory are seen by their home alone.
+
+        A frozen episode of the owner's and a memory of the owner's, each scored anyone
+        and neither the sight's own activation's, are withheld from a work for no one,
+        which sees the shared things by home: by id, in the export and in the channel's
+        episodes. The unbound store holds both with that score.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        anyone = {"placement": Placement()}
+        episode = _on_channel("activation:ep-anyone").model_copy(update=anyone)
+        memory = _semantic("m-anyone", "coffee anyone").model_copy(update=anyone)
+        for record in (episode, memory):
+            await store.add(record)
+        held = await store.get_many([episode.id, memory.id])
+        assert all(one.placement.reach.is_anyone for one in held.values())
+        assert set(held) == {episode.id, memory.id}
+        bound = store.bound(SIGHTS["work-for-no-one"])
+        assert await bound.get_many([episode.id, memory.id]) == {}
+        assert await bound.get(episode.id) is None
+        assert await bound.export() == []
+
     async def test_a_work_with_no_facts_holds_its_own_episode_and_nothing_else(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
     ) -> None:

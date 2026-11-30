@@ -14,19 +14,30 @@ from pydantic import ValidationError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     AuthorityKind,
+    Conversation,
+    DeletedMessage,
+    EpisodicMemory,
     InputSender,
+    Memory,
+    PeopleSet,
     RecordHome,
+    ScoreSightMode,
     Sight,
     SightBound,
     SightBoundKind,
     SightCount,
+    SightMode,
     SightReader,
+    SightScoreCount,
+    StoryHeader,
     Sureness,
+    TranscriptMessage,
     WithheldReason,
     WorkAuthority,
     WorkFacts,
     WorkFor,
     WorkForKind,
+    seen_by_score,
 )
 
 if TYPE_CHECKING:
@@ -428,3 +439,136 @@ def test_a_count_carries_numbers_and_codes_and_no_identifier() -> None:
         "reader",
         "bounds",
     }
+
+
+# --- sight by score (ADR-0393 §6, §7) -------------------------------------------
+
+_ANYONE: Final = PeopleSet.anyone()
+_THE_OWNER: Final = PeopleSet.owner()
+_NO_ONE: Final = PeopleSet.no_one()
+_OTHER_PERSON: Final = PeopleSet.named(people=(_OTHER,))
+_THE_GROUP: Final = PeopleSet.named(groups=("group:house",))
+_SCORES: Final = (_ANYONE, _THE_OWNER, _NO_ONE, _OTHER_PERSON, _THE_GROUP)
+
+
+@pytest.mark.parametrize(
+    ("bound", "seen"),
+    [
+        (SightBound.person(OWNER_PERSON_ID), {_ANYONE, _THE_OWNER}),
+        (SightBound.person(_OTHER), {_ANYONE, _OTHER_PERSON}),
+        (SightBound.no_one(), {_ANYONE}),
+        (SightBound.anyone(), {_ANYONE}),
+        (SightBound.group("group:house"), {_ANYONE, _THE_GROUP}),
+        (SightBound.one_domain(_OWNERS), set()),
+    ],
+    ids=["the-owner", "another-person", "no-one", "anyone", "a-group", "a-domain"],
+)
+def test_each_bound_sees_by_score_as_adr_0390_5_4_rules(
+    bound: SightBound, seen: set[PeopleSet]
+) -> None:
+    """ADR-0393 §6:1: a person where named or anyone; no one and anyone where anyone.
+
+    A group where the score takes in each member, read as anyone or naming the group;
+    a domain never, by its home alone.
+    """
+    assert {score for score in _SCORES if bound.sees_score(score)} == seen
+
+
+@pytest.mark.parametrize("home", _HOMES)
+@pytest.mark.parametrize("score", _SCORES)
+def test_a_sight_sees_by_home_or_by_score_bound_by_bound(
+    home: RecordHome, score: PeopleSet
+) -> None:
+    """§6:1: every bound sees the record, each by its home or by its score."""
+    for bounds in (
+        (SightBound.person(OWNER_PERSON_ID), SightBound.anyone()),
+        (SightBound.no_one(),),
+        (SightBound.anyone(),),
+        (SightBound.person(OWNER_PERSON_ID), SightBound.one_domain(_OWNERS)),
+    ):
+        sight = Sight(reader=SightReader.PRODUCER, bounds=bounds)
+        expected = all(home in one.homes_seen or one.sees_score(score) for one in bounds)
+        assert sight.sees(home, score=score) is expected, bounds
+        assert sight.sees(home, score=None) is sight.sees(home), bounds
+        assert sight.adds_by_score(home, score) is (expected and not sight.sees(home))
+
+
+def test_an_unidentified_senders_work_sees_what_was_said_to_anyone() -> None:
+    """ADR-0393 §6:1: the owner's chat set to anyone, read by an unidentified sender's work."""
+    sight = Sight.of_work(_unidentifieds_message(), (_NO_ONE_SENDS,), activation="a")
+    assert sight.sees(_OWNERS, score=_ANYONE)
+    assert sight.withheld(_OWNERS, score=_THE_OWNER) is WithheldReason.SEES_NOTHING
+    assert sight.withheld(_OWNERS, score=_NO_ONE) is WithheldReason.SEES_NOTHING
+    assert sight.withheld(_OWNERS) is WithheldReason.SEES_NOTHING
+
+
+def test_a_record_with_no_home_is_seen_by_no_score() -> None:
+    """ADR-0383 §5:3: whatever its score, a record with no home is withheld."""
+    sight = Sight(reader=SightReader.PRODUCER, bounds=(SightBound.anyone(),))
+    assert sight.withheld(None, score=_ANYONE) is WithheldReason.NO_HOME
+    assert not sight.adds_by_score(None, _ANYONE)
+
+
+@pytest.mark.parametrize("domain", [None, _OWNERS, _SHARED])
+def test_the_owners_sight_sees_by_home_alone(domain: RecordHome | None) -> None:
+    """ADR-0393 §6:1, ADR-0385 §3:3: the owner's sight ignores every score."""
+    sight = Sight.of_owners_act(domain)
+    assert not sight.sees_by_score
+    for home in _HOMES:
+        for score in _SCORES:
+            assert sight.sees(home, score=score) is sight.sees(home)
+            assert not sight.adds_by_score(home, score)
+
+
+def test_every_other_sight_may_see_by_score() -> None:
+    """Only the owner's sight is held to its home alone."""
+    for sight in (
+        Sight.of_work(_owners_message(), (_OWNER_SENDS,), activation="a"),
+        Sight.of_producer(None, ()),
+        Sight.of_run(_SHARED),
+    ):
+        assert sight.sees_by_score
+
+
+def test_a_message_is_the_one_kind_seen_by_score() -> None:
+    """ADR-0393 §6:2, §6:3: a message, and no other kind, an episode and a memory among them."""
+    assert seen_by_score(TranscriptMessage)
+    for kind in (Conversation, DeletedMessage, EpisodicMemory, Memory, StoryHeader):
+        assert not seen_by_score(kind)
+
+
+def test_the_score_mode_counts_or_adds_and_is_apart_from_the_sight_mode() -> None:
+    """ADR-0393 §7:1: two values, named for what they do, and not ``SightMode``'s."""
+    assert [one.value for one in ScoreSightMode] == ["count", "add"]
+    assert not issubclass(ScoreSightMode, SightMode)
+    assert not issubclass(SightMode, ScoreSightMode)
+
+
+def test_a_score_count_carries_counts_by_kind_and_codes_and_no_identifier() -> None:
+    """ADR-0393 §7:2, §7:3: the store, the member, the reader's codes and two counts."""
+    assert set(SightScoreCount.model_fields) == {
+        "store",
+        "member",
+        "messages",
+        "conversations",
+        "reader",
+        "bounds",
+    }
+    count = SightScoreCount(
+        store="conversations",
+        member="transcript",
+        messages=2,
+        conversations=1,
+        reader=SightReader.WORK,
+        bounds=("anyone", "person_owner"),
+    )
+    assert count.model_dump(mode="json") == {
+        "store": "conversations",
+        "member": "transcript",
+        "messages": 2,
+        "conversations": 1,
+        "reader": "work",
+        "bounds": ["anyone", "person_owner"],
+    }
+    with pytest.raises(ValidationError):
+        SightScoreCount.model_validate({**count.model_dump(), "messages": -1})

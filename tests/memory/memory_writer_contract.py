@@ -4985,6 +4985,36 @@ class MemoryWriterContract:
         assert written is not None
         assert written.home == RecordHome.shared()
 
+    async def test_a_memory_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+        self, make_writer: WriterFactory
+    ) -> None:
+        """ADR-0393 §6:3: a bound writer reads a memory by its home alone, whatever its score.
+
+        A memory of the owner's scored anyone is no conflict to a writer bound to a work
+        for no one, which sees the shared things by home: the policy rules on none and the
+        shared proposal is installed beside it, the owner's memory as it was.
+        """
+        store = FakeMemoryStore(now=_after_close, sight_mode=SightMode.WITHHOLD)
+        await _cite(store)
+        await store.add(
+            _episodic(_SHARED_CITED, "an exchange of the shared things").model_copy(
+                update=_SHARED_HOME
+            )
+        )
+        ours = await self._stored(
+            store, _preference("m-ours").model_copy(update={"placement": Placement()})
+        )
+        assert ours.placement.reach.is_anyone
+        restating = _proposal(
+            _preference("new", evidence=(_SHARED_CITED,)).model_copy(update=_SHARED_HOME)
+        )
+        policy = FakeMemoryPolicy(MemoryDecisionKind.REINFORCE)
+        result = await make_writer(store, policy).bound(SIGHTS["work-for-no-one"]).ingest(restating)
+
+        assert [list(call.conflicts) for call in policy.calls] == [[]]
+        assert (result.decision.kind, result.record_id) == (MemoryDecisionKind.ACCEPT, "new")
+        assert await store.get("m-ours") == ours
+
     # · a name a bound writer's write adds (ADR-0388 §2)
     # The writer's store, bound to the same sight, judges every name the write leaves:
     # withholding, one resolving to no record it holds that no held record already

@@ -57,6 +57,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     Role,
     RoundResponse,
+    ScoreSightMode,
     SightMode,
     Sureness,
 )
@@ -209,6 +210,26 @@ async def test_the_counting_build_is_the_same_root_with_the_one_value_set_back(
         assert not engine._observer._withholds
     finally:
         await engine.aclose()
+
+
+async def test_the_conversation_store_alone_is_built_counting_by_score(tmp_path: Path) -> None:
+    """ADR-0393 §7:1: one value beside the stores' mode, counting, the conversation store's.
+
+    A message is the one kind a bound sees by score (§6:2), so the conversation store is
+    the one the root hands :data:`~ai_assistant.app.composition.SCORE_SIGHT_MODE`; every
+    other store sees by home alone and carries none.
+    """
+    engine = build_engine(
+        Settings(embedder=EmbedderKind.HASHING, person_model=True), data_dir=tmp_path
+    )
+    try:
+        scored = [one for one in _held(engine) if "_score_mode" in vars(one)]
+        assert scored
+        assert all(isinstance(one, SqliteConversationStore) for one in scored)
+        assert all(vars(one)["_score_mode"] is ScoreSightMode.COUNT for one in scored)
+    finally:
+        await engine.aclose()
+    assert composition.SCORE_SIGHT_MODE is ScoreSightMode.COUNT
 
 
 # --- a work, through the root --------------------------------------------------------------

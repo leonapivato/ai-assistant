@@ -2147,6 +2147,14 @@ class MemoryStore(Protocol):
         whatever mode it was built in, from the build that first binds it, and writes no
         count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
 
+        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
+        holds is seen by its home, never by its score: no record of it is of the kind
+        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
+        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
+        store's, built in either mode alike. A record scored anyone in a home ``sight``
+        does not see is withheld from it, as by a no-one bound; each record keeps its
+        score, which still bounds where it may be sent (ADR-0390 §2:2).
+
         **Withholding** (§7:2 to §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the records
         ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.withheld` and by
@@ -2618,6 +2626,8 @@ class MemoryWriter(Protocol):
         fixed when the store is built (§7:10), save that bound to the owner's sight
         (:meth:`~ai_assistant.core.types.Sight.of_owners_act`) its store withholds
         whatever mode it was built in and writes no count event (ADR-0385 §3:5).
+        Its store sees every record by its home alone, whatever its score (ADR-0393
+        §6:3, :meth:`MemoryStore.bound`), so neither does the writer see one by score.
         Binding a bound writer binds it to the meet of the two sights (§6:6), so
         binding never widens what it reads.
 
@@ -4629,6 +4639,14 @@ class PlanStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
         whatever mode it was built in, from the build that first binds it, and writes no
         count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+
+        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
+        holds is seen by its home, never by its score: no record of it is of the kind
+        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
+        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
+        store's, built in either mode alike. A record scored anyone in a home ``sight``
+        does not see is withheld from it, as by a no-one bound; each record keeps its
+        score, which still bounds where it may be sent (ADR-0390 §2:2).
 
         **What it holds** (§3, §7:3, §7:4), decided by
         :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else. An effect
@@ -8084,6 +8102,38 @@ class ConversationStore(Protocol):
         whatever mode it was built in, from the build that first binds it, and writes no
         count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
 
+        **By its home or by its score** (ADR-0393 §6:1, §6:2; ADR-0399 §2:1). A message, a
+        deleted message's marker by the home and score its row keeps, is the one kind
+        :func:`~ai_assistant.core.types.seen_by_score` names, and every other record here
+        is seen by its home alone (§6:3). **Whether a store that withholds also sees by
+        score or only counts what it would is fixed at construction** (§7:1), a
+        :class:`~ai_assistant.core.types.ScoreSightMode` the composition root gives it
+        beside its ``SightMode`` and apart from it, read from no ``Settings`` field and no
+        running act; it acts only where the store withholds. Bound to the owner's sight
+        it sees by home alone and counts nothing
+        (:attr:`~ai_assistant.core.types.Sight.sees_by_score`, ADR-0385 §3:3, §3:5).
+
+        * **Adding** (:attr:`~ai_assistant.core.types.ScoreSightMode.ADD`): a message is
+          held where its conversation is held and every bound sees it by its home or by
+          its score, bound by bound, as
+          :meth:`~ai_assistant.core.types.Sight.withheld` decides with its score; and a
+          conversation is held where ``sight`` sees its home, **or where it holds a
+          message that only its score makes ``sight`` see**
+          (:meth:`~ai_assistant.core.types.Sight.adds_by_score`), as though the
+          conversation had been written into a home the sight sees. Everything below
+          that says "held" reads so, applied, as ever, before the store orders, limits,
+          pages or counts (ADR-0383 §7:2), the writes' refusals of what it does not hold
+          among them (§7:5). A conversation's deletion is held by the home it carries
+          alone, and no device row is held for any sight but the owner's.
+        * **Counting** (:attr:`~ai_assistant.core.types.ScoreSightMode.COUNT`): every
+          member answers by home alone, exactly as built, and each read to which adding
+          would have added at least one message or conversation to its answer writes one
+          ``sight_score_counted`` event to the hub's log, a
+          :class:`~ai_assistant.core.types.SightScoreCount` of codes and counts alone:
+          the store, the member, the reader's kind and bounds, and how many messages and
+          conversations it would have added (§7:2, §7:3). No write is counted, and no
+          read the owner's sight makes.
+
         **Withholding** (§3:3, §7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the records
         ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.withheld` and
@@ -9074,6 +9124,14 @@ class StoryStore(Protocol):
         whatever mode it was built in, from the build that first binds it, and writes no
         count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
 
+        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
+        holds is seen by its home, never by its score: no record of it is of the kind
+        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
+        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
+        store's, built in either mode alike. A record scored anyone in a home ``sight``
+        does not see is withheld from it, as by a no-one bound; each record keeps its
+        score, which still bounds where it may be sent (ADR-0390 §2:2).
+
         **What it holds.** A story is held where ``sight`` sees its home, decided by
         :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else (§7:3), and
         with it every note, summary, version, log line and member entry of it, which
@@ -10027,6 +10085,14 @@ class NotificationStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
         whatever mode it was built in, from the build that first binds it, and writes no
         count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+
+        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
+        holds is seen by its home, never by its score: no record of it is of the kind
+        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
+        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
+        store's, built in either mode alike. A record scored anyone in a home ``sight``
+        does not see is withheld from it, as by a no-one bound; each record keeps its
+        score, which still bounds where it may be sent (ADR-0390 §2:2).
 
         **What it holds.** A held notification is held where ``sight`` sees its home,
         decided by :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else
@@ -15959,6 +16025,14 @@ class PersonModelStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
         whatever mode it was built in, from the build that first binds it, and writes no
         count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+
+        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
+        holds is seen by its home, never by its score: no record of it is of the kind
+        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
+        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
+        store's, built in either mode alike. A record scored anyone in a home ``sight``
+        does not see is withheld from it, as by a no-one bound; each record keeps its
+        score, which still bounds where it may be sent (ADR-0390 §2:2).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the people

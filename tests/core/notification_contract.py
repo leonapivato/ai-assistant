@@ -2483,6 +2483,30 @@ class NotificationStoreContract(ABC):
             "run-over-the-owners-domain": owners,
         }
 
+    async def test_a_record_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
+    ) -> None:
+        """ADR-0393 §6:3: a held notification is seen by its home alone, whatever its score.
+
+        One of the owner's, scored anyone, is withheld from a work for no one, which sees
+        the shared things by home, in the export and by its id; the unbound store holds
+        it with the score it was given.
+        """
+        clock = MutableClock()
+        store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
+        ruling = await store.admit(
+            candidate(key="own-anyone"),
+            home=RecordHome.owners(),
+            policy=policy,
+            placement=Placement(),
+        )
+        assert ruling.notification_id is not None, ruling
+        [record] = await store.export()
+        assert record.placement.reach.is_anyone
+        bound = store.bound(SIGHTS["work-for-no-one"])
+        assert await bound.export() == []
+        assert await bound.dismiss(ruling.notification_id) is False
+
     async def test_a_write_naming_a_record_a_bound_store_does_not_hold_is_as_for_one_never_written(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:

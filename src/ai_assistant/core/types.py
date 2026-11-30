@@ -4420,6 +4420,36 @@ class SightBound(BaseModel):
         """Whether this bound sees no home at all, as anyone and a group do (§11:2)."""
         return not self.homes_seen
 
+    def sees_score(self, score: PeopleSet) -> bool:
+        """Whether this bound sees a record by its score ``score`` (ADR-0393 §6:1).
+
+        As ADR-0390 §5:4 rules: a person bound where the score is anyone or names that
+        person; a no-one bound and an anyone bound where it is anyone; a group bound
+        where it takes in each of the group's members, which ``core`` reads as the score
+        being anyone or naming the group, since no member of a group is known here, and
+        so never more than the clause allows; and a domain bound never, as it sees by
+        its home alone. Whether a record's kind is seen by its score at all is
+        :func:`seen_by_score`'s, and the owner's sight sees by home alone
+        (:attr:`Sight.sees_by_score`).
+
+        Args:
+            score: The record's score, its reach.
+
+        Returns:
+            Whether this bound sees it by that score.
+        """
+        match self.kind:
+            case SightBoundKind.PERSON:
+                return score.is_anyone or self.id in score.people
+            case SightBoundKind.NO_ONE | SightBoundKind.ANYONE:
+                return score.is_anyone
+            case SightBoundKind.GROUP:
+                return score.is_anyone or self.id in score.groups
+            case SightBoundKind.DOMAIN:
+                return False
+            case _:  # pragma: no cover — the enumeration is closed
+                assert_never(self.kind)
+
     @property
     def code(self) -> str:
         """The bound's code for ADR-0383 §11:2's event, carrying no identifier.
@@ -4516,15 +4546,90 @@ class SightCount(BaseModel):
     bounds: tuple[NonBlankEncodableText, ...]
 
 
+class ScoreSightMode(StrEnum):
+    """Whether a bound store sees by score or only counts what it would (ADR-0393 §7:1).
+
+    **Apart from** :class:`SightMode` **and beside it**: :class:`SightMode` says whether a
+    bound store withholds by home or only counts what it would withhold; this says
+    whether a store that withholds also sees by score what a record's score admits
+    (§6), or answers by home alone, as built, and counts what its score would have added
+    (§7:2). It acts only where the store withholds: a store answering as unbound has
+    nothing to add. A value a store's construction fixes, set by the composition root,
+    and read from no ``Settings`` field and no running act. The build that adds sight by
+    score counts, and a later build switches it. Closed, **added to and never renamed**.
+    """
+
+    COUNT = "count"
+    """Every read answers by home alone, as built, and each read to which sight by score
+    would have added a record writes one count event (§7:2, :class:`SightScoreCount`)."""
+    ADD = "add"
+    """Every member answers as the store would if it held only what the sight sees by
+    home or by score (§6:1, ADR-0383 §7:2)."""
+
+
+class SightScoreCount(BaseModel):
+    """One read's count of what sight by score would have added (ADR-0393 §7:2, §7:3).
+
+    Written where a bound store withholds by home and only counts by score
+    (:attr:`ScoreSightMode.COUNT`), for a read to which sight by score would have added
+    at least one record: the store, the member, the reader's kind and bounds as ADR-0383
+    §11:2 codes them, and how many records it would have added, by record kind: a
+    message, the one kind :func:`seen_by_score` names, and a conversation, which a store
+    holds with a message of it (§6:2; ADR-0399 §2:1, §2:3). It carries no record's text,
+    no person's words and no identifier, and goes to the hub's log alone; a store bound to
+    the owner's sight writes none (ADR-0385 §3:5). Apart from :class:`SightCount`, which counts what
+    a sight would withhold, by reason.
+
+    Attributes:
+        store: The store's code, such as ``conversations``.
+        member: The read member, by its name.
+        messages: How many messages sight by score would have added to the answer.
+        conversations: How many conversations it would have added, each held with a
+            message of it.
+        reader: The reader's kind.
+        bounds: The sight's bounds, by :attr:`SightBound.code`, in the sight's order.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    store: NonBlankEncodableText
+    member: NonBlankEncodableText
+    messages: int = Field(strict=True, ge=0)
+    conversations: int = Field(strict=True, ge=0)
+    reader: SightReader
+    bounds: tuple[NonBlankEncodableText, ...]
+
+
+def seen_by_score(kind: type[BaseModel]) -> bool:
+    """Whether a bound sees a record of ``kind`` by its score: **the one place that decides it**.
+
+    ADR-0393 §6:2 as ADR-0399 §2:1 narrows it for this milestone: a
+    :class:`TranscriptMessage`, a bound store holding its :class:`Conversation` wherever it
+    holds a message of it by its score; and no other kind (ADR-0393 §6:3; ADR-0399 §2:2).
+    Every other stored record, an episode and a memory among them, is seen by its home
+    alone, and keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
+    A deleted message's marker is seen as its message was, by the home and the score its
+    row keeps.
+
+    Args:
+        kind: The record's type.
+
+    Returns:
+        Whether a bound may see a record of it by its score.
+    """
+    return kind is TranscriptMessage
+
+
 class Sight(BaseModel):
     """What a read through a bound store may give back (ADR-0383 §6).
 
     **A non-empty set of bounds** (§6:1, §6:3), held once each and in one order, and,
     for a work's sight, **that work's activation**: a record is seen where every bound
     sees its home (:attr:`homes_seen`), or, for a work's, where the store records it as
-    made by that activation (§7:4). A record with no home, or one the store cannot read,
-    is seen by no sight (§5:3). Nothing in it is a level, a bar or a sureness (§6:9), and
-    no value of it sees every record.
+    made by that activation (§7:4); and, for a record of a kind :func:`seen_by_score`
+    names, where every bound sees it by its home or by its score (ADR-0393 §6:1,
+    :meth:`withheld`), save for the owner's sight, which sees by home alone. A record
+    with no home, or one the store cannot read, is seen by no sight (§5:3). Nothing in
+    it is a level, a bar or a sureness (§6:9), and no value of it sees every record.
 
     Made by the constructors below, from recorded facts alone (§6:10): :meth:`of_work`,
     :meth:`of_producer`, :meth:`of_run` and :meth:`of_tidy_up`. A work whose facts were
@@ -4576,24 +4681,46 @@ class Sight(BaseModel):
             seen = bound.homes_seen if seen is None else seen & bound.homes_seen
         return seen or frozenset()
 
+    @property
+    def sees_by_score(self) -> bool:
+        """Whether a bound store may see a record by its score for this sight (ADR-0393 §6:1).
+
+        **The one place that decides it.** The owner's sight (:meth:`of_owners_act`)
+        sees by home alone (ADR-0385 §3:3), and a store bound to it neither adds by
+        score nor counts what score would add (ADR-0385 §3:5); every other sight may.
+        """
+        return self.reader is not SightReader.OWNERS_ACT
+
     def withheld(
-        self, home: RecordHome | None, *, made_by: str | None = None
+        self,
+        home: RecordHome | None,
+        *,
+        made_by: str | None = None,
+        score: PeopleSet | None = None,
     ) -> WithheldReason | None:
         """Why this sight does not see a record, or ``None`` where it sees it (§7:3).
 
         **The one predicate** a store decides by. A record with no home, or one the
-        store cannot read, is withheld from every sight, its own activation's included
-        (§5:3). Otherwise it is seen where the store records it as made by this sight's
-        activation (§7:4), or where its home is one every bound sees (§6:1); and it is
-        withheld for a bound that sees nothing where every bound not seeing the home is
-        one (anyone, a group), and for another home where any other bound does not see
-        it (§11:2).
+        store cannot read, is withheld from every sight, its own activation's included,
+        whatever its score (§5:3). Otherwise it is seen where the store records it as
+        made by this sight's activation (§7:4), or where **every bound sees it, by its
+        home or by its score** (§6:1; ADR-0393 §6:1, ADR-0390 §5:4): by its home where
+        the home is one the bound sees, and by its score as
+        :meth:`SightBound.sees_score` has it, bound by bound. ``score`` is ``None``
+        where the record is seen by its home alone: its kind is not one
+        :func:`seen_by_score` names, or the store does not add by score
+        (:class:`ScoreSightMode`). The owner's sight sees by home alone, whatever
+        ``score`` is (:attr:`sees_by_score`). It is withheld for a bound that sees
+        nothing where every bound not seeing it is one (anyone, a group), and for
+        another home where any other bound does not see it (§11:2).
 
         Args:
             home: The record's home, or ``None`` where it has none or the store cannot
                 read the one it has.
             made_by: The activation the store records as having made the record, such
                 as an episode's own; ``None`` where it records none.
+            score: The record's score, its reach, where it may be seen by it; ``None``
+                where it is seen by its home alone.
 
         Returns:
             ``None`` where the sight sees the record, and otherwise why it does not.
@@ -4602,16 +4729,44 @@ class Sight(BaseModel):
             return WithheldReason.NO_HOME
         if made_by is not None and made_by == self.activation:
             return None
-        failing = [bound for bound in self.bounds if home not in bound.homes_seen]
+        by_score = score if self.sees_by_score else None
+        failing = [
+            bound
+            for bound in self.bounds
+            if home not in bound.homes_seen and (by_score is None or not bound.sees_score(by_score))
+        ]
         if not failing:
             return None
         if all(bound.sees_nothing for bound in failing):
             return WithheldReason.SEES_NOTHING
         return WithheldReason.OTHER_HOME
 
-    def sees(self, home: RecordHome | None, *, made_by: str | None = None) -> bool:
+    def sees(
+        self,
+        home: RecordHome | None,
+        *,
+        made_by: str | None = None,
+        score: PeopleSet | None = None,
+    ) -> bool:
         """Whether this sight sees a record: :meth:`withheld` gives no reason."""
-        return self.withheld(home, made_by=made_by) is None
+        return self.withheld(home, made_by=made_by, score=score) is None
+
+    def adds_by_score(self, home: RecordHome | None, score: PeopleSet) -> bool:
+        """Whether sight by score adds a record of ``home`` scored ``score`` (ADR-0393 §7:2).
+
+        It is seen by its home or by its score, and not by its home alone
+        (:meth:`withheld`). Sight by score only adds (§7): nothing seen by home is
+        withheld for its score.
+
+        Args:
+            home: The record's home, or ``None`` where it has none or the store cannot
+                read it.
+            score: The record's score, its reach.
+
+        Returns:
+            Whether only its score makes this sight see it.
+        """
+        return self.sees(home, score=score) and not self.sees(home)
 
     def meet(self, other: Sight) -> Sight:
         """The sight that sees what both see: every bound of both (§6:6).
