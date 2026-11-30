@@ -2387,3 +2387,34 @@ async def test_a_closed_store_counting_by_score_keeps_its_own_error() -> None:
     store.close()
     with pytest.raises(ConversationStoreError):
         await bound.recent()
+
+
+async def test_a_counted_read_judges_its_arguments_before_any_io() -> None:
+    """ADR-0393 §7:2 changes no argument's check: a store counting by score refuses a bad
+    argument, and answers a read of nothing, before it opens anything, as unbound it
+    does; so on a closed store each is still the ``ValueError`` or the empty answer."""
+    store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
+    bound = store.bound(SIGHTS["producer-with-no-facts"])
+    store.close()
+    for refused in (
+        bound.changes(after=-1),
+        bound.changes(after=0, limit=-1),
+        bound.changes(after=0, conversation_ids="conv"),
+        bound.recent(limit=-1),
+        bound.recent(offset=-1),
+        bound.stamped_conversation_ids(limit=-1),
+        bound.transcript("conv", before=0),
+        bound.transcript("conv", limit=-1),
+        bound.untaken_messages("conv", limit=-1),
+        bound.conversations_awaiting(limit=-1),
+        bound.taken_in("conv", positions=[0]),
+        bound.effect_position("conv", " "),
+    ):
+        with pytest.raises(ValueError, match=r"\S"):
+            await refused
+    assert await bound.recent(limit=0) == []
+    assert await bound.stamped_conversation_ids(limit=0) == []
+    assert (await bound.changes(after=3, limit=0)).changes == ()
+    assert await bound.untaken_messages("conv", limit=0) == ()
+    assert await bound.conversations_awaiting(limit=0) == []
+    assert await bound.taken_in("conv", positions=[]) == {}
