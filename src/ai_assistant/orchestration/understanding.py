@@ -2339,20 +2339,19 @@ class _Renderer:
             if view.outside:
                 summary.append(("outside", "yes"))
             tags.append(_tag("summary", summary, "\n".join(one.text for one in view.lines)))
-        if not view.notes_withheld:
-            tags.extend(self._note(note) for note in view.notes)
-        for record in view.episodes:
+        shown = _matter_shown(view)
+        tags.extend(self._note(note) for note in shown.notes)
+        for record in shown.episodes:
             projection = _ProjectedEpisode.of(
                 record, excerpt_chars=self._excerpt_chars, admit_outside_input=False
             ).projection
-            if projection.meaning is not None:
-                tags.append(
-                    _tag(
-                        "latest",
-                        [("from", _SYSTEM), ("at", self._at(projection.occurred_at))],
-                        projection.meaning,
-                    )
+            tags.append(
+                _tag(
+                    "latest",
+                    [("from", _SYSTEM), ("at", self._at(projection.occurred_at))],
+                    projection.meaning,
                 )
+            )
         return _container("matter", [("label", label)], tags)
 
     def _note(self, note: StoryNote) -> str:
@@ -3003,12 +3002,31 @@ def understanding_blocks(  # noqa: PLR0913 — what the run is handed, each a ki
         held.add(record.id, BlockKind.EPISODE, record)
     _recalled_blocks(held, window, audience, recalled)
     for view in stories:
-        held.add(("story", view.story_id), BlockKind.MATTER, view)
+        held.add(("story", view.story_id), BlockKind.MATTER, _matter_shown(view))
     for entry in running:
         held.add(("work", entry.activation_id), BlockKind.WORK, entry)
     if place_profile is not None:
         held.add(("profile", "place"), BlockKind.PROFILE, place_profile)
     return held.blocks
+
+
+def _matter_shown(view: ShortView) -> ShortView:
+    """``view`` as the matter section renders it: what of it a block is read from.
+
+    Its notes where the pass may be shown notes (ADR-0305 §4:1), and its latest episodes
+    that recorded a meaning, the only part of an episode the section renders. The one
+    decision both the section and its block read (ADR-0394 §2:1).
+    """
+    return replace(
+        view,
+        notes=() if view.notes_withheld else view.notes,
+        episodes=tuple(record for record in view.episodes if _meaning_of(record) is not None),
+    )
+
+
+def _meaning_of(record: EpisodicMemory) -> str | None:
+    """The meaning an episode's projection shows, carried whole whatever the excerpt bound."""
+    return project_episode(record, excerpt_chars=1, admit_outside_input=False).meaning
 
 
 def _recalled_blocks(
