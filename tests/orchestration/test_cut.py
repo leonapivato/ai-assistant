@@ -717,3 +717,55 @@ async def test_the_events_carry_no_text_and_no_identifier() -> None:
                 assert all(isinstance(code, str) and ":" not in code for code in value)
             else:
                 assert isinstance(value, bool | int) or value in codes, (key, value)
+
+
+async def test_a_stalled_read_takes_no_more_than_its_allowance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counting never spends the time the stages after it need (§6:2)."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    monkeypatch.setattr(cut, "CUT_READ_ALLOWANCE", 0.05)
+    stories = _stories()
+    trip = await _story(stories, activation("a-1"))
+
+    async def stalled(*_args: object, **_kwargs: object) -> Any:
+        await asyncio.sleep(60)
+
+    stories.view = stalled  # type: ignore[method-assign]  # a store that never answers
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    taken = await take_cut(
+        ANYONE,
+        (story(trip),),
+        first_pass=(),
+        stories=stories.bound(_sight()),
+        memory=FakeMemoryStore(now=lambda: AT).bound(_sight()),
+        deadline=began + 60,
+    )
+    assert loop.time() - began < 5
+    assert (taken.people, taken.unread) == (NO_ONE, 1)
+
+
+async def test_the_reads_take_no_more_than_a_quarter_of_what_is_left() -> None:
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    stories = _stories()
+    trip = await _story(stories, activation("a-1"))
+
+    async def stalled(*_args: object, **_kwargs: object) -> Any:
+        await asyncio.sleep(60)
+
+    stories.view = stalled  # type: ignore[method-assign]  # a store that never answers
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    deadline = began + 0.4
+    await take_cut(
+        ANYONE,
+        (story(trip),),
+        first_pass=(),
+        stories=stories.bound(_sight()),
+        memory=FakeMemoryStore(now=lambda: AT).bound(_sight()),
+        deadline=deadline,
+    )
+    assert loop.time() < deadline

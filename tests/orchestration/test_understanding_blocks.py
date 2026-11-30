@@ -205,3 +205,33 @@ def test_the_profile_a_place_s_person_is_named_from_is_a_block() -> None:
     """ADR-0375 §6:3: in a work that is no person's, the name read from their profile."""
     blocks = _blocks(place_profile=Profile(name="Robin", placement=OWNERS_SCORE))
     assert blocks[1:] == (Block(kind=BlockKind.PROFILE, people=OWNER),)
+
+
+def test_a_memory_both_pinned_and_recalled_is_counted_as_the_pin_shows_it() -> None:
+    """The stage renders the pin and leaves recall's copy out (ADR-0338 §7:2)."""
+    pinned = memory("m-1", "Eats no meat.", placement=OWNERS_SCORE)
+    recalled = memory("m-1", "Eats no meat.")
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(placement=OWNERS_SCORE),
+        kept=(KeptInMind(memory=pinned, pinned=True),),
+    )
+    blocks = _blocks(person=person, recalled=(recalled,))
+    assert blocks[1:] == (
+        Block(kind=BlockKind.PROFILE, people=OWNER),
+        Block(kind=BlockKind.MEMORY, people=OWNER),
+    )
+
+
+def test_a_recalled_episode_a_window_message_links_to_is_no_block_of_its_own() -> None:
+    """ADR-0276 §3: recall leaves out what the window's items link to, as the stage does."""
+    window = TranscriptWindow(
+        conversation=CHAT,
+        messages=(_line(2, ANYONE),),
+        links={2: "a-1"},
+    )
+    blocks = _blocks(window=window, recalled=(episode("a-1", placement=OWNER_ONLY),))
+    assert blocks == (
+        Block(kind=BlockKind.INPUT, people=ANYONE),
+        Block(kind=BlockKind.MESSAGE, people=ANYONE),
+    )
