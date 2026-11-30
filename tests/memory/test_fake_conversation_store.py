@@ -272,7 +272,7 @@ def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False
         if sight.sees(conversation.home)
         or any(
             (found := score(conversation_id, position)) is not None
-            and sight.adds_by_score(store._message_home(conversation_id, position), found)
+            and sight.sees_by_its_score(store._message_home(conversation_id, position), found)
             for position in store._messages.get(conversation_id, {})
         )
     }

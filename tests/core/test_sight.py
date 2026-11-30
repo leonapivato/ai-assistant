@@ -490,7 +490,7 @@ def test_a_sight_sees_by_home_or_by_score_bound_by_bound(
         expected = all(home in one.homes_seen or one.sees_score(score) for one in bounds)
         assert sight.sees(home, score=score) is expected, bounds
         assert sight.sees(home, score=None) is sight.sees(home), bounds
-        assert sight.adds_by_score(home, score) is (expected and not sight.sees(home))
+        assert sight.sees_by_its_score(home, score) is all(one.sees_score(score) for one in bounds)
 
 
 def test_an_unidentified_senders_work_sees_what_was_said_to_anyone() -> None:
@@ -506,7 +506,7 @@ def test_a_record_with_no_home_is_seen_by_no_score() -> None:
     """ADR-0383 §5:3: whatever its score, a record with no home is withheld."""
     sight = Sight(reader=SightReader.PRODUCER, bounds=(SightBound.anyone(),))
     assert sight.withheld(None, score=_ANYONE) is WithheldReason.NO_HOME
-    assert not sight.adds_by_score(None, _ANYONE)
+    assert not sight.sees_by_its_score(None, _ANYONE)
 
 
 @pytest.mark.parametrize("domain", [None, _OWNERS, _SHARED])
@@ -517,7 +517,7 @@ def test_the_owners_sight_sees_by_home_alone(domain: RecordHome | None) -> None:
     for home in _HOMES:
         for score in _SCORES:
             assert sight.sees(home, score=score) is sight.sees(home)
-            assert not sight.adds_by_score(home, score)
+            assert not sight.sees_by_its_score(home, score)
 
 
 def test_every_other_sight_may_see_by_score() -> None:
@@ -572,3 +572,30 @@ def test_a_score_count_carries_counts_by_kind_and_codes_and_no_identifier() -> N
     }
     with pytest.raises(ValidationError):
         SightScoreCount.model_validate({**count.model_dump(), "messages": -1})
+
+
+@pytest.mark.parametrize("score", _SCORES)
+def test_what_a_conversation_is_held_with_only_narrows_as_bounds_are_added(
+    score: PeopleSet,
+) -> None:
+    """ADR-0383 §6:6 for ADR-0393 §6:2: a sight's meet holds a conversation with a message
+    only where each of the two sights would, so binding again never widens."""
+    bounds = [
+        SightBound.person(OWNER_PERSON_ID),
+        SightBound.no_one(),
+        SightBound.anyone(),
+        SightBound.group("group:house"),
+        SightBound.one_domain(_SHARED),
+    ]
+    for first in bounds:
+        for second in bounds:
+            one = Sight(reader=SightReader.PRODUCER, bounds=(first,))
+            other = Sight(reader=SightReader.PRODUCER, bounds=(second,))
+            both = one.meet(other)
+            for home in _HOMES:
+                if both.sees_by_its_score(home, score):
+                    assert one.sees_by_its_score(home, score)
+                    assert other.sees_by_its_score(home, score)
+                if both.sees(home, score=score):
+                    assert one.sees(home, score=score)
+                    assert other.sees(home, score=score)

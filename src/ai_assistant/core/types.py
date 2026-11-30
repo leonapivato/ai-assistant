@@ -4604,7 +4604,8 @@ def seen_by_score(kind: type[BaseModel]) -> bool:
 
     ADR-0393 §6:2 as ADR-0399 §2:1 narrows it for this milestone: a
     :class:`TranscriptMessage`, a bound store holding its :class:`Conversation` wherever it
-    holds a message of it by its score; and no other kind (ADR-0393 §6:3; ADR-0399 §2:2).
+    holds a message of it by its score (:meth:`Sight.sees_by_its_score`); and no other kind
+    (ADR-0393 §6:3; ADR-0399 §2:2).
     Every other stored record, an episode and a memory among them, is seen by its home
     alone, and keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
     A deleted message's marker is seen as its message was, by the home and the score its
@@ -4751,12 +4752,14 @@ class Sight(BaseModel):
         """Whether this sight sees a record: :meth:`withheld` gives no reason."""
         return self.withheld(home, made_by=made_by, score=score) is None
 
-    def adds_by_score(self, home: RecordHome | None, score: PeopleSet) -> bool:
-        """Whether sight by score adds a record of ``home`` scored ``score`` (ADR-0393 §7:2).
+    def sees_by_its_score(self, home: RecordHome | None, score: PeopleSet) -> bool:
+        """Whether every bound sees a record of ``home`` by its score ``score`` alone.
 
-        It is seen by its home or by its score, and not by its home alone
-        (:meth:`withheld`). Sight by score only adds (§7): nothing seen by home is
-        withheld for its score.
+        **What holds a conversation with a message of it** (ADR-0393 §6:2): a message
+        every bound sees by its score, whatever its home, its home read (§5:3). Never for
+        the owner's sight (:attr:`sees_by_score`), and never for a sight with a domain
+        bound, which sees by home alone. It only narrows as bounds are added, so binding
+        again never widens what it holds (ADR-0383 §6:6).
 
         Args:
             home: The record's home, or ``None`` where it has none or the store cannot
@@ -4764,9 +4767,13 @@ class Sight(BaseModel):
             score: The record's score, its reach.
 
         Returns:
-            Whether only its score makes this sight see it.
+            Whether every bound of this sight sees the record by that score.
         """
-        return self.sees(home, score=score) and not self.sees(home)
+        return (
+            home is not None
+            and self.sees_by_score
+            and all(bound.sees_score(score) for bound in self.bounds)
+        )
 
     def meet(self, other: Sight) -> Sight:
         """The sight that sees what both see: every bound of both (§6:6).

@@ -8117,10 +8117,10 @@ class ConversationStore(Protocol):
           held where its conversation is held and every bound sees it by its home or by
           its score, bound by bound, as
           :meth:`~ai_assistant.core.types.Sight.withheld` decides with its score; and a
-          conversation is held where ``sight`` sees its home, **or where it holds a
-          message that only its score makes ``sight`` see**
-          (:meth:`~ai_assistant.core.types.Sight.adds_by_score`), as though the
-          conversation had been written into a home the sight sees. Everything below
+          conversation whose home reads is held where ``sight`` sees its home, **or where
+          it keeps a message every bound sees by its score**
+          (:meth:`~ai_assistant.core.types.Sight.sees_by_its_score`), a rule that only
+          narrows as bounds are added, so binding again never widens (§6:6). Everything below
           that says "held" reads so, applied, as ever, before the store orders, limits,
           pages or counts (ADR-0383 §7:2), the writes' refusals of what it does not hold
           among them (§7:5). A conversation's deletion is held by the home it carries

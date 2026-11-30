@@ -39,9 +39,10 @@ deletion keeps its conversation's home beside it, as the durable store keeps it 
 deletion's row, and is held by that home alone (ADR-0389 §3:1, §3:2). Built to count,
 the default, it answers as unbound and logs ``sight_counted`` for each read. Withholding,
 it sees a message by its score as the store does (ADR-0393 §6, §7): built to add, a
-message, or a marker by the score kept beside it, that only its score makes the sight see
-is held with its conversation; built to count, the default, it answers by home alone and
-logs ``sight_score_counted`` where reading again adding would have added.
+message, or a marker by the score kept beside it, is held by its home or its score, and a
+conversation also with a message every bound sees by its score; built to count, the
+default, it answers by home alone and logs ``sight_score_counted`` where reading again
+adding would have added.
 
 It holds ADR-0293's chat space as the store does: each conversation's transcript,
 "my devices" and each conversation's devices, the change stream as one list of
@@ -670,8 +671,9 @@ class FakeConversationStore:
     def _holds_conversation(self, conversation: Conversation) -> bool:
         """Whether this fake, as bound, holds ``conversation``: by its home, or with a message.
 
-        Where it adds by score, a conversation keeping a message only its score makes
-        the sight see is held with it (ADR-0393 §6:2).
+        Where it adds by score, a conversation keeping a message every bound sees by its
+        score is held with it (ADR-0393 §6:2,
+        :meth:`~ai_assistant.core.types.Sight.sees_by_its_score`).
         """
         if self._holds(conversation.home):
             return True
@@ -680,7 +682,7 @@ class FakeConversationStore:
             return False
         for position in self._messages.get(conversation.id, {}):
             score = self._message_score(conversation.id, position)
-            if score is not None and sight.adds_by_score(
+            if score is not None and sight.sees_by_its_score(
                 self._message_home(conversation.id, position), score
             ):
                 return True

@@ -131,9 +131,10 @@ member naming it, one never started. Counting, it answers as unbound and logs
 
 **Sight by score** (ADR-0393 §6, §7). Withholding, a store built to add
 (:attr:`~ai_assistant.core.types.ScoreSightMode.ADD`) also holds a message, or a marker,
-that only the score its ``placement`` column keeps makes the sight see, and the
-conversation keeping it, the one predicate deciding each row inside the statement
-through ``sight_adds`` (:mod:`ai_assistant.memory._score_sight`). A store built to count
+the sight sees by the score its ``placement`` column keeps, and a conversation keeping a
+message every bound sees by its score, the one predicate deciding each row inside the
+statement through ``sight_sees`` and ``sight_holds_with``
+(:mod:`ai_assistant.memory._score_sight`). A store built to count
 (:attr:`~ai_assistant.core.types.ScoreSightMode.COUNT`) answers by home alone, as above,
 and reads each read member again through a copy built to add, writing one
 ``sight_score_counted`` event where that answer held a message or a conversation its own
@@ -218,10 +219,11 @@ from ai_assistant.memory._episode_format import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._score_sight import (
-    adds_sql,
     count_additions,
+    holds_with_sql,
     home_reads_sql,
-    register_sight_adds,
+    register_sight_functions,
+    sees_sql,
     sight_key,
     stored_score,
 )
@@ -1260,7 +1262,7 @@ class SqliteConversationStore:
             conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None)
             # The one predicate, callable from a statement, so a bound store's condition
             # for a message seen by its score is the predicate's own (ADR-0393 §6).
-            register_sight_adds(conn)
+            register_sight_functions(conn)
         except (sqlite3.Error, OSError, ValueError) as exc:
             # ``ValueError`` is named because a path carrying an embedded NUL
             # raises it out of the driver rather than a ``sqlite3.Error``, and a
@@ -1728,8 +1730,8 @@ class SqliteConversationStore:
         """The sight's condition over a message's row; ``1`` where none is held back.
 
         Its home's positive match (:meth:`_seen`), and, where this store adds by score,
-        or the one predicate's own answer that only its score makes the sight see it
-        (``sight_adds``), so the condition answers as
+        or the one predicate's own answer with the row's score (``sight_sees``), so the
+        condition answers as
         :meth:`~ai_assistant.core.types.Sight.sees` with the row's score does.
 
         Args:
@@ -1740,13 +1742,15 @@ class SqliteConversationStore:
         sight = self._adding()
         if sight is None:
             return held, params
-        return f"({held} OR {adds_sql(prefix)})", [*params, sight_key(sight)]
+        return f"({held} OR {sees_sql(prefix)})", [*params, sight_key(sight)]
 
     def _conversation_seen(self, prefix: str = "") -> tuple[str, list[object]]:
         """The sight's condition over a conversation's row; ``1`` where none is held back.
 
         Its home's positive match (:meth:`_seen`), and, where this store adds by score,
-        or that it keeps a message only its score makes the sight see (ADR-0393 §6:2).
+        or that it keeps a message every bound sees by its score
+        (:meth:`~ai_assistant.core.types.Sight.sees_by_its_score`, ADR-0393 §6:2): a rule
+        that only narrows as bounds are added, so binding again never widens (§6:6).
 
         Args:
             prefix: The alias the conversation's columns are qualified by, with its dot,
@@ -1762,7 +1766,7 @@ class SqliteConversationStore:
         # §5:3), whatever any message of it is scored.
         return (
             f"({held} OR ({home_reads_sql(prefix)} AND EXISTS (SELECT 1 FROM messages sm "  # noqa: S608 — module text; values bound
-            f"WHERE sm.conversation_id = {outer} AND {adds_sql('sm.')})))",
+            f"WHERE sm.conversation_id = {outer} AND {holds_with_sql('sm.')})))",
             [*params, sight_key(sight)],
         )
 
@@ -1787,8 +1791,8 @@ class SqliteConversationStore:
     ) -> bool:
         """Whether this store, as bound, holds the conversation whose row holds these columns.
 
-        By its home, or, where it adds by score, by a message of it that only its score
-        makes the sight see (ADR-0393 §6:2), as :meth:`_conversation_seen` decides it.
+        By its home, or, where it adds by score, by a message of it every bound sees by
+        its score (ADR-0393 §6:2), as :meth:`_conversation_seen` decides it.
 
         Raises:
             ConversationStoreError: If the store cannot be read.
@@ -1803,8 +1807,8 @@ class SqliteConversationStore:
             self._fetch(
                 conn,
                 "read a conversation's messages seen by their score",
-                f"SELECT 1 FROM messages sm WHERE sm.conversation_id = ? AND {adds_sql('sm.')} "  # noqa: S608 — module text; values bound
-                "LIMIT 1",
+                "SELECT 1 FROM messages sm WHERE sm.conversation_id = ? "  # noqa: S608 — module text; values bound
+                f"AND {holds_with_sql('sm.')} LIMIT 1",
                 [conversation_id, sight_key(sight)],
             )
         )
@@ -1872,7 +1876,7 @@ class SqliteConversationStore:
                 except ConversationStoreError:
                     adding = frozenset()
             finally:
-                if self._conn.in_transaction:
+                if self._snapshot_open():
                     await _run_to_completion(self._snapshot_sync, "ROLLBACK")
         added = adding - given
         count_additions(
@@ -1885,6 +1889,17 @@ class SqliteConversationStore:
         if failed is not None:
             raise failed
         return answer
+
+    def _snapshot_open(self) -> bool:
+        """Whether a snapshot is open on the connection: ``False`` on a closed one.
+
+        Read where the snapshot is closed, so a store closed under a read keeps the
+        error the read raised rather than the driver's (ADR-0383 §7:2 changes no error).
+        """
+        try:
+            return self._conn.in_transaction
+        except sqlite3.ProgrammingError:
+            return False
 
     def _snapshot_sync(self, statement: str) -> None:
         """Open (``BEGIN``) or close (``ROLLBACK``) the read snapshot on the connection.
