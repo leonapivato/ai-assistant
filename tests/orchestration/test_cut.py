@@ -55,7 +55,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
 )
-from ai_assistant.orchestration import cut
+from ai_assistant.orchestration import cut, read_allowance
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.cut import (
     CUT_COUNTED,
@@ -725,7 +725,7 @@ async def test_a_stalled_read_takes_no_more_than_its_allowance(
     """Counting never spends the time the stages after it need (§6:2)."""
     import asyncio  # noqa: PLC0415 — one case's clock
 
-    monkeypatch.setattr(cut, "CUT_READ_ALLOWANCE", 0.05)
+    monkeypatch.setattr(read_allowance, "READ_ALLOWANCE", 0.05)
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
 
@@ -747,7 +747,8 @@ async def test_a_stalled_read_takes_no_more_than_its_allowance(
     assert (taken.people, taken.unread) == (NO_ONE, 1)
 
 
-async def test_the_reads_take_no_more_than_a_quarter_of_what_is_left() -> None:
+async def test_with_too_little_of_the_pass_left_the_cut_reads_nothing() -> None:
+    """Under the floor no counting read begins: the cut is no one, in no time."""
     import asyncio  # noqa: PLC0415 — one case's clock
 
     stories = _stories()

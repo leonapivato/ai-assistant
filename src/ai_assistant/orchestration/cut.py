@@ -62,6 +62,7 @@ from ai_assistant.core.types import (
     people_meet,
 )
 from ai_assistant.orchestration.matters import InProgressEntry
+from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.orchestration.story_privacy import activation_of
@@ -104,12 +105,6 @@ RUN_COUNTED: Final = "reading_run_counted"
 #: How many stories one cut reads, at most, walking its links' story members: a walk
 #: that would read more is not read on, and narrows the cut as one that could not be.
 STORY_WALK_LIMIT: Final = 256
-
-#: The most the cut's reads take, in seconds, however long the pass has left: what it reads
-#: is counted and decides nothing a stage does (§6:2), so it never holds the pass up.
-CUT_READ_ALLOWANCE: Final = 1.0
-#: The share of what is left of the pass's deadline the cut's reads may take, at most.
-_SHARE_OF_WHAT_IS_LEFT: Final = 4
 
 #: The stage whose runs this build counts.
 _UNDERSTANDING: Final = "understanding"
@@ -347,10 +342,10 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     """A work's cut (§4:1): its floor met with each named story's audience or episode's score.
 
     Each read as it stands through the work's bound stores, and a member a bound store
-    does not give back narrows nothing (§4:2). The reads take no more than
-    :data:`CUT_READ_ALLOWANCE`, nor more than a quarter of what is left of the pass's
-    deadline, so counting never spends the time the stages after it need. A read that
-    fails or runs past that, a story walk past :data:`STORY_WALK_LIMIT` and a story link
+    does not give back narrows nothing (§4:2). The reads stop where
+    :func:`~ai_assistant.orchestration.read_allowance.reads_until` says, so counting never
+    spends the time the stages after it need. A read that fails, runs past that or is not
+    begun for want of time, a story walk past :data:`STORY_WALK_LIMIT` and a story link
     where no story store is wired narrow the cut to no one, so a cut is never wider for
     what could not be read; none of them fails the pass.
 
@@ -369,9 +364,9 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     if not members:
         # §4:1: with no link the cut is the floor, and nothing is read for it.
         return TakenCut(people=floor, links=0, unread=0, first_pass=tuple(first_pass))
-    until = _reads_until(deadline)
+    until = reads_until(deadline)
     try:
-        if until <= asyncio.get_running_loop().time():
+        if until is None:
             raise TimeoutError
         async with asyncio.timeout_at(until):
             people, unread = await _linked_people(members, stories=stories, memory=memory)
@@ -384,19 +379,6 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
         unread=unread,
         first_pass=tuple(first_pass),
     )
-
-
-def _reads_until(deadline: float | None) -> float:
-    """When the cut's reads stop, on the running loop's clock.
-
-    :data:`CUT_READ_ALLOWANCE` from now, and never later than a quarter of what is left of
-    the pass's ``deadline``; already past where the deadline has passed.
-    """
-    now = asyncio.get_running_loop().time()
-    allowance = CUT_READ_ALLOWANCE
-    if deadline is not None:
-        allowance = min(allowance, (deadline - now) / _SHARE_OF_WHAT_IS_LEFT)
-    return now + allowance
 
 
 async def _linked_people(

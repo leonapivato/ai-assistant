@@ -63,7 +63,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import structlog
 
@@ -81,6 +81,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.disclosure import admits_owner_placed, admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
+from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.stories import (
     episode_address,
     of_another_home,
@@ -113,10 +114,6 @@ __all__ = [
 ]
 
 _log = structlog.get_logger(__name__)
-
-#: The most a summary version's score is read for, in seconds (ADR-0394 §2:1): it is
-#: counted and decides nothing a short view shows (§6:2), so it never holds a pass up.
-SCORE_READ_ALLOWANCE: Final = 1.0
 
 
 # --- the candidates --------------------------------------------------------------
@@ -290,7 +287,7 @@ class StoryCandidates:
         self._notes = notes
         self._episodes = episodes
 
-    async def assemble(
+    async def assemble(  # noqa: PLR0913 — the window, the sight, the audience, recall's and the place's stories, and the deadline
         self,
         window: Sequence[EpisodicMemory],
         *,
@@ -298,6 +295,7 @@ class StoryCandidates:
         audience: TurnSupply,
         recalled: Sequence[str] = (),
         place: Sequence[str] = (),
+        deadline: float | None = None,
     ) -> Candidates:
         """The candidates for one pass, each read as a short view.
 
@@ -315,6 +313,9 @@ class StoryCandidates:
                 first, as
                 :func:`~ai_assistant.orchestration.understanding.place_window_links`
                 gives them. Their stories come first (ADR-0303 §7:9).
+            deadline: The pass's deadline on the running loop's clock, which bounds the
+                counting read of each summary version's score (ADR-0394 §6:2); ``None``
+                where none is handed.
 
         Returns:
             The candidates, or none with ``unreadable`` set where a story-store read
@@ -327,7 +328,11 @@ class StoryCandidates:
         stories = self._stores.stories(sight)
         try:
             chosen = await self._chosen(stories, place, window, recalled)
-            reads = [read for story_id in chosen if (read := await self._read(stories, story_id))]
+            reads = [
+                read
+                for story_id in chosen
+                if (read := await self._read(stories, story_id, deadline=deadline))
+            ]
         except StoryStoreError:
             _log.warning("story_candidates_unreadable", stage="understanding")
             return Candidates(unreadable=True)
@@ -441,7 +446,9 @@ class StoryCandidates:
             chosen.setdefault(story_id)
         return list(chosen)[: self._limit]
 
-    async def _read(self, stories: Bound[StoryStore], story_id: str) -> _Read | None:
+    async def _read(
+        self, stories: Bound[StoryStore], story_id: str, *, deadline: float | None = None
+    ) -> _Read | None:
         """One candidate's summary's first lines and its mark, its notes and members."""
         state = await stories.current_summary(story_id)
         if state is None:
@@ -458,7 +465,7 @@ class StoryCandidates:
             summary_version=None if summary is None else summary.version,
             summary_score=None
             if summary is None
-            else await _version_score(stories, story_id, summary.version),
+            else await _version_score(stories, story_id, summary.version, deadline=deadline),
         )
 
     async def _members(
@@ -491,17 +498,24 @@ class StoryCandidates:
         return tuple(members)
 
 
-async def _version_score(stories: Bound[StoryStore], story_id: str, version: int) -> PeopleSet:
+async def _version_score(
+    stories: Bound[StoryStore], story_id: str, version: int, *, deadline: float | None
+) -> PeopleSet:
     """The score of the summary version ``version`` of ``story_id`` wrote (ADR-0393 §4:1).
 
     One read of the story's version log, of that version alone: its page resumes after the
     version before it, as a page's ``next_cursor`` names the version to resume after. It
-    decides nothing a short view shows, so a read that fails, one that takes longer than
-    :data:`SCORE_READ_ALLOWANCE`, or a version the log does not give back, is no one,
-    never wider, and the view is read as before.
+    decides nothing a short view shows, so it stops where
+    :func:`~ai_assistant.orchestration.read_allowance.reads_until` says for the pass's
+    ``deadline``; a read that fails, runs past that or is not begun for want of time, or a
+    version the log does not give back, is no one, never wider, and the view is read as
+    before.
     """
+    until = reads_until(deadline)
     try:
-        async with asyncio.timeout(SCORE_READ_ALLOWANCE):
+        if until is None:
+            raise TimeoutError
+        async with asyncio.timeout_at(until):
             page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)
     except StoryStoreError, TimeoutError:
         _log.warning("story_version_score_unread", stage="understanding")
