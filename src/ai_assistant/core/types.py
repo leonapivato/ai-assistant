@@ -3993,7 +3993,8 @@ class Say(BaseModel):
 
     Attributes:
         people: The people it names, by identity id; none where it is a stranger's alone.
-        stranger: Whether it holds a stranger.
+        stranger: Whether it holds a stranger; exactly a ``bool``, never text or a number
+            read as one.
 
     Raises:
         ValueError: If it names no person and holds no stranger, or names the anyone group.
@@ -4001,7 +4002,7 @@ class Say(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     people: _SayPeople = ()
-    stranger: bool = False
+    stranger: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def _never_empty(self) -> Self:
