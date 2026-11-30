@@ -125,6 +125,40 @@ async def test_a_version_log_that_cannot_be_read_scores_it_no_one_and_shows_the_
     assert not unread.unreadable
 
 
+async def test_the_score_is_the_version_s_that_wrote_the_summary_of_many() -> None:
+    """One read of that version alone, however many versions the log holds."""
+    stories = _stories()
+    trip = await _summarised(stories)
+    for version in range(3, 8):
+        state = await stories.current_summary(trip)
+        assert state is not None
+        await stories.write_summary(
+            trip,
+            StorySummaryDraft(
+                lines=(StorySummaryLine(text=f"A trip, version {version}."),),
+                outside=False,
+                placement=OWNERS_SCORE,
+            ),
+            as_of=state.as_of,
+        )
+    asked: list[tuple[int | None, int]] = []
+    read = stories.summary_versions
+
+    async def counted(story_id: str, *, cursor: int | None = None, limit: int = 1) -> object:
+        asked.append((cursor, limit))
+        return await read(story_id, cursor=cursor, limit=limit)
+
+    stories.summary_versions = counted  # type: ignore[method-assign,assignment]  # count this store's reads
+    memory = await memory_of(episode("a-1"))
+    candidates = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED
+    )
+    (view,) = candidates.views
+    assert view.summary_version is not None
+    assert view.summary_score == OWNER
+    assert asked == [(view.summary_version - 1, 1)]
+
+
 async def test_a_story_with_no_summary_carries_no_summary_score() -> None:
     stories = _stories()
     await stories.create(

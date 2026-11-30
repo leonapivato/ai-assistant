@@ -358,6 +358,9 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
         The cut as taken.
     """
     members = tuple(links)
+    if not members:
+        # §4:1: with no link the cut is the floor, and nothing is read for it.
+        return TakenCut(people=floor, links=0, unread=0, first_pass=tuple(first_pass))
     try:
         if deadline is not None and deadline <= asyncio.get_running_loop().time():
             raise TimeoutError
@@ -479,10 +482,15 @@ async def _episode_scores(
 # --- the count ----------------------------------------------------------------------
 
 
-def _by_kind(blocks: Iterable[Block], bound: PeopleSet) -> dict[str, int]:
-    """How many of ``blocks`` ``bound`` would keep back, by kind, every kind named."""
+def _by_kind(blocks: Iterable[Block], bound: PeopleSet) -> tuple[tuple[str, int], ...]:
+    """How many of ``blocks`` ``bound`` would keep back, by kind, every kind named.
+
+    Pairs of a kind's code and its count, never a mapping keyed by kind: the hub log's
+    redaction masks every value under a key naming a message or a memory, a count
+    included, so a kind is carried as a value.
+    """
     kept = Counter(one.kind.value for one in blocks if kept_back(one, bound))
-    return {kind.value: kept.get(kind.value, 0) for kind in BlockKind}
+    return tuple((kind.value, kept.get(kind.value, 0)) for kind in BlockKind)
 
 
 def cut_counted(

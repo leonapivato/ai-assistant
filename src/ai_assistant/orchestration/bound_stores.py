@@ -85,6 +85,11 @@ class BoundStores:
         """The memory store, bound to ``sight``."""
         return self._memory.bound(sight)
 
+    @property
+    def stories_wired(self) -> bool:
+        """Whether a story store is wired to this holder, so :meth:`stories` gives one."""
+        return self._stories is not None
+
     def stories(self, sight: Sight) -> Bound[StoryStore]:
         """The story store, bound to ``sight``.
 

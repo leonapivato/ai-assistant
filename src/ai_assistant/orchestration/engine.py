@@ -2423,9 +2423,6 @@ class Engine:
         #: sight (ADR-0383 §7:7, ADR-0384 §7:1).
         self._stores = held
         self._cut_mode = _built_cut_mode(cut_mode)
-        #: Whether a story store is wired, which the cut reads a story link through, bound to
-        #: the work's sight (ADR-0394 §4:2).
-        self._stories_wired = stories is not None
         self._matters = Matters(
             running=lambda: (one.state for one in self._running if one.state is not None),
             # ADR-0383 §9:1: the peer view's reads and a merge's stop record go through
@@ -9791,7 +9788,7 @@ class Engine:
             recorded,
             blocks,
             counting=self._cut_mode is CutMode.COUNT,
-            stories=self._stores.stories(sight) if self._stories_wired else None,
+            stories=self._stores.stories(sight) if self._stores.stories_wired else None,
             memory=self._stores.memory(sight),
             deadline=deadline,
         )
