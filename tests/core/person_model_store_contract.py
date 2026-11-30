@@ -1230,6 +1230,32 @@ class PersonModelStoreContract:
                 assert exported == type(exported)(), name
                 assert await store.bound(sight).read(OWNER_PERSON_ID) is None, name
 
+    async def test_a_model_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0393 §6:3: the person model is seen by its home alone, whatever its score.
+
+        The owner's model, its field and its pin scored anyone, is withheld from a work
+        for no one, which sees the shared things by home; the unbound store holds it.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        anyone = Placement()
+        assert (
+            await store.set_field(
+                OWNER_PERSON_ID, ProfileField.NAME, "Sam", act=PANEL, placement=anyone
+            )
+        ).kind is WRITTEN
+        assert (
+            await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=anyone)
+        ).kind is WRITTEN
+        held = await store.read(OWNER_PERSON_ID)
+        assert held is not None
+        assert held.pins[0].placement.reach.is_anyone
+        bound = store.bound(SIGHTS["work-for-no-one"])
+        assert await bound.read(OWNER_PERSON_ID) is None
+        exported = await bound.export()
+        assert exported == type(exported)()
+
     async def test_a_bound_store_refuses_a_write_for_a_person_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
     ) -> None:

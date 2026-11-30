@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     MessageAddedChange,
     MessageDeletedChange,
     RecordHome,
+    ScoreSightMode,
     SightMode,
     SightReader,
 )
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from ai_assistant.core.protocols import ConversationStore
-    from ai_assistant.core.types import ChatChange, Sight
+    from ai_assistant.core.types import ChatChange, PeopleSet, Sight
     from ai_assistant.testing.cancellation import SuspendedCall
 
 #: The fake's own defaults, restated here rather than imported: the suite asserts
@@ -91,9 +92,15 @@ class TestFakeConversationStoreContract(ConversationStoreContract):
     @pytest.fixture
     def sight_store_factory(self) -> SightStoreFactory:
         def build(
-            mode: SightMode, *, now: Callable[[], datetime], new_id: Callable[[], str]
+            mode: SightMode,
+            *,
+            now: Callable[[], datetime],
+            new_id: Callable[[], str],
+            score_mode: ScoreSightMode = ScoreSightMode.COUNT,
         ) -> ConversationStore:
-            return FakeConversationStore(now=now, new_id=new_id, sight_mode=mode)
+            return FakeConversationStore(
+                now=now, new_id=new_id, sight_mode=mode, score_mode=score_mode
+            )
 
         return build
 
@@ -239,7 +246,7 @@ async def test_the_fake_refuses_a_clock_that_is_not_a_conforming_reading() -> No
         await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
 
 
-def _keep_only(store: ConversationStore, sight: Sight) -> None:
+def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False) -> None:
     """Make the fake hold only what ``sight`` sees, as though nothing else was written.
 
     The ``KeepOnly`` the shared suite asks of each implementation, written against the
@@ -249,17 +256,42 @@ def _keep_only(store: ConversationStore, sight: Sight) -> None:
     (ADR-0389 §3:2). Every device row goes, a start is recorded with no devices and a
     deletion with no readers (ADR-0383 §3:3), save for the owner's sight, which keeps "my
     devices" and the device rows of each conversation kept (ADR-0389 §2:1). The counter
-    is left as it is (ADR-0383 §8:5).
+    is left as it is (ADR-0383 §8:5). With ``by_score``, a message is kept by its home or
+    its score, and a conversation by its home or a message only its score makes the
+    sight see, each judged before anything goes (ADR-0393 §6:1, §6:2).
     """
     assert isinstance(store, FakeConversationStore)
     owners = sight.reader is SightReader.OWNERS_ACT
-    for conversation_id, conversation in list(store._conversations.items()):
-        if not sight.sees(conversation.home):
+
+    def score(conversation_id: str, position: int) -> PeopleSet | None:
+        return store._message_score(conversation_id, position) if by_score else None
+
+    kept_conversations = {
+        conversation_id
+        for conversation_id, conversation in store._conversations.items()
+        if sight.sees(conversation.home)
+        or any(
+            (found := score(conversation_id, position)) is not None
+            and sight.adds_by_score(store._message_home(conversation_id, position), found)
+            for position in store._messages.get(conversation_id, {})
+        )
+    }
+    kept_messages = {
+        (conversation_id, position)
+        for conversation_id, held in store._messages.items()
+        for position in held
+        if sight.sees(
+            store._message_home(conversation_id, position),
+            score=score(conversation_id, position),
+        )
+    }
+    for conversation_id in list(store._conversations):
+        if conversation_id not in kept_conversations:
             del store._conversations[conversation_id]
             store._clear_chat_of(conversation_id)
     for conversation_id, held in store._messages.items():
         for position in list(held):
-            if not sight.sees(store._message_home(conversation_id, position)):
+            if (conversation_id, position) not in kept_messages:
                 _forget_message(store, conversation_id, position)
     store._changes[:] = [
         one.model_copy(update={"devices": ()})
@@ -281,6 +313,7 @@ def _forget_message(store: FakeConversationStore, conversation_id: str, position
     """Remove one message or marker from the fake, with its bookkeeping and claims."""
     del store._messages[conversation_id][position]
     store._marker_homes[conversation_id].pop(position, None)
+    store._marker_scores[conversation_id].pop(position, None)
     store._taken[conversation_id].pop(position, None)
     sent, claimed = store._sent[conversation_id], store._claimed[conversation_id]
     for sent_key in [key for key, at in sent.items() if at == position]:

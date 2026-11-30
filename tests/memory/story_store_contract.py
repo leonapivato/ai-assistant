@@ -3792,6 +3792,25 @@ class StoryStoreContract:
             "run-over-the-owners-domain": owners,
         }
 
+    async def test_a_story_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0393 §6:3: a story is seen by its home alone, whatever its score.
+
+        One of the owner's, scored anyone, is withheld from a work for no one, which sees
+        the shared things by home: no header lists it and its view is none; the unbound
+        store holds it.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        outcome = await store.create(
+            (act("a1"),), home=RecordHome.owners(), actor=_OWNER, placement=Placement()
+        )
+        assert outcome.story_id is not None, outcome
+        bound = store.bound(SIGHTS["work-for-no-one"])
+        assert [header.story_id for header in await _all_headers(store)] == [outcome.story_id]
+        assert await _all_headers(bound) == []
+        assert await bound.view(outcome.story_id, limit=MAX_STORY_PAGE) is None
+
     async def test_a_write_naming_a_story_a_bound_store_does_not_hold_is_as_for_one_never_written(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:

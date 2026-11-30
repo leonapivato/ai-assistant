@@ -4894,6 +4894,27 @@ class PlanStoreContract:
             ) == expected[name], name
             assert await store.bound(sight).stopped_activations(["act-stopped", "act-b"]) == ()
 
+    async def test_a_record_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+        self, sight_store_factory: Callable[[SightMode], PlanStore]
+    ) -> None:
+        """ADR-0393 §6:3: a plan store's record is seen by its home alone, whatever its score.
+
+        An effect of the owner's, scored anyone and not the sight's own activation's, is
+        withheld from a work for no one, which sees the shared things by home; the unbound
+        store holds it with that score.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        effect = _effect("e-anyone", activation="act-o").model_copy(
+            update={"placement": Placement()}
+        )
+        assert await store.claim_activation_effect(effect, match=None) is (
+            ActivationEffectClaim.CLAIMED
+        )
+        [held] = (await store.export()).activation_effects
+        assert held.placement.reach.is_anyone
+        bound = await store.bound(SIGHTS["work-for-no-one"]).export()
+        assert bound.activation_effects == ()
+
     async def test_a_work_with_no_facts_holds_its_own_records_and_nothing_else(
         self,
         sight_store_factory: Callable[[SightMode], PlanStore],

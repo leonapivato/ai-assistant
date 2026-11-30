@@ -40,7 +40,10 @@ from ai_assistant.core.types import (
     DeviceAccess,
     MessageAuthor,
     NewMessage,
+    PeopleSet,
+    Placement,
     RecordHome,
+    ScoreSightMode,
     SendOutcome,
     Sight,
     SightMode,
@@ -199,10 +202,14 @@ class TestSqliteConversationStoreContract(ConversationStoreContract):
         opened: list[SqliteConversationStore] = []
 
         def build(
-            mode: SightMode, *, now: Callable[[], datetime], new_id: Callable[[], str]
+            mode: SightMode,
+            *,
+            now: Callable[[], datetime],
+            new_id: Callable[[], str],
+            score_mode: ScoreSightMode = ScoreSightMode.COUNT,
         ) -> ConversationStore:
             store = SqliteConversationStore(
-                path=":memory:", now=now, new_id=new_id, sight_mode=mode
+                path=":memory:", now=now, new_id=new_id, sight_mode=mode, score_mode=score_mode
             )
             opened.append(store)
             return store
@@ -2096,7 +2103,26 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
         store.close()
 
 
-def _keep_only(store: ConversationStore, sight: Sight) -> None:
+def _score_of(placement: object) -> PeopleSet | None:
+    """The score a message's row holds, for :func:`_keep_only` to judge by."""
+    if not isinstance(placement, str):
+        return None
+    return Placement.model_validate_json(placement).reach
+
+
+def _added_to_by_score(conn: sqlite3.Connection, sight: Sight) -> set[str]:
+    """The conversations keeping a message only its score makes ``sight`` see (ADR-0393 §6:2)."""
+    return {
+        conversation_id
+        for conversation_id, kind, ident, placement in conn.execute(
+            "SELECT conversation_id, home_kind, home_id, placement FROM messages"
+        ).fetchall()
+        if (found := _score_of(placement)) is not None
+        and sight.adds_by_score(stored_home(kind, ident), found)
+    }
+
+
+def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False) -> None:
     """Make the file hold only what ``sight`` sees, as though nothing else was written.
 
     The ``KeepOnly`` the shared suite asks of each implementation, in SQL on the store's
@@ -2106,15 +2132,23 @@ def _keep_only(store: ConversationStore, sight: Sight) -> None:
     or not its conversation stands (ADR-0389 §3:2). Every device row goes (ADR-0383
     §3:3), save for the owner's sight, which keeps "my devices" and the device rows of
     each conversation kept (ADR-0389 §2:1). ``sqlite_sequence`` is left as it is, so the
-    stream's head and every issued number stand (ADR-0383 §8:5).
+    stream's head and every issued number stand (ADR-0383 §8:5). With ``by_score``, a
+    message is kept by its home or the score its row holds, and a conversation by its
+    home or a message only its score makes the sight see, each judged before anything
+    goes (ADR-0393 §6:1, §6:2).
     """
     assert isinstance(store, SqliteConversationStore)
     conn = store._conn
+
+    def score(placement: object) -> PeopleSet | None:
+        return _score_of(placement) if by_score else None
+
+    added_to = _added_to_by_score(conn, sight) if by_score else set()
     conn.execute("BEGIN IMMEDIATE")
     for conversation_id, kind, ident in conn.execute(
         "SELECT id, home_kind, home_id FROM conversations"
     ).fetchall():
-        if sight.sees(RecordHome(kind=kind, id=ident)):
+        if sight.sees(RecordHome(kind=kind, id=ident)) or conversation_id in added_to:
             continue
         for table in ("messages", "taken_in", "conversation_devices"):
             conn.execute(f"DELETE FROM {table} WHERE conversation_id = ?", (conversation_id,))  # noqa: S608 — a constant
@@ -2128,10 +2162,10 @@ def _keep_only(store: ConversationStore, sight: Sight) -> None:
     ).fetchall():
         if not sight.sees(stored_home(kind, ident)):
             conn.execute("DELETE FROM chat_changes WHERE seq = ?", (seq,))
-    for conversation_id, position, kind, ident in conn.execute(
-        "SELECT conversation_id, position, home_kind, home_id FROM messages"
+    for conversation_id, position, kind, ident, placement in conn.execute(
+        "SELECT conversation_id, position, home_kind, home_id, placement FROM messages"
     ).fetchall():
-        if sight.sees(RecordHome(kind=kind, id=ident)):
+        if sight.sees(RecordHome(kind=kind, id=ident), score=score(placement)):
             continue
         key = (conversation_id, position)
         conn.execute("DELETE FROM messages WHERE conversation_id = ? AND position = ?", key)
