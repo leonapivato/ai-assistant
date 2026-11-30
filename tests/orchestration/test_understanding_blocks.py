@@ -235,3 +235,33 @@ def test_a_recalled_episode_a_window_message_links_to_is_no_block_of_its_own() -
         Block(kind=BlockKind.INPUT, people=ANYONE),
         Block(kind=BlockKind.MESSAGE, people=ANYONE),
     )
+
+
+def test_a_matter_s_block_is_read_from_what_its_section_renders() -> None:
+    """An episode with no meaning renders nothing in a matter, nor a note the pass may not
+    be shown, so neither narrows the matter's block."""
+    from ai_assistant.core.types import (  # noqa: PLC0415 — one case's note
+        StoryNote,
+        StoryNoteAuthor,
+    )
+
+    note = StoryNote(
+        note_id=1,
+        text="a note",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="a-1",
+        outside=False,
+        written_at=AT,
+        placement=OWNERS_SCORE,
+    )
+    unmeant = episode("a-1", placement=OWNER_ONLY)
+    view = ShortView(
+        story_id="s-1",
+        lines=(),
+        notes=(note,),
+        episodes=(unmeant,),
+        notes_withheld=True,
+    )
+    assert _blocks(stories=(view,))[1:] == (Block(kind=BlockKind.MATTER, people=ANYONE),)
+    shown = ShortView(story_id="s-1", lines=(), notes=(note,), episodes=(unmeant,))
+    assert _blocks(stories=(shown,))[1:] == (Block(kind=BlockKind.MATTER, people=OWNER),)

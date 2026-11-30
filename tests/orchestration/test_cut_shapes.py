@@ -330,3 +330,29 @@ async def test_with_too_little_of_the_pass_left_no_score_is_read() -> None:
     assert view.summary_score == PeopleSet.no_one()
     assert view.lines
     assert asked == []
+
+
+async def test_planning_s_short_views_read_no_score() -> None:
+    """Planning's blocks are a later build's: its short views read no version log."""
+    stories = _stories()
+    trip = await _summarised(stories)
+    memory = await memory_of(episode("a-1"))
+    asked: list[object] = []
+    read = stories.summary_versions
+
+    async def counted(*args: Any, **kwargs: Any) -> Any:
+        asked.append(args)
+        return await read(*args, **kwargs)
+
+    stories.summary_versions = counted  # type: ignore[method-assign]  # count this store's reads
+    from ai_assistant.orchestration.story_privacy import SummaryVisibility  # noqa: PLC0415
+
+    (view,) = await _candidates(stories, memory).short_views(
+        (trip,),
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        visibility=SummaryVisibility(owner_records=True),
+    )
+    assert view.lines
+    assert view.summary_score is None
+    assert asked == []

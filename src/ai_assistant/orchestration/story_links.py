@@ -147,7 +147,9 @@ class ShortView:
         summary_score: The score of the version that wrote its summary (ADR-0393 §4:1),
             what its lines are read from, so its people are the meet of it and of its
             notes' and episodes' scores (ADR-0394 §2:1); no one where that version could
-            not be read, and ``None`` where none has been written.
+            not be read, and ``None`` where none has been written or the view was read
+            for planning (:meth:`StoryCandidates.short_views`), whose blocks this build
+            does not count.
     """
 
     story_id: str
@@ -331,7 +333,7 @@ class StoryCandidates:
             reads = [
                 read
                 for story_id in chosen
-                if (read := await self._read(stories, story_id, deadline=deadline))
+                if (read := await self._read(stories, story_id, scored=True, deadline=deadline))
             ]
         except StoryStoreError:
             _log.warning("story_candidates_unreadable", stage="understanding")
@@ -447,7 +449,12 @@ class StoryCandidates:
         return list(chosen)[: self._limit]
 
     async def _read(
-        self, stories: Bound[StoryStore], story_id: str, *, deadline: float | None = None
+        self,
+        stories: Bound[StoryStore],
+        story_id: str,
+        *,
+        scored: bool = False,
+        deadline: float | None = None,
     ) -> _Read | None:
         """One candidate's summary's first lines and its mark, its notes and members."""
         state = await stories.current_summary(story_id)
@@ -463,8 +470,10 @@ class StoryCandidates:
             members=await self._members(stories, story_id, state),
             written=summary is not None,
             summary_version=None if summary is None else summary.version,
+            # ADR-0394 §2:1, for understanding's count alone: planning's short views are
+            # counted by a later build, which reads their score within its own deadline.
             summary_score=None
-            if summary is None
+            if summary is None or not scored
             else await _version_score(stories, story_id, summary.version, deadline=deadline),
         )
 
