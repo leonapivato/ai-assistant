@@ -220,6 +220,7 @@ from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._score_sight import (
     adds_sql,
     count_additions,
+    home_reads_sql,
     register_sight_adds,
     sight_key,
     stored_score,
@@ -1234,6 +1235,8 @@ class SqliteConversationStore:
         self._purge_batch = purge_batch
         self._sight_mode = sight_mode
         self._score_mode = score_mode
+        #: Whether this is a copy reading inside :meth:`_counted_read`'s snapshot.
+        self._snapshotted = False
         self._sight: Sight | None = None
         self._path = path if path == ":memory:" else str(Path(path))
         self._lock = asyncio.Lock()
@@ -1713,6 +1716,7 @@ class SqliteConversationStore:
         sight = self._withholding()
         if (
             sight is None
+            or self._snapshotted
             or self._score_mode is not ScoreSightMode.COUNT
             or not sight.sees_by_score
             or not seen_by_score(TranscriptMessage)
@@ -1753,9 +1757,12 @@ class SqliteConversationStore:
         if sight is None:
             return held, params
         outer = f"{prefix}id" if prefix else "conversations.id"
+        # Only a conversation whose own home reads is held with a message: one with no
+        # home, or one the store cannot read, is withheld from every sight (ADR-0383
+        # §5:3), whatever any message of it is scored.
         return (
-            f"({held} OR EXISTS (SELECT 1 FROM messages sm "  # noqa: S608 — module text; values bound
-            f"WHERE sm.conversation_id = {outer} AND {adds_sql('sm.')}))",
+            f"({held} OR ({home_reads_sql(prefix)} AND EXISTS (SELECT 1 FROM messages sm "  # noqa: S608 — module text; values bound
+            f"WHERE sm.conversation_id = {outer} AND {adds_sql('sm.')})))",
             [*params, sight_key(sight)],
         )
 
@@ -1789,7 +1796,8 @@ class SqliteConversationStore:
         if self._holds(kind, ident):
             return True
         sight = self._adding()
-        if sight is None:
+        if sight is None or stored_home(kind, ident) is None:
+            # One with no home, or one it cannot read, is held by no sight (§5:3).
             return False
         return bool(
             self._fetch(
@@ -1801,43 +1809,67 @@ class SqliteConversationStore:
             )
         )
 
-    def _adding_view(self) -> SqliteConversationStore:
-        """This store as bound, built to add by score: what the count compares a read with."""
+    def _in_snapshot(self, score_mode: ScoreSightMode) -> SqliteConversationStore:
+        """This store as bound, inside the read snapshot :meth:`_counted_read` holds.
+
+        Built in ``score_mode``, on a lock of its own that nothing else takes, since the
+        caller already holds this store's, and opening no transaction of its own: every
+        read of it is a read of the one snapshot. It counts nothing by score.
+        """
         view = copy.copy(self)
-        view._score_mode = ScoreSightMode.ADD
+        view._score_mode = score_mode
+        view._lock = asyncio.Lock()
+        view._snapshotted = True
         return view
 
-    async def _count_additions[T](
+    async def _counted_read[T](
         self,
         member: str,
-        given: _Held,
-        again: Callable[[SqliteConversationStore], Awaitable[T]],
+        read: Callable[[SqliteConversationStore], Awaitable[T]],
         held: Callable[[T], _Held],
-    ) -> None:
-        """Write §7:2's event where adding would have added to the read that gave ``given``.
+    ) -> T:
+        """Answer a read member, counting what sight by score would add to it (§7:2).
 
-        Where this store counts by score (:meth:`_score_counting`) alone: the same
-        member is read again through :meth:`_adding_view`, and what that answer holds
-        and ``given`` does not is counted, by kind. The second read changes nothing the
-        first gave back: a conversation it does not hold is read as none, and a read
-        that fails is not counted, so neither reaches the caller.
+        Where this store does not count by score (:meth:`_score_counting`) the read is
+        made as it is. Where it does, the read is made twice **in one snapshot**: under
+        this store's lock, so no write of this process lands between, and inside one
+        deferred transaction, so no other process's does either. Once as built, by home
+        alone, which is the answer; and once through a copy built to add. What the second
+        answer holds and the first does not is counted, by kind, in one
+        ``sight_score_counted`` event where it is any. A read the first makes that fails
+        fails as it would have, after the count; a second read that fails counts
+        nothing. Neither changes the answer (§7:2).
 
         Args:
             member: The read member's name.
-            given: The messages and conversations the read gave back.
-            again: The same call, on the store it is handed.
+            read: The member's reading, on the store it is handed.
             held: The messages and conversations an answer of it holds.
+
+        Returns:
+            The answer the read made as built.
+
+        Raises:
+            ConversationStoreError: Whatever the read as built raises.
         """
         sight = self._score_counting()
         if sight is None:
-            return
-        try:
-            adding = held(await again(self._adding_view()))
-        except ConversationStoreError:
-            # Not held there either (``UnknownConversationError``), or a row only the
-            # adding read reaches cannot be read: nothing is counted for it, and the
-            # answer already given stands (ADR-0393 §7:2).
-            adding = frozenset()
+            return await read(self)
+        failed: ConversationStoreError | None = None
+        async with self._lock:
+            await _run_to_completion(self._snapshot_sync, "BEGIN")
+            try:
+                try:
+                    answer = await read(self._in_snapshot(ScoreSightMode.COUNT))
+                    given = held(answer)
+                except ConversationStoreError as exc:
+                    # Not held, or not readable: what it gave back is nothing.
+                    failed, given = exc, frozenset()
+                try:
+                    adding = held(await read(self._in_snapshot(ScoreSightMode.ADD)))
+                except ConversationStoreError:
+                    adding = frozenset()
+            finally:
+                await _run_to_completion(self._snapshot_sync, "ROLLBACK")
         added = adding - given
         count_additions(
             sight,
@@ -1846,6 +1878,24 @@ class SqliteConversationStore:
             messages=sum(1 for one in added if one[0] == _MESSAGE),
             conversations=sum(1 for one in added if one[0] == _CONVERSATION),
         )
+        if failed is not None:
+            raise failed
+        return answer
+
+    def _snapshot_sync(self, statement: str) -> None:
+        """Open (``BEGIN``) or close (``ROLLBACK``) the read snapshot on the connection.
+
+        Deferred, so it takes no write lock: it reads one state of the file until it is
+        closed, and closing a transaction that read alone writes nothing.
+
+        Raises:
+            ConversationStoreError: If the backend refuses it.
+        """
+        try:
+            self._conn.execute(statement)
+        except sqlite3.Error as exc:
+            msg = f"failed to hold a read snapshot ({statement}): {exc}"
+            raise ConversationStoreError(msg) from exc
 
     def _holds_device_rows(self) -> bool:
         """Whether this store, as bound, holds device rows: **the one place that decides it**.
@@ -1944,6 +1994,13 @@ class SqliteConversationStore:
         Raises:
             ConversationStoreError: If the backend fails at any point.
         """
+        if self._snapshotted:
+            # Inside :meth:`_counted_read`'s snapshot, which already holds the one
+            # transaction the reads of it share; such a copy is never written through.
+            if immediate:  # pragma: no cover — no write is made through a snapshot's copy
+                msg = f"cannot {what} inside a read snapshot"
+                raise ConversationStoreError(msg)
+            return contextlib.nullcontext(self._conn)
         return transaction(self._conn, what, error=ConversationStoreError, immediate=immediate)
 
     @staticmethod
@@ -2258,17 +2315,18 @@ class SqliteConversationStore:
             ConversationStoreError: If the store cannot be read, or the stored row
                 is corrupt.
         """
+        return await self._counted_read(
+            "get",
+            lambda store: store._get_read(conversation_id),
+            lambda found: _of_conversations([found]),
+        )
+
+    async def _get_read(self, conversation_id: str) -> Conversation | None:
+        """What :meth:`get` reads, as this store is bound and built."""
         async with self._lock:
             rows = await _run_to_completion(self._get_sync, conversation_id)
         self._counted("get", (stored_home(row[5], row[6]) for row in rows))
-        found = self._decode_conversation(rows[0]) if rows else None
-        await self._count_additions(
-            "get",
-            _of_conversations([found]),
-            lambda store: store.get(conversation_id),
-            lambda again: _of_conversations([again]),
-        )
-        return found
+        return self._decode_conversation(rows[0]) if rows else None
 
     def _get_sync(self, conversation_id: str) -> list[Any]:
         held, params = self._conversation_seen("c.")
@@ -2421,6 +2479,19 @@ class SqliteConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read.
         """
+        return await self._counted_read(
+            "stamped_conversation_ids",
+            lambda store: store._stamped_conversation_ids_read(limit=limit, after_id=after_id),
+            _of_conversations,
+        )
+
+    async def _stamped_conversation_ids_read(
+        self,
+        *,
+        limit: int | None = None,
+        after_id: str | None = None,
+    ) -> list[str]:
+        """What :meth:`stamped_conversation_ids` reads, as this store is bound and built."""
         batch = self._purge_batch if limit is None else limit
         _check_page_bound("limit", batch)
         if batch == 0:
@@ -2429,14 +2500,7 @@ class SqliteConversationStore:
         async with self._lock:
             rows = await _run_to_completion(self._stamped_ids_sync, batch, after_id)
         self._counted("stamped_conversation_ids", (stored_home(*row[1:3]) for row in rows))
-        stamped = [_stamped_id_of(row[0]) for row in rows]
-        await self._count_additions(
-            "stamped_conversation_ids",
-            _of_conversations(stamped),
-            lambda store: store.stamped_conversation_ids(limit=batch, after_id=after_id),
-            _of_conversations,
-        )
-        return stamped
+        return [_stamped_id_of(row[0]) for row in rows]
 
     def _stamped_ids_sync(self, batch: int, after_id: str | None) -> list[Any]:
         held, params = self._conversation_seen()
@@ -2463,6 +2527,14 @@ class SqliteConversationStore:
             ValueError: If ``limit`` or ``offset`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read.
         """
+        return await self._counted_read(
+            "recent",
+            lambda store: store._recent_read(limit=limit, offset=offset),
+            _of_conversations,
+        )
+
+    async def _recent_read(self, *, limit: int = 50, offset: int = 0) -> list[Conversation]:
+        """What :meth:`recent` reads, as this store is bound and built."""
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
         if limit == 0:
@@ -2471,14 +2543,7 @@ class SqliteConversationStore:
         async with self._lock:
             rows = await _run_to_completion(self._recent_sync, limit, offset)
         self._counted("recent", (stored_home(row[5], row[6]) for row in rows))
-        listed = [self._decode_conversation(row) for row in rows]
-        await self._count_additions(
-            "recent",
-            _of_conversations(listed),
-            lambda store: store.recent(limit=limit, offset=offset),
-            _of_conversations,
-        )
-        return listed
+        return [self._decode_conversation(row) for row in rows]
 
     def _recent_sync(self, limit: int, offset: int) -> list[Any]:
         held, params = self._conversation_seen("c.")
@@ -2612,6 +2677,10 @@ class SqliteConversationStore:
             ConversationStoreError: If the store cannot be read, or a stored row is
                 corrupt.
         """
+        return await self._counted_read("export", lambda store: store._export_read(), _of_export)
+
+    async def _export_read(self) -> ConversationExport:
+        """What :meth:`export` reads, as this store is bound and built."""
         async with self._lock:
             exported_at, conversation_rows, message_rows = await _run_to_completion(
                 self._export_sync
@@ -2631,16 +2700,12 @@ class SqliteConversationStore:
             key=lambda one: (order.get(one.conversation_id, len(order)), one.position),
         )
         try:
-            export = ConversationExport(
+            return ConversationExport(
                 exported_at=exported_at, conversations=conversations, messages=tuple(messages)
             )
         except ValidationError as exc:
             msg = f"the stored conversations do not make a consistent export: {exc}"
             raise ConversationStoreError(msg) from exc
-        await self._count_additions(
-            "export", _of_export(export), lambda store: store.export(), _of_export
-        )
-        return export
 
     def _export_sync(self) -> tuple[datetime, list[Any], list[Any]]:
         held, held_params = self._conversation_seen("c.")
@@ -2932,23 +2997,22 @@ class SqliteConversationStore:
                 conversation.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
-        effect = _checked_effect_id(effect_id)
 
         def held(position: int | None) -> _Held:
             claimed = () if position is None else (position,)
             return _of_conversations([conversation_id]) | _of_positions(conversation_id, claimed)
 
-        async def again(store: SqliteConversationStore) -> int | None:
-            return await store.effect_position(conversation_id, effect)
+        return await self._counted_read(
+            "effect_position",
+            lambda store: store._effect_position_read(conversation_id, effect_id),
+            held,
+        )
 
-        try:
-            async with self._lock:
-                found = await _run_to_completion(
-                    self._effect_position_sync, conversation_id, effect
-                )
-        except UnknownConversationError:
-            await self._count_additions("effect_position", frozenset(), again, held)
-            raise
+    async def _effect_position_read(self, conversation_id: str, effect_id: str, /) -> int | None:
+        """What :meth:`effect_position` reads, as this store is bound and built."""
+        effect = _checked_effect_id(effect_id)
+        async with self._lock:
+            found = await _run_to_completion(self._effect_position_sync, conversation_id, effect)
         if found is None:
             self._counted("effect_position", ())
             return None
@@ -2957,7 +3021,6 @@ class SqliteConversationStore:
             "effect_position",
             [conversation, *(() if message is None else [self._deciding(conversation, message)])],
         )
-        await self._count_additions("effect_position", held(position), again, held)
         return position
 
     def _effect_position_sync(
@@ -3003,36 +3066,42 @@ class SqliteConversationStore:
             ValueError: If ``before`` or ``limit`` is out of range.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        return await self._counted_read(
+            "transcript",
+            lambda store: store._transcript_read(conversation_id, before=before, limit=limit),
+            _of_page,
+        )
+
+    async def _transcript_read(
+        self,
+        conversation_id: str,
+        *,
+        before: int | None = None,
+        limit: int = _DEFAULT_TRANSCRIPT_PAGE,
+    ) -> TranscriptPage | None:
+        """What :meth:`transcript` reads, as this store is bound and built."""
         if before is not None:
             _check_position("before", before)
         _check_page_bound("limit", limit)
         async with self._lock:
             read = await _run_to_completion(self._transcript_sync, conversation_id, before, limit)
-        page: TranscriptPage | None = None
         if read is None:
             self._counted("transcript", ())
-        else:
-            conversation, rows, as_of = read
-            self._counted(
-                "transcript",
-                [conversation, *(self._deciding(conversation, row[12:14]) for row in rows)],
-            )
-            try:
-                page = TranscriptPage(
-                    conversation_id=conversation_id,
-                    entries=tuple(_message_from(row) for row in reversed(rows)),
-                    as_of=as_of,
-                )
-            except ValidationError as exc:
-                msg = f"a stored transcript page is inconsistent: {exc}"
-                raise ConversationStoreError(msg) from exc
-        await self._count_additions(
+            return None
+        conversation, rows, as_of = read
+        self._counted(
             "transcript",
-            _of_page(page),
-            lambda store: store.transcript(conversation_id, before=before, limit=limit),
-            _of_page,
+            [conversation, *(self._deciding(conversation, row[12:14]) for row in rows)],
         )
-        return page
+        try:
+            return TranscriptPage(
+                conversation_id=conversation_id,
+                entries=tuple(_message_from(row) for row in reversed(rows)),
+                as_of=as_of,
+            )
+        except ValidationError as exc:
+            msg = f"a stored transcript page is inconsistent: {exc}"
+            raise ConversationStoreError(msg) from exc
 
     def _transcript_sync(
         self, conversation_id: str, before: int | None, limit: int
@@ -3083,6 +3152,22 @@ class SqliteConversationStore:
                 ``conversation_ids`` is malformed.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        # Observed here, before the first await, as the caller's list (ADR-0065).
+        named = _checked_conversation_ids(conversation_ids)
+        return await self._counted_read(
+            "changes",
+            lambda store: store._changes_read(after=after, conversation_ids=named, limit=limit),
+            _of_changes,
+        )
+
+    async def _changes_read(
+        self,
+        *,
+        after: int,
+        conversation_ids: Sequence[str] | None = None,
+        limit: int = _DEFAULT_CHANGES_PAGE,
+    ) -> ChatChanges:
+        """What :meth:`changes` reads, as this store is bound and built."""
         _check_page_bound("after", after)
         _check_page_bound("limit", limit)
         named = _checked_conversation_ids(conversation_ids)
@@ -3094,19 +3179,12 @@ class SqliteConversationStore:
         self._counted("changes", (self._change_home(row) for row in rows))
         page = tuple(_change_from(self._without_devices(row)) for row in rows)
         try:
-            found = ChatChanges(
+            return ChatChanges(
                 changes=page, next_after=page[-1].seq if len(page) == limit else head
             )
         except ValidationError as exc:
             msg = f"the stored change stream is inconsistent: {exc}"
             raise ConversationStoreError(msg) from exc
-        await self._count_additions(
-            "changes",
-            _of_changes(found),
-            lambda store: store.changes(after=after, conversation_ids=named, limit=limit),
-            _of_changes,
-        )
-        return found
 
     def _changes_sync(
         self, after: int, named: tuple[str, ...] | None, limit: int
@@ -3250,25 +3328,28 @@ class SqliteConversationStore:
         Raises:
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
-        async with self._lock:
-            found = await _run_to_completion(self._conversation_devices_sync, conversation_id)
 
         def held(devices: tuple[ChatDevice, ...] | None) -> _Held:
             return frozenset() if devices is None else _of_conversations([conversation_id])
 
-        answer: tuple[ChatDevice, ...] | None = None
-        if found is None:
-            self._counted("conversation_devices", ())
-        else:
-            conversation, answer = found
-            self._counted("conversation_devices", [conversation, *(None for _ in answer)])
-        await self._count_additions(
+        return await self._counted_read(
             "conversation_devices",
-            held(answer),
-            lambda store: store.conversation_devices(conversation_id),
+            lambda store: store._conversation_devices_read(conversation_id),
             held,
         )
-        return answer
+
+    async def _conversation_devices_read(
+        self, conversation_id: str
+    ) -> tuple[ChatDevice, ...] | None:
+        """What :meth:`conversation_devices` reads, as this store is bound and built."""
+        async with self._lock:
+            found = await _run_to_completion(self._conversation_devices_sync, conversation_id)
+        if found is None:
+            self._counted("conversation_devices", ())
+            return None
+        conversation, devices = found
+        self._counted("conversation_devices", [conversation, *(None for _ in devices)])
+        return devices
 
     def _conversation_devices_sync(
         self, conversation_id: str
@@ -3382,6 +3463,16 @@ class SqliteConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        return await self._counted_read(
+            "untaken_messages",
+            lambda store: store._untaken_messages_read(conversation_id, limit=limit),
+            _of_messages,
+        )
+
+    async def _untaken_messages_read(
+        self, conversation_id: str, *, limit: int = _DEFAULT_AWAITING_PAGE
+    ) -> tuple[TranscriptMessage, ...]:
+        """What :meth:`untaken_messages` reads, as this store is bound and built."""
         _check_page_bound("limit", limit)
         if limit == 0:
             self._counted("untaken_messages", ())
@@ -3404,12 +3495,6 @@ class SqliteConversationStore:
                 msg = "an untaken message read back as deleted"
                 raise ConversationStoreError(msg)
             found.append(message)
-        await self._count_additions(
-            "untaken_messages",
-            _of_messages(found),
-            lambda store: store.untaken_messages(conversation_id, limit=limit),
-            _of_messages,
-        )
         return tuple(found)
 
     def _untaken_sync(
@@ -3442,6 +3527,16 @@ class SqliteConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read.
         """
+        return await self._counted_read(
+            "conversations_awaiting",
+            lambda store: store._conversations_awaiting_read(limit=limit, after_id=after_id),
+            _of_conversations,
+        )
+
+    async def _conversations_awaiting_read(
+        self, *, limit: int = _DEFAULT_AWAITING_PAGE, after_id: str | None = None
+    ) -> list[str]:
+        """What :meth:`conversations_awaiting` reads, as this store is bound and built."""
         _check_page_bound("limit", limit)
         if limit == 0:
             self._counted("conversations_awaiting", ())
@@ -3456,14 +3551,7 @@ class SqliteConversationStore:
                     for row, homes in zip(rows, waiting, strict=True)
                 ),
             )
-        listed = [_stamped_id_of(row[0]) for row in rows]
-        await self._count_additions(
-            "conversations_awaiting",
-            _of_conversations(listed),
-            lambda store: store.conversations_awaiting(limit=limit, after_id=after_id),
-            _of_conversations,
-        )
-        return listed
+        return [_stamped_id_of(row[0]) for row in rows]
 
     def _awaiting_sync(
         self, limit: int, after_id: str | None
@@ -3535,6 +3623,20 @@ class SqliteConversationStore:
             ValueError: If ``positions`` is malformed.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        # Observed here, before the first await, as the caller's list (ADR-0065).
+        named = _checked_positions(positions)
+
+        def held(taken: Mapping[int, str]) -> _Held:
+            return _of_positions(conversation_id, taken)
+
+        return await self._counted_read(
+            "taken_in", lambda store: store._taken_in_read(conversation_id, positions=named), held
+        )
+
+    async def _taken_in_read(
+        self, conversation_id: str, *, positions: Sequence[int]
+    ) -> Mapping[int, str]:
+        """What :meth:`taken_in` reads, as this store is bound and built."""
         named = _checked_positions(positions)
         if not named:
             self._counted("taken_in", ())
@@ -3553,16 +3655,6 @@ class SqliteConversationStore:
         found: dict[int, str] = {}
         for row in rows:
             found[_check_stored_position(row[0])] = _checked_stored_activation(row[1])
-
-        def held(taken: Mapping[int, str]) -> _Held:
-            return _of_positions(conversation_id, taken)
-
-        await self._count_additions(
-            "taken_in",
-            held(found),
-            lambda store: store.taken_in(conversation_id, positions=named),
-            held,
-        )
         return found
 
     def _taken_in_sync(

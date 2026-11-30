@@ -45,8 +45,9 @@ _log = structlog.get_logger(__name__)
 #: The event a read writes where a store only counts what sight by score would add.
 SIGHT_SCORE_COUNTED: Final = "sight_score_counted"
 
-#: The SQL function :func:`register_sight_adds` adds to a connection.
+#: The SQL functions :func:`register_sight_adds` adds to a connection.
 SIGHT_ADDS: Final = "sight_adds"
+HOME_READS: Final = "home_reads"
 
 #: How many distinct sights a connection keeps decoded for its statements.
 _SIGHTS_KEPT: Final = 64
@@ -97,13 +98,29 @@ def _sight_adds(key: object, kind: object, home_id: object, placement: object) -
     return int(sight.adds_by_score(stored_home(kind, home_id), score))
 
 
+def _home_reads(kind: object, home_id: object) -> int:
+    """``home_reads``: whether two home columns hold a home the store reads, as ``0`` or ``1``."""
+    return int(stored_home(kind, home_id) is not None)
+
+
 def register_sight_adds(conn: sqlite3.Connection) -> None:
-    """Add ``sight_adds`` to ``conn``, deterministic, so a statement may call it on a row.
+    """Add ``sight_adds`` and ``home_reads`` to ``conn``, deterministic, for a statement.
+
+    ``home_reads(home_kind, home_id)`` is
+    :func:`~ai_assistant.memory._home_columns.stored_home`'s reading, ``1`` where it reads
+    a home: a conversation is held with a message only where its own home reads
+    (ADR-0383 §5:3).
 
     Raises:
-        sqlite3.Error: If the driver refuses the function.
+        sqlite3.Error: If the driver refuses either function.
     """
     conn.create_function(SIGHT_ADDS, 4, _sight_adds, deterministic=True)
+    conn.create_function(HOME_READS, 2, _home_reads, deterministic=True)
+
+
+def home_reads_sql(prefix: str = "") -> str:
+    """The call of ``home_reads`` over a row's home columns, qualified by ``prefix``."""
+    return f"{HOME_READS}({prefix}home_kind, {prefix}home_id)"
 
 
 def adds_sql(prefix: str = "") -> str:
