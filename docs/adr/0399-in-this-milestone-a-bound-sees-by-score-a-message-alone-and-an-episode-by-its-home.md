@@ -1,6 +1,6 @@
 # 399. In this milestone a bound sees by score a message alone, and an episode by its home
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Scope: an amending decision of milestone 23, "Every place has an audience, and sends are
   checked" (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798)), on
