@@ -329,12 +329,14 @@ class StoryCandidates:
                 fetch would.
         """
         stories = self._stores.stories(sight)
+        # ADR-0394 §6:2: one allowance for every score this assembly reads for the count.
+        until = reads_until(deadline)
         try:
             chosen = await self._chosen(stories, place, window, recalled)
             reads = [
                 read
                 for story_id in chosen
-                if (read := await self._read(stories, story_id, scored=True, deadline=deadline))
+                if (read := await self._read(stories, story_id, scored=True, until=until))
             ]
         except StoryStoreError:
             _log.warning("story_candidates_unreadable", stage="understanding")
@@ -356,15 +358,14 @@ class StoryCandidates:
             missing=tuple(id_ for id_ in fetched if id_ not in held),
         )
 
-    async def short_views(  # noqa: PLR0913 — the stories, the sight, the audience, the visibility, and the count's read and its deadline
+    async def short_views(
         self,
         story_ids: Sequence[str],
         *,
         sight: Sight,
         audience: TurnSupply,
         visibility: SummaryVisibility,
-        scored: bool = False,
-        deadline: float | None = None,
+        scored_until: float | None = None,
     ) -> tuple[ShortView, ...]:
         """The named stories as short views, for a reader other than understanding.
 
@@ -382,10 +383,10 @@ class StoryCandidates:
                 (ADR-0383 §7:7): a story it does not see is one the store does not hold.
             audience: The pass's audience posture, which admits the episodes.
             visibility: Whether the reader may be shown the summary and the notes.
-            scored: Whether each summary version's score is read for the count (ADR-0394
-                §2:1), within ``deadline``: planning's views are, a look-up's are not yet.
-            deadline: The pass's deadline on the running loop's clock, which bounds the
-                score's read (§6:2).
+            scored_until: Where each summary version's score is read for the count
+                (ADR-0394 §2:1), when those reads stop, on the running loop's clock, as
+                :func:`~ai_assistant.orchestration.read_allowance.reads_until` gave it
+                (§6:2); ``None`` reads none, as a look-up's views do not yet.
 
         Returns:
             The short views, in the order named.
@@ -398,7 +399,11 @@ class StoryCandidates:
         reads = [
             read
             for story_id in dict.fromkeys(story_ids)
-            if (read := await self._read(stories, story_id, scored=scored, deadline=deadline))
+            if (
+                read := await self._read(
+                    stories, story_id, scored=scored_until is not None, until=scored_until
+                )
+            )
         ]
         views, _, _ = await self._viewed(self._stores.memory(sight), reads, audience, visibility)
         return views
@@ -461,7 +466,7 @@ class StoryCandidates:
         story_id: str,
         *,
         scored: bool = False,
-        deadline: float | None = None,
+        until: float | None = None,
     ) -> _Read | None:
         """One candidate's summary's first lines and its mark, its notes and members."""
         state = await stories.current_summary(story_id)
@@ -481,7 +486,7 @@ class StoryCandidates:
             # counted by a later build, which reads their score within its own deadline.
             summary_score=None
             if summary is None or not scored
-            else await summary_score(stories, story_id, summary.version, deadline=deadline),
+            else await summary_score(stories, story_id, summary.version, until=until),
         )
 
     async def _members(
@@ -515,26 +520,25 @@ class StoryCandidates:
 
 
 async def summary_score(
-    stories: Bound[StoryStore], story_id: str, version: int, *, deadline: float | None
+    stories: Bound[StoryStore], story_id: str, version: int, *, until: float | None
 ) -> PeopleSet:
     """The score of the summary version ``version`` of ``story_id`` wrote (ADR-0393 §4:1).
 
     One read of the story's version log, of that version alone: its page resumes after the
     version before it, as a page's ``next_cursor`` names the version to resume after. It
-    decides nothing a short view shows, so it stops where
-    :func:`~ai_assistant.orchestration.read_allowance.reads_until` says for the pass's
-    ``deadline``; a read that fails, runs past that or is not begun for want of time, or a
-    version the log does not give back, is no one, never wider, and the view is read as
-    before.
+    decides nothing a short view shows, so it stops at ``until``, which
+    :func:`~ai_assistant.orchestration.read_allowance.reads_until` gave the reader once for
+    every score it reads: a read that fails, runs past that or is not begun for want of
+    time (``until`` ``None``), or a version the log does not give back, is no one, never
+    wider, and the view is read as before.
     """
-    until = reads_until(deadline)
     try:
         if until is None:
             raise TimeoutError
         async with asyncio.timeout_at(until):
             page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)
     except StoryStoreError, TimeoutError:
-        _log.warning("story_version_score_unread", stage="understanding")
+        _log.warning("story_version_score_unread", stage="counting")
         return PeopleSet.no_one()
     if page is not None:
         for one in page.versions:

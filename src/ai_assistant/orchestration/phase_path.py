@@ -469,6 +469,7 @@ from ai_assistant.orchestration.planning import (
     call_showed,
     shown_within,
 )
+from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.recall import Recalled
 from ai_assistant.orchestration.reliance import noted
 from ai_assistant.orchestration.remembering import (
@@ -1523,6 +1524,8 @@ class StoryReads:
         """
         visibility = SummaryVisibility(owner_records=owner_records)
         member = StoryMember(kind=StoryMemberKind.ACTIVATION, id=activation_id)
+        # ADR-0394 §6:2: one allowance for every score this read takes for the count.
+        until = reads_until(deadline)
         try:
             belongs = [
                 header.story_id
@@ -1534,7 +1537,7 @@ class StoryReads:
                 for story_id in belongs
                 if (
                     view := await self._story(
-                        story_id, sight, audience, visibility, scored=True, deadline=deadline
+                        story_id, sight, audience, visibility, scored=True, until=until
                     )
                 )
                 is not None
@@ -1545,8 +1548,7 @@ class StoryReads:
                 sight=sight,
                 audience=audience,
                 visibility=visibility,
-                scored=True,
-                deadline=deadline,
+                scored_until=until,
             )
         except StoryStoreError, PlanningError:
             _log.warning("planning_stories_unreadable", stage="planning")
@@ -1602,10 +1604,9 @@ class StoryReads:
         with no summary has none.
         """
         stories = self._stores.stories(sight)
+        until = reads_until(deadline)
         return {
-            story_id: await summary_score(
-                stories, story_id, state.summary.version, deadline=deadline
-            )
+            story_id: await summary_score(stories, story_id, state.summary.version, until=until)
             for story_id, state in states.items()
             if state is not None and state.summary is not None
         }
@@ -1661,14 +1662,15 @@ class StoryReads:
         *,
         older_page: int | None = None,
         scored: bool = False,
-        deadline: float | None = None,
+        until: float | None = None,
     ) -> PlanningStory | None:
         """One story's view, or ``None`` where the store no longer holds it.
 
         With ``older_page``, a full view: it also carries that page of the older notes.
         With ``scored``, the people of what it shows are read for the count (ADR-0394
-        §2:1): its summary version's score, within ``deadline``, and those of what its
-        standing is built from; a look-up's view is a later build's, and reads neither.
+        §2:1): its summary version's score, its reads stopping at ``until``, and those of
+        what its standing is built from; a look-up's view is a later build's, and reads
+        neither.
 
         Raises:
             StoryStoreError: If the story store cannot be read, or, for a full view, the
@@ -1709,8 +1711,7 @@ class StoryReads:
             sight=sight,
             audience=audience,
             visibility=visibility,
-            scored=scored,
-            deadline=deadline,
+            scored_until=until if scored else None,
         )
         latest = [] if standing is None else _latest(standing, self._episodes)
         newer = [episode_address(activation) for activation in state.pending_episodes]
@@ -1749,7 +1750,7 @@ class StoryReads:
             summary_version=None if summary is None else summary.version,
             summary_score=None
             if summary is None or not scored
-            else await summary_score(stories, story_id, summary.version, deadline=deadline),
+            else await summary_score(stories, story_id, summary.version, until=until),
             standing_from=standing_from,
         )
 

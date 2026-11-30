@@ -1,0 +1,194 @@
+"""The shapes planning is shown, carrying what each block's people are read from (ADR-0394 §2:1).
+
+The phases' glue fills each as it reads the records: a window item's score, a story's
+summary version's score and what its standing is built from, another work's view's inputs'
+labels and scores, a suggestion's score. None of it changes what planning renders.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+import pytest
+from story_support import AT, OWNER_ONLY, episode, memory_of
+from test_person_block import BOUNDED as PERSON_BOUNDED
+from test_person_block import _field
+from test_person_block import _World as _People
+from test_phase_path_stories import _BOUNDED, _World
+from understanding_support import OWNERS_SIGHT
+
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    ChannelIdentity,
+    MessageAuthor,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
+    ProfileField,
+    RecordHome,
+    SupportOrigin,
+    TranscriptMessage,
+)
+from ai_assistant.orchestration.cut import BuiltFrom, people_of
+from ai_assistant.orchestration.phase_path import place_window
+from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+
+pytestmark = pytest.mark.anyio
+
+OWNER: Final = PeopleSet.owner()
+ANYONE: Final = PeopleSet.anyone()
+NO_ONE: Final = PeopleSet.no_one()
+CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
+NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+
+
+def _transcript(position: int, placement: Placement) -> TranscriptMessage:
+    return TranscriptMessage(
+        conversation_id="c-1",
+        position=position,
+        written_at=AT - timedelta(minutes=5),
+        author=MessageAuthor.USER,
+        text="Find a campsite.",
+        device_id="phone",
+        message_id=f"m-{position}",
+        home=RecordHome.owners(),
+        placement=placement,
+    )
+
+
+def test_a_window_item_carries_its_message_s_people() -> None:
+    window = TranscriptWindow(
+        conversation=CHAT,
+        messages=(
+            _transcript(1, NO_ONES),
+            LineMessage(
+                position=2, written_at=AT, author=MessageAuthor.USER, text="hi", people=OWNER
+            ),
+            LineMessage(position=3, written_at=AT, author=MessageAuthor.USER, text="quoted"),
+        ),
+        input_messages=(_transcript(4, OWNERS_SCORE),),
+    )
+    items = place_window(window).items
+    assert [(one.text, one.is_input, one.people) for one in items] == [
+        ("Find a campsite.", False, NO_ONE),
+        ("hi", False, OWNER),
+        ("quoted", False, None),
+        ("Find a campsite.", True, OWNER),
+    ]
+
+
+async def test_a_story_read_for_planning_carries_its_summary_s_score_and_standing_s() -> None:
+    memory = await memory_of(episode("a-1", placement=OWNER_ONLY))
+    world = _World(memory)
+    trip = await world.story("a-1", "now")
+    await world.tidied(trip, "A camping trip.")
+
+    read = await world.reads.read(
+        "now",
+        sight=OWNERS_SIGHT,
+        understanding=None,
+        audience=_BOUNDED,
+        owner_records=True,
+        deadline=None,
+    )
+
+    (story,) = read.stories
+    assert story.summary_score == OWNER
+    assert story.standing_from is not None
+    assert people_of(story.standing_from) == OWNER
+
+
+async def test_a_story_view_for_a_look_up_reads_no_score() -> None:
+    """A look-up's view is a later build's: it reads no version log."""
+    world = _World(FakeMemoryStore(now=lambda: AT))
+    trip = await world.story("a-1")
+    await world.tidied(trip, "A camping trip.")
+
+    view = await world.reads.view(trip, sight=OWNERS_SIGHT, audience=_BOUNDED, owner_records=True)
+
+    assert view is not None
+    assert view.summary_score is None
+    assert view.standing_from is None
+
+
+async def test_a_peer_read_carries_what_its_view_is_built_from() -> None:
+    from test_matters import _matters, _running  # noqa: PLC0415 — the running-work harness
+
+    state = _running("c-1", "5d1f0c2e-8a3b-4c7d-9e6f-1a2b3c4d5e6f", order=1)
+    matters = _matters([state])
+    held = state.capture
+    assert held is not None
+    assert held.written is not None
+    processing = held.written.processing_record
+    assert processing is not None
+    labelled = held.written.model_copy(
+        update={
+            "processing_record": processing.model_copy(
+                update={"trigger": processing.trigger.model_copy(update={"labels": (ANYONE,)})}
+            )
+        }
+    )
+    await matters._stores.memory(OWNERS_SIGHT).add(labelled)
+
+    read = await matters.peer_read(
+        state.activation_id or "", owner_records=True, sight=OWNERS_SIGHT
+    )
+
+    assert read is not None
+    assert people_of(BuiltFrom(read[1])) == OWNER
+    assert ANYONE in read[1]
+
+
+async def test_a_suggestion_carries_its_record_s_score() -> None:
+    people = _People()
+    await people.people.record_suggestion(
+        OWNER_PERSON_ID,
+        _field(ProfileField.ADDRESS, "Robin", SupportOrigin.USER_MESSAGE),
+        placement=OWNERS_SCORE,
+    )
+    block = await people.blocks.assemble(OWNER_PERSON_ID, supply=PERSON_BOUNDED, sight=OWNERS_SIGHT)
+    assert block is not None
+    assert [one.score for one in block.suggestions] == [OWNER]
+
+
+def test_a_built_from_s_people_are_the_meet_of_its_parts() -> None:
+    assert people_of(BuiltFrom()) == ANYONE
+    assert people_of(BuiltFrom((ANYONE, OWNER))) == OWNER
+    assert people_of(BuiltFrom((OWNER, NO_ONE))) == NO_ONE
+
+
+async def test_every_score_a_story_read_takes_shares_one_allowance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0394 §6:2: however many summaries planning reads, the count's reads stop once."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+    from typing import Any  # noqa: PLC0415
+
+    from ai_assistant.orchestration import read_allowance  # noqa: PLC0415
+
+    monkeypatch.setattr(read_allowance, "READ_ALLOWANCE", 0.2)
+    world = _World(FakeMemoryStore(now=lambda: AT))
+    for _ in range(4):
+        story = await world.story("now")
+        await world.tidied(story, "A camping trip.")
+
+    async def stalled(*_args: object, **_kwargs: object) -> Any:
+        await asyncio.sleep(60)
+
+    world.stories.summary_versions = stalled  # type: ignore[method-assign]  # never answers
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    read = await world.reads.read(
+        "now",
+        sight=OWNERS_SIGHT,
+        understanding=None,
+        audience=_BOUNDED,
+        owner_records=True,
+        deadline=began + 600,
+    )
+
+    assert loop.time() - began < 0.6
+    assert len(read.stories) == 4
+    assert {one.summary_score for one in read.stories} == {NO_ONE}

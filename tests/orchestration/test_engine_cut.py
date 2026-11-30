@@ -111,3 +111,41 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
     assert deadline - loop.time() > 25, "the pass keeps its time"
     assert state.taken_cut is not None
     assert (state.cut, state.taken_cut.unread) == (PeopleSet.no_one(), 1)
+
+
+async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
+    """ADR-0394 §2:1: an approval's outcome's people are the mark its request records."""
+    from datetime import timedelta  # noqa: PLC0415 — one case's instants
+
+    from ai_assistant.core.types import (  # noqa: PLC0415 — one case's request
+        ApprovalRequest,
+        ApprovalRequestState,
+        RequestedCall,
+    )
+    from ai_assistant.testing import OWNERS_MARK  # noqa: PLC0415
+    from ai_assistant.testing.searching import (  # noqa: PLC0415
+        DEFAULT_SEARCH_ORIGIN,
+        FAKE_WEB_SEARCH,
+    )
+
+    request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
+        id="approval:1",
+        person="owner",
+        activation_id="act-asking",
+        round="round:asking",
+        call=RequestedCall(
+            tool=FAKE_WEB_SEARCH,
+            values={"origin": DEFAULT_SEARCH_ORIGIN, "query": "hotels in rome"},
+        ),
+        why="You asked for it.",
+        written_at=AT,
+        expires_at=AT + timedelta(days=1),
+        state=ApprovalRequestState.PENDING,
+    )
+    harness = Harness()
+
+    brings = await harness.engine._approval_context(request)
+
+    assert brings.context.people == OWNERS_MARK
