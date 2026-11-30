@@ -490,24 +490,20 @@ class StoryCandidates:
 async def _version_score(stories: Bound[StoryStore], story_id: str, version: int) -> PeopleSet:
     """The score of the summary version ``version`` of ``story_id`` wrote (ADR-0393 §4:1).
 
-    Read from the story's version log, page by page, oldest first, as it stands. It
+    One read of the story's version log, of that version alone: its page resumes after the
+    version before it, as a page's ``next_cursor`` names the version to resume after. It
     decides nothing a short view shows, so a read that fails, or a version the log does
     not give back, is no one, never wider, and the view is read as before.
     """
-    cursor: int | None = None
     try:
-        while True:
-            page = await stories.summary_versions(story_id, cursor=cursor, limit=MAX_STORY_PAGE)
-            if page is None:
-                break
-            for one in page.versions:
-                if one.version == version:
-                    return one.placement.reach
-            if page.next_cursor is None or page.next_cursor == cursor:
-                break
-            cursor = page.next_cursor
+        page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)
     except StoryStoreError:
         _log.warning("story_version_score_unread", stage="understanding")
+        return PeopleSet.no_one()
+    if page is not None:
+        for one in page.versions:
+            if one.version == version:
+                return one.placement.reach
     return PeopleSet.no_one()
 
 

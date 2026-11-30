@@ -75,7 +75,7 @@ async def test_a_turn_in_the_owner_s_chat_at_its_own_level_counts_nothing_below_
     (event,) = _counted(logs)
     assert event["event"] == CUT_COUNTED
     assert (event["floor"], event["cut"], event["would_rerun"]) == ("owner", "owner", False)
-    assert event["below"] == {kind.value: 0 for kind in BlockKind}
+    assert event["below"] == tuple((kind.value, 0) for kind in BlockKind)
     assert (event["sender"], event["reader"]) == (True, "work")
     assert event["blocks"] >= 2, "the input and the earlier turn's messages"
 
@@ -101,5 +101,6 @@ async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_i
     assert (event["floor"], event["cut"]) == ("anyone", "anyone")
     # The earlier reply, scored the home's people while ADR-0393 §4:4 holds, is below it.
     assert event["would_rerun"] is True
-    assert event["below"]["message"] >= 1
-    assert event["below"]["input"] == 0
+    below = dict(event["below"])
+    assert below["message"] >= 1
+    assert below["input"] == 0

@@ -8,6 +8,7 @@ activation's state and writes §6:3's two events while the mode counts.
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -23,6 +24,7 @@ from story_support import (
 )
 from structlog.testing import capture_logs
 
+from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     ActivationUnderstanding,
     Attestation,
@@ -76,6 +78,8 @@ from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from ai_assistant.core.types import InputSender, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
 
@@ -423,6 +427,21 @@ async def test_a_story_walk_past_its_limit_narrows_the_cut_to_no_one(
     assert (await _cut((story(outer),), memory, stories)).people == NO_ONE
 
 
+async def test_with_no_link_a_passed_deadline_leaves_the_cut_its_floor() -> None:
+    """§4:1: with no link it is the floor, and nothing is read that could not be."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    taken = await take_cut(
+        OWNER,
+        (),
+        first_pass=(),
+        stories=None,
+        memory=FakeMemoryStore(now=lambda: AT).bound(_sight()),
+        deadline=asyncio.get_running_loop().time() - 1,
+    )
+    assert (taken.people, taken.links, taken.unread) == (OWNER, 0, 0)
+
+
 async def test_a_deadline_that_passes_narrows_the_cut_to_no_one() -> None:
     import asyncio  # noqa: PLC0415 — one case's clock
 
@@ -513,15 +532,20 @@ async def _run(  # noqa: PLR0913 — the work, its version, its blocks, two stor
             stories=(stories or _stories()).bound(sight),
             memory=held.bound(sight),
         )
-    return [dict(one) for one in logs if one["event"] in {CUT_COUNTED, RUN_COUNTED}]
+    return [_as_logged(one) for one in logs if one["event"] in {CUT_COUNTED, RUN_COUNTED}]
+
+
+def _as_logged(event: Mapping[str, Any]) -> dict[str, Any]:
+    """``event`` as the hub's log keeps it: through its redaction, as JSON renders it."""
+    return dict(json.loads(json.dumps(dict(redact_sensitive(None, "info", dict(event))))))
 
 
 OWNERS_EPISODE: Final = Block(kind=BlockKind.EPISODE, people=OWNER)
 OWNERS_INPUT: Final = Block(kind=BlockKind.INPUT, people=OWNER)
 
 
-def _zeros(**counts: int) -> dict[str, int]:
-    return {kind.value: counts.get(kind.value, 0) for kind in BlockKind}
+def _zeros(**counts: int) -> list[list[Any]]:
+    return [[kind.value, counts.get(kind.value, 0)] for kind in BlockKind]
 
 
 async def test_a_work_s_cut_is_taken_at_its_first_pass_and_counted() -> None:
@@ -686,9 +710,9 @@ async def test_the_events_carry_no_text_and_no_identifier() -> None:
         for key, value in one.items():
             if key in {"event", "log_level"}:
                 continue
-            if isinstance(value, dict):
-                assert set(value) == {kind.value for kind in BlockKind}
-                assert all(isinstance(count, int) for count in value.values())
+            if key in {"below", "kept"}:
+                assert [kind for kind, _ in value] == [kind.value for kind in BlockKind]
+                assert all(type(count) is int for _, count in value)
             elif isinstance(value, list):
                 assert all(isinstance(code, str) and ":" not in code for code in value)
             else:
