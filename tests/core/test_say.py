@@ -98,6 +98,8 @@ def test_a_say_round_trips_through_json() -> None:
         {"kind": "named", "people": [OWNER_PERSON_ID], "groups": []},
         {"people": [OWNER_PERSON_ID], "none": True},
         {"stranger": None},
+        {"stranger": 1},
+        {"stranger": "true"},
     ],
     ids=[
         "nothing",
@@ -113,6 +115,8 @@ def test_a_say_round_trips_through_json() -> None:
         "the-owner-as-a-people-set",
         "none",
         "a-stranger-of-none",
+        "a-stranger-of-one",
+        "a-stranger-of-text",
     ],
 )
 def test_a_say_cannot_be_built_empty_with_a_group_or_as_anyone_no_one_or_none(
