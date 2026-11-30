@@ -2515,6 +2515,8 @@ class Engine:
             # its answer to an offer, and the waits acting and planning hold (§7:12,
             # §7:25), over what crosses this engine's activations.
             self._phases.attach_matters(self._matters)
+            # ADR-0394 §6:1: the phases count planning's rounds by this engine's mode.
+            self._phases.attach_cut_mode(self._cut_mode)
             # ADR-0364 §3: every work's connections, read at every round.
             self._phases.attach_connections(self._shown_connections)
             # ADR-0396 §3: each send's audience, its place's as its kind declares it, and
@@ -8292,6 +8294,8 @@ class Engine:
                 text=text,
                 at=request.written_at,
                 episode_id=address,
+                # ADR-0394 §2:1: an approval's outcome's people, its request's mark.
+                people=request.mark,
             ),
             linked=linked,
             suggests=suggests,
@@ -9064,6 +9068,8 @@ class Engine:
                     at=one.at,
                     is_input=one.current,
                     episode_id=one.episode_id,
+                    # ADR-0394 §2:1: a task's occurrence's people, the mark its task records.
+                    people=task.mark,
                 )
                 for one in steps
             ),

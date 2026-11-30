@@ -82,7 +82,7 @@ if TYPE_CHECKING:
         StageEntry,
         WorkFacts,
     )
-    from ai_assistant.orchestration.cut import TakenCut
+    from ai_assistant.orchestration.cut import Block, RunBlocks, TakenCut
     from ai_assistant.orchestration.matters import InputStanding, Named, Offer
     from ai_assistant.orchestration.person_block import PersonBlock
 
@@ -321,6 +321,12 @@ class ActivationState:
     #: was recorded, with that pass's blocks; ``None`` until then. Set by :meth:`take_cut`
     #: alone, once, and read through :attr:`cut`, which meets it with each later join.
     taken_cut: TakenCut | None = field(default=None, init=False)
+    #: ADR-0394 §3:1: each run's blocks, an understanding version's and a planning round's,
+    #: in the order run, which the keeping meets the mark with. Added by :meth:`ran` alone.
+    run_blocks: tuple[RunBlocks, ...] = field(default=(), init=False)
+    #: The briefing's blocks and the cut they were last counted against (the
+    #: coordinator's reading 6): counted again when a join narrows the cut.
+    briefing: tuple[tuple[Block, ...], PeopleSet] | None = field(default=None, init=False)
     #: The finalization reading was taken (ADR-0280 §6:2): an activation the
     #: controller never ended gains its end entry there, so for a stop it has ended
     #: from that reading on, whether or not the record carries the entry yet.
@@ -604,6 +610,14 @@ class ActivationState:
         return labels_floor(
             (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
         )
+
+    def ran(self, blocks: RunBlocks) -> None:
+        """Keep one run's blocks, after every earlier run's (ADR-0394 §3:1).
+
+        Args:
+            blocks: The run's blocks.
+        """
+        self.run_blocks = (*self.run_blocks, blocks)
 
     def take_cut(self, taken: TakenCut) -> None:
         """Keep the work's cut as code took it (ADR-0394 §4:1): once, and never again.

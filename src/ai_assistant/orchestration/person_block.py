@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, PersonModelStore
     from ai_assistant.core.types import (
         MemoryRecord,
+        PeopleSet,
         PersonModel,
         PersonModelAct,
         PersonModelWrite,
@@ -177,6 +178,8 @@ class ShownSuggestion:
         value: A field suggestion's value.
         memory: A pin suggestion's memory, as the memory store holds it.
         recorded_at: When it was recorded.
+        score: The suggestion record's score (ADR-0393 §4:1), the people of the block
+            showing it (ADR-0394 §2:1); ``None`` for one built without it.
     """
 
     kind: SuggestionKind
@@ -184,6 +187,7 @@ class ShownSuggestion:
     field: ProfileField | None = None
     value: str | None = None
     memory: Memory | None = None
+    score: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -671,6 +675,7 @@ class PersonBlocks:
                         recorded_at=one.recorded_at,
                         field=proposed.field,
                         value=proposed.value,
+                        score=one.placement.reach,
                     )
                 )
                 continue
@@ -683,7 +688,12 @@ class PersonBlocks:
             ):
                 continue
             shown.append(
-                ShownSuggestion(kind=proposed.kind, recorded_at=one.recorded_at, memory=record)
+                ShownSuggestion(
+                    kind=proposed.kind,
+                    recorded_at=one.recorded_at,
+                    memory=record,
+                    score=one.placement.reach,
+                )
             )
         return tuple(shown)
 

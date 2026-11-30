@@ -185,6 +185,7 @@ from ai_assistant.core.types import (
     Message,
     NewConversation,
     OfferedTool,
+    PeopleSet,
     PlanningExchange,
     PlanningLabel,
     PlanningRound,
@@ -244,6 +245,7 @@ from ai_assistant.orchestration.channel_kinds import (
     sender_line,
     sender_unknown,
 )
+from ai_assistant.orchestration.cut import Block, BlockKind, BlockList, BlockSource, BuiltFrom
 from ai_assistant.orchestration.matters import (
     STOP_ACTIVATION_CAPABILITY,
     EntryInput,
@@ -508,6 +510,10 @@ class PlaceItem:
         task_id: The scheduled task the item links to, where an activation the Task
             Scheduler started wrote it and the Task Scheduler still holds its task: it is
             shown with that task's ``T`` label beside its episode label (ADR-0350 §9:1-§9:2).
+        people: Who may see it (ADR-0394 §2:1), as the glue that built the window read
+            it: a stored message's score, the mark a task or an approval request records
+            for its occurrence or outcome. ``None`` for an item that came with the input,
+            one taken in as it or one it quotes, which is the input's.
     """
 
     author: PlaceAuthor
@@ -517,6 +523,7 @@ class PlaceItem:
     episode_id: str | None = None
     referent_id: str | None = None
     task_id: str | None = None
+    people: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,6 +735,11 @@ class PlanningStory:
         standing: Where its matter stands, for this pass's reader.
         summary_version: The version that wrote its summary, or ``None`` where none
             has been written, by which a call that showed it keeps it (ADR-0358 §11:2).
+        summary_score: The score of that version (ADR-0393 §4:1), read for the count
+            (ADR-0394 §2:1); no one where it could not be read, ``None`` where none has
+            been written.
+        standing_from: What ``standing`` is built from: the score of each episode and
+            effect record it was read from (ADR-0394 §2:1); ``None`` where none is shown.
     """
 
     story_id: str
@@ -747,6 +759,8 @@ class PlanningStory:
     inherited: tuple[ShortView, ...] = ()
     standing: StoryStanding | None = None
     summary_version: int | None = None
+    summary_score: PeopleSet | None = None
+    standing_from: BuiltFrom | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1199,6 +1213,8 @@ class RunningShown:
             that a withheld input is the assistant's; ``None`` where they are unknown.
         outside: Whether any input it holds is outside, read with its relay mark
             (ADR-0351 §5:7, §8:5), which says that a withheld input is outside.
+        built_from: Its inputs' labels and its episode's score, what the entry is built
+            from (ADR-0394 §2:1, the coordinator's reading 3); ``None`` where not read.
     """
 
     activation_id: str
@@ -1207,6 +1223,7 @@ class RunningShown:
     acted: bool
     parties: tuple[SupportHolder, ...] | None
     outside: bool = False
+    built_from: BuiltFrom | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1217,11 +1234,14 @@ class OfferShown:
         activation_id: The offering activation, whose episode's ``E`` label names it.
         input: The offered input, in brief, as an in-progress entry shows input.
         meaning: The meaning the offering activation's understanding recorded.
+        built_from: The offering work's inputs' labels and its episode's score, what the
+            offer is built from (ADR-0394 §2:1, reading 3); ``None`` where not read.
     """
 
     activation_id: str
     input: str | None
     meaning: str
+    built_from: BuiltFrom | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1247,6 +1267,9 @@ class PeerShown:
         set_up: For a stop call, what the activation set up that is still live below it
             (ADR-0352 §3:1-§3:6); ``None`` where nothing could have been set up, with no
             Task Scheduler wired.
+        built_from: What its view is built from: its episode's inputs' labels, the
+            episode's score and each effect record's (ADR-0394 §2:1, reading 3); ``None``
+            where not read.
     """
 
     activation_id: str
@@ -1258,6 +1281,7 @@ class PeerShown:
     not_as_asked: NotAsAsked | None = None
     meaning: str | None = None
     set_up: StillLive | None = None
+    built_from: BuiltFrom | None = None
 
 
 #: What an answer that did not come to what it asked came to, as planning is told it
@@ -1429,6 +1453,12 @@ class PlanningInputs:
             party and sender, where the trigger records none, as the hub chat's does not:
             an input of two parties is shown message by message, each by its own record
             (ADR-0375 §4:1-§4:3).
+        place_profile: For a work that is no person's, the profile ``place_name`` was
+            read from, whose score is the people of the block naming them (ADR-0394
+            §2:1); ``None`` where no name is read.
+        matters_now_scores: For each matter in ``matters_now`` with a summary, the score
+            of the version that wrote it, read for the count (ADR-0394 §2:1); no one
+            where it could not be read.
     """
 
     activation_id: str
@@ -1479,6 +1509,8 @@ class PlanningInputs:
     approvals: bool = False
     place_name: str | None = None
     input_messages: tuple[RecordedInputMessage, ...] = ()
+    place_profile: Profile | None = None
+    matters_now_scores: Mapping[str, PeopleSet] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1716,6 +1748,8 @@ class PlannedRound:
             and hand the next round (ADR-0356 §5); ``None`` only where none was built.
         read_outside: Whether the work had read outside content when this round was
             asked, which marks each of its calls' entries (ADR-0356 §8:7).
+        blocks: What its rendering added, each block with its people and kind (ADR-0394
+            §2:1): the briefing's, or its report's, recorded where it rendered them.
     """
 
     round: PlanningRound
@@ -1726,6 +1760,7 @@ class PlannedRound:
     message: str | None = None
     work: PlanningWork | None = None
     read_outside: bool = False
+    blocks: tuple[Block, ...] = ()
 
 
 class RoundRecorder(Protocol):
@@ -2671,6 +2706,11 @@ class _Request:
         # memory of the origin, and one read from the medium is knowledge.
         self._remembered = kind is not None and kind.remembered
         self.shown = _Shown()
+        # ADR-0394 §2:1: each block this request renders, recorded where it renders it,
+        # with its people and kind; a call's result is a later build's, and none of its
+        # blocks is recorded while ``_recording`` is off.
+        self.blocks = BlockList()
+        self._recording = True
         self._reads_stories = False
         # Each earlier work's view as rendered, by its activation, which the news compares
         # to what the exchange showed (ADR-0356 §5:5).
@@ -2713,6 +2753,11 @@ class _Request:
             texts = self._in_place.setdefault(item.episode_id, _PlaceTexts())
             (texts.user if item.author is PlaceAuthor.USER else texts.assistant).append(item.text)
 
+    def _hold(self, key: object, kind: BlockKind, source: BlockSource) -> None:
+        """Record the block a section renders from ``source``, unless a call's result."""
+        if self._recording:
+            self.blocks.add(key, kind, source)
+
     # --- times ---
 
     def _at(self, instant: datetime) -> str:
@@ -2732,6 +2777,9 @@ class _Request:
         """The briefing: every section of §3:1, in order, under its heading, as text."""
         inputs = self._inputs
         self._reads_stories = _offers_story_reads(offered)
+        if inputs.place_profile is not None:
+            # ADR-0375 §6:3: the name of the person whose place it is, from their profile.
+            self._hold(("profile", "place"), BlockKind.PROFILE, inputs.place_profile)
         # Rendered in the order labels are minted: what is shown first takes the first
         # label of its kind. The understanding names what it cites by those labels, so it
         # is rendered last and placed second.
@@ -2840,6 +2888,12 @@ class _Request:
         """
         inputs = self._inputs
         trigger = inputs.trigger
+        # The work's own inputs, each a block never below its cut (ADR-0394 §2:3).
+        self._hold(
+            ("input", 0), BlockKind.INPUT, PeopleSet.anyone() if trigger is None else trigger
+        )
+        for index, one in enumerate(inputs.joined, start=1):
+            self._hold(("input", index), BlockKind.INPUT, one)
         parties = None if trigger is None else trigger.parties
         relayed = inputs.understanding is not None and inputs.understanding.relayed
         words = self._trigger_words(trigger, parties)
@@ -3123,6 +3177,7 @@ class _Request:
 
     def ticket(self, one: Ticket) -> str:
         """A ticket under its A label, with its call's exact line (ADR-0361 §5:1-§5:2)."""
+        self._hold(("ticket", one.request_id), BlockKind.TICKET, one)
         request = one.request
         call = request.call
         attributes = [
@@ -3559,6 +3614,9 @@ class _Request:
         ``withheld`` withholds its words whatever else holds, its links kept: an older
         history's relayed input (ADR-0358 §9:3).
         """
+        if not item.is_input and item.people is not None:
+            # An item that came with the input is the input's block; any other, its own.
+            self._hold(("item", item), BlockKind.MESSAGE, item.people)
         attributes = [("from", self._item_writer(item))]
         if item.at is not None:
             attributes.append(("at", self._at(item.at)))
@@ -3674,6 +3732,8 @@ class _Request:
         done: set[str] = set()
         for entry in inputs.running:
             tags = [self._entry_input(one) for one in _entry_inputs(entry)]
+            offered = offers.get(entry.activation_id)
+            self._hold_running(entry, offered)
             lines.extend(
                 self._running_container(
                     entry.activation_id,
@@ -3682,7 +3742,7 @@ class _Request:
                     acted=entry.acted,
                     outside=entry.outside,
                     tags=tags,
-                    offer=offers.get(entry.activation_id),
+                    offer=offered,
                     waited=entry.activation_id in waited,
                 )
             )
@@ -3694,6 +3754,7 @@ class _Request:
         for shown in inputs.waiting:
             if shown.activation_id in done:
                 continue
+            self._hold(("work", shown.activation_id), BlockKind.WORK, _built(shown.built_from))
             tag = (
                 _withheld_tag(_words_tag(shown.parties), self._naming.parties(shown.parties))
                 if shown.input is None
@@ -3770,6 +3831,7 @@ class _Request:
 
     def _offer_lines(self, one: OfferShown) -> list[str]:
         """An offer open to this work, as a concurrent stimulus marked offered (§7:19)."""
+        self._hold_offer(one)
         who = self._naming.speaker
         tag = (
             _withheld_tag("said", who)
@@ -3785,6 +3847,16 @@ class _Request:
             attributes,
             [tag, _tag("understood", [("from", _SYSTEM)], one.meaning)],
         )
+
+    def _hold_running(self, entry: InProgressEntry, offered: OfferShown | None) -> None:
+        """Record a running work's block, and its offer's where it offers this work one."""
+        self._hold(("work", entry.activation_id), BlockKind.WORK, entry)
+        if offered is not None:
+            self._hold_offer(offered)
+
+    def _hold_offer(self, one: OfferShown) -> None:
+        """Record an offer's block: the offering work's, as reading 3 has it."""
+        self._hold(("offer", one.activation_id), BlockKind.WORK, _built(one.built_from))
 
     def _entry_input(self, one: EntryInput) -> str:
         """One input of a concurrent stimulus: its brief, or the empty marker (§2:7)."""
@@ -3807,6 +3879,7 @@ class _Request:
                 ]
             return [f"{_NOT_HELD}: no profile or kept memory is read for this stimulus."]
         profile = person.profile
+        self._hold(("profile", person.person_id), BlockKind.PROFILE, profile)
         name = profile.value(ProfileField.NAME)
         assistant = profile.value(ProfileField.ASSISTANT_NAME)
         who = _line(self._naming.who)
@@ -3862,6 +3935,11 @@ class _Request:
 
     def _suggestion(self, one: ShownSuggestion) -> str:
         """A pending suggestion, marked as one and never as the person's profile (§7:3)."""
+        self._hold(
+            ("suggestion", one.recorded_at, one.kind, one.field, one.value),
+            BlockKind.SUGGESTION,
+            PeopleSet.no_one() if one.score is None else one.score,
+        )
         noticed = self._at(one.recorded_at)
         if one.field is not None:
             return (
@@ -3994,6 +4072,8 @@ class _Request:
             ("changes_since", str(one.changes)),
         ]
         tags = [self._summary_tag(one.written, one.withheld, one.lines, one.outside)]
+        if one.written and not one.withheld:
+            self._hold(("summary", one.story_id), BlockKind.SUMMARY, _scored(one.summary_score))
         # ADR-0358 §11:2: the summary version it was first shown at.
         self.summaries_shown.setdefault(one.story_id, None if one.withheld else one.summary_version)
         if not one.notes_withheld:
@@ -4008,6 +4088,10 @@ class _Request:
             tags.append("\n".join(self._short(view, inherited=True)))
         lines = _container("matter", attributes, tags)
         if one.standing is not None:
+            if one.standing.story.merged_into is None:
+                self._hold(
+                    ("standing", one.story_id), BlockKind.STANDING, _built(one.standing_from)
+                )
             lines.extend(self._standing(label, one.standing))
         self._seen(
             one.story_id,
@@ -4063,6 +4147,7 @@ class _Request:
 
     def _note(self, note: StoryNote, *, older: bool = False) -> str:
         """A matter's note under its label, by who wrote it and its mark, never its text."""
+        self._hold(("note", note.note_id), BlockKind.NOTE, note)
         writer = self._naming.speaker if note.author is StoryNoteAuthor.OWNER else _SYSTEM
         attributes = [
             ("label", self._book.label(LabelKind.NOTE, str(note.note_id))),
@@ -4084,6 +4169,8 @@ class _Request:
         if inherited:
             attributes.append(("inherited", "yes"))
         tags = [self._summary_tag(view.written, view.withheld, view.lines, view.outside)]
+        if view.written and not view.withheld:
+            self._hold(("summary", view.story_id), BlockKind.SUMMARY, _scored(view.summary_score))
         self.summaries_shown.setdefault(
             view.story_id, None if view.withheld else view.summary_version
         )
@@ -4175,6 +4262,7 @@ class _Request:
         """
         label = self._book.label(LabelKind.EPISODE, record.id)
         self._rendered.add(record.id)
+        self._hold(record.id, BlockKind.EPISODE, record)
         window = {one.id for one in self._inputs.episodes}
         projection = project_episode(
             record,
@@ -4202,6 +4290,7 @@ class _Request:
 
     def _peer_shown(self, one: PeerShown) -> list[str]:
         """One activation's finished work, rendered and noted as shown."""
+        self._hold(("work", one.activation_id), BlockKind.WORK, _built(one.built_from))
         lines = self._peer(one)
         self._peers_rendered[one.activation_id] = "\n".join(lines)
         return lines
@@ -4321,6 +4410,7 @@ class _Request:
         who = self._naming.who
         label = self._book.label(LabelKind.MEMORY, record.id)
         self._memories.add(record.id)
+        self._hold(record.id, BlockKind.MEMORY, record)
         said = MemoryMark.ASSISTANT_STATEMENT in record.marks
         if said:
             kind = f"what the system itself said, never what {who} said or a source reported"
@@ -4484,6 +4574,9 @@ class _Request:
         digests = _digests_by_call(work.response.calls, outcomes, fresh)
         reported = {at for held in digests.values() for at, _ in held}
         results: list[CallResult] = []
+        # A call's result is what a fetch returned, whose blocks a later build lists
+        # (ADR-0394 §2:4): none is recorded here.
+        self._recording = False
         for call in work.response.calls:
             outcome = outcomes.get(call.call_id)
             result, shown_as = self._call(call, outcome)
@@ -4498,6 +4591,7 @@ class _Request:
                     outcome=shown_as,
                 )
             )
+        self._recording = True
         started = self._stories_started(work, outcomes, results, shown.stories)
         news = self._news(shown, [one for at, one in fresh if at not in reported], work.round_id)
         self._name_running()
@@ -4597,6 +4691,8 @@ class _Request:
         fresh = self._inputs.joined[shown.joined :]
         if not fresh:
             return []
+        for index, one in enumerate(fresh, start=shown.joined + 1):
+            self._hold(("input", index), BlockKind.INPUT, one)
         held = [
             SentInput(
                 channel_type=one.channel.channel_type,
@@ -4635,6 +4731,7 @@ class _Request:
             lines = self._peer(peer)
             rendered = "\n".join(lines)
             if shown.earlier_work.get(peer.activation_id) != rendered:
+                self._hold(("work", peer.activation_id), BlockKind.WORK, _built(peer.built_from))
                 news.append("- Finished work newly read:")
                 news.extend(lines)
             self._peers_rendered[peer.activation_id] = rendered
@@ -4685,6 +4782,7 @@ class _Request:
             if entry.activation_id not in shown.running and entry.activation_id not in named
         ]
         for entry in started:
+            self._hold(("work", entry.activation_id), BlockKind.WORK, entry)
             tags = [self._entry_input(one) for one in _entry_inputs(entry)]
             meaning = inputs.meanings.get(entry.activation_id)
             if meaning is not None:
@@ -4756,6 +4854,7 @@ class _Request:
         for name, value in _profile_of(person.profile):
             if name not in before or before[name] == value:
                 continue
+            self._hold(("profile", "now"), BlockKind.PROFILE, person.profile)
             said = name.replace("_", " ")
             if name == ProfileField.TIME_ZONE.value:
                 zone = _line(shown.zone or self._zone.key)
@@ -4927,6 +5026,11 @@ class _Request:
         else:
             rewritten = visible and texts != seen.summary
         if rewritten and visible and texts and summary is not None and not summary.outside:
+            self._hold(
+                ("summary", state.story.story_id),
+                BlockKind.SUMMARY,
+                _scored(self._inputs.matters_now_scores.get(state.story.story_id)),
+            )
             said.append(
                 f"its summary was rewritten, and now begins: {_line(texts[0]).rstrip(' .')}"
             )
@@ -5586,6 +5690,16 @@ class _Request:
         ]
         shown["similar_memories"] = similar or _NONE_FOUND
         return shown
+
+
+def _built(built: BuiltFrom | None) -> BuiltFrom:
+    """What a shape is built from, or no one's where the phases did not read it."""
+    return BuiltFrom((PeopleSet.no_one(),)) if built is None else built
+
+
+def _scored(score: PeopleSet | None) -> PeopleSet:
+    """A summary version's score, or no one where it was not read: never wider."""
+    return PeopleSet.no_one() if score is None else score
 
 
 def short_view(  # noqa: PLR0913 — the projection, its label, and how its parts are named and bounded
@@ -6754,6 +6868,7 @@ class PlanningStage:
                 shown=shown,
             ),
             read_outside=read_outside,
+            blocks=request.blocks.blocks,
         )
 
     async def _responded(

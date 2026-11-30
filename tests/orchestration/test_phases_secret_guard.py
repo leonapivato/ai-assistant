@@ -531,6 +531,11 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     a count, set by code; each run's ``shown`` is a ``PeopleSet``, judged above. Neither is
     a credential, and no briefing renders either.
 
+    **A block's people** (ADR-0394 §2:1). ``Block``, on a planned round, is a closed kind
+    and a ``PeopleSet`` judged above; ``BuiltFrom``, on a shape planning is shown, is a
+    tuple of them. Both are set by code for the count, never rendered, and carry no text
+    and no credential.
+
     **The person block** (ADR-0338 §7). ``PersonBlock``, on understanding's ``person``
     and planning's, is a person's id, their ``Profile`` — five fields they typed, the
     person's own words, Tier 1 — the slot as ``KeptInMind``, each a ``Memory`` judged
@@ -606,6 +611,8 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "OfferedTool",
         "OpenQuestion",
         "PeopleSet",
+        "Block",
+        "BuiltFrom",
         "PersonBlock",
         "PinPart",
         "PlaceItem",

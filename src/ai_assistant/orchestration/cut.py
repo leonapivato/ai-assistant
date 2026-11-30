@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
     labels_floor,
     people_meet,
 )
+from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.stories import episode_address
@@ -82,10 +83,13 @@ __all__ = [
     "BlockKind",
     "BlockList",
     "BlockSource",
+    "BuiltFrom",
     "CutMode",
     "PeopleKind",
+    "RunBlocks",
     "TakenCut",
     "below",
+    "counted_round",
     "counted_run",
     "cut_counted",
     "kept_back",
@@ -106,8 +110,9 @@ RUN_COUNTED: Final = "reading_run_counted"
 #: that would read more is not read on, and narrows the cut as one that could not be.
 STORY_WALK_LIMIT: Final = 256
 
-#: The stage whose runs this build counts.
+#: The stages whose runs this build counts.
 _UNDERSTANDING: Final = "understanding"
+_PLANNING: Final = "planning"
 
 
 class CutMode(StrEnum):
@@ -146,6 +151,16 @@ class BlockKind(StrEnum):
     """Another work's in-progress entry."""
     PROFILE = "profile"
     """A person's profile, or a field of it."""
+    NOTE = "note"
+    """A story's note."""
+    SUMMARY = "summary"
+    """A story's summary, as the version that wrote it is scored."""
+    STANDING = "standing"
+    """Where a story's matter stands: a view code builds from its episodes and effects."""
+    TICKET = "ticket"
+    """An approval's outcome a work holds, its request's ticket."""
+    SUGGESTION = "suggestion"
+    """A pending suggestion about the person the system noticed."""
 
 
 class PeopleKind(StrEnum):
@@ -178,6 +193,8 @@ type BlockSource = (
     | Profile
     | ShortView
     | InProgressEntry
+    | Ticket
+    | BuiltFrom
     | PeopleSet
 )
 """What a block is rendered from, which :func:`people_of` decides the people of.
@@ -185,7 +202,25 @@ type BlockSource = (
 A :class:`PeopleSet` is a block's people as the reader that built the shape it is rendered
 from recorded them from the record it read, as a line's window records each message's
 (:class:`~ai_assistant.orchestration.understanding.LineMessage`): that reader read the
-record, and the record's rule is this function's."""
+record, and the record's rule is this function's. A :class:`BuiltFrom` is a view or a
+result code builds from records, the people of each it is built from as its reader
+recorded them."""
+
+
+@dataclass(frozen=True, slots=True)
+class BuiltFrom:
+    """A view or a result code builds from records, by the people of each (§2:1).
+
+    Its people are their meet: a shape planning is shown, built by the phases from the
+    records it is read from, carries each one's people here, and :func:`people_of` alone
+    meets them. Built from nothing, it is anyone's.
+
+    Attributes:
+        people: The people of each record it is built from: a stored record's score, an
+            input's label.
+    """
+
+    people: tuple[PeopleSet, ...] = ()
 
 
 def _meet(sets: Iterable[PeopleSet]) -> PeopleSet:
@@ -205,7 +240,7 @@ def _labelled(labels: Sequence[PeopleSet]) -> PeopleSet:
     return PeopleSet.anyone() if floor is None else floor
 
 
-def people_of(source: BlockSource) -> PeopleSet:
+def people_of(source: BlockSource) -> PeopleSet:  # noqa: PLR0911 — one return per kind of source §2:1 names
     """A block's people, decided from the source it is rendered from (§2:1): the one place.
 
     Args:
@@ -245,6 +280,11 @@ def people_of(source: BlockSource) -> PeopleSet:
                     *(() if source.score is None else (source.score,)),
                 )
             )
+        case Ticket():
+            # §2:1: an approval's outcome's people are the mark its request records.
+            return source.request.mark
+        case BuiltFrom():
+            return _meet(source.people)
 
 
 def below(people: PeopleSet, bound: PeopleSet) -> bool:
@@ -307,6 +347,26 @@ class BlockList:
 
 
 # --- the cut ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class RunBlocks:
+    """One run's blocks, as the activation's state keeps them for the keeping (§3:1).
+
+    A run is a run of a stage whose model is shown a rendering: an understanding version,
+    a planning round, a digest. A later build meets the work's mark with each block's
+    people when the run hands its model its rendering (§3:1, §3:2); a planning round's
+    call results and a digest's records join the same list as their own blocks.
+
+    Attributes:
+        stage: The stage that ran.
+        run: Which run: an understanding version's number, a round's id.
+        blocks: What its rendering put in front of its model, each record once.
+    """
+
+    stage: str
+    run: str
+    blocks: tuple[Block, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -580,6 +640,8 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
     sight = state.sight
     if sight is None:
         return
+    # ADR-0394 §3:1: each run's blocks, kept for the keeping, the first pass's included.
+    state.ran(RunBlocks(stage=_UNDERSTANDING, run=str(recorded.version), blocks=tuple(blocks)))
     if state.taken_cut is None:
         floor = state.floor
         if floor is None or recorded.version != 1:
@@ -603,3 +665,40 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
     cut = state.cut
     if counting and cut is not None:
         run_counted(blocks, bound=cut, against="cut", sight=sight, stage=_UNDERSTANDING)
+
+
+def counted_round(
+    state: ActivationState, run: str, blocks: Sequence[Block], *, briefing: bool, counting: bool
+) -> None:
+    """Keep a planning round's blocks, and count them against the cut (§3:1, §6:3).
+
+    The round's blocks are what its rendering added: the briefing's on a work's first
+    round, and on each later round what its report adds, since the exchange it is handed
+    holds every earlier round's rendering unchanged (the coordinator's reading 6). Where a
+    join has narrowed the cut since the briefing was last counted, the briefing's blocks
+    are counted again with the round's. Kept on the activation's state whatever the mode;
+    counted only while it counts, and only once the cut is taken.
+
+    Args:
+        state: The work's activation state.
+        run: The round's id.
+        blocks: The blocks its rendering added.
+        briefing: Whether it rendered the briefing, the work's first round.
+        counting: Whether the mode counts (§6:2).
+    """
+    state.ran(RunBlocks(stage=_PLANNING, run=run, blocks=tuple(blocks)))
+    sight = state.sight
+    cut = state.cut
+    if sight is None or cut is None:
+        return
+    counted = tuple(blocks)
+    if briefing:
+        state.briefing = (tuple(blocks), cut)
+    elif state.briefing is not None:
+        held, counted_at = state.briefing
+        if cut != counted_at:
+            # A join narrowed the cut since the briefing was counted: count it again.
+            counted = (*held, *counted)
+            state.briefing = (held, cut)
+    if counting:
+        run_counted(counted, bound=cut, against="cut", sight=sight, stage=_PLANNING)

@@ -111,6 +111,7 @@ __all__ = [
     "StoryLinksDecision",
     "StoryLinksStage",
     "admitted_episodes",
+    "summary_score",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -355,13 +356,15 @@ class StoryCandidates:
             missing=tuple(id_ for id_ in fetched if id_ not in held),
         )
 
-    async def short_views(
+    async def short_views(  # noqa: PLR0913 — the stories, the sight, the audience, the visibility, and the count's read and its deadline
         self,
         story_ids: Sequence[str],
         *,
         sight: Sight,
         audience: TurnSupply,
         visibility: SummaryVisibility,
+        scored: bool = False,
+        deadline: float | None = None,
     ) -> tuple[ShortView, ...]:
         """The named stories as short views, for a reader other than understanding.
 
@@ -379,6 +382,10 @@ class StoryCandidates:
                 (ADR-0383 §7:7): a story it does not see is one the store does not hold.
             audience: The pass's audience posture, which admits the episodes.
             visibility: Whether the reader may be shown the summary and the notes.
+            scored: Whether each summary version's score is read for the count (ADR-0394
+                §2:1), within ``deadline``: planning's views are, a look-up's are not yet.
+            deadline: The pass's deadline on the running loop's clock, which bounds the
+                score's read (§6:2).
 
         Returns:
             The short views, in the order named.
@@ -391,7 +398,7 @@ class StoryCandidates:
         reads = [
             read
             for story_id in dict.fromkeys(story_ids)
-            if (read := await self._read(stories, story_id))
+            if (read := await self._read(stories, story_id, scored=scored, deadline=deadline))
         ]
         views, _, _ = await self._viewed(self._stores.memory(sight), reads, audience, visibility)
         return views
@@ -474,7 +481,7 @@ class StoryCandidates:
             # counted by a later build, which reads their score within its own deadline.
             summary_score=None
             if summary is None or not scored
-            else await _version_score(stories, story_id, summary.version, deadline=deadline),
+            else await summary_score(stories, story_id, summary.version, deadline=deadline),
         )
 
     async def _members(
@@ -507,7 +514,7 @@ class StoryCandidates:
         return tuple(members)
 
 
-async def _version_score(
+async def summary_score(
     stories: Bound[StoryStore], story_id: str, version: int, *, deadline: float | None
 ) -> PeopleSet:
     """The score of the summary version ``version`` of ``story_id`` wrote (ADR-0393 §4:1).
