@@ -2498,6 +2498,11 @@ class SqliteConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read.
         """
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        batch = self._purge_batch if limit is None else limit
+        _check_page_bound("limit", batch)
+        if batch == 0:
+            return await self._stamped_conversation_ids_read(limit=limit, after_id=after_id)
         return await self._counted_read(
             "stamped_conversation_ids",
             lambda store: store._stamped_conversation_ids_read(limit=limit, after_id=after_id),
@@ -2546,6 +2551,11 @@ class SqliteConversationStore:
             ValueError: If ``limit`` or ``offset`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read.
         """
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        _check_page_bound("limit", limit)
+        _check_page_bound("offset", offset)
+        if limit == 0:
+            return await self._recent_read(limit=limit, offset=offset)
         return await self._counted_read(
             "recent",
             lambda store: store._recent_read(limit=limit, offset=offset),
@@ -3021,6 +3031,8 @@ class SqliteConversationStore:
             claimed = () if position is None else (position,)
             return _of_conversations([conversation_id]) | _of_positions(conversation_id, claimed)
 
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        _checked_effect_id(effect_id)
         return await self._counted_read(
             "effect_position",
             lambda store: store._effect_position_read(conversation_id, effect_id),
@@ -3085,6 +3097,10 @@ class SqliteConversationStore:
             ValueError: If ``before`` or ``limit`` is out of range.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        if before is not None:
+            _check_position("before", before)
+        _check_page_bound("limit", limit)
         return await self._counted_read(
             "transcript",
             lambda store: store._transcript_read(conversation_id, before=before, limit=limit),
@@ -3171,8 +3187,13 @@ class SqliteConversationStore:
                 ``conversation_ids`` is malformed.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        _check_page_bound("after", after)
+        _check_page_bound("limit", limit)
         # Observed here, before the first await, as the caller's list (ADR-0065).
         named = _checked_conversation_ids(conversation_ids)
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        if limit == 0:
+            return await self._changes_read(after=after, conversation_ids=named, limit=limit)
         return await self._counted_read(
             "changes",
             lambda store: store._changes_read(after=after, conversation_ids=named, limit=limit),
@@ -3482,6 +3503,10 @@ class SqliteConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        _check_page_bound("limit", limit)
+        if limit == 0:
+            return await self._untaken_messages_read(conversation_id, limit=limit)
         return await self._counted_read(
             "untaken_messages",
             lambda store: store._untaken_messages_read(conversation_id, limit=limit),
@@ -3546,6 +3571,10 @@ class SqliteConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
             ConversationStoreError: If the store cannot be read.
         """
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        _check_page_bound("limit", limit)
+        if limit == 0:
+            return await self._conversations_awaiting_read(limit=limit, after_id=after_id)
         return await self._counted_read(
             "conversations_awaiting",
             lambda store: store._conversations_awaiting_read(limit=limit, after_id=after_id),
@@ -3648,6 +3677,9 @@ class SqliteConversationStore:
         def held(taken: Mapping[int, str]) -> _Held:
             return _of_positions(conversation_id, taken)
 
+        # Every argument is judged, and a read of nothing answered, before any I/O.
+        if not named:
+            return await self._taken_in_read(conversation_id, positions=named)
         return await self._counted_read(
             "taken_in", lambda store: store._taken_in_read(conversation_id, positions=named), held
         )
