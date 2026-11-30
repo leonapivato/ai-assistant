@@ -2112,14 +2112,14 @@ def _score_of(placement: object) -> PeopleSet | None:
 
 
 def _added_to_by_score(conn: sqlite3.Connection, sight: Sight) -> set[str]:
-    """The conversations keeping a message only its score makes ``sight`` see (ADR-0393 §6:2)."""
+    """The conversations keeping a message every bound sees by its score (ADR-0393 §6:2)."""
     return {
         conversation_id
         for conversation_id, kind, ident, placement in conn.execute(
             "SELECT conversation_id, home_kind, home_id, placement FROM messages"
         ).fetchall()
         if (found := _score_of(placement)) is not None
-        and sight.adds_by_score(stored_home(kind, ident), found)
+        and sight.sees_by_its_score(stored_home(kind, ident), found)
     }
 
 
@@ -2377,3 +2377,13 @@ async def test_a_count_cancelled_while_its_snapshot_opens_leaves_no_transaction_
     finally:
         suspension.release()
         store.close()
+
+
+async def test_a_closed_store_counting_by_score_keeps_its_own_error() -> None:
+    """ADR-0393 §7:2 changes no error: a counted read of a closed store raises the store's
+    own error, the snapshot it could not open closed with nothing to close."""
+    store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
+    bound = store.bound(SIGHTS["producer-with-no-facts"])
+    store.close()
+    with pytest.raises(ConversationStoreError):
+        await bound.recent()

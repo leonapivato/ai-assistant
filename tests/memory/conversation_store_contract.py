@@ -323,7 +323,7 @@ class KeepOnly(Protocol):
         With ``by_score``, as a binding that sees by score holds (ADR-0393 §6:1, §6:2): a
         message or marker is kept where :meth:`~ai_assistant.core.types.Sight.sees`
         given its score sees it, and a conversation where ``sight`` sees its home or it
-        keeps a message :meth:`~ai_assistant.core.types.Sight.adds_by_score` holds for,
+        keeps a message :meth:`~ai_assistant.core.types.Sight.sees_by_its_score` holds for,
         each judged before anything is removed. A conversation's deletion and every
         device row are judged as without it.
         """
@@ -4573,6 +4573,41 @@ class ConversationStoreContract:
         ]
         owners = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).export()
         assert {one.id for one in owners.conversations} == {_B}
+
+    async def test_binding_again_never_widens_what_adding_by_score_holds(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0383 §6:6 with ADR-0393 §6:2: a store bound twice holds no more than once.
+
+        The owner's conversation holds one message, of the shared things and scored
+        anyone. Bound to each work's sight and again to each other's, adding, the store
+        bound twice gives back no conversation and no message the store bound once does
+        not.
+        """
+        store = sight_store_factory(
+            SightMode.WITHHOLD,
+            now=MovableClock(),
+            new_id=ScriptedIds(["conv-g"]),
+            score_mode=ScoreSightMode.ADD,
+        )
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        open_to_anyone = _shared_answer("open").model_copy(update={"placement": _ANYONE_SCORE})
+        await store.append_message("conv-g", open_to_anyone)
+
+        async def held(bound: ConversationStore) -> set[tuple[str, int]]:
+            page = await bound.transcript("conv-g")
+            exported = await bound.export()
+            return {
+                *(("conversation", 0) for _ in exported.conversations),
+                *(("exported", one.position) for one in exported.messages),
+                *(() if page is None else (("page", one.position) for one in page.entries)),
+            }
+
+        works = ["owners-work", "unidentified-senders-work", "work-for-no-one"]
+        for first in works:
+            once = store.bound(SIGHTS[first])
+            for second in works:
+                assert await held(once.bound(SIGHTS[second])) <= await held(once), (first, second)
 
     async def test_a_store_adding_by_score_writes_to_what_it_sees_by_score(
         self, sight_store_factory: SightStoreFactory

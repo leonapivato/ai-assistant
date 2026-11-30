@@ -5,16 +5,17 @@ A message is the one kind of record a bound sees by its score (ADR-0393 §6:2, a
 store keeps each message's score as the JSON text of its row's ``placement`` column. What
 this module gives that store:
 
-- :func:`register_sight_adds`, which puts **the one predicate itself** into the store's
-  query as the SQL function ``sight_adds(sight, home_kind, home_id, placement)``: ``1`` where
-  only the row's score makes the sight see it
-  (:meth:`~ai_assistant.core.types.Sight.adds_by_score`), over the home
-  :func:`~ai_assistant.memory._home_columns.stored_home` reads from the two home
-  columns and the score :func:`stored_score` reads from the third, and ``0`` on every
-  other row. The store's condition for a message is its home's positive match
-  (:func:`~ai_assistant.memory._home_columns.seen_sql`) **or** this, which answers as
-  :meth:`~ai_assistant.core.types.Sight.sees` with the score does on every row by
-  construction, rather than by restating the predicate in SQL (ADR-0383 §7:3);
+- :func:`register_sight_functions`, which puts **the one predicate itself** into the
+  store's query as SQL functions over a row's home columns, read by
+  :func:`~ai_assistant.memory._home_columns.stored_home`, and its score column, read by
+  :func:`stored_score`, rather than restating the predicate in SQL (ADR-0383 §7:3):
+  ``sight_sees(sight, home_kind, home_id, placement)``, ``1`` where
+  :meth:`~ai_assistant.core.types.Sight.sees` with the row's score sees it, the
+  condition a message is held by; ``sight_holds_with(sight, ...)``, ``1`` where
+  :meth:`~ai_assistant.core.types.Sight.sees_by_its_score` holds, the message a
+  conversation is held with (§6:2); and ``home_reads(home_kind, home_id)``, ``1`` where
+  the two columns read as a home (ADR-0383 §5:3). Each never raises, and answers ``0``
+  on a row or a key it cannot read;
 - :func:`sight_key`, the text a statement binds for the sight;
 - :func:`stored_score`, the one reading of the score column for sight;
 - :func:`count_additions`, the ``sight_score_counted`` event a read writes where the
@@ -45,8 +46,9 @@ _log = structlog.get_logger(__name__)
 #: The event a read writes where a store only counts what sight by score would add.
 SIGHT_SCORE_COUNTED: Final = "sight_score_counted"
 
-#: The SQL functions :func:`register_sight_adds` adds to a connection.
-SIGHT_ADDS: Final = "sight_adds"
+#: The SQL functions :func:`register_sight_functions` adds to a connection.
+SIGHT_SEES: Final = "sight_sees"
+SIGHT_HOLDS_WITH: Final = "sight_holds_with"
 HOME_READS: Final = "home_reads"
 
 #: How many distinct sights a connection keeps decoded for its statements.
@@ -54,7 +56,7 @@ _SIGHTS_KEPT: Final = 64
 
 
 def sight_key(sight: Sight) -> str:
-    """The text a statement binds for ``sight``: its JSON, which ``sight_adds`` reads back."""
+    """The text a statement binds for ``sight``: its JSON, which the functions read back."""
     return sight.model_dump_json()
 
 
@@ -80,22 +82,31 @@ def stored_score(value: object) -> PeopleSet | None:
         return None
 
 
-def _sight_adds(key: object, kind: object, home_id: object, placement: object) -> int:
-    """``sight_adds``: whether only the row's score makes the sight see it, as ``0`` or ``1``.
-
-    It never raises, so no row can fail a statement through it: a key that is not a
-    sight's adds nothing, as no store binds one.
-    """
+def _bound_sight(key: object) -> Sight | None:
+    """The sight a statement bound, or ``None`` where the key is no sight's."""
     if type(key) is not str:
-        return 0
+        return None
     try:
-        sight = _sight_of(key)
+        return _sight_of(key)
     except ValidationError:
+        return None
+
+
+def _sight_sees(key: object, kind: object, home_id: object, placement: object) -> int:
+    """``sight_sees``: whether the sight sees the row by its home or its score, ``0`` or ``1``."""
+    sight = _bound_sight(key)
+    if sight is None:
         return 0
+    return int(sight.sees(stored_home(kind, home_id), score=stored_score(placement)))
+
+
+def _sight_holds_with(key: object, kind: object, home_id: object, placement: object) -> int:
+    """``sight_holds_with``: whether every bound sees the row by its score, ``0`` or ``1``."""
+    sight = _bound_sight(key)
     score = stored_score(placement)
-    if score is None:
+    if sight is None or score is None:
         return 0
-    return int(sight.adds_by_score(stored_home(kind, home_id), score))
+    return int(sight.sees_by_its_score(stored_home(kind, home_id), score))
 
 
 def _home_reads(kind: object, home_id: object) -> int:
@@ -103,29 +114,34 @@ def _home_reads(kind: object, home_id: object) -> int:
     return int(stored_home(kind, home_id) is not None)
 
 
-def register_sight_adds(conn: sqlite3.Connection) -> None:
-    """Add ``sight_adds`` and ``home_reads`` to ``conn``, deterministic, for a statement.
-
-    ``home_reads(home_kind, home_id)`` is
-    :func:`~ai_assistant.memory._home_columns.stored_home`'s reading, ``1`` where it reads
-    a home: a conversation is held with a message only where its own home reads
-    (ADR-0383 §5:3).
+def register_sight_functions(conn: sqlite3.Connection) -> None:
+    """Add ``sight_sees``, ``sight_holds_with`` and ``home_reads`` to ``conn``, deterministic.
 
     Raises:
-        sqlite3.Error: If the driver refuses either function.
+        sqlite3.Error: If the driver refuses a function.
     """
-    conn.create_function(SIGHT_ADDS, 4, _sight_adds, deterministic=True)
+    conn.create_function(SIGHT_SEES, 4, _sight_sees, deterministic=True)
+    conn.create_function(SIGHT_HOLDS_WITH, 4, _sight_holds_with, deterministic=True)
     conn.create_function(HOME_READS, 2, _home_reads, deterministic=True)
+
+
+def _call(function: str, prefix: str) -> str:
+    return f"{function}(?, {prefix}home_kind, {prefix}home_id, {prefix}placement)"
+
+
+def sees_sql(prefix: str = "") -> str:
+    """The call of ``sight_sees`` over a row's columns, qualified by ``prefix``; one placeholder."""
+    return _call(SIGHT_SEES, prefix)
+
+
+def holds_with_sql(prefix: str = "") -> str:
+    """The call of ``sight_holds_with`` over a row, qualified by ``prefix``; one placeholder."""
+    return _call(SIGHT_HOLDS_WITH, prefix)
 
 
 def home_reads_sql(prefix: str = "") -> str:
     """The call of ``home_reads`` over a row's home columns, qualified by ``prefix``."""
     return f"{HOME_READS}({prefix}home_kind, {prefix}home_id)"
-
-
-def adds_sql(prefix: str = "") -> str:
-    """The call of ``sight_adds`` over a row's columns, qualified by ``prefix``; one placeholder."""
-    return f"{SIGHT_ADDS}(?, {prefix}home_kind, {prefix}home_id, {prefix}placement)"
 
 
 def count_additions(
