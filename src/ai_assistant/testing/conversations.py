@@ -556,6 +556,8 @@ class FakeConversationStore:
         self._resource = SuspendableResource()
         self._sight_mode = sight_mode
         self._score_mode = score_mode
+        #: Whether this is a copy reading inside :meth:`_counted_read`'s hold.
+        self._snapshotted = False
         self._sight: Sight | None = None
 
     def suspend_next_operation(self) -> LoopSuspension:
@@ -650,6 +652,7 @@ class FakeConversationStore:
         sight = self._withholding()
         if (
             sight is None
+            or self._snapshotted
             or self._score_mode is not ScoreSightMode.COUNT
             or not sight.sees_by_score
             or not seen_by_score(TranscriptMessage)
@@ -683,32 +686,48 @@ class FakeConversationStore:
                 return True
         return False
 
-    def _adding_view(self) -> FakeConversationStore:
-        """This fake as bound, built to add by score: what the count compares a read with."""
+    def _in_snapshot(self, score_mode: ScoreSightMode) -> FakeConversationStore:
+        """This fake as bound, reading while :meth:`_counted_read` holds the resource.
+
+        Built in ``score_mode``, on a resource of its own nothing else enters, since the
+        caller already holds this fake's; it counts nothing by score.
+        """
         view = copy.copy(self)
-        view._score_mode = ScoreSightMode.ADD
+        view._score_mode = score_mode
+        view._resource = SuspendableResource()
+        view._snapshotted = True
         return view
 
-    async def _count_additions[T](
+    async def _counted_read[T](
         self,
         member: str,
-        given: Held,
-        again: Callable[[FakeConversationStore], Awaitable[T]],
+        read: Callable[[FakeConversationStore], Awaitable[T]],
         held: Callable[[T], Held],
-    ) -> None:
-        """Write §7:2's event where adding would have added to the read that gave ``given``.
+    ) -> T:
+        """Answer a read member, counting what sight by score would add to it, as the store does.
 
-        As the durable store does: the same call again, adding, its answer compared by
-        kind; a conversation not held there is read as none.
+        Counting by score, both readings are made inside one hold of the modelled
+        resource, so no write lands between them (ADR-0393 §7:2): once as built, the
+        answer, and once adding, the two compared by kind.
         """
         sight = self._score_counting()
         if sight is None:
-            return
-        try:
-            adding = held(await again(self._adding_view()))
-        except ConversationStoreError:
-            adding = frozenset()
+            return await read(self)
+        failed: ConversationStoreError | None = None
+        async with self._resource.held():
+            try:
+                answer = await read(self._in_snapshot(ScoreSightMode.COUNT))
+                given = held(answer)
+            except ConversationStoreError as exc:
+                failed, given = exc, frozenset()
+            try:
+                adding = held(await read(self._in_snapshot(ScoreSightMode.ADD)))
+            except ConversationStoreError:
+                adding = frozenset()
         count_additions(sight, store=_STORE_CODE, member=member, added=adding - given)
+        if failed is not None:
+            raise failed
+        return answer
 
     def _message_home(self, conversation_id: str, position: int) -> RecordHome | None:
         """The home of the message, or the marker, at ``position``; ``None`` where none is."""
@@ -1090,15 +1109,17 @@ class FakeConversationStore:
         store answers this from under its connection lock, so it is one of the lock
         sites ADR-0060's clause binds (#492).
         """
+        return await self._counted_read(
+            "get",
+            lambda store: store._get(conversation_id),
+            lambda found: of_conversations([found]),
+        )
+
+    async def _get(self, conversation_id: str) -> Conversation | None:
+        """:meth:`get`'s reading, inside the modelled resource."""
         async with self._resource.held():
             conversation = self._standing_held(conversation_id)
             self._counted("get", () if conversation is None else [conversation.home])
-        await self._count_additions(
-            "get",
-            of_conversations([conversation]),
-            lambda store: store.get(conversation_id),
-            lambda again: of_conversations([again]),
-        )
         return conversation
 
     async def mark_active(
@@ -1183,6 +1204,14 @@ class FakeConversationStore:
         if batch == 0:
             self._counted("stamped_conversation_ids", ())
             return []
+        return await self._counted_read(
+            "stamped_conversation_ids",
+            lambda store: store._stamped_conversation_ids(batch, after_id),
+            of_conversations,
+        )
+
+    async def _stamped_conversation_ids(self, batch: int, after_id: str | None) -> list[str]:
+        """:meth:`stamped_conversation_ids`' reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             stamped = sorted(
                 (
@@ -1195,14 +1224,7 @@ class FakeConversationStore:
         if after_id is not None:
             stamped = [one for one in stamped if one.id > after_id]
         self._counted("stamped_conversation_ids", (one.home for one in stamped[:batch]))
-        listed = [one.id for one in stamped[:batch]]
-        await self._count_additions(
-            "stamped_conversation_ids",
-            of_conversations(listed),
-            lambda store: store.stamped_conversation_ids(limit=batch, after_id=after_id),
-            of_conversations,
-        )
-        return listed
+        return [one.id for one in stamped[:batch]]
 
     async def recent(self, *, limit: int = 50, offset: int = 0) -> list[Conversation]:
         """List unstamped conversations, last activity first, ``id`` breaking ties.
@@ -1215,6 +1237,12 @@ class FakeConversationStore:
         if limit == 0:
             self._counted("recent", ())
             return []
+        return await self._counted_read(
+            "recent", lambda store: store._recent(limit, offset), of_conversations
+        )
+
+    async def _recent(self, limit: int, offset: int) -> list[Conversation]:
+        """:meth:`recent`'s reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             live = [
                 one
@@ -1223,12 +1251,6 @@ class FakeConversationStore:
             ]
         page = _by_last_activity(live)[offset : offset + limit]
         self._counted("recent", (one.home for one in page))
-        await self._count_additions(
-            "recent",
-            of_conversations(page),
-            lambda store: store.recent(limit=limit, offset=offset),
-            of_conversations,
-        )
         return page
 
     async def stamp_deleted(self, conversation_id: str) -> bool:
@@ -1297,6 +1319,10 @@ class FakeConversationStore:
         a conversation's channel still holds an episode, and the user-facing export
         is composed in `orchestration` (ADR-0074 §9).
         """
+        return await self._counted_read("export", lambda store: store._export(), of_export)
+
+    async def _export(self) -> ConversationExport:
+        """:meth:`export`'s reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             live = _by_last_activity(
                 [
@@ -1321,15 +1347,11 @@ class FakeConversationStore:
                     ),
                 ],
             )
-            export = ConversationExport(
+            return ConversationExport(
                 exported_at=self._now(),
                 conversations=tuple(live),
                 messages=tuple(messages),
             )
-        await self._count_additions(
-            "export", of_export(export), lambda store: store.export(), of_export
-        )
-        return export
 
     # --- the chat space (ADR-0293) --------------------------------------------
 
@@ -1450,16 +1472,9 @@ class FakeConversationStore:
             claimed = () if found is None else (found,)
             return of_conversations([conversation_id]) | of_positions(conversation_id, claimed)
 
-        async def again(store: FakeConversationStore) -> int | None:
-            return await store.effect_position(conversation_id, effect)
-
-        try:
-            position = await self._effect_position(conversation_id, effect)
-        except UnknownConversationError:
-            await self._count_additions("effect_position", frozenset(), again, held)
-            raise
-        await self._count_additions("effect_position", held(position), again, held)
-        return position
+        return await self._counted_read(
+            "effect_position", lambda store: store._effect_position(conversation_id, effect), held
+        )
 
     async def _effect_position(self, conversation_id: str, effect: str) -> int | None:
         """:meth:`effect_position`'s reading, inside the modelled resource."""
@@ -1500,14 +1515,9 @@ class FakeConversationStore:
         if before is not None:
             _check_position("before", before)
         _check_page_bound("limit", limit)
-        page = await self._transcript(conversation_id, before, limit)
-        await self._count_additions(
-            "transcript",
-            of_page(page),
-            lambda store: store.transcript(conversation_id, before=before, limit=limit),
-            of_page,
+        return await self._counted_read(
+            "transcript", lambda store: store._transcript(conversation_id, before, limit), of_page
         )
-        return page
 
     async def _transcript(
         self, conversation_id: str, before: int | None, limit: int
@@ -1557,14 +1567,9 @@ class FakeConversationStore:
         _check_page_bound("after", after)
         _check_page_bound("limit", limit)
         named = _checked_conversation_ids(conversation_ids)
-        found = await self._changes_page(after, named, limit)
-        await self._count_additions(
-            "changes",
-            of_changes(found),
-            lambda store: store.changes(after=after, conversation_ids=named, limit=limit),
-            of_changes,
+        return await self._counted_read(
+            "changes", lambda store: store._changes_page(after, named, limit), of_changes
         )
-        return found
 
     async def _changes_page(
         self, after: int, named: tuple[str, ...] | None, limit: int
@@ -1624,14 +1629,11 @@ class FakeConversationStore:
         def held(devices: tuple[ChatDevice, ...] | None) -> Held:
             return frozenset() if devices is None else of_conversations([conversation_id])
 
-        found = await self._conversation_devices(conversation_id)
-        await self._count_additions(
+        return await self._counted_read(
             "conversation_devices",
-            held(found),
-            lambda store: store.conversation_devices(conversation_id),
+            lambda store: store._conversation_devices(conversation_id),
             held,
         )
-        return found
 
     async def _conversation_devices(self, conversation_id: str) -> tuple[ChatDevice, ...] | None:
         """:meth:`conversation_devices`' reading, inside the modelled resource."""
@@ -1707,14 +1709,11 @@ class FakeConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
         """
         _check_page_bound("limit", limit)
-        found = await self._untaken_messages(conversation_id, limit)
-        await self._count_additions(
+        return await self._counted_read(
             "untaken_messages",
-            of_messages(found),
-            lambda store: store.untaken_messages(conversation_id, limit=limit),
+            lambda store: store._untaken_messages(conversation_id, limit),
             of_messages,
         )
-        return found
 
     async def _untaken_messages(
         self, conversation_id: str, limit: int
@@ -1754,6 +1753,14 @@ class FakeConversationStore:
         if limit == 0:
             self._counted("conversations_awaiting", ())
             return []
+        return await self._counted_read(
+            "conversations_awaiting",
+            lambda store: store._conversations_awaiting(limit, after_id),
+            of_conversations,
+        )
+
+    async def _conversations_awaiting(self, limit: int, after_id: str | None) -> list[str]:
+        """:meth:`conversations_awaiting`' reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             awaiting = sorted(
                 (
@@ -1773,14 +1780,7 @@ class FakeConversationStore:
         self._counted(
             "conversations_awaiting", (self._awaiting_home(one) for one in awaiting[:limit])
         )
-        listed = [one.id for one in awaiting[:limit]]
-        await self._count_additions(
-            "conversations_awaiting",
-            of_conversations(listed),
-            lambda store: store.conversations_awaiting(limit=limit, after_id=after_id),
-            of_conversations,
-        )
-        return listed
+        return [one.id for one in awaiting[:limit]]
 
     def _awaiting_home(self, conversation: Conversation) -> RecordHome | None:
         """The home a conversation listed as awaiting is withheld by, as the store counts it.
@@ -1811,14 +1811,9 @@ class FakeConversationStore:
         def held(taken: Mapping[int, str]) -> Held:
             return of_positions(conversation_id, taken)
 
-        found = await self._taken_in(conversation_id, named)
-        await self._count_additions(
-            "taken_in",
-            held(found),
-            lambda store: store.taken_in(conversation_id, positions=named),
-            held,
+        return await self._counted_read(
+            "taken_in", lambda store: store._taken_in(conversation_id, named), held
         )
-        return found
 
     async def _taken_in(self, conversation_id: str, named: tuple[int, ...]) -> dict[int, str]:
         """:meth:`taken_in`'s reading, inside the modelled resource."""

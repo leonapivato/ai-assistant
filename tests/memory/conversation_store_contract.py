@@ -4699,6 +4699,33 @@ class ConversationStoreContract:
         assert changed[0]["messages"] > 0
         assert page.changes == ()
 
+    @pytest.mark.parametrize("member", ["recent", "export", "conversations_awaiting"])
+    async def test_counting_by_score_reads_both_answers_in_one_state_of_the_store(
+        self, sight_store_factory: SightStoreFactory, member: str
+    ) -> None:
+        """ADR-0393 §7:2: what is counted is what score adds, never a write landing between.
+
+        A read through a binding of the owner's work, which sees by home all a write here
+        carries, races a write queued behind it. Both of its readings are of one state of
+        the store, before the write or after it, so the conversation and message the write
+        adds are never counted as added by score.
+        """
+        store = sight_store_factory(
+            SightMode.WITHHOLD,
+            now=MovableClock(),
+            new_id=ScriptedIds(["late"]),
+            score_mode=ScoreSightMode.COUNT,
+        )
+        bound = store.bound(SIGHTS["owners-work"])
+
+        async def written() -> None:
+            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+            await store.append_message("late", _said("late", message_id="m-late"))
+
+        with structlog.testing.capture_logs() as events:
+            await asyncio.gather(getattr(bound, member)(), written())
+        assert not [one for one in events if one["event"] == "sight_score_counted"]
+
     @pytest.mark.parametrize(
         "sight_name",
         ["owners-work", "run-over-the-shared-things", "run-over-the-owners-domain", *_OWNERS_ACTS],

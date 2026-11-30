@@ -33,6 +33,7 @@ from conversation_store_contract import (
 from ai_assistant.core.errors import (
     ConversationStoreError,
     IncompatibleStateError,
+    UnknownConversationError,
 )
 from ai_assistant.core.types import (
     ChatDevice,
@@ -2295,4 +2296,47 @@ async def test_a_counted_awaiting_list_is_counted_from_its_own_reading(tmp_path:
         assert [(one["given"], one["other_home"]) for one in counted] == [(1, 1)]
     finally:
         other.close()
+        store.close()
+
+
+async def test_a_conversation_with_no_home_is_held_by_no_message_scored_anyone() -> None:
+    """ADR-0383 §5:3 under ADR-0393 §6:2: a conversation whose home cannot be read stays
+    withheld when adding, whatever a message of it is scored.
+
+    Its home columns are cleared outside the store; a binding of an unidentified sender's
+    work, which a message scored anyone would otherwise hold with its conversation, gives
+    back neither, and a write naming it is refused as one to a conversation never started.
+    """
+    store = SqliteConversationStore(
+        path=":memory:",
+        now=_fixed_now,
+        new_id=lambda: "lost",
+        sight_mode=SightMode.WITHHOLD,
+        score_mode=ScoreSightMode.ADD,
+    )
+    try:
+        await store.set_my_devices([_PHONE])
+        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        said = NewMessage(
+            author=MessageAuthor.USER,
+            text="Open to anyone.",
+            device_id="phone",
+            message_id="m-1",
+            home=RecordHome.owners(),
+            placement=Placement(),
+        )
+        await store.append_message("lost", said)
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        assert await bound.transcript("lost") is not None, "held with its message"
+        store._conn.execute(
+            "UPDATE conversations SET home_kind = NULL, home_id = NULL WHERE id = 'lost'"
+        )
+        assert await bound.get("lost") is None
+        assert await bound.transcript("lost") is None
+        assert await bound.recent() == []
+        assert (await bound.export()).conversations == ()
+        assert await bound.conversations_awaiting() == []
+        with pytest.raises(UnknownConversationError):
+            await bound.delete_message("lost", 1)
+    finally:
         store.close()
