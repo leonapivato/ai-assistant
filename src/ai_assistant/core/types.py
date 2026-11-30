@@ -3949,6 +3949,264 @@ def start_level_arguments(place: object, level: object) -> tuple[str, PeopleSet]
     return held, checked
 
 
+# --- the say, and the two forms that pass (ADR-0395 §2) --------------------------------
+#
+# Whose say a text was written under, and the forms a field holds where a text adds no one
+# to a say or lowers no level. The say is not the people set above, and nothing here reads
+# one as the other (§2:6): a people set says who may see, and a meet keeps whom both take
+# in; a say says whose authority bounds a work, and says taken together keep everyone
+# either names, so taking says together never narrows a say or raises a work's authority.
+
+
+def _say_people(value: tuple[str, ...]) -> tuple[str, ...]:
+    """The people a say names, each once and in code-point order, so one say has one spelling.
+
+    Each id is held verbatim; only their order and repetition, which a say does not have,
+    are dropped. The built-in group every person is in is refused: a say is never anyone
+    (ADR-0395 §2's note), and a member of anyone alone is the say's own stranger.
+
+    Raises:
+        ValueError: If it names :data:`ANYONE_GROUP_ID`.
+    """
+    if ANYONE_GROUP_ID in value:
+        msg = "a say names people, never the anyone group; a member of anyone is its stranger"
+        raise ValueError(msg)
+    return tuple(sorted(set(value)))
+
+
+type _SayPeople = Annotated[tuple[NonBlankEncodableText, ...], AfterValidator(_say_people)]
+
+
+class Say(BaseModel):
+    """Whose say a text was written under (ADR-0395 §2:1, ADR-0391 §2, ADR-0392 §6:1).
+
+    People the hub admits, each by identity id and each once, with or without a
+    **stranger**, a member of anyone alone (ADR-0368 §7:2). It names no group: it has no
+    place for one, and naming the anyone group as a person is refused. It is never none and
+    never empty: a say naming no person holds a stranger. The ids are held each once in
+    code-point order, so two says naming the same people are equal and store alike.
+
+    It is not a :class:`PeopleSet` (§2:6): the two share no base but pydantic's, neither
+    validates from the other's fields, and no function reads one as the other. Says
+    combine by :func:`says_taken_together` alone (§2:2); which says a write may carry is
+    :func:`say_may_be_written`'s alone (§2:5).
+
+    Attributes:
+        people: The people it names, by identity id; none where it is a stranger's alone.
+        stranger: Whether it holds a stranger.
+
+    Raises:
+        ValueError: If it names no person and holds no stranger, or names the anyone group.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    people: _SayPeople = ()
+    stranger: bool = False
+
+    @model_validator(mode="after")
+    def _never_empty(self) -> Self:
+        if not self.people and not self.stranger:
+            msg = "a say is never empty: it names a person or holds a stranger (ADR-0395 §2:1)"
+            raise ValueError(msg)
+        return self
+
+    @classmethod
+    def owner(cls) -> Say:
+        """The owner's say, by :data:`OWNER_PERSON_ID`."""
+        return cls(people=(OWNER_PERSON_ID,))
+
+    @classmethod
+    def a_stranger(cls) -> Say:
+        """A stranger's say: a member of anyone alone, naming no person."""
+        return cls(stranger=True)
+
+    @classmethod
+    def owner_with_a_stranger(cls) -> Say:
+        """The owner's say with a stranger's."""
+        return cls(people=(OWNER_PERSON_ID,), stranger=True)
+
+
+def says_taken_together(first: Say, second: Say) -> Say:
+    """Two says **taken together** (ADR-0395 §2:2, ADR-0391 §3:1): the least of the two.
+
+    Everyone either names, with a stranger where either holds one. It never drops a person
+    or a stranger either side holds, so the authority a work carries under it is never
+    above either's; it is commutative, associative and idempotent.
+
+    Args:
+        first: One say.
+        second: The other.
+
+    Returns:
+        The two taken together.
+
+    Raises:
+        TypeError: If either is not a :class:`Say`, a people set among them (§2:6).
+    """
+    for one in (first, second):
+        given: object = one
+        if not isinstance(given, Say):
+            msg = f"says are taken together only with a say, not {describe_untrusted(given)}"
+            raise TypeError(msg)
+    return Say(people=(*first.people, *second.people), stranger=first.stranger or second.stranger)
+
+
+class AddsNoOne(Enum):
+    """The form a say field holds for a text that **adds no one** (ADR-0395 §2:4).
+
+    Written explicitly where ADR-0391 §2:5 says a block adds no one to a say: findings, a
+    typed value, a value code sets. It is no say: taking says together passes over it
+    (:func:`say_of`), and nothing reads it as one.
+    """
+
+    ADDS_NO_ONE = "adds_no_one"
+    """Adds no one to a say."""
+
+
+class LowersNothing(Enum):
+    """The form a level field holds for a text that **lowers nothing** (ADR-0395 §2:4).
+
+    Written explicitly where ADR-0371 §3:2, §4:3, §5:2 or §5:3 says a text lowers nothing:
+    a typed value, findings in a fixed shape, a value code sets, a record written before
+    its level could be recorded and not resting on outside content. It is no level, and
+    not ``strong`` (ADR-0395 §2's note): the lowest passes over it (:func:`level_of`), and
+    it compares with no level.
+    """
+
+    LOWERS_NOTHING = "lowers_nothing"
+    """Lowers no level."""
+
+
+#: The form a say field holds for a text that adds no one (ADR-0395 §2:4).
+ADDS_NO_ONE: Final = AddsNoOne.ADDS_NO_ONE
+
+#: The form a level field holds for a text that lowers nothing (ADR-0395 §2:4).
+LOWERS_NOTHING: Final = LowersNothing.LOWERS_NOTHING
+
+type SayField = Say | AddsNoOne
+"""What a field holding a text's say holds (ADR-0395 §2:4): a say, or adds no one."""
+
+type LevelField = Sureness | LowersNothing
+"""What a field holding a text's level holds (ADR-0395 §2:4): a level, or lowers nothing."""
+
+
+def say_of(values: Iterable[SayField]) -> Say:
+    """The say a sequence of say fields holds: their says taken together (ADR-0395 §2:4).
+
+    Each value is a :class:`Say` or :data:`ADDS_NO_ONE`; the fold takes the says together
+    by :func:`says_taken_together` and passes over every value that adds no one. Where
+    every value adds no one, or there is none, the fold refuses rather than return a say:
+    a say is never empty (§2:1), neither form is a say (§2:4), and no text gives the say of
+    what adds no one. A caller whose fold has a say of its own, as a work's state does
+    (§5:1), passes it among the values.
+
+    Args:
+        values: The say fields, in any order.
+
+    Returns:
+        Their says taken together.
+
+    Raises:
+        TypeError: If a value is neither a say nor :data:`ADDS_NO_ONE`.
+        ValueError: If no value is a say.
+    """
+    held: Say | None = None
+    for one in values:
+        given: object = one
+        if given is ADDS_NO_ONE:
+            continue
+        if not isinstance(given, Say):
+            msg = f"a say field holds a say or adds no one, not {describe_untrusted(given)}"
+            raise TypeError(msg)
+        held = given if held is None else says_taken_together(held, given)
+    if held is None:
+        msg = "every value adds no one: no say is given by them (ADR-0395 §2:1, §2:4)"
+        raise ValueError(msg)
+    return held
+
+
+def level_of(values: Iterable[LevelField]) -> Sureness:
+    """The level a sequence of level fields holds: the lowest of them (ADR-0395 §2:3, §2:4).
+
+    Each value is a :class:`Sureness` or :data:`LOWERS_NOTHING`; the fold takes the lowest
+    level by ``min``, as :class:`Sureness` orders them (ADR-0371 §6:1), and passes over
+    every value that lowers nothing. Where every value lowers nothing, or there is none,
+    the fold refuses rather than return a level: neither form is a level (§2:4), lowers
+    nothing is not ``strong`` (§2's note), and no text gives the level of what lowers
+    nothing. A caller whose fold has a level of its own, as a work's sureness is (§5:1),
+    passes it among the values.
+
+    Args:
+        values: The level fields, in any order.
+
+    Returns:
+        The lowest of their levels.
+
+    Raises:
+        TypeError: If a value is neither a level nor :data:`LOWERS_NOTHING`.
+        ValueError: If no value is a level.
+    """
+    levels: list[Sureness] = []
+    for one in values:
+        given: object = one
+        if given is LOWERS_NOTHING:
+            continue
+        if not isinstance(given, Sureness):
+            msg = f"a level field holds a level or lowers nothing, not {describe_untrusted(given)}"
+            raise TypeError(msg)
+        levels.append(given)
+    if not levels:
+        msg = "every value lowers nothing: no level is given by them (ADR-0395 §2:3, §2:4)"
+        raise ValueError(msg)
+    return min(levels)
+
+
+def say_may_be_written(say: Say) -> bool:
+    """Whether a write may carry ``say`` (ADR-0395 §2:5): the one place that decides it.
+
+    In this milestone the hub admits the owner alone (§1:2), so every writer refuses a say
+    naming any person but the owner, as :func:`people_set_may_be_written` refuses a people
+    set (ADR-0393 §2:3); the says written are the owner's, a stranger's, and the owner's
+    with a stranger. The value is judged by its stored fields alone, each of exactly the
+    type a valid say holds, so a value built round the type's validation (a field missing,
+    added or of another type, an empty say, or a list for a tuple among them) is refused
+    rather than read or compared equal to one of the three. A people set is no say, and is
+    refused (§2:6).
+
+    Args:
+        say: The say a write would carry.
+
+    Returns:
+        Whether the write may carry it.
+    """
+    if type(say) is not Say:
+        return False
+    held = _say_exactly(say)
+    return held is not None and held in {
+        ((OWNER_PERSON_ID,), False),
+        ((), True),
+        ((OWNER_PERSON_ID,), True),
+    }
+
+
+def _say_exactly(say: Say) -> tuple[tuple[str, ...], bool] | None:
+    """A say's stored fields, each of exactly the type a valid say holds, or ``None``.
+
+    ``None`` where the instance holds no field dictionary, holds other fields, or holds a
+    value of a type no valid say holds, as only a value built round validation can: so
+    nothing of the caller's own is hashed or compared.
+    """
+    fields = getattr(say, "__dict__", None)
+    if type(fields) is not dict or set(fields) != {"people", "stranger"}:
+        return None
+    people, stranger = fields["people"], fields["stranger"]
+    if type(people) is not tuple or not all(type(one) is str for one in people):
+        return None
+    if type(stranger) is not bool:
+        return None
+    return people, stranger
+
+
 class AuthorityKind(StrEnum):
     """Whose authority a work carries (ADR-0368 §2:2). Closed, **added to, never renamed**."""
 
