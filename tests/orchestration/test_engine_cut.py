@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Final
+from typing import Any, Final
 
 import pytest
 from story_support import AT, OWNER_ONLY, activation, episode, story
@@ -63,3 +63,51 @@ async def test_a_story_store_handed_in_the_holder_alone_is_read_for_the_cut() ->
 
     assert state.taken_cut is not None
     assert (state.cut, state.taken_cut.unread) == (PeopleSet.owner(), 0)
+
+
+async def test_a_stalled_story_read_leaves_the_pass_its_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cut's reads stop within their allowance, and the stages after run as they would."""
+    from ai_assistant.orchestration import cut  # noqa: PLC0415 — one case's allowance
+
+    monkeypatch.setattr(cut, "CUT_READ_ALLOWANCE", 0.05)
+    harness = Harness()
+    engine = harness.engine
+    held = engine._stores._stories
+    assert isinstance(held, FakeStoryStore)
+    created = await held.create(
+        (activation("a-1"),),
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
+    )
+    assert created.story_id is not None
+
+    async def stalled(*_args: object, **_kwargs: object) -> Any:
+        await asyncio.sleep(60)
+
+    held.view = stalled  # type: ignore[method-assign]  # a store that never answers
+    state = admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
+        WholeTextReply(),
+        clock=lambda: AT,
+        id_factory=lambda: WORK_ID,
+        senders=(OWNER_SENDER,),
+        labels=(PeopleSet.anyone(),),
+    )
+    version = ActivationUnderstanding(
+        version=1,
+        recorded_at=AT,
+        producer=UnderstandingProducer.INTERPRETATION,
+        meaning="hello",
+        story_links=(story(created.story_id),),
+    )
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 30
+
+    await engine._counted_run(state, version, (), deadline=deadline)
+
+    assert deadline - loop.time() > 25, "the pass keeps its time"
+    assert state.taken_cut is not None
+    assert (state.cut, state.taken_cut.unread) == (PeopleSet.no_one(), 1)

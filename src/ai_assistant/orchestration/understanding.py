@@ -2992,24 +2992,42 @@ def understanding_blocks(  # noqa: PLR0913 — what the run is handed, each a ki
         held.add(("input", index), BlockKind.INPUT, one)
     if isinstance(window, TranscriptWindow):
         _window_blocks(held, window)
-    for record in admitted_to_understanding(audience, tuple(episodes or ())):
-        held.add(record.id, BlockKind.EPISODE, record)
-    for recalled_record in admitted_to_understanding(audience, tuple(recalled)):
-        kind = (
-            BlockKind.EPISODE if isinstance(recalled_record, EpisodicMemory) else BlockKind.MEMORY
-        )
-        held.add(recalled_record.id, kind, recalled_record)
-    for view in stories:
-        held.add(("story", view.story_id), BlockKind.MATTER, view)
-    for entry in running:
-        held.add(("work", entry.activation_id), BlockKind.WORK, entry)
+    # The person block before recall: a memory both pin and recall would show is shown
+    # as the block holds it, recall's copy left out (ADR-0338 §7:2), so its block is the
+    # pin's, read when the block was assembled.
     if person is not None:
         held.add(("profile", person.person_id), BlockKind.PROFILE, person.profile)
         for memory in person.pinned:
             held.add(memory.id, BlockKind.MEMORY, memory)
+    for record in admitted_to_understanding(audience, tuple(episodes or ())):
+        held.add(record.id, BlockKind.EPISODE, record)
+    _recalled_blocks(held, window, audience, recalled)
+    for view in stories:
+        held.add(("story", view.story_id), BlockKind.MATTER, view)
+    for entry in running:
+        held.add(("work", entry.activation_id), BlockKind.WORK, entry)
     if place_profile is not None:
         held.add(("profile", "place"), BlockKind.PROFILE, place_profile)
     return held.blocks
+
+
+def _recalled_blocks(
+    held: BlockList,
+    window: ChannelWindow,
+    audience: TurnSupply,
+    recalled: Sequence[EpisodicMemory | Memory],
+) -> None:
+    """Recall's records as its section renders them, after every section before it.
+
+    Those the audience admits, none the place window's items link to, whose exchange the
+    window shows (ADR-0276 §3, #2899), and none already held, as a pinned memory is.
+    """
+    linked = {item.identifier for item in _channel_items(window) if item.identifier is not None}
+    for record in admitted_to_understanding(audience, tuple(recalled)):
+        if record.id in linked:
+            continue
+        kind = BlockKind.EPISODE if isinstance(record, EpisodicMemory) else BlockKind.MEMORY
+        held.add(record.id, kind, record)
 
 
 def _window_blocks(held: BlockList, window: TranscriptWindow) -> None:
