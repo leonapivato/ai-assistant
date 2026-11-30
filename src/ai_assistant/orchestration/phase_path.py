@@ -318,6 +318,7 @@ from ai_assistant.core.types import (
     ToolFailureKind,
     ToolOutcome,
     ToolResult,
+    TranscriptMessage,
     WorkForKind,
     home_may_be_written,
     home_people,
@@ -388,6 +389,7 @@ from ai_assistant.orchestration.could_use import (
     connections_it_could_use,
     records_it_needs,
 )
+from ai_assistant.orchestration.cut import BuiltFrom, CutMode, counted_round
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -481,9 +483,9 @@ from ai_assistant.orchestration.story_calls import (
     TIDY_STORY_CAPABILITY,
     tidy_up_asked_by,
 )
-from ai_assistant.orchestration.story_links import admitted_episodes
+from ai_assistant.orchestration.story_links import admitted_episodes, summary_score
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
-from ai_assistant.orchestration.story_standing import story_standing
+from ai_assistant.orchestration.story_standing import story_standing, story_standing_scored
 from ai_assistant.orchestration.supplied_records import SuppliedRecords
 from ai_assistant.orchestration.task_scheduler import (
     TASK_SCHEDULER_CALLS,
@@ -551,7 +553,6 @@ if TYPE_CHECKING:
         StoryStanding,
         StorySummaryState,
         ToolCall,
-        TranscriptMessage,
         WorkFacts,
     )
     from ai_assistant.orchestration.acting import OwnRecordsAnswer, OwnRecordsCalls
@@ -1448,6 +1449,7 @@ class _Reread:
     ended: dict[str, EpisodicMemory | None] = field(default_factory=dict)
     person: PersonNow | None = None
     members: dict[str, int] = field(default_factory=dict)
+    summary_scores: dict[str, PeopleSet] = field(default_factory=dict)
 
 
 class StoryReads:
@@ -1489,7 +1491,7 @@ class StoryReads:
         self._short = short_views
         self._episodes = episodes
 
-    async def read(
+    async def read(  # noqa: PLR0913 — the activation, its sight, its understanding, the audience, the notes' bar and the deadline
         self,
         activation_id: str,
         *,
@@ -1497,6 +1499,7 @@ class StoryReads:
         understanding: ActivationUnderstanding | None,
         audience: TurnSupply,
         owner_records: bool,
+        deadline: float | None = None,
     ) -> PlanningStories:
         """The views of the activation's stories, and of the stories understanding cited.
 
@@ -1508,6 +1511,8 @@ class StoryReads:
             audience: The pass's audience posture, which admits the episodes.
             owner_records: Whether a record placed for the owner alone may be shown,
                 which decides the summaries and the notes (ADR-0304 §4).
+            deadline: The pass's deadline on the running loop's clock, within which each
+                summary version's score is read for the count (ADR-0394 §2:1, §6:2).
 
         Returns:
             The views, or none with ``unreadable`` set where the story store or the
@@ -1527,7 +1532,12 @@ class StoryReads:
             views = [
                 view
                 for story_id in belongs
-                if (view := await self._story(story_id, sight, audience, visibility)) is not None
+                if (
+                    view := await self._story(
+                        story_id, sight, audience, visibility, scored=True, deadline=deadline
+                    )
+                )
+                is not None
             ]
             shown = {*belongs, *(one.story_id for view in views for one in view.inherited)}
             cited = await self._short.short_views(
@@ -1535,6 +1545,8 @@ class StoryReads:
                 sight=sight,
                 audience=audience,
                 visibility=visibility,
+                scored=True,
+                deadline=deadline,
             )
         except StoryStoreError, PlanningError:
             _log.warning("planning_stories_unreadable", stage="planning")
@@ -1574,6 +1586,29 @@ class StoryReads:
         """
         stories = self._stores.stories(sight)
         return {story_id: await stories.current_summary(story_id) for story_id in story_ids}
+
+    async def summary_scores(
+        self,
+        states: Mapping[str, StorySummaryState | None],
+        *,
+        sight: Sight,
+        deadline: float | None,
+    ) -> dict[str, PeopleSet]:
+        """The score of the version that wrote each summary ``states`` hold, for the count.
+
+        ADR-0394 §2:1: what the news shows of a rewritten summary is read from that
+        version. Each read within ``deadline`` as
+        :func:`~ai_assistant.orchestration.story_links.summary_score` reads it; a story
+        with no summary has none.
+        """
+        stories = self._stores.stories(sight)
+        return {
+            story_id: await summary_score(
+                stories, story_id, state.summary.version, deadline=deadline
+            )
+            for story_id, state in states.items()
+            if state is not None and state.summary is not None
+        }
 
     async def view(
         self,
@@ -1617,7 +1652,7 @@ class StoryReads:
             older_page=older_page,
         )
 
-    async def _story(
+    async def _story(  # noqa: PLR0913 — the story, the sight, the audience, the visibility, the page, and the count's read and its deadline
         self,
         story_id: str,
         sight: Sight,
@@ -1625,10 +1660,15 @@ class StoryReads:
         visibility: SummaryVisibility,
         *,
         older_page: int | None = None,
+        scored: bool = False,
+        deadline: float | None = None,
     ) -> PlanningStory | None:
         """One story's view, or ``None`` where the store no longer holds it.
 
         With ``older_page``, a full view: it also carries that page of the older notes.
+        With ``scored``, the people of what it shows are read for the count (ADR-0394
+        §2:1): its summary version's score, within ``deadline``, and those of what its
+        standing is built from; a look-up's view is a later build's, and reads neither.
 
         Raises:
             StoryStoreError: If the story store cannot be read, or, for a full view, the
@@ -1644,9 +1684,17 @@ class StoryReads:
             state, taken_in = await self._older(stories, story_id, state, visibility)
             if state is None:
                 return None
-        standing = await story_standing(
-            stories, memory, story_id, reader=audience, plans=self._stores.plans(sight)
-        )
+        standing_from: BuiltFrom | None = None
+        if scored:
+            read = await story_standing_scored(
+                stories, memory, story_id, reader=audience, plans=self._stores.plans(sight)
+            )
+            standing = None if read is None else read[0]
+            standing_from = None if read is None else BuiltFrom(read[1])
+        else:
+            standing = await story_standing(
+                stories, memory, story_id, reader=audience, plans=self._stores.plans(sight)
+            )
         parents: list[str] = (
             []
             if standing is None
@@ -1657,7 +1705,12 @@ class StoryReads:
             ]
         )
         inherited = await self._short.short_views(
-            parents, sight=sight, audience=audience, visibility=visibility
+            parents,
+            sight=sight,
+            audience=audience,
+            visibility=visibility,
+            scored=scored,
+            deadline=deadline,
         )
         latest = [] if standing is None else _latest(standing, self._episodes)
         newer = [episode_address(activation) for activation in state.pending_episodes]
@@ -1694,6 +1747,10 @@ class StoryReads:
             inherited=inherited,
             standing=standing,
             summary_version=None if summary is None else summary.version,
+            summary_score=None
+            if summary is None or not scored
+            else await summary_score(stories, story_id, summary.version, deadline=deadline),
+            standing_from=standing_from,
         )
 
     @staticmethod
@@ -3118,6 +3175,11 @@ class PhaseWorking:
 # --- the conversions ---------------------------------------------------------------------
 
 
+def _entry_built_from(entry: InProgressEntry) -> BuiltFrom:
+    """What another work's entry is built from: its inputs' labels and its episode's score."""
+    return BuiltFrom((*entry.labels, *(() if entry.score is None else (entry.score,))))
+
+
 def place_window(
     window: TranscriptWindow, *, description: str | None = CHAT_DESCRIPTION
 ) -> PlaceWindow:
@@ -3161,6 +3223,9 @@ def place_window(
             # The id understanding's referent names the message by (understanding.py
             # `_message_item`), pinned equal by test_phase_path.py.
             referent_id=f"message:{position}",
+            # ADR-0394 §2:1: a stored message's score, or the people the line's window
+            # recorded; none for one that came with the input.
+            people=one.placement.reach if isinstance(one, TranscriptMessage) else one.people,
         )
         for position, one in sorted(shown.items())
     )
@@ -4034,7 +4099,7 @@ class PhasePath:
     owed and carries what the episode freezes with.
     """
 
-    def __init__(  # noqa: PLR0913 — the four phases' seams, the tools, the writer, the store, and the provisional numbers
+    def __init__(  # noqa: PLR0913, PLR0915 — the four phases' seams, the tools, the writer, the store, and the provisional numbers
         self,
         *,
         completer: ToolCallingCompleter,
@@ -4203,6 +4268,8 @@ class PhasePath:
         self._tickets: TicketsHeld | None = None
         # ADR-0349 §4-§7: what crosses the engine's activations, attached by the engine.
         self._matters: Matters | None = None
+        # ADR-0394 §6:1: the engine's mode, which counts until a later build decides.
+        self._cut_mode = CutMode.COUNT
         self._connections: ConnectionsSource | None = None
         # ADR-0396 §3: a place's audience, and the line's chat's a card is posted into,
         # attached by the engine, which reads each place's kind's declaration.
@@ -4347,6 +4414,10 @@ class PhasePath:
         if self._tickets is None or state is None:
             return ()
         return await self._tickets(state)
+
+    def attach_cut_mode(self, mode: CutMode) -> None:
+        """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction."""
+        self._cut_mode = mode
 
     def attach_matters(self, matters: Matters) -> None:
         """Offer planning its calls on running work, and hold the waits (ADR-0349 §4-§7).
@@ -4982,6 +5053,15 @@ class PhasePath:
                     await self._earlier_work(state, working),
                     await self._shown_now(working, state, given, stories),
                 )
+                if working.work is not None:
+                    # ADR-0394 §2:1: what a report's news shows of a rewritten summary is
+                    # read from its version, whose score is read for the count (§6:2).
+                    reread = replace(
+                        reread,
+                        summary_scores=await self._summary_scores(
+                            reread.matters, deadline=given.deadline
+                        ),
+                    )
         except TimeoutError:
             raise ModelTimeoutError(_PLANNING_EXPIRED) from None
         # ADR-0356 §8:6: each call's entry is appended once its outcome is known, before
@@ -5022,6 +5102,15 @@ class PhasePath:
         no_persons = (
             state is not None and persons_work(state.work_facts, state.held_senders) is None
         )
+        # ADR-0375 §6:3: in a work that is no person's, the name alone of the person whose
+        # place it is, with the profile it was read from (ADR-0394 §2:1).
+        named = (
+            await place_named(
+                self._person_blocks, state.work_facts, sight=work_sight(), stage="planning"
+            )
+            if state is not None and no_persons
+            else None
+        )
         inputs = PlanningInputs(
             activation_id=working.activation_id,
             place=working.place,
@@ -5061,13 +5150,8 @@ class PhasePath:
             person_id=None if state is None else persons_work(state.work_facts, state.held_senders),
             # ADR-0375 §6:3: in a work that is no person's, the name alone of the person
             # whose place it is.
-            place_name=(
-                await place_name(
-                    self._person_blocks, state.work_facts, sight=work_sight(), stage="planning"
-                )
-                if state is not None and no_persons
-                else None
-            ),
+            place_name=None if named is None else named[0],
+            place_profile=None if named is None else named[1],
             # ADR-0375 §4:1-§4:3: each message the pass took in, by its own party and
             # sender, where the trigger records none, as the hub chat's.
             input_messages=() if state is None else state.input_messages,
@@ -5081,6 +5165,7 @@ class PhasePath:
             episodes_read=fetched is not None and fetched.episodes is not None,
             still_held=reread.still_held,
             matters_now=reread.matters,
+            matters_now_scores=reread.summary_scores,
             matter_members=reread.members,
             meanings=reread.meanings,
             ended=reread.ended,
@@ -5096,6 +5181,15 @@ class PhasePath:
                 planned = await self._notes_checked(planned, working)
         except TimeoutError:
             raise ModelTimeoutError(_PLANNING_EXPIRED) from None
+        if state is not None:
+            # ADR-0394 §3:1, §6:3: the round's blocks kept for the keeping, and counted.
+            counted_round(
+                state,
+                planned.round.id,
+                planned.blocks,
+                briefing=inputs.work is None,
+                counting=self._cut_mode is CutMode.COUNT,
+            )
         working.planned(
             planned,
             offers_shown=frozenset(one.activation_id for one in offers),
@@ -5246,6 +5340,24 @@ class PhasePath:
             _log.warning("planning_stories_unreadable", stage="planning")
             return {}
 
+    async def _summary_scores(
+        self, states: Mapping[str, StorySummaryState | None], *, deadline: float
+    ) -> dict[str, PeopleSet]:
+        """Each re-read summary's version's score, for the count (ADR-0394 §2:1, §6:2).
+
+        Nothing where none can be read: a summary the news shows with no score read is
+        counted as no one's, never wider.
+        """
+        if self._story_reads is None or not states:
+            return {}
+        try:
+            return await self._story_reads.summary_scores(
+                states, sight=work_sight(), deadline=deadline
+            )
+        except StoryStoreError:
+            _log.warning("planning_stories_unreadable", stage="planning")
+            return {}
+
     async def _matter_members(self, story_ids: Sequence[str]) -> dict[str, int]:
         """How many members each story holds now, where the store can say (ADR-0359 §2:2)."""
         if self._story_reads is None or not story_ids:
@@ -5353,6 +5465,7 @@ class PhasePath:
                         acted=entry.acted,
                         parties=entry.parties,
                         outside=entry.outside,
+                        built_from=_entry_built_from(entry),
                     )
                 )
         return tuple(shown)
@@ -5366,7 +5479,12 @@ class PhasePath:
             entry = self._matters.entry(offer.offering)
             given = None if entry is None else entry.input
             shown.append(
-                OfferShown(activation_id=offer.offering, input=given, meaning=offer.meaning)
+                OfferShown(
+                    activation_id=offer.offering,
+                    input=given,
+                    meaning=offer.meaning,
+                    built_from=None if entry is None else _entry_built_from(entry),
+                )
             )
         return tuple(shown)
 
@@ -5383,15 +5501,17 @@ class PhasePath:
             return ()
         shown: list[PeerShown] = []
         for activation_id in dict.fromkeys((*state.merged, *working.waited)):
-            view = await matters.peer(
+            read = await matters.peer_read(
                 activation_id, owner_records=working.owner_records, sight=work_sight()
             )
             running = matters.state_of(activation_id)
             shown.append(
                 PeerShown(
                     activation_id=activation_id,
-                    view=view,
+                    view=None if read is None else read[0],
                     ended=running is None or running.stopped,
+                    # ADR-0394 §2:1, reading 3: what its view is built from.
+                    built_from=None if read is None else BuiltFrom(read[1]),
                 )
             )
         return tuple(shown)
@@ -5862,6 +5982,8 @@ class PhasePath:
             understanding=given.understanding,
             audience=given.supply,
             owner_records=working.owner_records,
+            # ADR-0394 §6:2: each summary's score is read for the count within it.
+            deadline=given.deadline,
         )
         # Held as they are read, whatever becomes of the round (ADR-0309 §5:10).
         working.supplied.obtained(_story_records(read))

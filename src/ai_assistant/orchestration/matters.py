@@ -1414,6 +1414,18 @@ class Matters:
         an episode that sight does not see is ``None``, as one never written (§8:2), and
         an effect record it does not see is not shown.
         """
+        read = await self.peer_read(activation_id, owner_records=owner_records, sight=sight)
+        return None if read is None else read[0]
+
+    async def peer_read(
+        self, activation_id: str, *, owner_records: bool, sight: Sight
+    ) -> tuple[PeerView, tuple[PeopleSet, ...]] | None:
+        """:meth:`peer`'s view, with the people of what it is built from (ADR-0394 §2:1).
+
+        The labels each input its episode records, the episode's score as it stands and
+        each effect record's: another work's view, whose people are their meet (the
+        coordinator's reading 3).
+        """
         address = f"activation:{activation_id}"
         record = await self._stores.memory(sight).get(address)
         if not isinstance(record, EpisodicMemory) or record.processing_record is None:
@@ -1421,11 +1433,18 @@ class Matters:
         effects: tuple[ActivationEffect, ...] = await self._stores.plans(sight).activation_effects(
             [activation_id]
         )
-        return project_episode(
+        view = project_episode(
             record,
             excerpt_chars=PEER_VIEW_CHARS,
             owner_records=owner_records,
             effects=effects,
+        )
+        processing = record.processing_record
+        return view, (
+            *processing.trigger.labels,
+            *(label for one in processing.joined for label in one.labels),
+            record.placement.reach,
+            *(one.placement.reach for one in effects),
         )
 
 

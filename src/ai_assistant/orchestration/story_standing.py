@@ -83,7 +83,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from ai_assistant.core.protocols import MemoryStore, PlanStore, StoryStore
-    from ai_assistant.core.types import ActivationEffect, MemoryRecord, StoryHeader
+    from ai_assistant.core.types import ActivationEffect, MemoryRecord, PeopleSet, StoryHeader
     from ai_assistant.orchestration.bound_stores import Bound
 
 
@@ -163,11 +163,32 @@ async def story_standing(
         MemoryStoreError: If an episode cannot be read.
         PlanningError: If the effect records cannot be read.
     """
+    read = await story_standing_scored(stories, memory, story_id, reader=reader, plans=plans)
+    return None if read is None else read[0]
+
+
+async def story_standing_scored(
+    stories: Bound[StoryStore],
+    memory: Bound[MemoryStore],
+    story_id: str,
+    *,
+    reader: StandingReader,
+    plans: Bound[PlanStore] | None = None,
+) -> tuple[StoryStanding, tuple[PeopleSet, ...]] | None:
+    """:func:`story_standing`'s read, with the people of what it is built from.
+
+    The score of each episode it shows and of each effect record it lists (ADR-0394
+    §2:1): a view code builds from records, whose people are their meet. A merged story's
+    standing, its header alone, is built from none.
+
+    Raises:
+        As :func:`story_standing`.
+    """
     page = await stories.view(story_id, limit=MAX_STORY_PAGE)
     if page is None:
         return None
     if page.story.merged_into is not None:
-        return StoryStanding(story=page.story)
+        return StoryStanding(story=page.story), ()
     entries: dict[StoryMember, StoryEntry] = {}
     _keep_latest(entries, page.entries)
     cursor = page.next_cursor
@@ -180,12 +201,17 @@ async def story_standing(
     members = list(entries.values())
     shown = await _shown(memory, members, reader)
     recent, earlier = _timeline(shown)
-    return StoryStanding(
+    done, effects = await _done(plans, shown)
+    standing = StoryStanding(
         story=page.story,
-        done=await _done(plans, shown),
+        done=done,
         recent=recent,
         earlier=earlier,
         related=await _related(stories, page.story, members),
+    )
+    return standing, (
+        *(record.placement.reach for record, _ in shown),
+        *(one.placement.reach for one in effects),
     )
 
 
@@ -225,7 +251,7 @@ async def _shown(
 
 async def _done(
     plans: Bound[PlanStore] | None, shown: Sequence[tuple[EpisodicMemory, StoryEntry]]
-) -> tuple[StoryStandingEffect, ...]:
+) -> tuple[tuple[StoryStandingEffect, ...], tuple[ActivationEffect, ...]]:
     """What was done, from the effect records of the episodes shown (ADR-0300 §8:1).
 
     Only the episodes this reader is shown are read, so a reader is never told of an
@@ -234,7 +260,7 @@ async def _done(
     first, then not done, then done, the most recently claimed first within each.
     """
     if plans is None or not shown:
-        return ()
+        return (), ()
     recorded: Sequence[ActivationEffect] = await plans.activation_effects(
         [entry.member.id for _, entry in shown]
     )
@@ -250,7 +276,7 @@ async def _done(
         if one.is_call
     ]
     ordered = sorted(enumerate(effects), key=lambda pair: (_EFFECT_RANK[pair[1].state], -pair[0]))
-    return tuple(effect for _, effect in ordered)
+    return tuple(effect for _, effect in ordered), tuple(one for one in recorded if one.is_call)
 
 
 def _timeline(
