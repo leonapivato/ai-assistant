@@ -77,6 +77,11 @@ async def test_a_turn_in_the_owner_s_chat_at_its_own_level_counts_nothing_below_
     assert event["below"] == tuple((kind.value, 0) for kind in BlockKind)
     assert (event["sender"], event["reader"]) == (True, "work")
     assert event["blocks"] >= 2, "the input and the earlier turn's messages"
+    # ADR-0394 §6:3, reading 6: the briefing counted once, a report what it adds.
+    rounds = [one for one in _counted(logs) if one["event"] == RUN_COUNTED]
+    assert [one["stage"] for one in rounds] == ["planning", "planning"]
+    assert rounds[0]["blocks"] >= 2
+    assert all(one["kept"] == tuple((kind.value, 0) for kind in BlockKind) for one in rounds)
 
 
 async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_its_cut(
@@ -103,3 +108,8 @@ async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_i
     below = dict(event["below"])
     assert below["message"] >= 1
     assert below["input"] == 0
+    # Planning's briefing is shown the same records, and they are counted there too.
+    briefing = next(one for one in _counted(logs) if one["event"] == RUN_COUNTED)
+    assert briefing["stage"] == "planning"
+    assert dict(briefing["kept"])["message"] >= 1
+    assert dict(briefing["kept"])["input"] == 0
