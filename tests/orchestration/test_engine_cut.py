@@ -69,9 +69,9 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The cut's reads stop within their allowance, and the stages after run as they would."""
-    from ai_assistant.orchestration import cut  # noqa: PLC0415 — one case's allowance
+    from ai_assistant.orchestration import read_allowance  # noqa: PLC0415 — one case's allowance
 
-    monkeypatch.setattr(cut, "CUT_READ_ALLOWANCE", 0.05)
+    monkeypatch.setattr(read_allowance, "READ_ALLOWANCE", 0.05)
     harness = Harness()
     engine = harness.engine
     held = engine._stores._stories

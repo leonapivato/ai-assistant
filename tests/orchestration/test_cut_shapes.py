@@ -279,9 +279,9 @@ async def test_a_stalled_version_log_read_scores_it_no_one_within_its_allowance(
     """Counting never holds the pass up (§6:2): the view is shown as before, in time."""
     import asyncio  # noqa: PLC0415 — one case's clock
 
-    from ai_assistant.orchestration import story_links  # noqa: PLC0415 — one case's allowance
+    from ai_assistant.orchestration import read_allowance  # noqa: PLC0415 — one case's allowance
 
-    monkeypatch.setattr(story_links, "SCORE_READ_ALLOWANCE", 0.05)
+    monkeypatch.setattr(read_allowance, "READ_ALLOWANCE", 0.05)
     stories = _stories()
     await _summarised(stories)
     memory = await memory_of(episode("a-1"))
@@ -304,3 +304,29 @@ async def test_a_stalled_version_log_read_scores_it_no_one_within_its_allowance(
     (before,) = shown.views
     assert view.summary_score == PeopleSet.no_one()
     assert (view.lines, view.notes, view.episodes) == (before.lines, before.notes, before.episodes)
+
+
+async def test_with_too_little_of_the_pass_left_no_score_is_read() -> None:
+    """§6:2: under the floor no counting read begins, and the view is shown as before."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    stories = _stories()
+    await _summarised(stories)
+    memory = await memory_of(episode("a-1"))
+    asked: list[object] = []
+    read = stories.summary_versions
+
+    async def counted(*args: Any, **kwargs: Any) -> Any:
+        asked.append(args)
+        return await read(*args, **kwargs)
+
+    stories.summary_versions = counted  # type: ignore[method-assign]  # count this store's reads
+    loop = asyncio.get_running_loop()
+    candidates = await _candidates(stories, memory).assemble(
+        (episode("a-1"),), sight=OWNERS_SIGHT, audience=BOUNDED, deadline=loop.time() + 0.1
+    )
+
+    (view,) = candidates.views
+    assert view.summary_score == PeopleSet.no_one()
+    assert view.lines
+    assert asked == []

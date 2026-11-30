@@ -9912,6 +9912,9 @@ class Engine:
             else place_window_links(
                 windows.channel, audience=working.supply, episodes=fetched.episodes
             ),
+            # ADR-0394 §6:2: a summary's score is read for the count, in what the pass
+            # can spare.
+            deadline=working.deadline,
         )
         working.story_candidates = candidates
         return candidates
