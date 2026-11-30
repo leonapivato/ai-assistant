@@ -63,7 +63,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import structlog
 
@@ -113,6 +113,10 @@ __all__ = [
 ]
 
 _log = structlog.get_logger(__name__)
+
+#: The most a summary version's score is read for, in seconds (ADR-0394 §2:1): it is
+#: counted and decides nothing a short view shows (§6:2), so it never holds a pass up.
+SCORE_READ_ALLOWANCE: Final = 1.0
 
 
 # --- the candidates --------------------------------------------------------------
@@ -492,12 +496,14 @@ async def _version_score(stories: Bound[StoryStore], story_id: str, version: int
 
     One read of the story's version log, of that version alone: its page resumes after the
     version before it, as a page's ``next_cursor`` names the version to resume after. It
-    decides nothing a short view shows, so a read that fails, or a version the log does
-    not give back, is no one, never wider, and the view is read as before.
+    decides nothing a short view shows, so a read that fails, one that takes longer than
+    :data:`SCORE_READ_ALLOWANCE`, or a version the log does not give back, is no one,
+    never wider, and the view is read as before.
     """
     try:
-        page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)
-    except StoryStoreError:
+        async with asyncio.timeout(SCORE_READ_ALLOWANCE):
+            page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)
+    except StoryStoreError, TimeoutError:
         _log.warning("story_version_score_unread", stage="understanding")
         return PeopleSet.no_one()
     if page is not None:
