@@ -25,12 +25,21 @@ whose tap approved it, at the level that tap came by (ADR-0367 §5:5), and runs 
 check allows it or the tap is the yes a grant that asks needs, as the authorizer's
 ``_tap_is_the_yes`` has it.
 
-**What the check would not reach** (ADR-0367 §4:7): a message into a place one of the work's
-own inputs came from. So ``send_text`` is one a work could use wherever it has such a place,
-and that place is a connection it could use (ADR-0368 §8, its closing note). In an approval's
-work, so is a place an input of the asking activation came from (ADR-0382 §2:1, §2:5), held
-apart from the work's own: it is shown, and changes nothing the work is offered, since that
-work's own input, the approvals', already offers it ``send_text``.
+**What the check would not reach** (ADR-0367 §4:7), while ADR-0397's check counts: a message
+into a place one of the work's own inputs came from. So ``send_text`` is one a work could use
+wherever it has such a place, and that place is a connection it could use (ADR-0368 §8, its
+closing note). In an approval's work, so is a place an input of the asking activation came
+from (ADR-0382 §2:1, §2:5), held apart from the work's own: it is shown, and changes nothing
+the work is offered, since that work's own input, the approvals', already offers it
+``send_text``.
+
+**Once ADR-0397's check decides** (:attr:`WorkAuthority.replies`), that exemption is read
+nowhere: a message into a place a work's own inputs came from, or in an approval's work one
+an input of the asking activation came from, is a reply (§6:3, §6:6), weighed under the reply
+line its place's kind declares beside every other line (:func:`could_reply`), so a limit
+covering it takes ``send_text`` out of the offer and the place out of what is shown, as a
+limit takes any call away; a place whose kind declares no reply line is weighed by the lines
+alone, as any connection is.
 
 **Which calls are on a connection** (:func:`connections_it_could_use`). A connection a call's
 thing can be (ADR-0376 §2:3) is weighed with that thing: a place that takes a text message by
@@ -59,7 +68,10 @@ from ai_assistant.core.types import (
     SCHEDULE_CONNECTION,
     CallCheck,
     CallCheckKind,
+    CheckedFor,
+    CheckedForKind,
     CheckOutcomeKind,
+    CheckRun,
 )
 from ai_assistant.orchestration.approvals import (
     APPROVAL_CAPABILITIES,
@@ -74,17 +86,19 @@ from ai_assistant.orchestration.message_tools import (
 from ai_assistant.orchestration.permission_check import (
     CheckSubject,
     call_thing,
+    check_call,
     checked,
     place_connection,
 )
 from ai_assistant.orchestration.renames import current_name
+from ai_assistant.orchestration.say_check import reply_bar, with_reply_line
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CAPABILITIES
 from ai_assistant.orchestration.work_facts import tap_runs_for
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Iterator, Sequence
 
-    from ai_assistant.core.types import PermissionLine, ToolDefinition
+    from ai_assistant.core.types import PermissionLine, Sureness, ToolDefinition
     from ai_assistant.orchestration.approvals import Ticket
     from ai_assistant.orchestration.planning import ConnectionShown
 
@@ -95,7 +109,9 @@ __all__ = [
     "connection_key",
     "connections_it_could_use",
     "could_allow",
+    "could_reply",
     "records_it_needs",
+    "reply_lines",
     "ticket_could_run",
 ]
 
@@ -120,11 +136,41 @@ class WorkAuthority:
             is met (ADR-0368 §7), as the authorizer is handed it.
         person: The person whose work it is, whom a card in it asks; ``None`` where it is
             no person's, which asks no one (ADR-0368 §7:4, §9:5).
+        replies: Where ADR-0397's check decides, each place a message is a reply into
+            whose kind declares a reply line, with that line's bar (§6:1, §6:3, §6:6,
+            :func:`reply_lines`); and then ADR-0367 §4:7's exemption is read nowhere.
+            ``None``, the default, while the check counts, as built.
     """
 
     lines: tuple[PermissionLine, ...] | None
     subject: CheckSubject
     person: str | None
+    replies: Mapping[str, Sureness] | None = None
+
+    @property
+    def decides(self) -> bool:
+        """Whether ADR-0397's check decides, so its reply lines replace the exemption."""
+        return self.replies is not None
+
+
+def reply_lines(places: Iterable[str]) -> dict[str, Sureness]:
+    """Each of ``places`` whose kind declares a reply line, with its bar (ADR-0397 §6:1).
+
+    Args:
+        places: The places a message is a reply into: each one a work's own inputs came
+            from, and in an approval's work each one an input of the asking activation
+            came from (§6:3, §6:6).
+
+    Returns:
+        Each such place, once, in order, with its kind's reply bar; a place whose kind
+        declares none is left out, a message into it being weighed by the lines alone.
+    """
+    held: dict[str, Sureness] = {}
+    for place in places:
+        bar = reply_bar(place)
+        if bar is not None:
+            held.setdefault(place, bar)
+    return held
 
 
 def _comes_to_a_run(
@@ -213,6 +259,75 @@ def could_allow(
         person=authority.person,
         thing=thing,
         whose=whose,
+    )
+
+
+def _reply_run(  # noqa: PLR0913 — the lines, the call, whom it runs for, and its reply line
+    lines: Sequence[PermissionLine],
+    tool: ToolDefinition,
+    *,
+    thing: str,
+    one: CheckedFor,
+    met: str | None,
+    bar: Sureness,
+) -> CheckRun:
+    """One run of the check on a reply, its reply line weighed beside the lines (§6:3).
+
+    In a work whose facts give no authority the check runs for a reply as for a member of
+    anyone at none (ADR-0397 §6:5), as the authorizer's deciding check has it.
+    """
+    checked_for = CheckedFor.anyone() if one.kind is CheckedForKind.NO_ONE else one
+    made = check_call(lines, tool, thing=thing, checked_for=checked_for, met=met)
+    return CheckRun(
+        checked_for=checked_for,
+        outcome=with_reply_line(made, bar=bar, level=checked_for.level),
+    )
+
+
+def could_reply(authority: WorkAuthority, tool: ToolDefinition, *, place: str) -> bool:
+    """Whether a message of ``tool`` into ``place`` could run as a reply (ADR-0397 §6:3).
+
+    Only where the check decides and ``place`` is one a message is a reply into whose kind
+    declares a reply line (:attr:`WorkAuthority.replies`): checked for each one the work's
+    subject names, its thing the connection ``place`` is in, the reply line weighed beside
+    every standing line and the tool's default line as a default line is (ADR-0379 §2), so
+    a limit still covers it (§2:2). It could run where every run allows it; a message is
+    never asked about (ADR-0356 §7:7), so one needing a yes could not. Lines that could not
+    be read leave it unusable, as every call.
+
+    Args:
+        authority: What the work's calls are checked against.
+        tool: The declaration the message would be sent under, ``send_text``'s.
+        place: The place it goes into, as an effect record names it.
+
+    Returns:
+        Whether it could run.
+    """
+    replies = authority.replies
+    bar = None if replies is None else replies.get(place)
+    if bar is None or authority.lines is None:
+        return False
+    thing = connection_key(place)
+    try:
+        made = CallCheck(
+            kind=CallCheckKind.CHECKED,
+            runs=tuple(
+                _reply_run(
+                    authority.lines,
+                    tool,
+                    thing=thing,
+                    one=one,
+                    met=authority.subject.met,
+                    bar=bar,
+                )
+                for one in authority.subject.runs
+            ),
+        )
+    except Exception:  # a check that raises is no outcome, and leaves the message unusable
+        _log.warning("could_use_failed", stage="planning", reason="defect")
+        return False
+    return _comes_to_a_run(
+        made, capability=str(tool.capability), person=authority.person, thing=thing, whose=None
     )
 
 
@@ -322,15 +437,18 @@ def capabilities_it_could_use(
     A capability where a call of one of its declarations, on some thing such a call could
     have among the connections the hub has, could run (:func:`could_allow`; no record is
     read, ADR-0381 §6:4); ``send_text`` wherever the work has a place its own input came
-    from, which the check would not reach (ADR-0367 §4:7); and the capability of each
-    ticket it holds that could run its call (:func:`ticket_could_run`).
+    from, which the check would not reach (ADR-0367 §4:7), while ADR-0397's check counts,
+    and once it decides, where a reply could run under its place's reply line
+    (:func:`could_reply`, §6:3); and the capability of each ticket it holds that could run
+    its call (:func:`ticket_could_run`).
 
     Args:
         authority: What the work's calls are checked against.
         declarations: Every declaration the hub offers.
         had: The connections the hub has, as the Connections section was built, before
             anything filtered it.
-        own_place: Whether the work has a place one of its own inputs came from.
+        own_place: Whether the work has a place one of its own inputs came from; read only
+            while the check counts.
         tickets: The tickets the work holds.
 
     Returns:
@@ -338,7 +456,15 @@ def capabilities_it_could_use(
     """
     usable: set[str] = set()
     for capability, tools in _by_capability(declarations).items():
-        if capability == TEXT_CAPABILITY and own_place:
+        if capability == TEXT_CAPABILITY and (
+            any(
+                could_reply(authority, tool, place=place)
+                for tool in tools
+                for place in authority.replies or ()
+            )
+            if authority.decides
+            else own_place
+        ):
             usable.add(capability)
             continue
         if any(
@@ -361,7 +487,8 @@ class CouldUse:
 
     A place is shown only on positive evidence (ADR-0368 §8:2): one of the work's own
     inputs came from it, in an approval's work an input of the asking activation came from
-    it (ADR-0382 §2:5), or it is in a connection the work could use. A place outside the
+    it (ADR-0382 §2:5), each once ADR-0397's check decides only where a reply into it could
+    run (:func:`could_reply`), or it is in a connection the work could use. A place outside the
     connections weighed, such as one an item names by ``where`` that the hub no longer
     lists, is weighed when it is asked about by the same rules: a place that takes a text
     message by ``send_text`` into it, which no record bears on, since a message is never
@@ -370,13 +497,16 @@ class CouldUse:
     Attributes:
         connections: Each connection it could use, keyed by :func:`connection_key`.
         own: Each place one of its own inputs came from, which it could use whatever the
-            check would make of a call into it (ADR-0367 §4:7).
+            check would make of a call into it (ADR-0367 §4:7), while ADR-0397's check
+            counts; once it decides, each place a reply into which could run under its
+            reply line (§6:3, §6:6), the asking activation's places among them.
         weighed: Each connection, by key, already weighed into ``connections``.
         authority: What the work's calls are checked against, for a place not weighed;
             ``None`` weighs none, so only ``connections``, ``own`` and ``asked`` are shown.
         asked: In an approval's work, each place an input of the asking activation came
-            from, which it could use as it could ``own`` (ADR-0382 §2:1, §2:5); empty for
-            every other work.
+            from, which it could use as it could ``own`` (ADR-0382 §2:1, §2:5), while the
+            check counts; empty for every other work, and once it decides, when such a
+            place is in ``own`` only as a reply into it could run.
     """
 
     connections: frozenset[str]
@@ -434,7 +564,9 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
     (:func:`ticket_could_run`), each record read as ``whose`` hands it in; the system's own
     chat weighed whether or not a conversation of it is listed, since a search finds them;
     each place its own input came from; and, in an approval's work, each place an input of
-    the asking activation came from (ADR-0382 §2:5).
+    the asking activation came from (ADR-0382 §2:5). Once ADR-0397's check decides, each of
+    those last two only where a reply into it could run (:func:`could_reply`), whose places
+    are the authority's (:attr:`WorkAuthority.replies`), not ``own`` and ``asked``.
 
     Args:
         authority: What the work's calls are checked against.
@@ -473,6 +605,13 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
     for ticket in tickets:
         if ticket_could_run(authority, ticket, whose=whose):
             usable.update(_ticketed(ticket, acted_on))
+    if authority.decides:
+        own = [
+            place
+            for place in authority.replies or ()
+            if any(could_reply(authority, tool, place=place) for tool in tools[TEXT_CAPABILITY])
+        ]
+        asked = ()
     return CouldUse(
         connections=frozenset(usable),
         own=frozenset(own),
