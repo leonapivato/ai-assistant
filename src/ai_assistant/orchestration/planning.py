@@ -252,10 +252,8 @@ from ai_assistant.orchestration.cut import (
     BlockList,
     BlockSource,
     BuiltFrom,
-    CutMode,
+    Keeping,
     RawResult,
-    kept_back,
-    people_of,
     run_decided,
 )
 from ai_assistant.orchestration.matters import (
@@ -292,7 +290,12 @@ from ai_assistant.orchestration.story_calls import (
     STORY_CALL_CAPABILITIES,
     TIDY_STORY_CAPABILITY,
 )
-from ai_assistant.orchestration.task_scheduler import StartingEntry, place_description
+from ai_assistant.orchestration.task_scheduler import (
+    StartingEntry,
+    StillLive,
+    TaskListing,
+    place_description,
+)
 from ai_assistant.orchestration.work_facts import held_senders, persons_work
 
 if TYPE_CHECKING:
@@ -330,9 +333,7 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.task_scheduler import (
         ActivationEntry,
         ListedPlace,
-        StillLive,
         TaskEntry,
-        TaskListing,
     )
 
 __all__ = [
@@ -759,8 +760,9 @@ class PlanningStory:
         header_score: The score of the story's own record (ADR-0393 §4:1), which decides
             whether the matter is shown at all where the mode decides (ADR-0394 §2:3);
             ``None`` where it was not carried, decided as no one's.
-        standing_whole: Whether ``standing`` was built from every record it read, none
-            left out by the cut where the mode decides (ADR-0394 §2:3).
+        standing_whole: Whether the phases' reads left nothing of the view out where the
+            mode decides: ``standing`` built from every record it read, and every older
+            note of the page read kept (ADR-0394 §2:3, §2:4).
     """
 
     story_id: str
@@ -822,6 +824,11 @@ class MatterShown:
         first_line: Its summary's first line, where the summary may be shown and has one.
         outside: The summary's mark, where the summary is shown (ADR-0303 §3:4).
         withheld: A summary was written and may not be shown (ADR-0304 §4:2).
+        summary_score: The score of the version that wrote the first line shown, read
+            for the count (ADR-0394 §2:1); ``None`` where none is shown or it was not read.
+        header_score: The score of the story's own record (ADR-0393 §4:1), which decides
+            whether the matter is shown at all where the mode decides (ADR-0394 §2:4);
+            ``None`` where it was not carried, decided as no one's.
     """
 
     story_id: str
@@ -830,6 +837,7 @@ class MatterShown:
     outside: bool = False
     withheld: bool = False
     summary_score: PeopleSet | None = None
+    header_score: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1486,12 +1494,11 @@ class PlanningInputs:
         handed: Told the round's id and its blocks just before its completer is asked,
             so the work's mark meets what the round puts in front of its model whatever
             the round then comes to (ADR-0394 §3:1); ``None`` tells no one.
-        cut_mode: Whether ADR-0394's reads decide or only count (§6:1), as the engine
-            was built. Carried for the deciding filter; nothing here reads it yet.
-        cut: The work's cut as it stands for the round (§2), or ``None`` before it is
-            taken. Carried for the deciding filter; nothing here reads it yet.
-        floor: The work's floor (ADR-0393 §5:3), or ``None`` where it has none.
-            Carried for the deciding filter; nothing here reads it yet.
+        keeping: What the round keeps back where the mode decides (ADR-0394 §2:3,
+            §2:4), as :func:`~ai_assistant.orchestration.cut.keeping` gives it for the
+            work as it stands: the cut, and a work with no sender's floor on what a
+            fetch returned; ``None`` keeps everything back from nothing, as the counting
+            mode does.
     """
 
     activation_id: str
@@ -1545,9 +1552,7 @@ class PlanningInputs:
     place_profile: Profile | None = None
     matters_now_scores: Mapping[str, PeopleSet] = field(default_factory=dict)
     handed: Callable[[str, tuple[Block, ...]], None] | None = None
-    cut_mode: CutMode = CutMode.COUNT
-    cut: PeopleSet | None = None
-    floor: PeopleSet | None = None
+    keeping: Keeping | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2714,10 +2719,10 @@ class _Request:
         # How many messages the stimulus section renders of the trigger's input, which
         # the sender line counts (ADR-0375 §5).
         self._trigger_count = 1
-        # ADR-0394 §2:3: where the mode decides, the cut each block is decided against
+        # ADR-0394 §2:3, §2:4: where the mode decides, what each block is decided against
         # before it renders; ``None`` decides none, so every block renders as the counting
-        # mode renders it. Read as the work stands for the round (R2c-1a).
-        self._deciding: PeopleSet | None = inputs.cut if inputs.cut_mode is CutMode.DECIDE else None
+        # mode renders it. Read as the work stands for the round.
+        self._deciding: Keeping | None = inputs.keeping
         self._fetching = False
         person = inputs.person
         # ADR-0375 §6:3: the name of the person whose place it is is read from their
@@ -2760,7 +2765,7 @@ class _Request:
         # recorded so while ``_fetching`` is on (§2:4).
         self.blocks = BlockList()
         self._fetching = False
-        self.kept_back: dict[object, BlockKind] = {}
+        self.kept_back: dict[tuple[object, bool], BlockKind] = {}
         # The offers this request rendered, which what it showed records (ADR-0394 §2:3).
         self._offers_shown: set[str] = set()
         self._reads_stories = False
@@ -2811,11 +2816,12 @@ class _Request:
     ) -> bool:
         """Decide the block a section would render from ``source``, and record it if kept.
 
-        Where the mode decides, a block below the work's cut is kept back (ADR-0394 §2:3):
-        it is not recorded, and the section renders nothing of it; ``False`` says so,
-        before anything of it is rendered or labelled. A work's own input and what a
-        fetch returned are never kept back by the cut (:func:`kept_back`). In the
-        counting mode every block is kept.
+        Where the mode decides, a block below the work's cut is kept back (ADR-0394 §2:3),
+        and so is what a fetch returned below a work with no sender's floor (§2:4): it is
+        not recorded, and the section renders nothing of it; ``False`` says so, before
+        anything of it is rendered or labelled. A work's own input is never kept back,
+        nor what a fetch returned by the cut (:meth:`Keeping.keeps`). In the counting
+        mode every block is kept.
 
         One record rendered both as a fetch returned it and elsewhere is two blocks, each
         counted as what it is (ADR-0394 §2:4).
@@ -2824,14 +2830,34 @@ class _Request:
             Whether the section renders it.
         """
         held = self._fetching if fetched is None else fetched
-        cut = self._deciding
-        if cut is not None:
-            block = Block(kind=kind, people=people_of(source), fetched=held)
-            if kept_back(block, cut):
-                self.kept_back[(key, held)] = kind
-                return False
+        keeping = self._deciding
+        if keeping is not None and not keeping.keeps_source(kind, source, fetched=held):
+            self.kept_back[(key, held)] = kind
+            return False
         self.blocks.add((key, held), kind, source, fetched=held)
         return True
+
+    def decided(self, keeping: Keeping) -> None:
+        """Write the deciding mode's events for this request's run (ADR-0394 §2:3, §2:4).
+
+        What the cut kept back, by kind alone, through the keeping; and for a work with no
+        sender, what its floor kept back of what fetches returned, ``against`` the floor,
+        as the counting event tells the two apart.
+        """
+        blocks = self.blocks.blocks
+        keeping.decided(
+            [kind for (_, fetched), kind in self.kept_back.items() if not fetched],
+            stage="planning",
+            blocks=len(blocks),
+        )
+        if keeping.fetch_floor is not None:
+            run_decided(
+                [kind for (_, fetched), kind in self.kept_back.items() if fetched],
+                stage="planning",
+                against="floor",
+                bound=keeping.fetch_floor,
+                blocks=sum(1 for one in blocks if one.fetched),
+            )
 
     @property
     def deciding(self) -> bool:
@@ -2845,10 +2871,8 @@ class _Request:
         place window's items are (ADR-0394 §2:3). With ``key``, a block kept back is
         counted as one, as :meth:`_hold` counts it.
         """
-        cut = self._deciding
-        if cut is None or not kept_back(
-            Block(kind=kind, people=people_of(source), fetched=self._fetching), cut
-        ):
+        keeping = self._deciding
+        if keeping is None or keeping.keeps_source(kind, source, fetched=self._fetching):
             return True
         if key is not None:
             self.kept_back[(key, self._fetching)] = kind
@@ -5068,14 +5092,19 @@ class _Request:
                 and outcome is not None
                 and outcome.kind is CallOutcomeKind.DONE
             ):
+                # ADR-0394 §2:3: a matter whose own record is kept back is not shown.
+                views = {one.story_id: "\n".join(self._story(one)) for one in fresh}
+                shown_now = {story_id: view for story_id, view in views.items() if view}
+                if not shown_now:
+                    return frozenset()
                 result = json.loads(results[at].text)
-                result["matters"] = ["\n".join(self._story(one)) for one in fresh]
+                result["matters"] = list(shown_now.values())
                 results[at] = CallResult(
                     call_id=call.call_id,
                     text=json.dumps(result, ensure_ascii=False),
                     outcome=results[at].outcome,
                 )
-                return frozenset(one.story_id for one in fresh)
+                return frozenset(shown_now)
         return frozenset()
 
     def _joined_senders(self, shown: NewsShown) -> list[str]:
@@ -5712,6 +5741,8 @@ class _Request:
         the Task Scheduler's and a request's fields as they are; a candidate's and the
         person model's under ``result``, with no label.
         """
+        # ADR-0394 §2:4: what the result shows of a listing or a peer, decided first.
+        outcome = self._kept_outcome(outcome)
         value = self._result_value(outcome, name)
         if (name in _FIELDS_AS_THEY_ARE or outcome.tasks is not None) and isinstance(value, dict):
             return value
@@ -5738,7 +5769,7 @@ class _Request:
         planning by its digest.
         """
         looked: tuple[tuple[object, Callable[[Any], object]], ...] = (
-            (outcome.story, lambda story: "\n".join(self._story(story))),
+            (outcome.story, lambda story: "\n".join(self._story(story)) or _NOTHING_SHOWN),
             (outcome.records, lambda _: self._searched(outcome)),
             (outcome.candidate, self._candidate),
             (outcome.tasks, self._listing),
@@ -5748,27 +5779,51 @@ class _Request:
             (outcome.full, self._full_episode),
             (outcome.connections, self._found_connections),
         )
-        if outcome.tasks is not None or (
-            outcome.peer is not None and outcome.peer.set_up is not None
-        ):
-            # ADR-0394 §2:1: a listing code builds from the tasks and works it lists, a
-            # stop's of what the stopped work set up among them.
-            self._hold(("tasks", outcome.call_id), BlockKind.TASK, _built(outcome.tasks_from))
-        if outcome.peer is not None:
-            # Reading 3: another work's view, as a call came back with it.
-            self._hold(
-                ("work", outcome.peer.activation_id),
-                BlockKind.WORK,
-                _built(outcome.peer.built_from),
-            )
         for found, rendered in looked:
             if found is not None:
                 return rendered(found)
         if outcome.digested:
             return _DIGESTED_RESULT
         # Reading 5, as ruled: the result as the tool returned it, by what the tool is.
-        self._hold(("result", outcome.call_id), BlockKind.RESULT, RawResult(outcome.ran or name))
+        if not self._hold(
+            ("result", outcome.call_id), BlockKind.RESULT, RawResult(outcome.ran or name)
+        ):
+            # ADR-0394 §2:4: kept back whole below a work with no sender's floor, it is
+            # shown as ADR-0353 §8:2 has a section withholding emptied: "Where
+            # withholding alone may have emptied a section, its note says only that
+            # nothing is shown, which stays true."
+            return _NOTHING_SHOWN
         return _thawed(outcome.result)
+
+    def _kept_outcome(self, outcome: CallOutcome) -> CallOutcome:
+        """``outcome`` with what a call's result shows of a listing or a peer decided.
+
+        A listing code builds from the tasks and works it lists, and a stop's of what the
+        stopped work set up (ADR-0394 §2:1), is one block, kept or left out whole: left
+        out, it is shown as the empty listing is. Another work's view a call came back
+        with (reading 3), left out, is shown as one not read, the call's own outcome kept
+        (§2:4).
+        """
+        if (
+            outcome.tasks is not None
+            or (outcome.peer is not None and outcome.peer.set_up is not None)
+        ) and not self._hold(
+            ("tasks", outcome.call_id), BlockKind.TASK, _built(outcome.tasks_from)
+        ):
+            peer = outcome.peer
+            outcome = replace(
+                outcome,
+                tasks=None if outcome.tasks is None else TaskListing(listed=outcome.tasks.listed),
+                peer=peer
+                if peer is None or peer.set_up is None
+                else replace(peer, set_up=StillLive()),
+            )
+        peer = outcome.peer
+        if peer is not None and not self._hold(
+            ("work", peer.activation_id), BlockKind.WORK, _built(peer.built_from)
+        ):
+            outcome = replace(outcome, peer=replace(peer, view=None, meaning=None))
+        return outcome
 
     def _found_connections(self, found: ConnectionsFound) -> dict[str, object]:
         """A connections search: one page of what it found (ADR-0364 §3:7).
@@ -5801,16 +5856,15 @@ class _Request:
         audience; §8:1: with the matters it belongs to. §7:3: a pass of unbounded
         audience found none.
         """
-        shown: dict[str, object] = {
-            "page": found.page,
-            "episodes": [
-                found_one
-                for one in found.episodes
-                if (found_one := self._found_episode(one)) is not None
-            ]
-            or _NONE_FOUND,
-        }
-        if found.more:
+        episodes = [
+            found_one
+            for one in found.episodes
+            if (found_one := self._found_episode(one)) is not None
+        ]
+        shown: dict[str, object] = {"page": found.page, "episodes": episodes or _NONE_FOUND}
+        # ADR-0394 §2:4: a page is cut from the episodes kept (the look-up's reads); where
+        # one is still kept back here, the word that more follow is not said.
+        if found.more and len(episodes) == len(found.episodes):
             shown["more"] = _next_page(found.page)
         return shown
 
@@ -5824,7 +5878,9 @@ class _Request:
             return None
         shown: dict[str, object] = {"episode": episode}
         if one.matters:
-            shown["in_matters"] = [self._matter(matter) for matter in one.matters]
+            shown["in_matters"] = [
+                kept for matter in one.matters if (kept := self._matter(matter)) is not None
+            ]
         return shown
 
     def _shown_episode(self, record: EpisodicMemory) -> str | None:
@@ -5836,7 +5892,9 @@ class _Request:
         """
         return self._episode_text(record)
 
-    def _matter(self, matter: MatterShown, *, again: bool = False) -> dict[str, object] | str:
+    def _matter(
+        self, matter: MatterShown, *, again: bool = False
+    ) -> dict[str, object] | str | None:
         """A matter by its S label and, the first time it is shown, its summary's first line.
 
         ADR-0358 §8:1, under ADR-0307 §6:4's rules for what an audience may be shown of a
@@ -5845,6 +5903,22 @@ class _Request:
         as it is held now, which always shows the first line (§10:7).
         """
         held = self._book.held(LabelKind.STORY, matter.story_id) is not None
+        if not held and not self._header_kept(matter.header_score, matter.story_id):
+            # ADR-0394 §2:3, §2:4: a matter whose own record is kept back is not shown,
+            # nor labelled.
+            return None
+        if (
+            not matter.withheld
+            and matter.summary_version is not None
+            and matter.first_line is not None
+            and not self._keeps(
+                BlockKind.SUMMARY,
+                _scored(matter.summary_score),
+                key=("summary", matter.story_id, matter.summary_version),
+            )
+        ):
+            # A summary kept back is withheld, as ADR-0304 §4:2 renders one.
+            matter = replace(matter, first_line=None, outside=False, withheld=True)
         label = self._book.label(LabelKind.STORY, matter.story_id)
         if held and not again:
             return label
@@ -5908,14 +5982,31 @@ class _Request:
         """
         if not history.readable:
             return _HISTORY_UNREADABLE
+        # ADR-0394 §2:4: what the floor keeps back of a page is left out of it before it
+        # is shown, and the store's word that more is older is said only of a page that
+        # kept back nothing.
+        items = tuple(
+            item
+            for item in history.items
+            if item.is_input
+            or item.people is None
+            or self._keeps(BlockKind.MESSAGE, item.people, key=("item", item))
+        )
+        episodes = tuple(
+            record
+            for record in history.episodes
+            if self._keeps(BlockKind.EPISODE, record, key=record.id)
+        )
+        whole = len(items) == len(history.items) and len(episodes) == len(history.episodes)
+        history = replace(history, items=items, episodes=episodes, more=history.more and whole)
         if not history.items and not history.episodes and not history.more:
             return _NOTHING_OLDER if history.page == 1 else _NO_OLDER
         shown: dict[str, object] = {"page": history.page}
         if history.items or not history.episodes:
             # A page whose every message was deleted, or already shown, shows none.
-            shown["items"] = [self._older_item(item, history) for item in history.items] or (
-                _NO_OLDER
-            )
+            shown["items"] = [
+                text for item in history.items if (text := self._older_item(item, history))
+            ] or (_NO_OLDER)
         if history.episodes:
             shown["episodes"] = [
                 episode
@@ -5951,12 +6042,20 @@ class _Request:
         if read.record is None or projection is None:
             shown["full_record"] = _RECORD_GONE
             return shown
+        if not self._hold(read.record.id, BlockKind.EPISODE, read.record):
+            # ADR-0394 §2:4: kept back below a work with no sender's floor, it is shown as
+            # ADR-0353 §8:2 has a section withholding emptied: "Where withholding alone
+            # may have emptied a section, its note says only that nothing is shown, which
+            # stays true."
+            shown["full_record"] = _NOTHING_SHOWN
+            return shown
         self._rendered.add(read.episode_id)
-        self._hold(read.record.id, BlockKind.EPISODE, read.record)
         shown |= self._full_head(projection)
         if read.matters:
             # ADR-0358 §8:1: the matters it belongs to, as an episode search names them.
-            shown["in_matters"] = [self._matter(matter) for matter in read.matters]
+            shown["in_matters"] = [
+                kept for matter in read.matters if (kept := self._matter(matter)) is not None
+            ]
         if not self._inputs.owner_records:
             return shown
         shown["page"] = read.page
@@ -6102,8 +6201,9 @@ class _Request:
                     shown.append({"memory": again, "shown": _AS_HELD_NOW})
             elif record.kind is ShownRecordKind.STORY:
                 story = read.stories.get(record.id)
-                if story is not None:
-                    shown.append(self._matter_again(story))
+                again_matter = None if story is None else self._matter_again(story)
+                if again_matter is not None:
+                    shown.append(again_matter)
             elif record.id in read.episodes:
                 shown.append(
                     {
@@ -6113,9 +6213,14 @@ class _Request:
                 )
         return shown
 
-    def _matter_again(self, story: MatterShown) -> dict[str, object]:
-        """A story the full view shows again: its label and its summary's first line."""
+    def _matter_again(self, story: MatterShown) -> dict[str, object] | None:
+        """A story the full view shows again: its label and its summary's first line.
+
+        ``None`` where the matter is kept back (ADR-0394 §2:4).
+        """
         matter = self._matter(story, again=True)
+        if matter is None:
+            return None
         shown: dict[str, object] = {"label": matter} if isinstance(matter, str) else matter
         return shown | {"shown": _AS_HELD_NOW}
 
@@ -6200,11 +6305,10 @@ def _built(built: BuiltFrom | None) -> BuiltFrom:
 def _profile_kept(inputs: PlanningInputs) -> bool:
     """Whether the person's profile block is kept where the mode decides (ADR-0394 §2:3)."""
     person = inputs.person
-    if person is None or inputs.cut_mode is not CutMode.DECIDE or inputs.cut is None:
+    keeping = inputs.keeping
+    if person is None or keeping is None:
         return True
-    return not kept_back(
-        Block(kind=BlockKind.PROFILE, people=people_of(person.profile)), inputs.cut
-    )
+    return keeping.keeps_source(BlockKind.PROFILE, person.profile)
 
 
 def _scored(score: PeopleSet | None) -> PeopleSet:
@@ -7315,9 +7419,8 @@ class PlanningStage:
             )
             instruction = None
             number = work.number + 1
-        if request.deciding:
-            # ADR-0394 §2:3: what the round's cut kept from its rendering, by kind alone.
-            run_decided(request.kept_back.values(), stage="planning")
+        if inputs.keeping is not None:
+            request.decided(inputs.keeping)
         round_id = self._new_id()
         told = inputs.handed
         response = await self._responded(

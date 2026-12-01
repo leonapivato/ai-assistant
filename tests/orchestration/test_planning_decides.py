@@ -31,7 +31,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryState,
 )
-from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, CutMode
+from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
 from ai_assistant.orchestration.planning import (
     CallOutcome,
     CallOutcomeKind,
@@ -59,7 +59,7 @@ NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_a
 
 def _deciding(cut: PeopleSet = OWNER, **fields: Any) -> PlanningInputs:
     """A round's inputs where the mode decides, against ``cut``."""
-    return _inputs(cut_mode=CutMode.DECIDE, cut=cut, **fields)
+    return _inputs(keeping=Keeping(bound=cut, against="cut"), **fields)
 
 
 async def _planned(given: PlanningInputs) -> tuple[PlannedRound, str, list[tuple[Block, ...]]]:
@@ -163,19 +163,23 @@ async def test_a_cut_of_no_one_keeps_everything_back_from_nothing() -> None:
     given = _inputs(recalled=(left,), stories=PlanningStories(stories=(_story(),)))
 
     _, counting, _ = await _planned(given)
-    _, deciding, _ = await _planned(replace(given, cut_mode=CutMode.DECIDE, cut=PeopleSet.no_one()))
+    _, deciding, _ = await _planned(
+        replace(given, keeping=Keeping(bound=PeopleSet.no_one(), against="cut"))
+    )
 
     assert deciding == counting
     assert "4512" in deciding
 
 
-async def test_the_counting_mode_renders_what_it_renders_whatever_the_cut() -> None:
-    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
-    given = _inputs(recalled=(left,), stories=PlanningStories(stories=(_story(),)))
-    _, plain, _ = await _planned(given)
-    _, counted, _ = await _planned(replace(given, cut=OWNER))
+async def test_the_counting_mode_hands_planning_no_keeping_and_renders_everything() -> None:
+    from test_cut import _work  # noqa: PLC0415
 
-    assert counted == plain
+    from ai_assistant.orchestration.cut import CutMode, keeping  # noqa: PLC0415
+
+    assert keeping(_work(OWNER), CutMode.COUNT) is None
+    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
+    _, plain, _ = await _planned(_inputs(recalled=(left,)))
+    assert "4512" in plain
 
 
 async def test_the_deciding_mode_logs_what_its_cut_kept_back_by_kind_alone() -> None:
@@ -192,7 +196,7 @@ async def test_the_deciding_mode_logs_what_its_cut_kept_back_by_kind_alone() -> 
 
 async def test_the_counting_mode_logs_no_decision() -> None:
     with capture_logs() as logs:
-        await _planned(_inputs(cut=OWNER))
+        await _planned(_inputs())
     assert [one for one in logs if one["event"] == RUN_DECIDED] == []
 
 

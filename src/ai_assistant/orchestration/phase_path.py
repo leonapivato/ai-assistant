@@ -399,9 +399,9 @@ from ai_assistant.orchestration.could_use import (
 )
 from ai_assistant.orchestration.cut import (
     Block,
+    BlockKind,
     BuiltFrom,
     CutMode,
-    below,
     counted_digest,
     counted_round,
     handed_digest,
@@ -1498,6 +1498,20 @@ class _Reread:
     summary_scores: dict[str, PeopleSet] = field(default_factory=dict)
 
 
+def people_keeps(mode: CutMode, *, fetched: bool) -> Callable[[PeopleSet], bool] | None:
+    """Where the mode decides, whether a record of given people a view reads is kept.
+
+    By the work's one keeping (:func:`~ai_assistant.orchestration.cut.keeping`), as
+    planning decides each block (ADR-0394 §2:3): what a fetch returned, ``fetched``, is
+    kept back below a work with no sender's floor alone (§2:4). ``None`` where it keeps
+    nothing back, which keeps every one.
+    """
+    held = keeping(active_state(), mode)
+    if held is None:
+        return None
+    return lambda people: held.keeps(Block(kind=BlockKind.STANDING, people=people, fetched=fetched))
+
+
 class StoryReads:
     """What planning is shown of stories, read under the pass's audience (ADR-0307 §6:1).
 
@@ -1536,6 +1550,8 @@ class StoryReads:
         self._stores = stores
         self._short = short_views
         self._episodes = episodes
+        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows.
+        self._cut_mode = CutMode.COUNT
 
     async def read(  # noqa: PLR0913 — the activation, its sight, its understanding, the audience, the notes' bar and the deadline
         self,
@@ -1710,7 +1726,14 @@ class StoryReads:
             # scores read within one allowance; a look-up holds no pass deadline.
             scored=True,
             until=reads_until(None),
+            # §2:4: what a fetch returned, kept back below a work with no sender's floor
+            # before its older notes are paged or its standing is built.
+            keeps=people_keeps(self._cut_mode, fetched=True),
         )
+
+    def attach_cut_mode(self, mode: CutMode) -> None:
+        """Decide a story read by the engine's mode (ADR-0394 §6:1)."""
+        self._cut_mode = mode
 
     async def _story(  # noqa: PLR0913 — the story, the sight, the audience, the visibility, the page, and the count's read and its deadline
         self,
@@ -1746,7 +1769,7 @@ class StoryReads:
             if state is None:
                 return None
         standing_from: BuiltFrom | None = None
-        # Whether the standing left any record out (ADR-0394 §2:3), so its matter's
+        # Whether the view's reads left any record out (ADR-0394 §2:3, §2:4), so its matter's
         # count of changes is not shown.
         left_out: list[PeopleSet] = []
 
@@ -1801,6 +1824,9 @@ class StoryReads:
         older: tuple[StoryNote, ...] | None = None
         more = 0
         if older_page is not None and taken_in is not None:
+            if keeps is not None:
+                # ADR-0394 §2:4: the page is cut from the older notes kept alone.
+                taken_in = tuple(note for note in taken_in if kept(note.placement.reach))
             start = (older_page - 1) * OLDER_NOTES_PAGE
             older = taken_in[start : start + OLDER_NOTES_PAGE]
             more = max(0, len(taken_in) - start - OLDER_NOTES_PAGE)
@@ -4599,8 +4625,13 @@ class PhasePath:
         return await self._tickets(state)
 
     def attach_cut_mode(self, mode: CutMode) -> None:
-        """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction."""
+        """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction.
+
+        The story reads, which a story read's look-up shares, decide by it too.
+        """
         self._cut_mode = mode
+        if self._story_reads is not None:
+            self._story_reads.attach_cut_mode(mode)
 
     def attach_matters(self, matters: Matters) -> None:
         """Offer planning its calls on running work, and hold the waits (ADR-0349 §4-§7).
@@ -5365,9 +5396,8 @@ class PhasePath:
             tickets=() if waiting else tickets,
             approvals=self._approval_calls is not None,
             handed=None if state is None else partial(handed_round, state),
-            cut_mode=self._cut_mode,
-            cut=None if state is None else state.cut,
-            floor=None if state is None else state.floor,
+            # ADR-0394 §2:3, §2:4: the one keeping every stage of the work decides by.
+            keeping=keeping(state, self._cut_mode),
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -6184,16 +6214,8 @@ class PhasePath:
         return read
 
     def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
-        """Where the mode decides, whether a record a matter's standing reads is kept.
-
-        Not below the work's cut (ADR-0394 §2:3), as planning decides each block; ``None``
-        where the mode counts or no cut is taken, which keeps every one.
-        """
-        state = active_state()
-        cut = None if state is None else state.cut
-        if self._cut_mode is not CutMode.DECIDE or cut is None:
-            return None
-        return lambda people: not below(people, cut)
+        """Where the mode decides, whether a record a matter's briefing view reads is kept."""
+        return people_keeps(self._cut_mode, fetched=False)
 
     async def _recall_again(self, given: PhasePass, recall: RecallStage | None) -> StageResult:
         """Recall's second run, on what understanding found (ADR-0308 §2).
