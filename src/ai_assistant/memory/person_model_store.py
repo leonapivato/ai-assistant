@@ -156,7 +156,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
-from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure
+from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure, read_level
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -997,8 +997,9 @@ class SqlitePersonModelStore:
         a value at its latest change as this step leaves it (:func:`_fields_said`), which
         is sure. **Only the level columns move**, and only where they are not sure already:
         no say, and no mark a suggestion's proposal carries. A row :meth:`_upgrade_to_said`
-        left with no level, for the read to refuse as corrupt, stays as it is, and so does
-        a profile whose fields :func:`_fields_said` cannot read. The change log's guard
+        left with no level, and one whose level does not read as one, stay as they are, for
+        the read to refuse as corrupt, and so does a profile whose fields
+        :func:`_fields_said` cannot read. The change log's guard
         against an update is lifted for this one write and put back as it was, in the same
         transaction. The label then advances, so an older build, which opens 3 and upgrades
         1 and 2, refuses the file (ADR-0326 §5:3), and one log event gives the counts
@@ -1008,23 +1009,27 @@ class SqlitePersonModelStore:
         counts = SureCounts()
         conn.execute("DROP TRIGGER changes_append_only_update")
         for table, kind in (("suggestions", "suggestion"), ("changes", "change")):
-            for (level,) in conn.execute(
-                f"SELECT level FROM {table} WHERE level IS NOT NULL ORDER BY seq"  # noqa: S608 — only constants are interpolated
+            for seq, level in conn.execute(
+                f"SELECT seq, level FROM {table} WHERE level IS NOT NULL ORDER BY seq"  # noqa: S608 — only constants are interpolated
             ).fetchall():
-                counts.count(kind, before=level, after=sure)
-            conn.execute(
-                f"UPDATE {table} SET level = ? WHERE level IS NOT NULL AND level IS NOT ?",  # noqa: S608 — only constants are interpolated
-                (sure, sure),
-            )
+                held = read_level(level, column=True)
+                if held is not None and counts.count(kind, before=held, after=SURE):
+                    conn.execute(
+                        f"UPDATE {table} SET level = ? WHERE seq = ?",  # noqa: S608 — only constants are interpolated
+                        (sure, seq),
+                    )
         for seq, person_id, level in conn.execute(
             "SELECT seq, id, profile_level FROM persons ORDER BY seq"
         ).fetchall():
             fields = None if _home_of(person_id) is None else _fields_said(conn, person_id)
-            if fields is None or level is None:
+            held = read_level(level, column=True)
+            if fields is None or held is None:
                 continue
-            after = _LEVEL.dump_json(fields[1]).decode()
-            if counts.count("profile", before=level, after=after):
-                conn.execute("UPDATE persons SET profile_level = ? WHERE seq = ?", (after, seq))
+            if counts.count("profile", before=held, after=fields[1]):
+                conn.execute(
+                    "UPDATE persons SET profile_level = ? WHERE seq = ?",
+                    (_LEVEL.dump_json(fields[1]).decode(), seq),
+                )
         conn.execute(_CHANGES_APPEND_ONLY_UPDATE)
         conn.execute(f"PRAGMA user_version = {PERSON_MODEL_SCHEMA_VERSION}")
         _log.info("person_model_upgraded", version=PERSON_MODEL_SCHEMA_VERSION)

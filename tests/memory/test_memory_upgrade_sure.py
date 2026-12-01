@@ -228,34 +228,24 @@ def test_the_previous_release_refuses_the_stepped_file(legacy: Path) -> None:
         inspect_existing(str(legacy), accepted=MEMORY_RECORD_FORMATS - {MEMORY_RECORD_FORMAT})
 
 
-async def test_a_step_failing_part_way_leaves_the_file_as_it_found_it(
-    legacy: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """ADR-0326 §4:3: a failure after some records are read again rolls every one back,
-    and the label, and the file opens and steps after."""
-    from ai_assistant.memory import sqlite_store  # noqa: PLC0415 — the seam patched
-    from ai_assistant.memory._sure_upgrade import record_level  # noqa: PLC0415
-
+async def test_a_step_failing_part_way_leaves_the_file_as_it_found_it(legacy: Path) -> None:
+    """ADR-0326 §4:3: a failure once every record is read again and written, as the label
+    moves, rolls every record back with the label, and the file opens and steps after."""
     before = _rows(legacy)
-    seen: list[str] = []
-    real = record_level
-
-    def failing(record: Any) -> Any:
-        seen.append(record.id)
-        if len(seen) > 3:
-            msg = "the step failed part-way"
-            raise sqlite3.OperationalError(msg)
-        return real(record)
-
-    monkeypatch.setattr(sqlite_store, "record_level", failing)
-    with pytest.raises(MemoryStoreError):
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(
+            "CREATE TRIGGER refuse_the_label BEFORE UPDATE ON episode_record_format "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+    with pytest.raises(MemoryStoreError, match="refused"):
         _open(legacy)
+    with sqlite3.connect(legacy) as conn:
+        conn.execute("DROP TRIGGER refuse_the_label")
 
-    assert len(seen) > 3
     assert _rows(legacy) == before
-    monkeypatch.undo()
     _open(legacy).close()
     assert _label(legacy) == MEMORY_RECORD_FORMAT
+    assert _rows(legacy) != before
 
 
 async def test_a_record_written_after_the_step_keeps_the_level_it_is_handed(

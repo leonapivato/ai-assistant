@@ -217,3 +217,33 @@ def test_the_counts_and_the_stored_form() -> None:
     assert (counts.changed, counts.kept) == ({"episode": 1}, {"episode": 1, "statement": 1})
     assert json_level(LOWERS_NOTHING) == "lowers_nothing"
     assert json_level(Sureness.NONE) == "none"
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [
+        ("strong", Sureness.STRONG),
+        ("normal", Sureness.NORMAL),
+        ("weak", Sureness.WEAK),
+        ("none", Sureness.NONE),
+        ("lowers_nothing", LOWERS_NOTHING),
+    ],
+)
+@pytest.mark.parametrize("approval", [False, True], ids=["owners", "approval"])
+def test_a_joined_inputs_recorded_level_lowers_the_episode(
+    level: str, expected: LevelField, *, approval: bool
+) -> None:
+    """§2:3: each level recorded on a joined input counts, an approval's joined to a work
+    among them, as §2:4 passes over only the input that starts it; the owner's trigger
+    lowering nothing, the episode takes the joined input's."""
+    owner = _trigger("activation:own")["messages"][0]
+    joined = _previous()["activation:joined"]["processing_record"]["joined"][0]
+    held = {
+        **joined,
+        "messages": [{**owner, "level": level}],
+        "level": level,
+        "relayed": False,
+    }
+    if approval:
+        held["channel"] = _APPROVALS
+    assert episode_level(_episode("activation:own", joined=[held])) is expected

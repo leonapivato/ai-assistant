@@ -247,7 +247,7 @@ from ai_assistant.memory._score_sight import (
     sight_key,
     stored_score,
 )
-from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure
+from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure, read_level
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -1743,7 +1743,8 @@ class SqliteConversationStore:
         **only the ``level`` column of an assistant's message moves**, and only where it
         is not sure already: no say, no user's message, and no deleted message's marker,
         whose author is gone and whose level no read gives back. A row with no level, one
-        :meth:`_upgrade_to_said` left for the decoder to refuse, stays as it is. The label
+        :meth:`_upgrade_to_said` left for the decoder to refuse, and one whose level does
+        not read as one, stay as they are, for every read to refuse as before. The label
         then advances, so an older build, which reads 12 to 18, refuses the file (§5:3),
         and one log event gives the counts (ADR-0401 §3:2).
 
@@ -1756,16 +1757,14 @@ class SqliteConversationStore:
             return
         counts = SureCounts()
         sure = _LEVEL.dump_json(SURE).decode()
-        for (level,) in conn.execute(
-            "SELECT level FROM messages WHERE author = ? AND level IS NOT NULL",
+        for rowid, level in conn.execute(
+            "SELECT rowid, level FROM messages WHERE author = ? AND level IS NOT NULL "
+            "ORDER BY rowid",
             (MessageAuthor.ASSISTANT.value,),
         ).fetchall():
-            counts.count(_SURE_KIND, before=level, after=sure)
-        conn.execute(
-            "UPDATE messages SET level = ? "
-            "WHERE author = ? AND level IS NOT NULL AND level IS NOT ?",
-            (sure, MessageAuthor.ASSISTANT.value, sure),
-        )
+            held = read_level(level, column=True)
+            if held is not None and counts.count(_SURE_KIND, before=held, after=SURE):
+                conn.execute("UPDATE messages SET level = ? WHERE rowid = ?", (sure, rowid))
         conn.execute("UPDATE episode_record_format SET version = ?", (CONVERSATION_RECORD_FORMAT,))
         log_sure(counts, store=_STORE_CODE)
 

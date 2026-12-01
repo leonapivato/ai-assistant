@@ -195,7 +195,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
-from ai_assistant.memory._sure_upgrade import SURE, SureCounts, json_level, log_sure
+from ai_assistant.memory._sure_upgrade import SURE, SureCounts, json_level, log_sure, read_level
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -580,7 +580,8 @@ def _migrate_9(conn: sqlite3.Connection) -> None:
     and only where it is not sure already: a note's in its row's ``level`` column, a
     version's under its record's ``level`` key, each other byte of the record kept; no say,
     story, log line or kept summary moves. A note or version :func:`_migrate_8` left with
-    neither, for the decoder to refuse as corrupt, is left as it is. The version log's
+    neither, and one whose level does not read as one, is left as it is, for the decoder to
+    refuse as corrupt. The version log's
     trigger is dropped for that rewrite alone, and :data:`_SCHEMA` creates it again in the
     same transaction, as :func:`_migrate_8` does. One log event gives the counts
     (ADR-0401 §3:2), by kind of record, ``note`` and ``summary_version``.
@@ -589,13 +590,12 @@ def _migrate_9(conn: sqlite3.Connection) -> None:
     counts = SureCounts()
     if "notes" in tables:
         sure = _LEVEL.dump_json(SURE).decode()
-        for (level,) in conn.execute(
-            "SELECT level FROM notes WHERE level IS NOT NULL ORDER BY id"
+        for note_id, level in conn.execute(
+            "SELECT id, level FROM notes WHERE level IS NOT NULL ORDER BY id"
         ).fetchall():
-            counts.count("note", before=level, after=sure)
-        conn.execute(
-            "UPDATE notes SET level = ? WHERE level IS NOT NULL AND level IS NOT ?", (sure, sure)
-        )
+            stored = read_level(level, column=True)
+            if stored is not None and counts.count("note", before=stored, after=SURE):
+                conn.execute("UPDATE notes SET level = ? WHERE id = ?", (sure, note_id))
     if "versions" in tables:
         conn.execute("DROP TRIGGER IF EXISTS versions_never_rewritten")
         for version, record in conn.execute(
@@ -604,7 +604,8 @@ def _migrate_9(conn: sqlite3.Connection) -> None:
             held = _sure_version(record)
             if held is None:
                 continue
-            if counts.count("summary_version", before=held["level"], after=json_level(SURE)):
+            level = read_level(held["level"], column=False)
+            if level is not None and counts.count("summary_version", before=level, after=SURE):
                 held["level"] = json_level(SURE)
                 conn.execute(
                     "UPDATE versions SET record = ? WHERE version = ?", (json.dumps(held), version)

@@ -253,3 +253,31 @@ async def test_a_step_failing_part_way_leaves_the_file_as_it_found_it(legacy: Pa
     assert _tables(legacy) == before
     _open(legacy).close()
     assert _label(legacy) == CONVERSATION_RECORD_FORMAT
+
+
+@pytest.mark.parametrize("stored", ["not-json", '"bogus"', "null"])
+async def test_a_level_no_build_wrote_is_left_for_the_read_to_refuse(
+    legacy: Path, stored: str
+) -> None:
+    """ADR-0326 §4:4: an assistant's message whose level does not read as one is never read
+    as sure; its row stays as it was, the read refuses it, and every other is stepped."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(
+            "UPDATE messages SET level = ? WHERE conversation_id = ? AND position = ?",
+            (stored, "conv-said-kept", 6),
+        )
+
+    store = _open(legacy)
+    try:
+        with pytest.raises(ConversationStoreError):
+            await store.transcript("conv-said-kept")
+    finally:
+        store.close()
+    with sqlite3.connect(legacy) as conn:
+        rows = dict(
+            conn.execute(
+                "SELECT position, level FROM messages WHERE conversation_id = ? AND author = ?",
+                ("conv-said-kept", MessageAuthor.ASSISTANT.value),
+            ).fetchall()
+        )
+    assert rows == {2: _SURE_COLUMN, 6: stored}
