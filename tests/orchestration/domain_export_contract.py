@@ -33,6 +33,7 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DataTier,
     DomainExport,
@@ -47,6 +48,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAssistantEngine,
     FakeConversationStore,
@@ -135,6 +137,8 @@ def _candidate(key: str) -> NotificationCandidate:
         expires_at=EXPORT_AT + timedelta(days=36500),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

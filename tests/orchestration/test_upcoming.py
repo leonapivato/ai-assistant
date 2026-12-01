@@ -41,6 +41,8 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     ReadOutcome,
     ReportedExtent,
+    Say,
+    Sureness,
 )
 from ai_assistant.orchestration import UpcomingEventStage
 from ai_assistant.orchestration.upcoming import CONFIDENCE, NOTIFICATION_CLASS, PRODUCER
@@ -291,6 +293,23 @@ async def test_a_candidate_carries_no_record_references() -> None:
 
     [candidate] = harness.offered
     assert candidate.references == ()
+
+
+async def test_a_calendar_entry_s_candidate_is_a_stranger_s_at_none() -> None:
+    """ADR-0395 §3's row for a record a producer writes from a source's text read outside
+    any work, "as a held notification of a calendar entry": a stranger's say, at none.
+
+    An entry's text can come from anyone who invited the owner, and no reader kind
+    declares a level, so the most the source's kind declares is none. Set by code here,
+    whatever the entry says (§3:1).
+    """
+    harness = Harness([_occurrence(starts_in=timedelta(minutes=5))])
+
+    await harness.stage.notice()
+
+    [candidate] = harness.offered
+    assert candidate.say == Say.a_stranger()
+    assert candidate.level is Sureness.NONE
 
 
 # --- the lead window (ADR-0132 §4) --------------------------------------------

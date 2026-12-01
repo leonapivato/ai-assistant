@@ -26,12 +26,13 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationDelivery,
     SpokenAudioFormat,
 )
-from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SAY, FakeAssistantEngine
 from ai_assistant.wire import envelope as env
 from ai_assistant.wire.framing import read_frame, write_frame
 from ai_assistant.wire.server import ConnectionLimits, serve_connection
@@ -52,6 +53,8 @@ _CANDIDATE: Final = NotificationCandidate(
     noticed_at=datetime(2026, 8, 11, 12, 0, tzinfo=UTC),
     confidence=0.5,
     sensitivity=DataTier.PERSONAL,
+    say=OWNERS_SAY,
+    level=LOWERS_NOTHING,
 )
 
 

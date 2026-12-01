@@ -32,6 +32,7 @@ import pytest
 from test_client_contract import serving
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -41,7 +42,7 @@ from ai_assistant.core.types import (
     QuietWindow,
     RecordHome,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -70,6 +71,8 @@ def _candidate(key: str = "k1") -> NotificationCandidate:
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
         references=("rec-1", "rec-2"),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

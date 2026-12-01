@@ -98,6 +98,8 @@ _RECORDS: Final[dict[str, tuple[type[BaseModel], dict[str, Any]]]] = {
                 noticed_at=_AT,
                 confidence=0.5,
                 sensitivity=DataTier.PERSONAL,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             "kind": NotificationDispositionKind.HOLD,
             "reason": NotificationCondition.PERISHABLE,

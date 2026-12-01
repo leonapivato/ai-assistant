@@ -9500,6 +9500,14 @@ class NotificationWriter(Protocol):
         designed: no producer may require a durable cursor in order to be
         correct, and the candidate key is what makes that so.
 
+        **The candidate carries its say and its level** (ADR-0395 §4:1, §9), each
+        required with no default and set by code where the producer makes it, and the
+        record a ruling writes carries them as it gives them; this call takes neither of
+        its own. A candidate whose say or level
+        :func:`~ai_assistant.core.types.stored_said` refuses is refused with
+        ``ValueError`` before anything is ruled or written, as the store's admission
+        refuses it.
+
         Args:
             candidate: What the producer noticed, and what it says the user might
                 be told. Its ``candidate_key`` is what §8 deduplicates on.
@@ -9509,6 +9517,8 @@ class NotificationWriter(Protocol):
             produced where §8 required one.
 
         Raises:
+            ValueError: If the candidate's say or level is one
+                :func:`~ai_assistant.core.types.stored_said` refuses.
             NotificationStoreError: If the store cannot be read or written.
         """
         ...
@@ -9606,6 +9616,14 @@ class NotificationOutbox(Protocol):
         The refusal does **not** refund the budget unit ADR-0130 §5 spent when the
         disposition was recorded, and no lane may make it do so.
 
+        **The entry holds the candidate with its say and its level** (ADR-0395 §4:1,
+        §9): the candidate carries both, each required with no default, so this call
+        takes neither of its own, and nothing reads either to decide an outcome or a
+        delivery (§6:1). A candidate whose say or level
+        :func:`~ai_assistant.core.types.stored_said` refuses, a say naming anyone but the
+        owner among them (§2:5), is refused with ``ValueError`` before anything is read
+        or written.
+
         Args:
             candidate: The candidate whose disposition ADR-0130 §5 ruled
                 ``INTERRUPT``. Its ``candidate_key`` is the entry's key and this
@@ -9615,6 +9633,9 @@ class NotificationOutbox(Protocol):
             Which of §3's four outcomes the offer reached.
 
         Raises:
+            ValueError: If the candidate's say or level is one
+                :func:`~ai_assistant.core.types.stored_said` refuses. No custody
+                transfers, and the outbox is as it was.
             NotificationOutboxError: If the durable store cannot commit. **No
                 custody transfers**: the candidate is still the caller's, nothing
                 was enqueued, and the record stays actionable for a retry or for
@@ -9708,6 +9729,17 @@ class NotificationStore(Protocol):
     reads a score to decide anything**: no ruling, read or sight here consults one, so
     which notification is delivered, held or dropped does not turn on it.
 
+    **A record carries its say and its level** (ADR-0395 §4:1, its table's notifications
+    row), as its candidate gives them: :meth:`admit` takes the candidate, which carries
+    both, each required with no default (§9), so it takes no say or level of its own, and
+    writes the candidate's on the record. :meth:`reconsider`, :meth:`dismiss` and
+    :meth:`set_preferences` set a ruling, a state or an instant, values code sets that add
+    no one and lower nothing (§3's table), so taken with what a record holds they leave
+    both as they were (§3:5), take neither, and no other write moves either. A candidate
+    whose say or level :func:`~ai_assistant.core.types.stored_said` refuses, a say naming
+    anyone but the owner among them (§2:5), is refused with ``ValueError`` before the
+    atomic act, as a home is. **Nothing reads a say or a level to decide anything** (§6:1).
+
     **An id it mints is fresh, and a collision is a fault rather than an
     overwrite.** Because ids are this store's own, a repeat is its own defect and
     not a caller's — but the consequence of absorbing one is still a record lost
@@ -9796,11 +9828,13 @@ class NotificationStore(Protocol):
         returned for one carries no ``notification_id``: there is no record to
         name. A ``HOLD`` and an ``INTERRUPT`` each write one, stamped with this
         store's ``admitted_at`` and its constructed retention, and carrying ``home``
-        (ADR-0386 §3:2) and ``placement`` (ADR-0393 §4:2).
+        (ADR-0386 §3:2), ``placement`` (ADR-0393 §4:2), and the candidate's say and
+        level (ADR-0395 §4:1).
 
         Args:
             candidate: What was noticed. Refused before this store is reached if
-                its sensitivity is Tier 0 or its expiry has already passed (§2).
+                its sensitivity is Tier 0 or its expiry has already passed (§2). Its
+                say and level are the record's (ADR-0395 §4:1).
             home: The domain the record it may write lands in, set by ADR-0383 §4.
                 Required, with no default.
             placement: The score of the record it may write, the score the writer's
@@ -9813,9 +9847,11 @@ class NotificationStore(Protocol):
         Raises:
             ValueError: If ``home`` is one
                 :func:`~ai_assistant.core.types.home_may_be_written` does not allow,
-                or ``placement`` one :func:`~ai_assistant.core.types.checked_score`
-                refuses. Raised before the atomic act: the policy is not asked, and
-                no record and no unit of budget is written (ADR-0386 §6:2).
+                ``placement`` one :func:`~ai_assistant.core.types.checked_score`
+                refuses, or the candidate's say or level one
+                :func:`~ai_assistant.core.types.stored_said` refuses (ADR-0395 §2:5).
+                Raised before the atomic act: the policy is not asked, and no record
+                and no unit of budget is written (ADR-0386 §6:2).
             NotificationStoreError: If the store cannot be read or written.
         """
         ...

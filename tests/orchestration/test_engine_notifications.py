@@ -28,6 +28,7 @@ from test_engine import (
 from ai_assistant.core.correlation import current_correlation
 from ai_assistant.core.errors import ConfigurationError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     HeldNotification,
@@ -44,6 +45,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.engine import Engine
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeNotificationPolicy,
     FakeNotificationStore,
@@ -97,6 +99,8 @@ def _candidate(key: str, *, expires: datetime | None = None) -> NotificationCand
         expires_at=expires,
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

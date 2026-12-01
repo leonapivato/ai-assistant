@@ -23,6 +23,7 @@ import pytest
 from test_gateway_streams import _harness
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -35,6 +36,7 @@ from ai_assistant.interfaces.gateway.http import Request
 from ai_assistant.interfaces.gateway.records import RequestClass
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAssistantEngine,
     FakeNotificationOutbox,
@@ -109,6 +111,8 @@ def _candidate(*, at: datetime = _INSTANT, **overrides: Any) -> NotificationCand
         "noticed_at": at - timedelta(minutes=1),
         "confidence": 0.9,
         "sensitivity": DataTier.PERSONAL,
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return NotificationCandidate(**(fields | overrides))
 
@@ -256,6 +260,9 @@ async def test_the_listing_carries_no_evidence_beside_the_ruling() -> None:
             "reconsider_at",
             "retention",
             "delivery_id",
+            # ADR-0395 §6:1: no page shows the record's say or level.
+            "say",
+            "level",
         ):
             assert withheld not in body["notifications"][0], withheld
 

@@ -386,6 +386,8 @@ async def test_a_held_record_is_reconsidered_in_the_owners_quiet_window(
                 expires_at=noticed + timedelta(days=1),
                 confidence=0.5,
                 sensitivity=DataTier.PERSONAL,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             home=RecordHome.owners(),
             policy=DefaultNotificationPolicy(),

@@ -8,12 +8,15 @@ things and an interruption of the owner's. Beside it, ``notifications-before-adr
 is what that build read back, written by that code too.
 
 No record that build wrote carries a score. The head opens a copy and upgrades it in place
-to the label ``2``: it refuses nothing (ADR-0326 §5:1), drops nothing (§4:4), reads every
-record back as that build did, and gives every record, dismissed and interrupting ones
-included, its home's people as its score, set by derivation with no instant (ADR-0393
-§4:6), the shared things' people being the owner (ADR-0369 §7:1), so none is anyone's. The
-preferences and the spend ledger do not move, and nothing is written into the say or the
-level. A build at the label ``1`` refuses the upgraded file (ADR-0326 §5:3).
+through the label ``2`` to ``3``: it refuses nothing (ADR-0326 §5:1), drops nothing
+(§4:4), reads every record back as that build did, and gives every record, dismissed and
+interrupting ones included, its home's people as its score, set by derivation with no
+instant (ADR-0393 §4:6), the shared things' people being the owner (ADR-0369 §7:1), so
+none is anyone's. The preferences and the spend ledger do not move. The say and the level
+the step to ``3`` writes are in columns of their own and in the candidate, never inside a
+score; this test takes them back out (``notification_said``), and that step's test is
+``test_notification_store_upgrade_says.py``. A build at the label ``1`` refuses the
+upgraded file (ADR-0326 §5:3).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from notification_said import SAID_COLUMNS, unsaid_record, unsaid_row
 
 from ai_assistant.core.errors import NotificationStoreError
 from ai_assistant.core.types import PeopleSet, Placement, PlacementSetter, RecordHome, home_score
@@ -34,6 +38,7 @@ from ai_assistant.memory._episode_format import SCORE_RESERVED_NAMES
 from ai_assistant.memory.notification_store import (
     HOMES_NOTIFICATION_SCHEMA_VERSION,
     NOTIFICATION_SCHEMA_VERSION,
+    SCORED_NOTIFICATION_SCHEMA_VERSION,
     SqliteNotificationStore,
 )
 from ai_assistant.testing import FakeTraceSink
@@ -96,7 +101,8 @@ def _previous() -> dict[str, Any]:
 
 
 def _unscored(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each record with its score taken out, each held to be the upgrade's."""
+    """Each record with its score, say and level taken out, each held to be the upgrade's."""
+    records = [unsaid_record(one) for one in records]
     for record in records:
         assert record["placement"] == _UPGRADED.model_dump(mode="json"), record
     return [{key: one for key, one in record.items() if key != "placement"} for record in records]
@@ -129,7 +135,8 @@ async def test_every_record_reads_back_as_the_base_build_read_it(legacy: Path) -
         store.close()
 
     previous = _previous()
-    assert _label(legacy) == NOTIFICATION_SCHEMA_VERSION == 2
+    assert SCORED_NOTIFICATION_SCHEMA_VERSION == 2
+    assert _label(legacy) == NOTIFICATION_SCHEMA_VERSION == 3
     assert _unscored(exported) == previous["export"]
     assert _unscored(held) == previous["held"]
     assert preferences == previous["preferences"]
@@ -160,18 +167,20 @@ async def test_the_upgrade_writes_the_score_and_moves_nothing_else(legacy: Path)
             continue
         assert after[name] == (columns, rows), name
     columns, rows = before["notifications"]
-    assert after["notifications"] == (
-        (*columns, "placement"),
-        [(*row, _UPGRADED.model_dump_json()) for row in rows],
-    )
+    upgraded_columns, upgraded_rows = after["notifications"]
+    assert upgraded_columns == (*columns, "placement", *SAID_COLUMNS)
+    assert [unsaid_row(upgraded_columns, row) for row in upgraded_rows] == [
+        (*row, _UPGRADED.model_dump_json()) for row in rows
+    ]
 
 
-async def test_neither_reserved_name_is_written(legacy: Path) -> None:
-    """ADR-0393 §8:1: the say and the level are reserved by name, and nothing is written."""
+async def test_neither_reserved_name_is_written_into_a_score(legacy: Path) -> None:
+    """ADR-0393 §8:1: the score's step wrote neither reserved name; the say and the level
+    are the next step's own two columns, never a member of a score."""
     _open(legacy).close()
     columns, rows = _tables(legacy)["notifications"]
 
-    assert not set(SCORE_RESERVED_NAMES) & set(columns)
+    assert columns[-2:] == SAID_COLUMNS == SCORE_RESERVED_NAMES
     for row in rows:
         assert not set(SCORE_RESERVED_NAMES) & set(json.loads(row[columns.index("placement")]))
 

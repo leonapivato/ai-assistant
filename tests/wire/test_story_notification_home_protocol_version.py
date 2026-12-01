@@ -21,6 +21,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DataTier,
     HeldNotification,
     NotificationCandidate,
@@ -29,7 +30,7 @@ from ai_assistant.core.types import (
     RecordHome,
     StoryHeader,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -83,6 +84,8 @@ def _held() -> HeldNotification:
             noticed_at=_AT,
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         kind=NotificationDispositionKind.HOLD,
         reason=NotificationCondition.REACH_INTERRUPT,
@@ -91,6 +94,8 @@ def _held() -> HeldNotification:
         admitted_at=_AT,
         retention=timedelta(days=7),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

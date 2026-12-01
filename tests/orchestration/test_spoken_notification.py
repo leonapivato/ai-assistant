@@ -29,6 +29,7 @@ from test_upcoming import _occurrence
 from ai_assistant.core import protocols as protocols_module
 from ai_assistant.core.errors import SpeechError, SpeechTimeoutError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationDelivery,
@@ -45,6 +46,7 @@ from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.speech import DEFAULT_MAX_SPOKEN_AUDIO_BYTES
 from ai_assistant.orchestration.upcoming import NOTIFICATION_CLASS, PRODUCER
 from ai_assistant.testing import (
+    OWNERS_SAY,
     FakeAssistantEngine,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
@@ -105,6 +107,8 @@ def _placed(  # noqa: PLR0913 — one parameter per field a case may move, and n
         expires_at=NOW + timedelta(hours=2),
         confidence=0.5,
         sensitivity=sensitivity,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

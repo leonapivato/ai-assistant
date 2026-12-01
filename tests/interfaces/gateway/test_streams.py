@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationDelivery,
@@ -22,6 +23,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.interfaces.gateway import streams
 from ai_assistant.interfaces.gateway.http import StreamHead, render_stream_head
+from ai_assistant.testing import OWNERS_SAY
 
 _AT = datetime(2026, 1, 2, 15, 0, tzinfo=UTC)
 
@@ -56,6 +58,8 @@ def _delivery(
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
             references=("event-1",),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         spoken=spoken,
         spoken_rendering=rendering,
@@ -244,6 +248,8 @@ def test_a_notification_value_carries_no_evidence_the_page_could_present_as_a_ru
     value = streams.notification(_delivery())
 
     assert not {"confidence", "sensitivity", "references", "producer", "candidate_key"} & set(value)
+    # ADR-0395 §6:1: nor the candidate's say or level, which no page shows.
+    assert not {"say", "level"} & set(value)
 
 
 # --- the outcome value carries the turn whole --------------------------------

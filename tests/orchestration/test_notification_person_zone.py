@@ -102,6 +102,8 @@ def _candidate(key: str = "k1") -> NotificationCandidate:
         expires_at=AT + timedelta(days=1),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

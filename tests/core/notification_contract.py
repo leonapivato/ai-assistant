@@ -57,9 +57,12 @@ import pytest
 import structlog
 
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
     DROP_CONDITIONS,
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
+    LevelField,
     NotificationCandidate,
     NotificationCondition,
     NotificationDisposition,
@@ -71,10 +74,13 @@ from ai_assistant.core.types import (
     PlacementSetter,
     QuietWindow,
     RecordHome,
+    Say,
+    SayField,
     Sight,
     SightMode,
+    Sureness,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -135,6 +141,8 @@ def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each 
     noticed_at: datetime = NOW,
     confidence: float = 0.5,
     sensitivity: DataTier = DataTier.PERSONAL,
+    say: SayField = OWNERS_SAY,
+    level: LevelField = LOWERS_NOTHING,
 ) -> NotificationCandidate:
     """One candidate, with everything a case is not about held constant.
 
@@ -145,6 +153,8 @@ def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each 
         noticed_at: When the producer noticed it.
         confidence: How strongly the producer proposes it.
         sensitivity: The producer's chosen tier.
+        say: Its say (ADR-0395 §4:1).
+        level: Its level (ADR-0395 §4:1).
 
     Returns:
         The candidate.
@@ -158,7 +168,34 @@ def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each 
         expires_at=expires_at,
         confidence=confidence,
         sensitivity=sensitivity,
+        say=say,
+        level=level,
     )
+
+
+#: Each say and level a write may carry (ADR-0395 §2:4, §2:5), the calendar producer's
+#: among them.
+WRITABLE_SAIDS: Final[dict[str, tuple[SayField, LevelField]]] = {
+    "the-owner-s": (OWNERS_SAY, LOWERS_NOTHING),
+    "a-stranger-s-at-none": (Say.a_stranger(), Sureness.NONE),
+    "both-at-weak": (Say.owner_with_a_stranger(), Sureness.WEAK),
+    "adds-no-one": (ADDS_NO_ONE, Sureness.NORMAL),
+}
+
+#: Each say no write may carry, as a candidate holds it: another person's (§2:5), and one
+#: built round validation, a people set in a say's place among them (§2:6).
+REFUSED_SAYS: Final[dict[str, object]] = {
+    "another-person-s": Say(people=("person:someone-else",)),
+    "a-people-set": PeopleSet.owner(),
+    "text": "owner",
+}
+
+
+def said_round_validation(say: object, level: object = LOWERS_NOTHING) -> NotificationCandidate:
+    """A candidate built round its validation, holding ``say`` and ``level`` as given."""
+    built = candidate(key="k-refused")
+    fields = {**built.__dict__, "say": say, "level": level}
+    return NotificationCandidate.model_construct(**fields)
 
 
 def reaching(notification_class: str, reach: NotificationReach) -> NotificationPreferences:
@@ -1136,6 +1173,104 @@ class NotificationStoreContract(ABC):
                 await write()
 
         assert (await store.export(), await store.preferences()) == before
+
+    # --- ADR-0395 §4:1: the say and the level ------------------------------
+
+    @pytest.mark.parametrize("said", list(WRITABLE_SAIDS), ids=list(WRITABLE_SAIDS))
+    async def test_an_admission_writes_its_candidate_s_say_and_level_and_every_read_gives_them(
+        self, factory: StoreFactory, policy: NotificationPolicy, said: str
+    ) -> None:
+        """ADR-0395 §4's notifications row: a held record carries its candidate's."""
+        say, level = WRITABLE_SAIDS[said]
+        clock = MutableClock()
+        store = factory(now=clock)
+        ruling = await store.admit(
+            candidate(say=say, level=level),
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+            policy=policy,
+        )
+        assert ruling.notification_id is not None
+
+        record = await store.get(ruling.notification_id)
+        assert record is not None
+        assert (record.say, record.level) == (say, level)
+        assert (record.candidate.say, record.candidate.level) == (say, level)
+        assert await store.held() == [record]
+        assert await store.export() == [record]
+
+    async def test_no_later_write_moves_a_record_s_say_or_level(
+        self, factory: StoreFactory, policy: NotificationPolicy
+    ) -> None:
+        """ADR-0395 §3:5: a ruling, a re-arming and a dismissal add no one, lower nothing."""
+        clock = MutableClock()
+        store = factory(now=clock)
+        await store.set_preferences(
+            NotificationPreferences(
+                quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+            )
+        )
+        stranger = (Say.a_stranger(), Sureness.NONE)
+        ruling = await store.admit(
+            candidate(expires_at=NOW + timedelta(days=1), say=stranger[0], level=stranger[1]),
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+            policy=policy,
+        )
+        assert ruling.notification_id is not None
+        held = ruling.notification_id
+        clock.advance(timedelta(hours=1))
+
+        await store.set_preferences(
+            NotificationPreferences(
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+            ),
+            placement=OWNERS_SCORE,
+        )
+        await store.reconsider(held, policy=policy, placement=OWNERS_SCORE)
+        await store.dismiss(held, placement=OWNERS_SCORE)
+
+        record = await store.get(held)
+        assert record is not None
+        assert record.dismissed_at is not None
+        assert (record.say, record.level) == stranger
+        assert (record.candidate.say, record.candidate.level) == stranger
+
+    @pytest.mark.parametrize("say", list(REFUSED_SAYS), ids=list(REFUSED_SAYS))
+    async def test_a_candidate_s_say_no_write_may_carry_is_refused_before_anything_is_written(
+        self, factory: StoreFactory, policy: NotificationPolicy, say: str
+    ) -> None:
+        """ADR-0395 §2:5, §2:6: another person's say, or none at all: no record, no unit."""
+        store = factory(now=MutableClock())
+        before = (await store.export(), await store.preferences())
+
+        with pytest.raises(ValueError, match="say"):
+            await store.admit(
+                said_round_validation(REFUSED_SAYS[say]),
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+                policy=policy,
+            )
+
+        assert (await store.export(), await store.preferences()) == before
+
+    @pytest.mark.parametrize("level", ["weak", None])
+    async def test_a_candidate_s_level_no_write_may_carry_is_refused(
+        self, factory: StoreFactory, policy: NotificationPolicy, level: object
+    ) -> None:
+        """ADR-0395 §2:4: text spelling a level, or none, is no level."""
+        store = factory(now=MutableClock())
+
+        with pytest.raises(ValueError, match="level"):
+            await store.admit(
+                said_round_validation(OWNERS_SAY, level),
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+                policy=policy,
+            )
+
+        assert await store.export() == []
 
     # --- §8: what writes a record, and what does not ----------------------
 
@@ -3030,6 +3165,30 @@ class NotificationWriterContract(ABC):
         stored = await self.store_of(writer).get(ruling.notification_id)
         assert stored is not None
         assert stored.home == RecordHome.owners()
+
+    async def test_a_producers_record_carries_its_candidate_s_say_and_level(
+        self, writer: NotificationWriter
+    ) -> None:
+        """ADR-0395 §4's notifications row: the record carries what its candidate gives.
+
+        A calendar entry's candidate is a stranger's at none (§3's producer row), and the
+        seam takes no say or level of its own.
+        """
+        ruling = await writer.offer(candidate(key="k1", say=Say.a_stranger(), level=Sureness.NONE))
+
+        assert ruling.notification_id is not None
+        stored = await self.store_of(writer).get(ruling.notification_id)
+        assert stored is not None
+        assert (stored.say, stored.level) == (Say.a_stranger(), Sureness.NONE)
+
+    async def test_a_candidate_whose_say_no_write_may_carry_is_refused(
+        self, writer: NotificationWriter
+    ) -> None:
+        """ADR-0395 §2:5: another person's say is refused, and nothing is recorded."""
+        with pytest.raises(ValueError, match="say"):
+            await writer.offer(said_round_validation(Say(people=("person:someone-else",))))
+
+        assert await self.store_of(writer).held() == []
 
     async def test_a_dropped_offer_writes_no_record(self, writer: NotificationWriter) -> None:
         """§8: a ``DROP`` writes nothing, so re-noticing cannot fill the store.

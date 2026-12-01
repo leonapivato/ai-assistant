@@ -72,7 +72,9 @@ from ai_assistant.core.types import (
     GrantScope,
     NotificationCandidate,
     ReadOutcome,
+    Say,
     SourceReadRecord,
+    Sureness,
 )
 
 if TYPE_CHECKING:
@@ -623,6 +625,13 @@ class UpcomingEventStage:
             # subject is an occurrence in a source this system does not own, which
             # is not a record this system holds (#963).
             references=(),
+            # ADR-0395 §3's row for a record a producer writes from a source's text read
+            # outside any work, "as a held notification of a calendar entry": a stranger's
+            # say, at the most the source's kind declares, none where it declares none. An
+            # entry's text can come from anyone who invited the owner, and no reader kind
+            # declares a level. Set by code here and read by nothing to decide (§3:1, §6:1).
+            say=Say.a_stranger(),
+            level=Sureness.NONE,
         )
 
 

@@ -3018,7 +3018,15 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     default. ``Pin`` and ``StyleMark`` carry neither. A peer at 152 refuses either field
 #:     as extra, and one at 153 a record without them, so a frame carrying one is invalid
 #:     for the other. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 153
+#: 154: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0395 §4, as its §9 names it, for notifications:
+#:     ``NotificationCandidate``, on every ``next_notification`` delivery and inside every
+#:     ``HeldNotification``, and ``HeldNotification`` itself, on every ``notifications``
+#:     page and every domain export (``DomainExport.notifications``), gain ``say`` and
+#:     ``level``, each required with no default. A peer at 153 refuses either field as
+#:     extra, and one at 154 a candidate or a record without them, so a frame carrying one
+#:     is invalid for the other. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 154
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

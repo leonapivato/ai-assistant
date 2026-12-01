@@ -155,6 +155,7 @@ from ai_assistant.core.types import (
     RiskLevel,
     RuleDay,
     RulePush,
+    Say,
     ScheduledTaskAuthor,
     SecretName,
     SecretScope,
@@ -2307,6 +2308,10 @@ def _candidate(key: str, moment: Moment) -> NotificationCandidate:
         noticed_at=moment.ago(minutes=3),
         confidence=0.8,
         sensitivity=DataTier.PERSONAL,
+        # ADR-0395 §4:1: a candidate carries its say and level, so a later build reads them
+        # back; a calendar entry's, a stranger's at none (§3's producer row).
+        say=Say.a_stranger(),
+        level=Sureness.NONE,
     )
 
 

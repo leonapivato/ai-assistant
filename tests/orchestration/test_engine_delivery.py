@@ -32,6 +32,7 @@ from ai_assistant.core.errors import (
     NotificationOutboxError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -44,6 +45,7 @@ from ai_assistant.orchestration.engine import _DEFAULT_MAX_NOTIFICATION_BUDGET, 
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.speech import DEFAULT_MAX_SPOKEN_AUDIO_BYTES
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAssistantEngine,
     FakeNotificationOutbox,
@@ -103,6 +105,8 @@ def _candidate(key: str = "k1") -> NotificationCandidate:
         noticed_at=NOW,
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
