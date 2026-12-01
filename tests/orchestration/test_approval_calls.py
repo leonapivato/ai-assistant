@@ -67,6 +67,7 @@ from ai_assistant.orchestration.approval_calls import (
     card_text,
 )
 from ai_assistant.orchestration.approvals import (
+    APPROVALS_DESCRIPTION,
     APPROVALS_KIND,
     REQUEST_APPROVAL,
     THE_APPROVALS,
@@ -342,7 +343,7 @@ def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -
         written_at=_AT,
         expires_at=_AT + _DAY,
     )
-    with pytest.raises(ValueError, match="answered or expired"):
+    with pytest.raises(ValueError, match="only a request answered"):
         approval_input(request)
     tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
     approved = request.model_copy(
@@ -357,6 +358,45 @@ def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -
     denied = request.model_copy(update={"state": ApprovalRequestState.DENIED, "answer": tap})
     assert ticket_of(denied, at=_AT) is None
     assert "denied" in approval_input(denied)
+
+
+def test_an_answer_makes_the_input_it_made_and_an_expiry_none() -> None:
+    """ADR-0403 §2:1: an approved and a denied outcome's input, byte for byte as before;
+    an expiry makes no input, and the kind and the place's description no longer say it."""
+    request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+        id="approval:1",
+        person=OWNER_PERSON_ID,
+        activation_id="act-ask",
+        round="round:ask",
+        call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}),
+        why="You asked me to book the table.",
+        written_at=_AT,
+        expires_at=_AT + _DAY,
+    )
+    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
+    approved = request.model_copy(
+        update={"state": ApprovalRequestState.APPROVED, "answer": tap, "ticket": TicketState.HELD}
+    )
+    denied = request.model_copy(update={"state": ApprovalRequestState.DENIED, "answer": tap})
+    expired = request.model_copy(update={"state": ApprovalRequestState.EXPIRED})
+
+    assert approval_input(approved) == (
+        "A request for the person's yes was approved: they tapped Approve on its card. "
+        "The yes runs nothing by itself: it grants a ticket for the request's exact call, "
+        "usable once. Request: approval:1."
+    )
+    assert approval_input(denied) == (
+        "A request for the person's yes was denied: they tapped Deny on its card. No "
+        "ticket was granted, and nothing runs. Request: approval:1."
+    )
+    with pytest.raises(ValueError, match="only a request answered"):
+        approval_input(expired)
+    assert "expired" not in APPROVALS_DESCRIPTION
+    assert "expired" not in APPROVALS_KIND.input
 
 
 async def test_the_card_is_handed_what_its_request_does_not_record_and_its_delivery_kept() -> None:

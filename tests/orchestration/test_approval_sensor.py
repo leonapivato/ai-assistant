@@ -145,8 +145,9 @@ async def test_a_look_pushes_each_answered_outcome_and_sleeps_until_the_next_exp
     assert 0 < await sensor.look() <= 10, "and sleeps until it, nearer than the recheck"
 
 
-async def test_a_request_past_its_expiry_ends_expired_and_is_pushed() -> None:
-    """§3:5, §3:7: a pending request ends expired at 24 hours, and its outcome is pushed."""
+async def test_a_request_past_its_expiry_ends_expired_and_is_pushed_nowhere() -> None:
+    """§3:5, ADR-0403 §2:1-§2:2: a pending request ends expired at 24 hours, a held ticket
+    expires with its request, and the expiry is pushed nowhere and marked for no push."""
     plans, memory, pushes, clock = FakePlanStore(), FakeMemoryStore(), _Pushes(), _Clock()
     await _written(plans, "approval:a")
     await _written(plans, "approval:b")
@@ -159,8 +160,111 @@ async def test_a_request_past_its_expiry_ends_expired_and_is_pushed() -> None:
     expired, approved = await plans.approval_requests(["approval:a", "approval:b"])
     assert expired.state is ApprovalRequestState.EXPIRED
     assert expired.ticket is None
+    assert expired.pushed_to is None, "no push is marked for an expiry"
     assert approved.ticket is TicketState.VOID, "a ticket expires with its request"
-    assert pushes.pushed == [("approval:a", None)], "an outcome already pushed is not again"
+    assert pushes.pushed == [], "an expiry starts no work; an outcome already pushed not again"
+
+
+async def test_an_expiry_left_unmarked_is_read_past_at_every_look() -> None:
+    """ADR-0403 §7: the store still returns the expiry among the outcomes no push has
+    marked, and each look reads past it, while an answer beside it is pushed once."""
+    plans, memory, pushes, clock = FakePlanStore(), FakeMemoryStore(), _Pushes(), _Clock()
+    await _written(plans, "approval:a")
+    await _written(plans, "approval:b")
+    clock.at = _AT + _DAY
+
+    async def marking(request: ApprovalRequest, activation_id: str | None) -> None:
+        """The engine's push as far as its mark: each outcome marked once pushed."""
+        await pushes(request, activation_id)
+        await plans.mark_approval_outcome_pushed(str(request.id), f"act-{request.id}")
+
+    sensor = ApprovalsSensor(
+        plans=plans,
+        memory=memory,
+        push=marking,
+        is_running=lambda _activation: False,
+        closing=lambda: False,
+        recheck=_RECHECK,
+        now=clock,
+    )
+    await sensor.look()
+    await _written(plans, "approval:c", at=clock.at)
+    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=clock.at)
+    await plans.answer_approval_request("approval:c", ApprovalRequestState.DENIED, tap)
+
+    await sensor.look()
+    await sensor.look()
+
+    due = await plans.due_approval_outcomes(clock.at)
+    assert [str(one.id) for one in due.outcomes] == ["approval:a", "approval:b"]
+    assert all(one.state is ApprovalRequestState.EXPIRED for one in due.outcomes)
+    assert pushes.pushed == [("approval:c", None)]
+
+
+async def test_beside_an_unmarked_expiry_a_look_still_sleeps_until_the_next_expiry() -> None:
+    """ADR-0361 §3:4, ADR-0403 §2:2: the sensor still wakes at the earliest expiry ahead,
+    an expiry left unmarked changing nothing, and ends that request expired at its time."""
+    plans, memory, pushes, clock = FakePlanStore(), FakeMemoryStore(), _Pushes(), _Clock()
+    await _written(plans, "approval:a")
+    await _written(plans, "approval:b", at=_AT + timedelta(hours=1))
+    sensor = _sensor(plans, memory, pushes, clock)
+    clock.at = _AT + _DAY
+    await sensor.look()
+    clock.at = _AT + _DAY + timedelta(hours=1) - timedelta(seconds=10)
+
+    assert 0 < await sensor.look() <= 10, "it sleeps until b's expiry"
+    clock.at = _AT + _DAY + timedelta(hours=1)
+    await sensor.look()
+
+    a, b = await plans.approval_requests(["approval:a", "approval:b"])
+    assert (a.state, b.state) == (ApprovalRequestState.EXPIRED, ApprovalRequestState.EXPIRED)
+    assert b.pushed_to is None
+    assert pushes.pushed == []
+
+
+async def test_an_expiry_marked_pushed_and_never_admitted_is_left_so_after_a_restart() -> None:
+    """ADR-0403 §2:3: an expiry an earlier build marked pushed, its activation never
+    admitted, is not pushed again and keeps its mark; an answer beside it still is."""
+    plans, memory, pushes, clock = FakePlanStore(), FakeMemoryStore(), _Pushes(), _Clock()
+    await _written(plans, "approval:a")
+    await _written(plans, "approval:b")
+    await plans.answer_approval_request("approval:b", ApprovalRequestState.APPROVED, _TAP)
+    await plans.mark_approval_outcome_pushed("approval:b", "act-b-never")
+    clock.at = _AT + _DAY
+    await plans.expire_approval_request("approval:a", clock.at)
+    await plans.mark_approval_outcome_pushed("approval:a", "act-a-never")
+
+    assert await _sensor(plans, memory, pushes, clock).settle_restart()
+
+    assert pushes.pushed == [("approval:b", "act-b-never")]
+    (expired,) = await plans.approval_requests(["approval:a"])
+    assert expired.state is ApprovalRequestState.EXPIRED
+    assert expired.pushed_to == "act-a-never", "left so"
+
+
+async def test_at_a_start_a_request_that_expired_while_down_is_ended_and_pushed_nowhere() -> None:
+    """ADR-0403 §2:3: the first look after a start ends it expired, and pushes nothing."""
+    plans, memory, pushes, clock = FakePlanStore(), FakeMemoryStore(), _Pushes(), _Clock()
+    await _written(plans, "approval:a")
+    clock.at = _AT + timedelta(days=3)
+    sensor = _sensor(plans, memory, pushes, clock)
+    running = asyncio.ensure_future(sensor.run())
+
+    async def ended() -> bool:
+        (one,) = await plans.approval_requests(["approval:a"])
+        return one.state is ApprovalRequestState.EXPIRED
+
+    for _ in range(100):
+        if await ended():
+            break
+        await asyncio.sleep(0.01)
+    sensor.close()
+    await asyncio.wait_for(running, 1)
+
+    (expired,) = await plans.approval_requests(["approval:a"])
+    assert expired.state is ApprovalRequestState.EXPIRED
+    assert expired.pushed_to is None
+    assert pushes.pushed == []
 
 
 async def test_after_a_restart_an_outcome_never_admitted_is_pushed_again_under_its_mark() -> None:

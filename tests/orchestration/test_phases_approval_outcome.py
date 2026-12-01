@@ -2,7 +2,8 @@
 
 Each case drives the engine with the phases, the Approvals channel and the check wired, the
 owner's phone linked at normal. The owner asks in the hub chat; the asking work ends; a tap
-(or the card's expiry) starts the approval's own work, which carries no authority. A text
+starts the approval's own work, which carries no authority (an expiry starts none,
+ADR-0403 §2:1). A text
 it sends into the conversation the request was asked from stays outside the check and is
 sent (§2:1), whatever the outcome, and that conversation is shown in its Connections
 section (§2:5); a takeover is the asking work answering as itself (§4:5); and where the
@@ -13,7 +14,6 @@ work is checked as before (§3), which ``test_authorizer_check`` holds case by c
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
@@ -24,7 +24,6 @@ from test_engine import AT
 from test_phases_approvals import (
     _ask,
     _authorizing,
-    _Clock,
     _frozen,
     _held,
     _offer,
@@ -62,9 +61,8 @@ if TYPE_CHECKING:
         RoundToAuthorize,
     )
 
-#: The three outcomes a card's request can have (ADR-0361 §3:5).
+#: The outcomes a card's request can have (ADR-0361 §3:5); an expiry starts no work.
 State = ApprovalRequestState
-_DAY: Final = timedelta(hours=24)
 _TOLD: Final = "Booked for the 2nd."
 
 
@@ -93,9 +91,7 @@ def _recording(plans: FakePlanStore, rounds: _Rounds) -> type[AuthorizingStage]:
     return cast("type[AuthorizingStage]", recording)
 
 
-def _checked_harness(
-    planner: _Planner, rounds: _Rounds, *, clock: _Clock | None = None, **stores: Any
-) -> Harness:
+def _checked_harness(planner: _Planner, rounds: _Rounds, **stores: Any) -> Harness:
     """The approvals' harness, with the check over no made line and the owner linked."""
     plans = FakePlanStore(now=lambda: AT)
     knobs: dict[str, Any] = {
@@ -111,8 +107,6 @@ def _checked_harness(
         },
         **stores,
     }
-    if clock is not None:
-        knobs["now"] = clock
     return phases_harness(planner, **knobs)
 
 
@@ -156,18 +150,14 @@ def _entry(episode: EpisodicMemory, call_id: str) -> RecordedCall:
     return entry
 
 
-async def _answered(harness: Harness, state: State, clock: _Clock) -> str:
+async def _answered(harness: Harness, state: State) -> str:
     """The owner asks in the hub chat; once the asking work has ended, the card is
-    answered with ``state``, or left to expire. Returns the conversation it was asked in."""
+    answered with ``state``. Returns the conversation it was asked in."""
     conversation = await open_conversation(harness)
     await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
     (request,) = await _until_requests(harness, 1)
     await _frozen(harness, str(request.activation_id))
-    if state is State.EXPIRED:
-        clock.at = AT + _DAY + timedelta(minutes=1)
-        harness.engine.approvals_changed()
-    else:
-        await _tap(harness, request, state)
+    await _tap(harness, request, state)
     return conversation
 
 
@@ -183,20 +173,19 @@ async def _approvals_episode(harness: Harness) -> EpisodicMemory:
     return await _frozen(harness, approval)
 
 
-@pytest.mark.parametrize("state", [State.APPROVED, State.DENIED, State.EXPIRED])
+@pytest.mark.parametrize("state", [State.APPROVED, State.DENIED])
 async def test_the_outcome_is_told_where_the_request_was_asked_outside_the_check(
     state: State,
 ) -> None:
-    """§2:1, §2:5: approved, denied or expired alike, the asking conversation is shown to
+    """§2:1, §2:5: approved or denied alike, the asking conversation is shown to
     the approval's work, and its text into it stays outside the check and is sent."""
     telling = _Telling()
     planner = _Planner(_asks, telling)
     rounds = _Rounds()
-    clock = _Clock()
-    harness = _checked_harness(planner, rounds, clock=clock)
+    harness = _checked_harness(planner, rounds)
     await harness.engine.start()
     try:
-        conversation = await _answered(harness, state, clock)
+        conversation = await _answered(harness, state)
         episode = await _approvals_episode(harness)
         messages = await written(harness, conversation)
     finally:
@@ -220,7 +209,7 @@ async def test_every_other_work_is_handed_no_asking_place() -> None:
     harness = _checked_harness(planner, rounds)
     await harness.engine.start()
     try:
-        conversation = await _answered(harness, State.APPROVED, _Clock())
+        conversation = await _answered(harness, State.APPROVED)
         await _approvals_episode(harness)
     finally:
         await harness.engine.aclose()

@@ -1,4 +1,4 @@
-"""The Approvals channel's sensor: one loop that pushes each request's outcome (ADR-0361 §3).
+"""The Approvals channel's sensor: one loop that pushes each answered outcome (ADR-0361 §3).
 
 **One loop** (§3:4), which the engine starts with the hub and stops with it, as it does
 the Task Scheduler's sensor (ADR-0350 §7:1). It wakes on every write to a request and at
@@ -8,19 +8,26 @@ compares wall-clock instants in UTC, never elapsed sleep.
 **At each look** it reads what is due at now (``PlanStore.due_approval_outcomes``): each
 request whose expiry has passed and that is still pending, or approved with its ticket
 still held, it ends *expired* or makes its ticket void at that expiry, in one store step
-(§3:5, §5:7); then it pushes every request answered or expired whose outcome no push has
-marked, each as an input of its own (§3:4). The push itself — the pushed mark, naming the
-id the activation will be admitted under, in one step that refuses where it is already
-marked, and the admission — is the engine's, handed in as ``push``.
+(§3:5, §5:7); then it pushes every request answered whose outcome no push has marked,
+each as an input of its own (§3:4). The push itself — the pushed mark, naming the id the
+activation will be admitted under, in one step that refuses where it is already marked,
+and the admission — is the engine's, handed in as ``push``.
+
+**An expiry starts no work** (ADR-0403 §2:1): a request that ended *expired* is pushed
+nowhere and no push is marked for it. The store still returns it among the outcomes no
+push has marked, and the sensor reads past it (ADR-0403 §7), so it stays unmarked; its
+card and the panel show it expired, reading the store, and wait on no work (§2:2).
 
 **After a restart** (§3:7). Before it pushes anything, the sensor reads every outcome
 marked pushed (``PlanStore.pushed_approval_outcomes``) whose activation is not running
-here. One whose activation was never admitted — no episode stands at its address, since
-admission writes the episode before any of its processing runs (ADR-0286 §2:1) — is
-pushed again, under the activation its mark names. One that was admitted and that a
-restart cut off held its ticket in work that ended without running it, so a ticket still
-held is made void (§5:7): running the call takes a new request. An outcome that ended
-*expired* while the hub was down is expired and pushed at the first look.
+here. One answered whose activation was never admitted — no episode stands at its
+address, since admission writes the episode before any of its processing runs (ADR-0286
+§2:1) — is pushed again, under the activation its mark names. One that was admitted and
+that a restart cut off held its ticket in work that ended without running it, so a ticket
+still held is made void (§5:7): running the call takes a new request. An expiry an
+earlier build marked pushed is left so, and not pushed again; a request that ended
+*expired* while the hub was down is expired at the first look and pushed nowhere
+(ADR-0403 §2:3).
 
 **It logs stage and code-owned reason only** (ADR-0275 §8).
 """
@@ -49,8 +56,20 @@ __all__ = ["ApprovalsSensor"]
 
 _log = structlog.get_logger(__name__)
 
+#: The outcomes that start work: a request answered by a tap (ADR-0403 §2:1).
+_STARTS_WORK: Final = frozenset({ApprovalRequestState.APPROVED, ApprovalRequestState.DENIED})
+
 #: How long the loop rests after a read of the requests failed, before it reads again.
 _BACKOFF_SECONDS: Final = 5.0
+
+
+def _starts_work(request: ApprovalRequest) -> bool:
+    """Whether ``request``'s outcome starts work: answered, approved or denied.
+
+    A pending request has no outcome yet, and one that ended *expired* starts no work
+    and makes no input (ADR-0403 §2:1).
+    """
+    return request.state in _STARTS_WORK
 
 
 class ApprovalsSensor:
@@ -133,7 +152,7 @@ class ApprovalsSensor:
                     await self._woken.wait()
 
     async def look(self) -> float:
-        """Expire what is past its expiry, push every outcome due; how long to sleep after.
+        """Expire what is past its expiry, push every answered outcome due; how long to sleep.
 
         Returns:
             Seconds until the earliest expiry still ahead, at most the recheck interval;
@@ -155,6 +174,8 @@ class ApprovalsSensor:
         for one in due.outcomes:
             if self._done():
                 break
+            if not _starts_work(one):
+                continue  # ADR-0403 §2:1: an expiry is pushed nowhere, and stays unmarked.
             if not await self._pushed(one, None):
                 # The pushed mark may have landed: the restart's pass settles what it left.
                 self._restart_owed = True
@@ -186,7 +207,9 @@ class ApprovalsSensor:
         return True
 
     async def settle_restart(self) -> bool:
-        """Push again each outcome never admitted, and void what a cut-off holder held (§3:7).
+        """Push again each answered outcome never admitted; void what a cut-off holder held.
+
+        §3:7, as ADR-0403 §2:3 narrows it to an answered request alone.
 
         Never raises but for a cancellation.
 
@@ -204,6 +227,10 @@ class ApprovalsSensor:
         for request in pushed:
             activation_id = request.pushed_to
             if activation_id is None or self._is_running(activation_id):
+                continue
+            if not _starts_work(request):
+                # ADR-0403 §2:3: an expiry an earlier build marked pushed is not pushed
+                # again, admitted or not; it held no ticket to void (ADR-0361 §5:9).
                 continue
             try:
                 admitted = await self._memory.get(f"activation:{activation_id}") is not None
