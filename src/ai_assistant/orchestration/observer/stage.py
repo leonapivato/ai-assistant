@@ -1259,8 +1259,14 @@ class Observer:
                 )
                 outcome = _unwritten(self._now(), reason, earlier)
                 return _Decided(outcome=outcome, decided=_decided(framing, None))
+            # #3838, ADR-0395 §3: each memory carries what it is written from from the moment
+            # it is framed, so the checkpoint below, and every later one, holds it.
             records = tuple(
-                FramedMemory(memory=one.memory, style=one.style, pin=one.pin)
+                FramedMemory(
+                    memory=_framed_with_read(one.memory, _attempt_read(attempt)),
+                    style=one.style,
+                    pin=one.pin,
+                )
                 for one in framing.memories
             )
 
@@ -1303,7 +1309,7 @@ class Observer:
             records,
             texts={one: read.text for one in finding.rests_on if (read := reading.at(one))},
             supply=finding.supply or Placement(),
-            said=tuple(attempt.said),
+            said=_attempt_read(attempt),
             narrowing=None if annotations is None else annotations.narrowing,
             place=place,
             progress=progress,
@@ -1901,6 +1907,28 @@ def _observation_score(
     if episode is not None:
         sides.append(episode)
     return Placement.narrowest_of(sides)
+
+
+def _attempt_read(attempt: _Attempt) -> tuple[tuple[SayField, LevelField], ...]:
+    """The say and level of every record a memory this attempt writes is written from.
+
+    Everything the attempt read (:attr:`_Attempt.said`), and the observation record's own,
+    which holds every earlier attempt's reading folded in at each of its writes: the
+    finding a memory is framed from may rest on what an earlier attempt read, a record
+    gone by now included (ADR-0395 §3, a producer's row; #3838).
+    """
+    return (*attempt.said, (attempt.record.say, attempt.record.level))
+
+
+def _framed_with_read(memory: Memory, read: Sequence[tuple[SayField, LevelField]]) -> Memory:
+    """A memory as framing kept it, its say and level taken with what the attempt read.
+
+    A producer's row (ADR-0395 §3): what the observer writes takes every record it was
+    written from, so a framed memory carries the attempt's reading from its first
+    checkpoint on, and a restart after that checkpoint never loses it (#3838).
+    """
+    say, level = _said_of((memory.say, memory.level), *read)
+    return memory.model_copy(update={"say": say, "level": level})
 
 
 def _observation_said(
