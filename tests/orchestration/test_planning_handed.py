@@ -45,7 +45,7 @@ class _Recorder:
         return None
 
 
-def _stage(completer: Any) -> PlanningStage:
+def _stage(completer: Any, *, diagnostics: Any = None) -> PlanningStage:
     ids = iter(f"round:{n}" for n in range(100))
     return PlanningStage(
         prompt=default_prompt(PLANNING_PROMPT),
@@ -54,6 +54,7 @@ def _stage(completer: Any) -> PlanningStage:
         excerpt_chars=200,
         now=_now,
         new_id=lambda: next(ids),
+        diagnostics=diagnostics,
     )
 
 
@@ -115,6 +116,36 @@ async def test_a_round_cancelled_while_its_model_reads_has_met_the_mark() -> Non
 
     assert state.mark == OWNER
     assert len(_planning(state)) == 1
+
+
+async def test_a_round_cancelled_before_its_model_is_asked_has_not_met_the_mark() -> None:
+    """Handed only once its request is written, just before its completer is asked: a
+    round cancelled while the request is being written shows its model nothing."""
+    from ai_assistant.core.diagnostics import diagnosed_activation  # noqa: PLC0415
+
+    state = _state()
+    writing = asyncio.Event()
+
+    class _StalledSink:
+        async def write(self, _entry: object) -> None:
+            writing.set()
+            await asyncio.Event().wait()
+
+    completer = FakeToolCallingCompleter(RoundResponse(text="ok"))
+
+    async def planned() -> object:
+        with diagnosed_activation("a1", clock=_now):
+            return await _stage(completer, diagnostics=_StalledSink()).plan(_given(state))
+
+    task = asyncio.create_task(planned())
+    await writing.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert completer.calls == []
+    assert _planning(state) == []
+    assert state.mark == ANYONE
 
 
 async def test_a_round_that_returns_is_kept_once_under_its_own_id() -> None:

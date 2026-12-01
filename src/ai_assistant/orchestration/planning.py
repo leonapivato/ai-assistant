@@ -146,6 +146,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -6882,10 +6883,14 @@ class PlanningStage:
             instruction = None
             number = work.number + 1
         round_id = self._new_id()
-        if inputs.handed is not None:
+        told = inputs.handed
+        response = await self._responded(
+            exchange,
+            offered_here,
+            instruction,
             # ADR-0394 §3:1: the round's blocks meet the mark as its model is handed them.
-            inputs.handed(round_id, request.blocks.blocks)
-        response = await self._responded(exchange, offered_here, instruction)
+            handing=None if told is None else partial(told, round_id, request.blocks.blocks),
+        )
         read_outside = inputs.outside_content_read or inputs.outside_trigger or request.shown.marked
         # ADR-0356 §7:2-§7:3: the round's text is its reply to the system, kept as its
         # notes and written to no one; what people receive comes only from message calls.
@@ -6957,8 +6962,15 @@ class PlanningStage:
         exchange: PlanningExchange,
         offered: Sequence[OfferedTool],
         instruction: RenderedPrompt | None,
+        *,
+        handing: Callable[[], None] | None = None,
     ) -> RoundResponse:
         """Ask the round, its request written to the record first (ADR-0314 §4, §5).
+
+        ``handing`` is called once the request is written and just before the completer
+        is asked, with nothing awaited between, so the work's mark meets the round's
+        blocks as its model is handed them, and not where the round ends before it is
+        asked (ADR-0394 §3:1).
 
         The completer writes planning's returned entry from the provider's response,
         whether or not it reads as a round (§5:2). Where it wrote none because no
@@ -6988,6 +7000,8 @@ class PlanningStage:
             self._diagnostics, DiagnosticSource.PLANNING, DiagnosticKind.GIVEN, given
         )
         written = returned_written(DiagnosticSource.PLANNING)
+        if handing is not None:
+            handing()
         try:
             return await self._completer.respond(exchange, offered, model=self._model)
         except Exception as exc:
