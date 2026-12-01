@@ -59,6 +59,7 @@ import structlog
 from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
+    CapabilityResult,
     DeletedMessage,
     EpisodicMemory,
     JoinedInput,
@@ -102,6 +103,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CUT_COUNTED",
     "RAW_RESULT_CLASS",
+    "RAW_RESULT_DECLARES",
     "RUN_COUNTED",
     "RUN_DECIDED",
     "SAID_KINDS",
@@ -355,6 +357,52 @@ RAW_RESULT_CLASS: Final[Mapping[str, ResultClass]] = {
     "reread_result": ResultClass.BUILT_FROM_RECORDS,
 }
 
+_NO_OUTSIDE: Final = CapabilityResult.NO_OUTSIDE_TEXT
+_NO_RESULT: Final = CapabilityResult.NONE
+_MAY_CARRY: Final = CapabilityResult.MAY_CARRY_OUTSIDE_TEXT
+
+#: What each capability :data:`RAW_RESULT_CLASS` places declares its result may hold
+#: (ADR-0306 §2), copied from its own declaration, which a test holds this table to: the
+#: say and level of its result shown raw are read from it (ADR-0395 §5:3). A capability
+#: not here has no live declaration, and its result shown raw counts as unread.
+RAW_RESULT_DECLARES: Final[Mapping[str, CapabilityResult]] = {
+    "search_web": _MAY_CARRY,
+    "read_forecast": _MAY_CARRY,
+    "booking_availability": _NO_OUTSIDE,
+    "book_stay": _NO_OUTSIDE,
+    "report_current_time": _NO_OUTSIDE,
+    "send_email": _NO_OUTSIDE,
+    "send_text": _NO_OUTSIDE,
+    "request_approval": _NO_OUTSIDE,
+    "pin_memory": _NO_OUTSIDE,
+    "unpin_memory": _NO_OUTSIDE,
+    "set_profile_field": _NO_OUTSIDE,
+    "keep_private": _NO_OUTSIDE,
+    "note_reliance": _NO_RESULT,
+    "note_matter": _NO_RESULT,
+    "add_to_matter": _NO_RESULT,
+    "remove_from_matter": _NO_RESULT,
+    "merge_matters": _NO_RESULT,
+    "move_to_matter": _NO_RESULT,
+    "split_matter": _NO_RESULT,
+    "start_matter": _NO_RESULT,
+    "tidy_matter": _NO_RESULT,
+    "group_matters": _NO_RESULT,
+    "search_memories": _MAY_CARRY,
+    "search_episodes": _NO_OUTSIDE,
+    "read_episode": _NO_OUTSIDE,
+    "read_matter": _NO_OUTSIDE,
+    "read_origin_history": _NO_OUTSIDE,
+    "search_connections": _NO_OUTSIDE,
+    "stop_work": _NO_OUTSIDE,
+    "answer_offer": _NO_OUTSIDE,
+    "list_tasks": _NO_OUTSIDE,
+    "spawn_task": _NO_OUTSIDE,
+    "cancel_task": _NO_OUTSIDE,
+    "remember_fact": _NO_OUTSIDE,
+    "reread_result": _MAY_CARRY,
+}
+
 
 def _raw_result_people(capability: str) -> PeopleSet:
     """A raw result's people, reading 5's, by its capability's class (§2:1)."""
@@ -495,22 +543,23 @@ def people_of(source: BlockSource) -> PeopleSet:  # noqa: C901, PLR0911 — one 
 
 
 def _raw_result_said(capability: str) -> Said:
-    """A raw result's say and level, by its capability's class (ADR-0395 §5:3).
+    """A raw result's say and level, by what its capability declares (ADR-0395 §5:3).
 
-    Code's own outcome is a value code sets, adding no one and lowering nothing. A
-    provider's or a person's account's result is a source's text, and none reaches
-    planning by a rule of ADR-0371 §3, whose direct reads no lane has built (§3:6): a
-    stranger's at none. A result built from records is shown raw only where its records
-    were not, and one placed by no ruling is no one's: their say and level are not read,
-    and count as unread.
+    The coordinator's ruling of 2026-12-01, under the owner's delegation: a result whose
+    capability declares it holds no outside text, or nothing planning reads (ADR-0306 §2),
+    is a typed value or a value code sets, adding no one and lowering nothing (§3's row,
+    ADR-0371 §3:2); one that may carry outside text, shown raw, is a source's text shown
+    by no rule of ADR-0371 §3, a stranger's at none. A result built from records is shown
+    raw only where its records were not, and a capability placed by no ruling or with no
+    declaration here is no one's: their say and level are not read, and count as unread.
     """
-    match RAW_RESULT_CLASS.get(capability):
-        case ResultClass.OWN_OUTCOME:
-            return NOTHING
-        case ResultClass.OUTSIDE | ResultClass.PERSONS_ACCOUNT:
-            return UNRULED
-        case ResultClass.BUILT_FROM_RECORDS | None:
-            return UNREAD
+    placed = RAW_RESULT_CLASS.get(capability)
+    declared = RAW_RESULT_DECLARES.get(capability)
+    if placed is None or placed is ResultClass.BUILT_FROM_RECORDS or declared is None:
+        return UNREAD
+    if declared is CapabilityResult.MAY_CARRY_OUTSIDE_TEXT:
+        return UNRULED
+    return NOTHING
 
 
 def said_of(source: HeldSource) -> Said:  # noqa: PLR0911 — one return per kind of source §5:3 names
