@@ -385,6 +385,51 @@ async def test_the_version_carries_the_say_and_level_of_what_the_run_was_shown(
     assert '"level"' not in shown
 
 
+async def test_another_story_shown_by_the_empty_summary_placeholder_adds_no_one() -> None:
+    """ADR-0395 §3: another story whose summary holds no line is shown by the code's own
+    placeholder, a value code sets, so the version that wrote that summary adds nothing
+    to what the run writes: its stranger at none reaches neither field."""
+    stories = _stories()
+    memory = await memory_of(episode("a-1", text=_USER_INPUT))
+    own, other = [
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.UNDERSTANDING,
+            placement=OWNERS_SCORE,
+        )
+        for _ in range(2)
+    ]
+    assert own.story_id is not None
+    assert other.story_id is not None
+    await _note(stories, own.story_id, "Camping at Riverside in mid-October.")
+    state = await stories.current_summary(other.story_id)
+    assert state is not None
+    empty = await stories.write_summary(
+        other.story_id,
+        StorySummaryDraft(
+            took_in_episodes=state.pending_episodes,
+            outside=False,
+            placement=OWNERS_SCORE,
+            say=Say.a_stranger(),
+            level=Sureness.NONE,
+        ),
+        as_of=state.as_of,
+    )
+    assert empty.version is not None
+    model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
+
+    outcome = await _tidy_up(model, stories, memory).run(
+        own.story_id, sight=_OWNERS_SIGHT, tends=_OWNERS
+    )
+
+    assert outcome.result is TidyUpResult.WRITTEN
+    (shown,) = _shown(model)["other_stories"]
+    assert shown["what_its_summary_says_the_matter_is"] == story_tidy_up._EMPTY_SUMMARY
+    assert outcome.version is not None
+    assert (outcome.version.say, outcome.version.level) == (OWNERS_SAY, LOWERS_NOTHING)
+
+
 async def test_a_version_written_from_records_scored_for_anyone_is_anyone_s() -> None:
     """ADR-0393 §4:3: the meet of scores nothing narrowed is anyone, and the run adds
     nothing of its own: nothing it is shown is scored by what it is."""

@@ -576,7 +576,7 @@ class _Reading:
         The summary it writes is a run of upkeep's record, so it carries every record it
         was written from, their says taken together and the lowest of their levels: each
         pending note and each episode shown, and each other story shown by its first line,
-        by the version that wrote that line
+        by the version that wrote that line, where it has one
         (:func:`~ai_assistant.orchestration.stories.summary_said`). The story carries
         neither, and a decision shown is a log line logging a change to a story, which
         adds no one (``StoryLogLine``). The store folds in again the notes taken in and
@@ -1105,8 +1105,14 @@ class StoryTidyUp:
                     # is written from, with the story's own score.
                     placement=await summary_score(other, reads.stories),
                     # ADR-0395 §3: the version that wrote that line, whose say and level
-                    # the run's version is folded with, as it is met with its score.
-                    said=await summary_said(other, reads.stories),
+                    # the run's version is folded with, as it is met with its score. A
+                    # summary of no line is shown by the code's own placeholder, a value
+                    # code sets: it adds no one and lowers nothing.
+                    said=(
+                        await summary_said(other, reads.stories)
+                        if summary is not None and summary.lines
+                        else (ADDS_NO_ONE, LOWERS_NOTHING)
+                    ),
                     written=summary is not None,
                     outside=summary is not None and summary.outside,
                     found_by_search=found_by_search,

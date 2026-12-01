@@ -51,6 +51,8 @@ from ai_assistant.memory import SqliteStoryStore
 from ai_assistant.memory._episode_format import SCORE_RESERVED_NAMES
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
+pytestmark = pytest.mark.integration
+
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _FIXTURE: Final = _LEGACY / "stories-before-adr-0395.db"
 _READ_BACK: Final = _LEGACY / "stories-before-adr-0395.json"
