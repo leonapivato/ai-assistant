@@ -12,7 +12,7 @@
   working-out, not an owner ruling** (§10). The coordinator assigned 0402.
 - **Contract-surface decision; a decision only.** It changes no type or code; it takes both reviews.
 - **Partially supersedes** ADR-0361 (§6:1, §6:4), ADR-0364 (§9:4), ADR-0368 (§2:2, §3's table,
-  §4:1, §7's table), ADR-0382 (§3:1, §3:3, §4:5), ADR-0392 (§6:5), ADR-0395 (§3's table,
+  §4:1, §7's table), ADR-0382 (§3:1, §3:3, §4:3 to §4:5), ADR-0392 (§6:5), ADR-0395 (§3's table,
   §3:3), ADR-0397 (§2:4, §6:6) and ADR-0398 (§5:3), each for a tap's outcome alone (§7).
 
 ## Context
@@ -74,8 +74,8 @@ none (ADR-0368 §7's table), where only what anyone holds applies (ADR-0367 §5:
 
 > **Normative.** Taken by the work that asked (ADR-0361 §6:4), a tap's outcome counts there as
 > §2:3 gives, and lowers that work's sureness and level of context to the tap's level where that
-> is lower (ADR-0368 §4:1, ADR-0395 §5:1); it adds no authority and raises no level (ADR-0368
-> §2:5).
+> is lower (ADR-0368 §4:1, ADR-0395 §5:1); it changes no authority that work carries and raises
+> no level (ADR-0368 §2:5, §9:2).
 
 So a tap never raises the asking work, whose own level its request's is, and lowers it only where
 it came by a less sure link; an offer stays within one person (ADR-0361 §7:1).
@@ -112,7 +112,7 @@ weak where it came from outside content; an expired one still lowers them (§4).
 | ADR-0361 §6:1, "its kind establishes no author as the user, so it carries no authority"; ADR-0368 §2:2, in the addition alone, and §3's and §7's rows for an approval's outcome | §2:1, §2:2, §2:5 |
 | ADR-0361 §6:4, "and no authority"; ADR-0364 §9:4, "Their inputs carry no person's authority" | §2:2; the waiver and the list stand |
 | ADR-0368 §4:1's example; ADR-0382 §4:5, "and lowers no level"; ADR-0395 §3:3's last sentence | §3:1 |
-| ADR-0382 §3:1, §3:3; ADR-0392 §6:5's and ADR-0397 §2:4's "an approval's outcome's" | §2:2, §2:5 |
+| ADR-0382 §3:1 and §3:3; §4:3's "passes the check, for no one, and is not done" and §4:4's "and a text the list allows is not done"; ADR-0392 §6:5's and ADR-0397 §2:4's "an approval's outcome's" | §2:2, §2:5: a text is checked as any work's, the places §4:3 and §4:4 keep off ADR-0382 §2:1 staying off it |
 | ADR-0395 §3's row "An approval's outcome, as its own work's input"; ADR-0397 §6:6, "and for ADR-0391 §6:4"; ADR-0398 §5:3's last limb | §2:3, §2:5 |
 
 Read through and standing: ADR-0361 §2:3, §5, §6:2, §6:3, §6:5 to §6:7, §7:1; ADR-0367 §5:5,
@@ -120,10 +120,10 @@ Read through and standing: ADR-0361 §2:3, §5, §6:2, §6:3, §6:5 to §6:7, §
 
 ### 8. A build note
 
-An outline; the coordinator redraws it. `work_facts.started` and `joined` read the request's answer
-for a tap's outcome, as `started` reads a task, and `Engine._admit_approval` gives its trigger and
-joined message §2:3's say and level. No `core` type, member or stored format changes: the answer
-holds the tapper and level, and `AuthorityKind.SENDERS`, whose docstring says so, names the tapper.
+An outline; the coordinator redraws it. `work_facts.started` and `joined` read the request's answer,
+as `started` reads a task, `joined` keeping the work's authority (§3:1); `Engine._admit_approval`
+gives the trigger and joined message §2:3's say and level. No `core` type, member or stored format
+changes: the answer holds both, and `AuthorityKind.SENDERS` names the tapper, as its docstring says.
 
 ### 9. What this decision leaves
 
