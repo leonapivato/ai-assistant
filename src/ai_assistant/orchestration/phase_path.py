@@ -502,7 +502,7 @@ from ai_assistant.orchestration.story_calls import (
     tidy_up_asked_by,
 )
 from ai_assistant.orchestration.story_links import admitted_episodes, summary_score
-from ai_assistant.orchestration.story_privacy import SummaryVisibility
+from ai_assistant.orchestration.story_privacy import StoryVisibility, story_visibility
 from ai_assistant.orchestration.story_standing import story_standing, story_standing_scored
 from ai_assistant.orchestration.supplied_records import SuppliedRecords
 from ai_assistant.orchestration.task_scheduler import (
@@ -1607,7 +1607,9 @@ class StoryReads:
                 referents name the stories cited (ADR-0304 §8).
             audience: The pass's audience posture, which admits the episodes.
             owner_records: Whether a record placed for the owner alone may be shown,
-                which decides the summaries and the notes (ADR-0304 §4).
+                which decides the summaries and the notes (ADR-0304 §4) while the cut
+                counts; where it decides, the posture's half is ``audience``'s
+                (ADR-0394 §5, :func:`~ai_assistant.orchestration.story_privacy.story_visibility`).
             deadline: The pass's deadline on the running loop's clock, within which each
                 summary version's score is read for the count (ADR-0394 §2:1, §6:2).
             keeps: Where the mode decides, whether a record of given people is kept,
@@ -1621,7 +1623,11 @@ class StoryReads:
         Raises:
             MemoryStoreError: If the episodes cannot be read, as planning's own fetch.
         """
-        visibility = SummaryVisibility(owner_records=owner_records)
+        visibility = story_visibility(
+            deciding=self._cut_mode is CutMode.DECIDE,
+            owner_records=owner_records,
+            audience=audience,
+        )
         member = StoryMember(kind=StoryMemberKind.ACTIVATION, id=activation_id)
         # ADR-0394 §6:2: one allowance for every score this read takes for the count.
         until = reads_until(deadline)
@@ -1754,7 +1760,13 @@ class StoryReads:
             story_id,
             sight,
             audience,
-            SummaryVisibility(owner_records=owner_records),
+            # ADR-0394 §5: the posture's half where the cut decides, as a fetch's, which
+            # the cut leaves whole (§2:4).
+            story_visibility(
+                deciding=self._cut_mode is CutMode.DECIDE,
+                owner_records=owner_records,
+                audience=audience,
+            ),
             older_page=older_page,
             # ADR-0394 §2:1, §6:2: what a story read shows is counted as a fetch's, its
             # scores read within one allowance; a look-up holds no pass deadline.
@@ -1774,7 +1786,7 @@ class StoryReads:
         story_id: str,
         sight: Sight,
         audience: TurnSupply,
-        visibility: SummaryVisibility,
+        visibility: StoryVisibility,
         *,
         older_page: int | None = None,
         scored: bool = False,
@@ -1798,7 +1810,7 @@ class StoryReads:
         if state is None:
             return None
         taken_in: tuple[StoryNote, ...] | None = None
-        if older_page is not None and visibility.owner_records:
+        if older_page is not None and visibility.notes_shown:
             state, taken_in = await self._older(stories, story_id, state, visibility)
             if state is None:
                 return None
@@ -1854,7 +1866,7 @@ class StoryReads:
         )
         summary = state.summary
         shown = summary is not None and visibility.summary()
-        notes_shown = visibility.owner_records
+        notes_shown = visibility.notes_shown
         older: tuple[StoryNote, ...] | None = None
         more = 0
         if older_page is not None and taken_in is not None:
@@ -1895,7 +1907,7 @@ class StoryReads:
         stories: Bound[StoryStore],
         story_id: str,
         state: StorySummaryState,
-        visibility: SummaryVisibility,
+        visibility: StoryVisibility,
     ) -> tuple[StorySummaryState | None, tuple[StoryNote, ...]]:
         """The notes ``story_id`` holds that are not pending on it, newest first.
 
@@ -6858,6 +6870,8 @@ class PhasePath:
                 shows=None if working.could_show is None else working.could_show.shows,
                 # ADR-0394 §2:4: an episode look-up's pages are made over what it keeps.
                 keeps=people_keeps(self._cut_mode, fetched=True),
+                # ADR-0394 §5: what of a matter the posture admits, where the cut decides.
+                deciding=self._cut_mode is CutMode.DECIDE,
             ) as scope:
                 ran: ActedRound | None = None
                 try:

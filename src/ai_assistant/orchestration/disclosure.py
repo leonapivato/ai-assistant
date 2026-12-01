@@ -67,8 +67,10 @@ __all__ = [
     "TurnSupply",
     "UnboundedAudienceSupply",
     "admits_owner_placed",
+    "admits_unclassed",
     "admitted_to_understanding",
     "notification_is_speakable",
+    "pass_owner_records",
     "speakable_notification_triple",
     "speakable_sources",
 ]
@@ -206,6 +208,57 @@ def admits_owner_placed(supply: TurnSupply) -> bool:
     return isinstance(supply, BoundedAudienceSupply)
 
 
+def pass_owner_records(supply: TurnSupply, *, deciding: bool) -> bool:
+    """``owner_records`` at one of the five passes ADR-0383 §10:3 names (ADR-0394 §5).
+
+    **Where the cut decides, true, and not read from the posture** (ADR-0394 §5's row for
+    ``owner_records``, §5:3, §8). One score places all of a record (ADR-0390 §2:2), so no
+    audience a pass reads shows a record in part; the posture stays a conjunct of its own
+    on what is put in front (§5:2), applied where it always was, and is not read for the
+    flag. :func:`admits_owner_placed` is read by no deciding path.
+
+    **While the cut counts, made from the posture by** :func:`admits_owner_placed`, as
+    ADR-0383 §10:3 has it (ADR-0394 §5:1, §6:2), so every pass is shown what it is today.
+
+    Every one of the five mints a bounded posture, so the two answers are one on every
+    pass the engine runs (ADR-0394 §5's note).
+
+    Args:
+        supply: The pass's audience posture.
+        deciding: Whether the engine's cut mode decides.
+
+    Returns:
+        Whether the pass's audience may be shown what is placed for its record's own
+        domain (ADR-0307 §6:4).
+    """
+    return True if deciding else admits_owner_placed(supply)
+
+
+def admits_unclassed(supply: TurnSupply) -> bool:
+    """Whether the posture admits a scored record ADR-0199 §3's class reads cannot place.
+
+    A story's note and a summary version (ADR-0394 §5's row for ``SummaryVisibility``,
+    "otherwise as the posture admits them"): each carries a score and none of the recorded
+    origin :func:`_speakable`'s three class reads place (no ``about_person``, no source,
+    no attestation). On a channel of unbounded audience such a record is unplaced, and
+    :func:`_speakable` withholds every unplaced record, fail-closed, whatever its score:
+    the fourth read, whether the score is anyone, is a conjunct that only subtracts, and
+    never places a class. On a channel of bounded audience nothing is withheld (ADR-0204
+    §4).
+
+    So the posture lifts nothing it withholds today (ADR-0394 §5:2): on an unbounded
+    posture no note and no summary is shown, as before; on a bounded one, every one the
+    cut keeps.
+
+    Args:
+        supply: The reader's audience posture.
+
+    Returns:
+        ``True`` on a channel of bounded audience, ``False`` on one of unbounded.
+    """
+    return isinstance(supply, BoundedAudienceSupply)
+
+
 def _about_another(record: SuppliedRecord) -> bool:
     """Whether ADR-0199 §3's household clause finds ``record`` about someone else.
 
@@ -249,7 +302,9 @@ def _speakable(record: SuppliedRecord, *, speakable_attested_sources: frozenset[
     is emitted only if **every person who can perceive the channel's emission is a
     member of the record's placement** — reduced to today's two audiences: what an
     unbounded channel emits "reaches whoever is within range of the device with no
-    act of theirs" (ADR-0199 §1), so only reach ``ANYONE`` admits them.
+    act of theirs" (ADR-0199 §1), so only reach ``ANYONE`` admits them. Since ADR-0393
+    §4:1 the placement *is* the record's score, so the read is whether the score is
+    anyone, which is what ADR-0394 §5 keeps it as, whether the cut counts or decides.
 
     **Two senses of "placement", and they are never read for each other** (ADR-0217
     §1's vocabulary clause). ADR-0199 §3 *places a class* as speakable **on a

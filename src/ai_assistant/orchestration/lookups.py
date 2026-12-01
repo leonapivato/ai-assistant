@@ -738,6 +738,9 @@ class LookUpScope:
         keeps: Where the mode decides, whether a record of given people an episode
             look-up returns is kept, so its pages are made over those kept (ADR-0394
             §2:4); ``None`` keeps every one.
+        deciding: Whether the engine's cut mode decides, by which an episode look-up
+            shows a matter's summary as the posture admits it rather than by
+            ``owner_records`` (ADR-0394 §5's row for ``SummaryVisibility``).
     """
 
     audience: TurnSupply
@@ -748,6 +751,7 @@ class LookUpScope:
     found: dict[str, EpisodeLookedUp] = field(default_factory=dict)
     shows: Callable[[str], bool] | None = None
     keeps: Callable[[PeopleSet], bool] | None = None
+    deciding: bool = False
 
 
 #: The scope a round's look-ups run under, opened by :meth:`LookUps.scope` around acting.
@@ -809,6 +813,7 @@ class LookUps:
         older: OlderSource | None = None,
         shows: Callable[[str], bool] | None = None,
         keeps: Callable[[PeopleSet], bool] | None = None,
+        deciding: bool = False,
     ) -> Iterator[LookUpScope]:
         """Open the scope a round's look-ups run under, around acting.
 
@@ -821,6 +826,7 @@ class LookUps:
             shows: Whether a connections search may find a place; ``None`` for any.
             keeps: Whether an episode look-up keeps a record of given people (ADR-0394
                 §2:4); ``None`` keeps every one.
+            deciding: Whether the engine's cut mode decides (ADR-0394 §5, §6:5).
 
         Yields:
             The scope, whose ``views`` hold the story views read inside it, and whose
@@ -833,6 +839,7 @@ class LookUps:
             older=older,
             shows=shows,
             keeps=keeps,
+            deciding=deciding,
         )
         token = _SCOPE.set(opened)
         try:
@@ -991,6 +998,7 @@ class LookUps:
                     audience=scope.audience,
                     owner_records=scope.owner_records,
                     keeps=scope.keeps,
+                    deciding=scope.deciding,
                 )
             elif capability == READ_EPISODE_CAPABILITY:
                 found = await reads.full(
@@ -999,6 +1007,7 @@ class LookUps:
                     sight=sight,
                     audience=scope.audience,
                     owner_records=scope.owner_records,
+                    deciding=scope.deciding,
                 )
             else:
                 found = await reads.older(

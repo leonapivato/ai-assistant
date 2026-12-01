@@ -87,7 +87,11 @@ from ai_assistant.orchestration.stories import (
     of_another_home,
     unknown_activation,
 )
-from ai_assistant.orchestration.story_privacy import SummaryVisibility, activation_of
+from ai_assistant.orchestration.story_privacy import (
+    PostureVisibility,
+    SummaryVisibility,
+    activation_of,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -103,6 +107,7 @@ if TYPE_CHECKING:
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.disclosure import TurnSupply
+    from ai_assistant.orchestration.story_privacy import StoryVisibility
 
 __all__ = [
     "Candidates",
@@ -228,7 +233,7 @@ class _Read:
 
     def view(
         self,
-        visibility: SummaryVisibility,
+        visibility: StoryVisibility,
         latest: tuple[str, ...],
         fetched: dict[str, EpisodicMemory],
     ) -> ShortView:
@@ -242,7 +247,7 @@ class _Read:
             notes=tuple(note for note in self.notes if visibility.note(note)),
             # ADR-0305 §4: the question that withholds every note on this pass (§3:9),
             # asked once, so a pass that may not be shown notes is told nothing of them.
-            notes_withheld=not visibility.owner_records,
+            notes_withheld=not visibility.notes_shown,
             episodes=tuple(record for id_ in latest if (record := fetched.get(id_)) is not None),
             written=self.written,
             summary_version=self.summary_version,
@@ -295,7 +300,7 @@ class StoryCandidates:
         self._notes = notes
         self._episodes = episodes
 
-    async def assemble(  # noqa: PLR0913 — the window, the sight, the audience, recall's and the place's stories, and the deadline
+    async def assemble(  # noqa: PLR0913 — the window, the sight, the audience, recall's and the place's stories, the deadline and the mode
         self,
         window: Sequence[EpisodicMemory],
         *,
@@ -304,6 +309,7 @@ class StoryCandidates:
         recalled: Sequence[str] = (),
         place: Sequence[str] = (),
         deadline: float | None = None,
+        deciding: bool = False,
     ) -> Candidates:
         """The candidates for one pass, each read as a short view.
 
@@ -324,6 +330,10 @@ class StoryCandidates:
             deadline: The pass's deadline on the running loop's clock, which bounds the
                 counting read of each summary version's score (ADR-0394 §6:2); ``None``
                 where none is handed.
+            deciding: Whether the engine's cut mode decides (ADR-0394 §6:5): then what of
+                each view the posture admits is :class:`PostureVisibility`'s, and
+                :func:`~ai_assistant.orchestration.disclosure.admits_owner_placed` is not
+                read (§5's rows for it and for ``SummaryVisibility``).
 
         Returns:
             The candidates, or none with ``unreadable`` set where a story-store read
@@ -346,8 +356,14 @@ class StoryCandidates:
         except StoryStoreError:
             _log.warning("story_candidates_unreadable", stage="understanding")
             return Candidates(unreadable=True)
-        # ADR-0304 §4: one question about the reader decides every note and the summary.
-        visibility = SummaryVisibility(owner_records=admits_owner_placed(audience))
+        # ADR-0304 §4: one question about the reader decides every note and the summary,
+        # while the cut counts; where it decides, the posture's half alone, the cut's being
+        # the deciding filter's as understanding renders (ADR-0394 §5).
+        visibility: StoryVisibility = (
+            PostureVisibility(audience=audience)
+            if deciding
+            else SummaryVisibility(owner_records=admits_owner_placed(audience))
+        )
         views, fetched, held = await self._viewed(
             self._stores.memory(sight), reads, audience, visibility
         )
@@ -369,7 +385,7 @@ class StoryCandidates:
         *,
         sight: Sight,
         audience: TurnSupply,
-        visibility: SummaryVisibility,
+        visibility: StoryVisibility,
         scored_until: float | None = None,
     ) -> tuple[ShortView, ...]:
         """The named stories as short views, for a reader other than understanding.
@@ -420,7 +436,7 @@ class StoryCandidates:
         memory: Bound[MemoryStore],
         reads: Sequence[_Read],
         audience: TurnSupply,
-        visibility: SummaryVisibility,
+        visibility: StoryVisibility,
     ) -> tuple[tuple[ShortView, ...], tuple[str, ...], dict[str, EpisodicMemory]]:
         """The short views of ``reads``, with the ids fetched for them and what came back.
 

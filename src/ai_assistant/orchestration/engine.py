@@ -285,8 +285,8 @@ from ai_assistant.orchestration.device_checks import DeviceChecks, device_change
 from ai_assistant.orchestration.disclosure import (
     BoundedAudienceSupply,
     TurnSupply,
-    admits_owner_placed,
     notification_is_speakable,
+    pass_owner_records,
 )
 from ai_assistant.orchestration.episode_reads import fit_chunk, fit_page, without_open_episodes
 from ai_assistant.orchestration.mark_recording import mark_recorded
@@ -7767,9 +7767,10 @@ class Engine:
                 description=TELEGRAM.description,
                 trigger=trigger,
                 # ADR-0383 §10:3: whether the audience may be shown what is placed for
-                # the owner alone, made from the pass's posture; whose records it reads
-                # is the sight's alone.
-                owner_records=admits_owner_placed(supply),
+                # the owner alone, made from the pass's posture while the cut counts and
+                # true where it decides (ADR-0394 §5:3); whose records it reads is the
+                # sight's alone.
+                owner_records=pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE),
             ),
             input=resolved,
             activation=state,
@@ -7847,7 +7848,7 @@ class Engine:
                 conversation_id=taken.conversation_id,
                 trigger=trigger,
                 # ADR-0383 §10:3, as on the line's pass.
-                owner_records=admits_owner_placed(supply),
+                owner_records=pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE),
             ),
             activation=state,
             cut_mode=self._cut_mode,
@@ -7925,7 +7926,7 @@ class Engine:
                 activation_id=_uuid() if activation_id is None else activation_id,
                 trigger=trigger,
                 # ADR-0383 §10:3, as on the line's pass.
-                owner_records=admits_owner_placed(supply),
+                owner_records=pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE),
             ),
             activation=state,
             cut_mode=self._cut_mode,
@@ -8575,7 +8576,7 @@ class Engine:
             context=(context,),
             asked_from=brings.asked,
             # ADR-0383 §10:3, as on the line's pass.
-            owner_records=admits_owner_placed(supply),
+            owner_records=pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE),
         )
         scheduling = self._approval_scheduling(state, brings.suggests)
         if scheduling is not None:
@@ -9224,7 +9225,7 @@ class Engine:
             activation_id=activation_id,
             trigger=trigger,
             # ADR-0383 §10:3, as on the line's pass.
-            owner_records=admits_owner_placed(supply),
+            owner_records=pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE),
             lineage=tuple(
                 PlaceItem(
                     author=PlaceAuthor.TASK_SCHEDULER,
@@ -10163,6 +10164,8 @@ class Engine:
             # ADR-0394 §6:2: a summary's score is read for the count, in what the pass
             # can spare.
             deadline=working.deadline,
+            # ADR-0394 §5: where the cut decides, what of a view the posture admits.
+            deciding=working.cut_mode is CutMode.DECIDE,
         )
         working.story_candidates = candidates
         return candidates

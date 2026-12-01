@@ -1,4 +1,5 @@
-"""``owner_records`` at the five passes is the pass's posture's (ADR-0383 §10:3, §10:4).
+"""``owner_records`` at the five passes is the pass's posture's while the cut counts (ADR-0383
+§10:3, §10:4), and true where it decides (ADR-0394 §5:3).
 
 Milestone 22's B11c, #3709's line: "no pass tells a store to give back the owner's records
 without asking whose sight bounds the read". ``owner_records`` answers only whether the
@@ -6,7 +7,10 @@ pass's audience may be shown what is placed for the owner alone (ADR-0307 §6:4)
 each of the five passes that set it to ``True`` it is made from the pass's posture by
 :func:`~ai_assistant.orchestration.disclosure.admits_owner_placed`: the hub chat's turn,
 the line's, an informational event's, a task's occurrence and an approval's outcome. Whose
-records a pass reads is its sight's alone, which no flag here reaches (§10:2).
+records a pass reads is its sight's alone, which no flag here reaches (§10:2). Where the
+cut decides, the flag is true at the five passes and read from no posture (ADR-0394 §5's
+row for it, §8), through
+:func:`~ai_assistant.orchestration.disclosure.pass_owner_records`.
 
 The one literal ``True`` left is not a pass's: the owner's own summary view
 (``stories.py``'s ``_OWNER``), which the owner reads by their own act (ADR-0303 §3:9,
@@ -71,15 +75,19 @@ def test_no_pass_sets_owner_records_by_a_literal() -> None:
     assert literals == [_THE_OWNERS_VIEW]
 
 
-def test_each_of_the_five_passes_makes_it_from_its_posture() -> None:
-    """§10:3: each of the five passes is begun with ``admits_owner_placed`` of the posture
-    the pass is given, the one posture the engine builds for it."""
+def test_each_of_the_five_passes_makes_it_from_its_posture_by_the_mode() -> None:
+    """§10:3, ADR-0394 §5:3: each of the five passes is begun with ``pass_owner_records`` of
+    the posture the pass is given, the one posture the engine builds for it, and of the
+    engine's mode, which makes it from the posture only while the cut counts."""
     made = [
         (name, ast.unparse(value))
         for where, name, value in _keywords()
         if where == "engine.py" and name in _BEGINNINGS
     ]
-    assert sorted(made) == sorted((name, "admits_owner_placed(supply)") for name in _BEGINNINGS)
+    assert sorted(made) == sorted(
+        (name, "pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE)")
+        for name in _BEGINNINGS
+    )
 
 
 def test_a_posture_of_unbounded_audience_would_show_nothing_placed_for_the_owner() -> None:
