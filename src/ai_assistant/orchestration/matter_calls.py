@@ -76,6 +76,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
 )
+from ai_assistant.orchestration.cut import BuiltFrom
 from ai_assistant.orchestration.matters import (
     ANSWER_OFFER_CAPABILITY,
     STOP_ACTIVATION_CAPABILITY,
@@ -502,11 +503,16 @@ class MatterCalls:
             await self._matters.record_stop(
                 named, deadline=None, stage="acting", sight=_sight_of(caller)
             )
+        entry = self._matters.entry(named)
         caller.shown[decision] = PeerShown(
             activation_id=named,
             answered=answered.value,
             not_as_asked=short,
             meaning=answer.meaning,
+            # Reading 3: the offering work's meaning, as its entry is built from.
+            built_from=None
+            if entry is None
+            else BuiltFrom((*entry.labels, *(() if entry.score is None else (entry.score,)))),
         )
         output: dict[str, FrozenJson] = {"kind": "matter_answer", "answered": answered.value}
         if answer.reason is not None:
@@ -528,15 +534,20 @@ class MatterCalls:
         the stop's record is written or the activation was found ended (ADR-0352 §3:1-
         §3:2); a read of it that fails is shown as not read, and the stop stands.
         """
+        built_from: BuiltFrom | None = None
         try:
-            view = await self._matters.peer(
+            read = await self._matters.peer_read(
                 named, owner_records=caller.owner_records, sight=_sight_of(caller)
             )
         except PlanningError, MemoryStoreError:
             if stopped is None:
                 raise
             _log.warning("matter_stop_work_unread", stage="acting", reason="store_failed")
-            view = None
+            read = None
+        view = None if read is None else read[0]
+        if read is not None:
+            # Reading 3: what its view is built from (ADR-0394 §2:1).
+            built_from = BuiltFrom(read[1])
         left = (
             None
             if stopped is None
@@ -549,4 +560,5 @@ class MatterCalls:
             ended=running is None or running.stopped,
             stopped=stopped,
             set_up=left,
+            built_from=built_from,
         )

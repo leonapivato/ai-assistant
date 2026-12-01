@@ -71,7 +71,9 @@ from ai_assistant.orchestration.planning import (
     PlaceItem,
     relayed_episodes,
 )
+from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.stories import episode_address
+from ai_assistant.orchestration.story_links import summary_score
 from ai_assistant.orchestration.story_privacy import SummaryVisibility, activation_of
 
 if TYPE_CHECKING:
@@ -218,8 +220,12 @@ class EpisodeLookUpReads:
         start = (page - 1) * self._search_page
         shown = records[start : start + self._search_page]
         visibility = SummaryVisibility(owner_records=owner_records)
+        # ADR-0394 §6:2: one allowance for every summary score this look-up reads.
+        until = reads_until(None)
         episodes = [
-            EpisodeShown(record=record, matters=await _matters(stories, record, visibility))
+            EpisodeShown(
+                record=record, matters=await _matters(stories, record, visibility, until=until)
+            )
             for record in shown
         ]
         return EpisodesFound(
@@ -433,13 +439,15 @@ class EpisodeLookUpReads:
             memory, [one.id for one in named if one.kind is not ShownRecordKind.STORY], audience
         )
         visibility = SummaryVisibility(owner_records=owner_records)
-        matters = await _matters(stories, record, visibility)
+        # ADR-0394 §6:2: one allowance for every summary score this look-up reads.
+        until = reads_until(None)
+        matters = await _matters(stories, record, visibility, until=until)
         shown: dict[str, MatterShown] = {}
         for one in named:
             if one.kind is ShownRecordKind.STORY and one.id not in shown:
                 state = await stories.current_summary(one.id)
                 if state is not None:
-                    shown[one.id] = _matter(state, visibility)
+                    shown[one.id] = await _matter(stories, state, visibility, until=until)
         return EpisodeRead(
             episode_id=episode_id,
             record=record,
@@ -458,7 +466,11 @@ class EpisodeLookUpReads:
 
 
 async def _matters(
-    stories: Bound[StoryStore], record: EpisodicMemory, visibility: SummaryVisibility
+    stories: Bound[StoryStore],
+    record: EpisodicMemory,
+    visibility: SummaryVisibility,
+    *,
+    until: float | None,
 ) -> tuple[MatterShown, ...]:
     """The matters an episode belongs to, as recall reads them (ADR-0300 §7:1, §8:1).
 
@@ -479,7 +491,7 @@ async def _matters(
             continue
         state = await stories.current_summary(header.story_id)
         if state is not None:
-            matters.append(_matter(state, visibility))
+            matters.append(await _matter(stories, state, visibility, until=until))
     return tuple(matters)
 
 
@@ -516,10 +528,21 @@ def _named(projection: EpisodeProjection) -> tuple[ShownRecord, ...]:
     return tuple(named)
 
 
-def _matter(state: StorySummaryState, visibility: SummaryVisibility) -> MatterShown:
-    """A matter, as an audience may be shown it (ADR-0307 §6:4, ADR-0304 §4)."""
+async def _matter(
+    stories: Bound[StoryStore],
+    state: StorySummaryState,
+    visibility: SummaryVisibility,
+    *,
+    until: float | None,
+) -> MatterShown:
+    """A matter, as an audience may be shown it (ADR-0307 §6:4, ADR-0304 §4).
+
+    With its summary version's score, read for the count (ADR-0394 §2:1) where its first
+    line is shown, its read stopping at ``until``.
+    """
     summary = state.summary
     shown = summary is not None and visibility.summary()
+    first = summary is not None and shown and bool(summary.lines)
     return MatterShown(
         story_id=state.story.story_id,
         summary_version=None if summary is None else summary.version,
@@ -528,6 +551,11 @@ def _matter(state: StorySummaryState, visibility: SummaryVisibility) -> MatterSh
         ),
         outside=shown and summary is not None and summary.outside,
         withheld=summary is not None and not shown,
+        summary_score=await summary_score(
+            stories, state.story.story_id, summary.version, until=until
+        )
+        if first and summary is not None
+        else None,
     )
 
 
@@ -539,4 +567,6 @@ def _item(message: TranscriptMessage, links: Mapping[int, str]) -> PlaceItem:
         text=message.text,
         at=message.written_at,
         episode_id=None if linked is None else episode_address(linked),
+        # ADR-0394 §2:1: a stored message's people are its score.
+        people=message.placement.reach,
     )

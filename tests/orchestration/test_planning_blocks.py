@@ -292,9 +292,9 @@ async def test_recording_the_blocks_changes_nothing_rendered(
 # --- a later round -----------------------------------------------------------------
 
 
-async def test_a_later_round_s_blocks_are_what_its_report_adds_and_no_call_result() -> None:
-    """Each later round only what its report adds (reading 6); a call's result, a fetch's,
-    is a later build's (§2:4)."""
+async def test_a_later_round_s_blocks_are_what_its_report_adds_a_result_s_as_fetched() -> None:
+    """Each later round only what its report adds (reading 6); what a call's result shows is
+    what a fetch returned (§2:4), recorded as fetched."""
     first = RoundResponse(calls=(_call("c1", "list_tasks"),))
     stage, completer, _ = _stage(first, RoundResponse(text="done"))
     given = _inputs()
@@ -322,7 +322,10 @@ async def test_a_later_round_s_blocks_are_what_its_report_adds_and_no_call_resul
 
     (result,) = completer.last_call.exchange.steps[-1].report.results
     assert "Riverside has space." in result.text, "the found memory is rendered in the result"
-    assert _kinds(second.blocks) == [(BlockKind.MESSAGE, OWNER)]
+    assert [(one.kind, one.people, one.fetched) for one in second.blocks] == [
+        (BlockKind.MEMORY, NO_ONE, True),
+        (BlockKind.MESSAGE, OWNER, False),
+    ]
 
 
 async def test_two_suggestions_noticed_at_one_instant_are_two_blocks() -> None:

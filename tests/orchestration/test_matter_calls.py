@@ -401,7 +401,8 @@ async def test_a_stop_whose_findings_cannot_be_read_is_still_done() -> None:
         msg = "the memory store is unavailable"
         raise MemoryStoreError(msg)
 
-    matters.peer = unreadable  # type: ignore[method-assign]  # the read fails, once stopped
+    # The view and what it is built from are one read (ADR-0394 §2:1, reading 3).
+    matters.peer_read = unreadable  # type: ignore[method-assign]  # the read fails, once stopped
     caller = _caller(asker, running=frozenset({_A}))
     with calling(caller):
         answer = await calls.run(_call(STOP_ACTIVATION, work=_episode(_A)))
@@ -505,3 +506,27 @@ def test_the_stop_calls_declaration_is_the_routed_text() -> None:
     )
     assert "Stop exactly what was asked, including what a stop's result lists" in description
     assert "set_up_still_live" in description
+
+
+async def test_a_stop_s_peer_carries_what_its_view_is_built_from() -> None:
+    """ADR-0394 §2:1, reading 3: the view's inputs' labels and scores, for the count."""
+    older, asker = _running("a", _A, order=1), _running("b", _B, order=2)
+    held = older.capture
+    assert held is not None
+    assert held.written is not None
+    store = FakeMemoryStore(now=lambda: _AT)
+    await store.add(held.written)
+    matters = Matters(
+        running=lambda: [older, asker],
+        stores=bound_stores(store, plans=FakePlanStore(now=lambda: _AT)),
+        stop=_Stops(),
+        held_input_limit=4,
+        in_progress_limit=5,
+    )
+    caller = _caller(asker, running=frozenset({_A}))
+    with calling(caller):
+        await MatterCalls(matters=matters).run(_call(STOP_ACTIVATION, work=_episode(_A)))
+    (shown,) = caller.shown.values()
+    assert shown.view is not None
+    assert shown.built_from is not None
+    assert held.written.placement.reach in shown.built_from.people

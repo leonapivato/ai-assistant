@@ -86,7 +86,7 @@ import asyncio
 import functools
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
@@ -107,11 +107,13 @@ from ai_assistant.core.types import (
     LabelKind,
     Message,
     NonBlankEncodableText,
+    PeopleSet,
     PlanningLabel,
     ReplyFailure,
     Role,
     label_prefix,
 )
+from ai_assistant.orchestration.cut import Block, BlockKind, BlockList, BlockSource, RawResult
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -238,6 +240,9 @@ class Digested:
         labels: The labels this digest assigned, in order.
         recorded: Whether the episode writer's append of it returned.
         failure: Why it failed, or ``None`` where it answered.
+        blocks: What it put in front of its model, each record once with its people and
+            kind (ADR-0394 §2:1): a result's as a fetch returned it (§2:4); none where no
+            record was read.
     """
 
     result_id: str | None
@@ -245,6 +250,7 @@ class Digested:
     labels: tuple[PlanningLabel, ...]
     recorded: bool
     failure: DigestFailure | None = None
+    blocks: tuple[Block, ...] = ()
 
 
 class DigestRecorder(Protocol):
@@ -315,6 +321,8 @@ class _Record:
     #: The hub's own attribution of this record, where it has one more particular than
     #: its kind's, such as a pull's channel and author (ADR-0324 §2:4).
     attribution: str | None = None
+    #: What the record is read from, whose people its block carries (ADR-0394 §2:1).
+    source: BlockSource = field(default_factory=PeopleSet.no_one)
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,6 +333,15 @@ class _Piece:
     text: str
     number: int
     of: int
+
+
+def _blocks_of(records: Sequence[_Record], *, fetched: bool) -> tuple[Block, ...]:
+    """The blocks a digest's records put in front of its model, each record once."""
+    held = BlockList()
+    for one in records:
+        kind = BlockKind.RESULT if one.kind is LabelKind.RESULT else BlockKind.MEMORY
+        held.add((one.kind, one.thing), kind, one.source, fetched=fetched)
+    return held.blocks
 
 
 def _pieces(record: _Record, part_chars: int) -> list[_Piece]:
@@ -537,7 +554,7 @@ class DigestingStage:
         self._now = checked_clock(now, owner="DigestingStage")
         self._diagnostics = diagnostics
 
-    async def digest_result(
+    async def digest_result(  # noqa: PLR0913 — the result, its question, the labels, the deadline, its attribution and its tool
         self,
         held: HeldResult,
         *,
@@ -545,6 +562,7 @@ class DigestingStage:
         labels: ActivationLabels,
         deadline: datetime,
         attribution: str | None = None,
+        capability: str = "",
     ) -> Digested:
         """Digest ``held`` against ``question``, and record the digest with the episode.
 
@@ -562,6 +580,8 @@ class DigestingStage:
                 and never from the result's text, where it has one more particular than
                 a result's: a pull's channel and author (ADR-0324 §2:4). ``None`` gives
                 the record a result's attribution.
+            capability: The capability of the call whose result it is, by which reading 5
+                places its people (ADR-0394 §2:1); none counts it as no one's.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded.
@@ -577,9 +597,11 @@ class DigestingStage:
             thing=result_id,
             text=_as_text(held.content),
             attribution=attribution,
+            source=RawResult(capability),
         )
         kept = await self._read(question, [record], deadline, result_id=result_id)
-        return await self._recorded(question, kept, labels, result_id=result_id)
+        digested = await self._recorded(question, kept, labels, result_id=result_id)
+        return replace(digested, blocks=_blocks_of([record], fetched=True))
 
     async def digest_recall(
         self,
@@ -662,13 +684,16 @@ class DigestingStage:
         if isinstance(fetched, str):
             return await self._recorded(question, fetched, labels, result_id=result)
         records = [
-            _Record(kind=LabelKind.MEMORY, thing=one.id, text=one.content) for one in fetched
+            _Record(kind=LabelKind.MEMORY, thing=one.id, text=one.content, source=one)
+            for one in fetched
         ]
         if not records:
             _log.info("digest_skipped", stage="digesting", reason="nothing_fetched")
             return None
         kept = await self._read(question, records, deadline, result_id=result)
-        return await self._recorded(question, kept, labels, result_id=result)
+        digested = await self._recorded(question, kept, labels, result_id=result)
+        # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
+        return replace(digested, blocks=_blocks_of(records, fetched=result is not None))
 
     async def _fetched(
         self, fetch: Callable[[], Awaitable[Sequence[Memory]]], deadline: datetime
