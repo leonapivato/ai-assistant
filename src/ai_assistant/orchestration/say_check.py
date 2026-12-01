@@ -54,7 +54,6 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import SaidCame
 from ai_assistant.orchestration.bound_stores import READ_STORES
 from ai_assistant.orchestration.channel_kinds import connection_kind
-from ai_assistant.orchestration.cut import BlockKind
 from ai_assistant.orchestration.permission_check import CheckSubject, check_call
 from ai_assistant.orchestration.said import say_kind
 
@@ -78,7 +77,6 @@ __all__ = [
     "CAPPED_SIGHT_COUNTED",
     "CEILING_OFFER_COUNTED",
     "SAY_CHECK_COUNTED",
-    "SHOWN_KINDS",
     "AlsoNeeded",
     "BuiltOutcome",
     "CappedSight",
@@ -116,13 +114,6 @@ CAPPED_SIGHT_COUNTED: Final = "capped_sight_counted"
 #: §7:4's second event: as a work's first round is briefed, where its ceiling would offer
 #: capabilities other than the built set.
 CEILING_OFFER_COUNTED: Final = "ceiling_offer_counted"
-
-#: The kinds of record :data:`CAPPED_SIGHT_COUNTED` counts what its runs were shown of, in
-#: order: every kind a run's block names, save the work's own inputs, which reach it as
-#: its inputs and through no store (ADR-0383 §7:9).
-SHOWN_KINDS: Final[tuple[str, ...]] = tuple(
-    one.value for one in BlockKind if one is not BlockKind.INPUT
-)
 
 #: The people the hub admits, as :mod:`~ai_assistant.orchestration.work_facts` reads them:
 #: the owner alone (ADR-0365 §1:3, ADR-0368 §1:4). Another person's authority is no one's.
@@ -702,8 +693,8 @@ class CappedSight:
             store's code and its count, every store of :data:`~ai_assistant.
             orchestration.bound_stores.READ_STORES` named in its order.
         shown: How many records its runs were put in front of after it, by kind of
-            record, as pairs of a kind's code and its count, every kind of
-            :data:`SHOWN_KINDS` named in its order: what a capped sight would have kept
+            record, as pairs of a kind's code and its count, every kind the caller names
+            in its order: what a capped sight would have kept
             back from its models, beside the reads.
     """
 
@@ -797,7 +788,7 @@ def _after(state: ActivationState) -> _After | None:
     )
 
 
-def capped_sight(state: ActivationState) -> CappedSight | None:
+def capped_sight(state: ActivationState, *, kinds: Sequence[str]) -> CappedSight | None:
     """What §4:1's anyone bound would have capped of a work, from what its state kept.
 
     Where the work's say came to hold a stranger while its sight held no anyone bound,
@@ -815,6 +806,7 @@ def capped_sight(state: ActivationState) -> CappedSight | None:
 
     Args:
         state: The work's activation state, as its episode freezes.
+        kinds: Every kind of record the shown counts name, in order.
 
     Returns:
         The step and the counts; ``None`` where its say never held a stranger, or its
@@ -838,11 +830,11 @@ def capped_sight(state: ActivationState) -> CappedSight | None:
     return CappedSight(
         came=after.came,
         reads=tuple((store, read.get(store, 0)) for store in READ_STORES),
-        shown=tuple((kind, shown.get(kind, 0)) for kind in SHOWN_KINDS),
+        shown=tuple((kind, shown.get(kind, 0)) for kind in kinds),
     )
 
 
-def capped_sight_counted(state: ActivationState) -> None:
+def capped_sight_counted(state: ActivationState, *, kinds: Sequence[str]) -> None:
     """Write §7:4's first event as a work's episode freezes, where :func:`capped_sight` finds one.
 
     The work's kind and bounds as ADR-0383 §11:2 codes them, its say's kind, the step's
@@ -855,9 +847,12 @@ def capped_sight_counted(state: ActivationState) -> None:
 
     Args:
         state: The work's activation state, as its episode freezes.
+        kinds: Every kind of record the shown counts name, in order: the caller's, as
+            ``said_frozen`` names its kinds, since the module that defines them imports
+            this one.
     """
     try:
-        capped = capped_sight(state)
+        capped = capped_sight(state, kinds=kinds)
         sight = state.sight
         if capped is None or sight is None:
             return

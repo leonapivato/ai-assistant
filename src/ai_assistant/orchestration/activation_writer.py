@@ -20,7 +20,7 @@ and reads and writes unbound (ADR-0383 §7:8).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import structlog
 
@@ -51,7 +51,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
-from ai_assistant.orchestration.cut import said_frozen
+from ai_assistant.orchestration.cut import BlockKind, said_frozen
 from ai_assistant.orchestration.say_check import capped_sight_counted
 
 if TYPE_CHECKING:
@@ -65,6 +65,13 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
 
 _log = structlog.get_logger(__name__)
+
+#: The kinds of record ADR-0397 §7:4's freezing event counts what a work's runs were shown
+#: of, in order (``shown_after``): every kind a run's block names, save the work's own
+#: inputs, which reach it as its inputs and through no store (ADR-0383 §7:9).
+SHOWN_KINDS: Final[tuple[str, ...]] = tuple(
+    one.value for one in BlockKind if one is not BlockKind.INPUT
+)
 
 #: How many open episodes the restart's close reads per page (ADR-0286 §7, §12:1).
 _OPEN_PAGE = 100
@@ -454,7 +461,7 @@ class ActivationWriter:
         # ADR-0395 §6:2: one event when the work's episode freezes, once it is confirmed.
         said_frozen(state)
         # ADR-0397 §7:4: and one where a stranger in its say would have capped its sight.
-        capped_sight_counted(state)
+        capped_sight_counted(state, kinds=SHOWN_KINDS)
         return await self._recorded(state, progress, episode, writes)
 
     async def _recorded(

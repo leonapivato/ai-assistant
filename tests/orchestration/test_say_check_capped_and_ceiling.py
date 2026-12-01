@@ -43,6 +43,7 @@ from ai_assistant.orchestration.activation_state import (
     ActivationScope,
     SaidCame,
 )
+from ai_assistant.orchestration.activation_writer import SHOWN_KINDS
 from ai_assistant.orchestration.bound_stores import READ_STORES, BoundStores
 from ai_assistant.orchestration.could_use import WorkAuthority, capabilities_it_could_use
 from ai_assistant.orchestration.cut import (
@@ -58,7 +59,6 @@ from ai_assistant.orchestration.said import UNRULED, Recorded, Said
 from ai_assistant.orchestration.say_check import (
     CAPPED_SIGHT_COUNTED,
     CEILING_OFFER_COUNTED,
-    SHOWN_KINDS,
     CappedSight,
     CeilingOffer,
     WouldCarry,
@@ -123,7 +123,7 @@ def _events(logs: Sequence[MutableMapping[str, Any]], name: str) -> list[dict[st
 
 def _frozen(state: ActivationState) -> list[dict[str, Any]]:
     with capture_logs() as logs:
-        capped_sight_counted(state)
+        capped_sight_counted(state, kinds=SHOWN_KINDS)
     return _events(logs, CAPPED_SIGHT_COUNTED)
 
 
@@ -136,7 +136,7 @@ def test_the_owners_own_words_write_no_freezing_event() -> None:
     _read(state, "memory", "stories")
     handed_understanding(state, 1, (_memory(), _note()))
     handed_round(state, "r-1", (_memory(),))
-    assert capped_sight(state) is None
+    assert capped_sight(state, kinds=SHOWN_KINDS) is None
     assert _frozen(state) == []
 
 
@@ -152,7 +152,7 @@ def test_a_forwards_work_is_counted_from_its_start_every_read_after_it() -> None
     handed_round(state, "r-1", (_note(),))
 
     reads = _reads(memory=2, conversations=1, stories=1, person_model=1)
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.START, reads=reads, shown=_shown(memory=2, note=2)
     )
     (event,) = _frozen(state)
@@ -183,7 +183,7 @@ def test_a_relay_mark_on_a_later_run_counts_only_the_reads_after_it() -> None:
     _read(state, "memory", "plans")
     handed_round(state, "r-2", (_memory(),))
 
-    capped = capped_sight(state)
+    capped = capped_sight(state, kinds=SHOWN_KINDS)
     assert capped == CappedSight(
         came=SaidCame.RELAY, reads=_reads(memory=1, plans=1), shown=_shown(memory=1)
     )
@@ -200,7 +200,7 @@ def test_a_join_that_brings_a_stranger_counts_from_the_join() -> None:
     _read(state, "stories")
     handed_round(state, "r-1", (_note(), _note()))
 
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.JOIN, reads=_reads(stories=1), shown=_shown(note=2)
     )
 
@@ -211,7 +211,7 @@ def test_a_joined_inputs_own_relay_mark_is_the_relay_step() -> None:
     state.take_inputs((_joined(Say.owner(), Sureness.NORMAL, relayed=True),), merged=())
     handed_round(state, "r-1", (_note(),))
 
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.RELAY, reads=_reads(), shown=_shown(note=1)
     )
 
@@ -226,7 +226,7 @@ def test_a_run_that_shows_a_stranger_counts_only_the_runs_after_its_own() -> Non
     _read(state, "stories", "stories")
     handed_round(state, "r-2", (_note(),))
 
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.RUN, reads=_reads(stories=2), shown=_shown(note=1)
     )
 
@@ -249,7 +249,7 @@ def test_after_a_re_run_the_first_passs_step_still_counts_up_to_the_re_run() -> 
     handed_round(state, "r-1", (_note(),))
 
     assert state.say == Say.owner(), "the second pass's say holds no stranger"
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.RUN, reads=_reads(stories=1), shown=_shown()
     )
 
@@ -268,7 +268,7 @@ def test_a_first_pass_relay_mark_after_its_stranger_is_not_the_step() -> None:
     _read(state, "plans")
     handed_round(state, "r-1", (_note(),))
 
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.RUN,
         reads=_reads(stories=1, memory=1, plans=1),
         shown=_shown(memory=1, note=1),
@@ -287,7 +287,7 @@ def test_a_second_pass_that_shows_a_stranger_counts_from_its_own_step() -> None:
     _read(state, "plans")
     handed_round(state, "r-1", (_note(),))
 
-    assert capped_sight(state) == CappedSight(
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
         came=SaidCame.RUN, reads=_reads(plans=1), shown=_shown(note=1)
     )
 
@@ -299,7 +299,7 @@ def test_an_unidentified_senders_work_writes_no_freezing_event() -> None:
     handed_round(state, "r-1", (_memory(),))
     assert state.sight is not None
     assert "anyone" in state.sight.codes
-    assert capped_sight(state) is None
+    assert capped_sight(state, kinds=SHOWN_KINDS) is None
     assert _frozen(state) == []
 
 
@@ -336,13 +336,13 @@ def test_the_steps_placed_are_the_steps_the_fold_takes() -> None:
 def test_a_fault_in_the_freezing_count_is_logged_and_raises_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def failing(_state: ActivationState) -> CappedSight:
+    def failing(_state: ActivationState, **_kwargs: object) -> CappedSight:
         raise RuntimeError
 
     state = _on_the_line(_message(_OWNER, forwarded=True))
     monkeypatch.setattr(say_check, "capped_sight", failing)
     with capture_logs() as logs:
-        capped_sight_counted(state)
+        capped_sight_counted(state, kinds=SHOWN_KINDS)
     assert [(one["event"], one.get("reason")) for one in logs] == [("capped_sight_unrun", "defect")]
 
 
@@ -550,7 +550,7 @@ async def test_with_the_counts_on_off_or_failing_the_offer_briefing_and_episode_
 
     with monkeypatch.context() as off:
         off.setattr(phase_path, "ceiling_offer_counted", lambda *_a, **_k: None)
-        off.setattr(activation_writer, "capped_sight_counted", lambda _state: None)
+        off.setattr(activation_writer, "capped_sight_counted", lambda _state, **_k: None)
         off_requests, off_record, off_logs = await _relayed_turn()
     assert _events(off_logs, CEILING_OFFER_COUNTED) == []
 
