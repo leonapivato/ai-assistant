@@ -330,6 +330,9 @@ class FindingWriter:
         within the attempt and after a restart (ADR-0329 §12:6, ADR-0217 §3). No memory
         framed from the same finding, ``siblings``, is retrieved for it (#3401).
         """
+        # ADR-0395 §3: every stored memory an attempt's placement call was shown is one the
+        # memory is written from, so each stale placement's are kept for the next.
+        shown: list[tuple[SayField, LevelField]] = list(said)
         for _ in range(self._limits.stale_retries + 1):
             base = self._base(
                 _carried(supply, record.memory.placement), narrowing, record.memory.home
@@ -349,7 +352,8 @@ class FindingWriter:
             # supplied may is never placed against, since what a relation writes onto
             # it is never narrowed.
             stored, placed_for = _placeable(base, found)
-            say, level = _said(said, stored)
+            shown.append(_said(shown, stored))
+            say, level = shown[-1]
             memory = record.memory.model_copy(
                 update={"placement": placed_for, "say": say, "level": level}
             )

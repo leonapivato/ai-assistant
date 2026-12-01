@@ -213,10 +213,12 @@ from ai_assistant.core.types import (
     Provenance,
     QuestionPart,
     RecordHome,
+    Say,
     Sight,
     SightMode,
     SupportDirection,
     SupportPart,
+    Sureness,
     TrackRecordEntry,
     UserConfirmation,
     Validity,
@@ -1575,6 +1577,33 @@ class MemoryWriterContract:
         assert corrected.operations[0].replaces == ("existing",)
         assert corrected.expires_at == proposed.expires_at
         assert await store.get("new") is None
+
+    async def test_supersede_folds_the_corrections_say_and_level_into_the_ended_target(
+        self, make_writer: WriterFactory
+    ) -> None:
+        """ADR-0395 §3:5: the write that ends the target changes it, so it takes the
+        correction's say together with its own and the lower of the two levels."""
+        store = FakeMemoryStore(now=_after_close)
+        await _cite(store)
+        await store.add(_episodic(_OTHER_CITED, "a second exchange"))
+        target = _preference(
+            "existing", "prefers concise emails, an older note", evidence=(_OTHER_CITED,)
+        ).model_copy(update={"say": Say.owner(), "level": Sureness.NORMAL})
+        await store.add(target)
+        proposed = _preference(
+            "new", source=MemorySource.OBSERVED, last_updated=datetime(2026, 2, 1, tzinfo=UTC)
+        ).model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
+        writer = make_writer(
+            store, FakeMemoryPolicy(MemoryDecisionKind.SUPERSEDE), id_factory=_scripted("corrected")
+        )
+
+        await writer.ingest(_proposal(proposed))
+
+        retained = {record.id: record for record in await _memories(store)}
+        ended = retained["existing"]
+        assert (ended.say, ended.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        corrected = retained["corrected"]
+        assert (corrected.say, corrected.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
 
     @pytest.mark.parametrize(
         "proposal_window",
@@ -4701,6 +4730,34 @@ class MemoryWriterContract:
         assert await _snapshot(store) == before
         result = await make_writer(store, policy).ingest(_retiring(new, ours, kind))
         assert result.record_id == "new"
+
+    @pytest.mark.parametrize(
+        "kind",
+        [MemoryOperationKind.END, MemoryOperationKind.MARK_WRONG, MemoryOperationKind.REPLACE],
+        ids=["end", "mark-wrong", "replace"],
+    )
+    async def test_a_retiring_proposal_folds_its_say_and_level_into_the_retired_memory(
+        self, make_writer: WriterFactory, kind: MemoryOperationKind
+    ) -> None:
+        """ADR-0395 §3:5: the retiring write changes the retired memory, so it takes the new
+        memory's say together with its own and the lower of the two levels."""
+        store = await self._two_homes_store()
+        ours = await self._stored(
+            store,
+            _preference("ours", evidence=(_THIRD_CITED,)).model_copy(
+                update={"say": Say.owner(), "level": Sureness.NORMAL}
+            ),
+        )
+        new = _preference("new", _DISAGREEING, evidence=(_OTHER_CITED,)).model_copy(
+            update={"say": Say.owner_with_a_stranger(), "level": Sureness.WEAK}
+        )
+
+        await make_writer(store, FakeMemoryPolicy(MemoryDecisionKind.ACCEPT)).ingest(
+            _retiring(new, ours, kind)
+        )
+
+        retired = {record.id: record for record in await _memories(store)}["ours"]
+        assert (retired.say, retired.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
 
     @pytest.mark.parametrize("name", ["support", "successor"])
     async def test_apply_naming_a_record_of_another_home_is_refused(

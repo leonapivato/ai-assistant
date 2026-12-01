@@ -1614,3 +1614,37 @@ async def test_a_memory_takes_the_say_and_level_of_what_its_attempt_read(*, resu
     stored = await harness.memory.get(write.memory)
     assert isinstance(stored, Memory)
     assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
+
+async def test_a_memory_shown_to_a_stale_placement_still_counts_after_it_is_gone() -> None:
+    """ADR-0395 §3: a stored memory an earlier placement call of the attempt was shown is
+    one the memory is written from, so a retry that no longer retrieves it keeps its say
+    and level."""
+    harness = Harness()
+    seat = await _held_seat(harness)
+    shown = seat.model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
+    await harness.memory.write_atomic(
+        [
+            MemoryWrite(
+                record=shown, mode=MemoryWriteMode.IF_UNCHANGED, expected_revision=seat.revision
+            )
+        ]
+    )
+    calls = 0
+
+    async def place(view: PlacementView) -> MemoryPlacement:
+        nonlocal calls
+        calls += 1
+        # The memory it was shown is forgotten before the proposal lands: stale.
+        assert await harness.memory.delete("m-seat")
+        return await _placing(PlacedRelation.RESTATES)(view)
+
+    written = await _write(
+        harness, _framed(_SEAT), place=place, said=((OWNERS_SAY, Sureness.NORMAL),)
+    )
+
+    assert calls == 1
+    (write,) = written.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)

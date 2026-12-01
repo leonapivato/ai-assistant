@@ -22,6 +22,7 @@ every other byte stays. A file it cannot carry so is refused and left as it was 
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sqlite3
@@ -34,14 +35,18 @@ from record_scores import scored, unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     ApprovalRequest,
+    Memory,
     ObservationRecord,
     PeopleSet,
     Placement,
     PlacementSetter,
     RecordHome,
+    Say,
     ScheduledTask,
+    Sureness,
     home_people,
     home_score,
 )
@@ -165,11 +170,26 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_scored(
 
 
 def _decoded(kind: type[Any], blob: dict[str, Any]) -> object:
-    """A blob as the store decodes it: an observation's framed memories, stored without a
-    say and a level, take ADR-0395 §3's last row at the store's edge."""
-    if kind is ObservationRecord:
-        return sqlite_store._observation_from_json(json.dumps(blob))
-    return kind.model_validate(blob)
+    """A blob as the store must read it back: an observation's framed memories, stored
+    without a say and a level, take ADR-0395 §3's last row, stated here from the ADR (the
+    owner's say; weak where the memory rests on outside content, lowering nothing
+    otherwise) and never by the store's own decoder."""
+    if kind is not ObservationRecord:
+        return kind.model_validate(blob)
+    held = copy.deepcopy(blob)
+    for finding in held.get("findings", ()):
+        for one in finding.get("framed", ()):
+            memory = one["memory"]
+            assert "say" not in memory
+            assert "level" not in memory
+            said = {"say": Say.owner(), "level": LOWERS_NOTHING}
+            outside = Memory.model_validate({**memory, **said}).rests_on_outside_content
+            one["memory"] = {
+                **memory,
+                **said,
+                "level": Sureness.WEAK if outside else LOWERS_NOTHING,
+            }
+    return ObservationRecord.model_validate(held)
 
 
 async def test_no_record_from_before_is_anyone_s(legacy: Path) -> None:
