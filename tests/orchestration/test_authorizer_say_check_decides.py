@@ -443,11 +443,18 @@ async def test_a_first_card_and_the_disclosure_floor_on_one_email_are_one_card()
 
 
 async def _ticketed(
-    hub: _Hub, ask: Mapping[str, Any], *, tapped_at: Sureness, facts: SayCheckFacts
+    hub: _Hub,
+    ask: Mapping[str, Any],
+    *,
+    tapped_at: Sureness,
+    facts: SayCheckFacts,
+    asker: _Hub | None = None,
 ) -> RoundToAuthorize:
-    """A request asked in a searched work, its card tapped by the owner at ``tapped_at``, and
-    the approval's round running its ticket, in a work reading ``facts``."""
-    asked = await hub.authorize(_asking(ask, check_for=_NO_ONE, say_check=_SEARCHED))
+    """A request asked in a searched work, by ``asker`` where one is named, its card tapped
+    by the owner at ``tapped_at``, and the approval's round running its ticket on ``hub``,
+    in a work reading ``facts``."""
+    asking_hub = hub if asker is None else asker
+    asked = await asking_hub.authorize(_asking(ask, check_for=_NO_ONE, say_check=_SEARCHED))
     (asking,) = asked.allowed
     requested: RequestedCall | None = asking.requested
     assert requested is not None
@@ -532,6 +539,20 @@ async def test_a_ticket_tapped_below_its_bar_is_not_done_as_built() -> None:
 
 
 # --- replies, and the round's own message (§6, §3:6) -------------------------------------------
+
+
+@pytest.mark.parametrize("handed", ["input_place", "taken_places", "input_places"])
+async def test_a_reply_is_a_reply_into_each_place_its_inputs_came_from_as_handed(
+    handed: str,
+) -> None:
+    """§6:3: each place the built exemption kept a ``text`` outside the check for is a
+    reply's, whichever field hands it in, alone."""
+    given = _messages(place=_CHAT, input_place=_LINE, check_for=_NO_ONE, say_check=_FORWARD)
+    fields: dict[str, Any] = {"input_place": None, "taken_places": (), "input_places": ()}
+    fields[handed] = _CHAT if handed == "input_place" else (_CHAT,)
+    decided = await _Hub().authorize(replace(given, **fields))
+    (text,) = decided.call_messages
+    assert (text.allowed, text.reason) == (True, None)
 
 
 async def test_a_forwards_reply_is_checked_under_the_reply_line_and_sent() -> None:
@@ -702,6 +723,19 @@ async def test_a_stage_handed_no_line_store_fails_closed() -> None:
         _calls("lookup", check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS)
     )
     assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._CHECK_UNREAD)]
+
+
+async def test_a_ticket_on_a_stage_handed_no_line_store_fails_closed() -> None:
+    """A ticket's call is still checked for its tapper (§2:1): with no line store, deciding,
+    the check has not run, so a tap below the grant's bar runs nothing either way."""
+    asker = _Hub()
+    await asker.grant("book", Sureness.NORMAL)
+    hub = _Hub(lines=False)
+    given = await _ticketed(hub, _ASK_BOOK, tapped_at=Sureness.WEAK, facts=_OWN_WORDS, asker=asker)
+    decided = await hub.authorize(given)
+    assert _said(decided) == [("run-1", Verdict.NOT_DONE, authorizer._CHECK_UNREAD)]
+    assert [one.check for one in decided.verdicts] == [CallCheck(kind=CallCheckKind.LINES_UNREAD)]
+    assert decided.allowed == ()
 
 
 # --- every path a call that leaves the hub takes (ADR-0398 §2:2, §2:3) -------------------------
