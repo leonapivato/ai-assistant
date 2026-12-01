@@ -1,0 +1,1618 @@
+{
+  "export": {
+    "stories": [
+      {
+        "log": [
+          {
+            "actor": "understanding",
+            "answers": null,
+            "at": "2026-11-30T12:09:00Z",
+            "change": "created",
+            "member": null,
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 13,
+            "story_id": "story:said-quiet",
+            "trigger": null
+          },
+          {
+            "actor": "understanding",
+            "answers": null,
+            "at": "2026-11-30T12:09:00Z",
+            "change": "added",
+            "member": {
+              "id": "act-quiet-1",
+              "kind": "activation"
+            },
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 14,
+            "story_id": "story:said-quiet",
+            "trigger": null
+          }
+        ],
+        "members": [
+          {
+            "actor": "understanding",
+            "linked_at": "2026-11-30T12:09:00Z",
+            "member": {
+              "id": "act-quiet-1",
+              "kind": "activation"
+            },
+            "position": 14
+          }
+        ],
+        "notes": [],
+        "story": {
+          "created_at": "2026-11-30T12:09:00Z",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "merged_into": null,
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "story_id": "story:said-quiet"
+        },
+        "summaries": [],
+        "versions": []
+      },
+      {
+        "log": [
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "created",
+            "member": null,
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 6,
+            "story_id": "story:said-split",
+            "trigger": null
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "split_off",
+            "member": null,
+            "note": null,
+            "other_story": "story:said-garden",
+            "outcome": null,
+            "sequence": 8,
+            "story_id": "story:said-split",
+            "trigger": null
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "added",
+            "member": {
+              "id": "act-garden-2",
+              "kind": "activation"
+            },
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 10,
+            "story_id": "story:said-split",
+            "trigger": null
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "note_moved_in",
+            "member": null,
+            "note": 5,
+            "other_story": "story:said-garden",
+            "outcome": null,
+            "sequence": 12,
+            "story_id": "story:said-split",
+            "trigger": null
+          }
+        ],
+        "members": [
+          {
+            "actor": "owner",
+            "linked_at": "2026-11-30T12:08:00Z",
+            "member": {
+              "id": "act-garden-2",
+              "kind": "activation"
+            },
+            "position": 10
+          }
+        ],
+        "notes": [
+          {
+            "author": "owner",
+            "level": "lowers_nothing",
+            "note_id": 5,
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "text": "Ask the neighbour about the hedge.",
+            "written_at": "2026-11-30T12:02:00Z",
+            "written_during": null
+          }
+        ],
+        "story": {
+          "created_at": "2026-11-30T12:08:00Z",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "merged_into": null,
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "story_id": "story:said-split"
+        },
+        "summaries": [],
+        "versions": []
+      },
+      {
+        "log": [
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:05:00Z",
+            "change": "created",
+            "member": null,
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 4,
+            "story_id": "story:said-cleaning",
+            "trigger": null
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:05:00Z",
+            "change": "added",
+            "member": {
+              "id": "act-clean-1",
+              "kind": "activation"
+            },
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 5,
+            "story_id": "story:said-cleaning",
+            "trigger": null
+          }
+        ],
+        "members": [
+          {
+            "actor": "owner",
+            "linked_at": "2026-11-30T12:05:00Z",
+            "member": {
+              "id": "act-clean-1",
+              "kind": "activation"
+            },
+            "position": 5
+          }
+        ],
+        "notes": [
+          {
+            "author": "owner",
+            "level": "lowers_nothing",
+            "note_id": 9,
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "text": "The cleaner comes on Fridays.",
+            "written_at": "2026-11-30T12:06:00Z",
+            "written_during": null
+          },
+          {
+            "author": "planning",
+            "level": "normal",
+            "note_id": 14,
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-01-01T12:00:00Z",
+              "set_by": "derived"
+            },
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "text": "Book the cleaner for Friday.",
+            "written_at": "2026-12-01T19:16:40.544943Z",
+            "written_during": "act-clean-2"
+          },
+          {
+            "author": "planning",
+            "level": "none",
+            "note_id": 15,
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-01-01T12:00:00Z",
+              "set_by": "derived"
+            },
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "text": "The flyer says the price went up.",
+            "written_at": "2026-12-01T19:16:40.558484Z",
+            "written_during": "act-clean-2"
+          }
+        ],
+        "story": {
+          "created_at": "2026-11-30T12:05:00Z",
+          "home": {
+            "id": null,
+            "kind": "shared"
+          },
+          "merged_into": null,
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "story_id": "story:said-cleaning"
+        },
+        "summaries": [
+          {
+            "lines": [
+              {
+                "text": "The house cleaning, on Fridays."
+              }
+            ],
+            "outside": false,
+            "version": 10,
+            "written_at": "2026-11-30T12:07:00Z"
+          },
+          {
+            "lines": [
+              {
+                "text": "Cleaning on Fridays, price up."
+              }
+            ],
+            "outside": false,
+            "version": 16,
+            "written_at": "2026-12-01T19:16:40.571666Z"
+          }
+        ],
+        "versions": [
+          {
+            "flags": [],
+            "level": "lowers_nothing",
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "read_pages": [],
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "took_in_episodes": [
+              "act-clean-1"
+            ],
+            "took_in_notes": [
+              9
+            ],
+            "version": 10,
+            "written_at": "2026-11-30T12:07:00Z"
+          },
+          {
+            "flags": [],
+            "level": "none",
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-01-01T12:00:00Z",
+              "set_by": "derived"
+            },
+            "read_pages": [],
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "took_in_episodes": [],
+            "took_in_notes": [
+              14,
+              15
+            ],
+            "version": 16,
+            "written_at": "2026-12-01T19:16:40.571666Z"
+          }
+        ]
+      },
+      {
+        "log": [
+          {
+            "actor": "planning",
+            "answers": null,
+            "at": "2026-11-30T12:00:00Z",
+            "change": "created",
+            "member": null,
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 1,
+            "story_id": "story:said-garden",
+            "trigger": "act-garden-1"
+          },
+          {
+            "actor": "planning",
+            "answers": null,
+            "at": "2026-11-30T12:00:00Z",
+            "change": "added",
+            "member": {
+              "id": "act-garden-1",
+              "kind": "activation"
+            },
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 2,
+            "story_id": "story:said-garden",
+            "trigger": "act-garden-1"
+          },
+          {
+            "actor": "understanding",
+            "answers": null,
+            "at": "2026-11-30T12:01:00Z",
+            "change": "added",
+            "member": {
+              "id": "act-garden-2",
+              "kind": "activation"
+            },
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 3,
+            "story_id": "story:said-garden",
+            "trigger": "act-garden-2"
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "split_off",
+            "member": null,
+            "note": null,
+            "other_story": "story:said-split",
+            "outcome": null,
+            "sequence": 7,
+            "story_id": "story:said-garden",
+            "trigger": null
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "removed",
+            "member": {
+              "id": "act-garden-2",
+              "kind": "activation"
+            },
+            "note": null,
+            "other_story": null,
+            "outcome": null,
+            "sequence": 9,
+            "story_id": "story:said-garden",
+            "trigger": null
+          },
+          {
+            "actor": "owner",
+            "answers": null,
+            "at": "2026-11-30T12:08:00Z",
+            "change": "note_moved_out",
+            "member": null,
+            "note": 5,
+            "other_story": "story:said-split",
+            "outcome": null,
+            "sequence": 11,
+            "story_id": "story:said-garden",
+            "trigger": null
+          }
+        ],
+        "members": [
+          {
+            "actor": "planning",
+            "linked_at": "2026-11-30T12:00:00Z",
+            "member": {
+              "id": "act-garden-1",
+              "kind": "activation"
+            },
+            "position": 2
+          }
+        ],
+        "notes": [
+          {
+            "author": "planning",
+            "level": "weak",
+            "note_id": 2,
+            "outside": true,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "text": "The nursery's page says the roses ship in May.",
+            "written_at": "2026-11-30T12:00:00Z",
+            "written_during": "act-garden-1"
+          },
+          {
+            "author": "planning",
+            "level": "lowers_nothing",
+            "note_id": 3,
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "text": "Plant the roses along the south fence.",
+            "written_at": "2026-11-30T12:00:00Z",
+            "written_during": "act-garden-1"
+          }
+        ],
+        "story": {
+          "created_at": "2026-11-30T12:00:00Z",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "merged_into": null,
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "story_id": "story:said-garden"
+        },
+        "summaries": [
+          {
+            "lines": [
+              {
+                "text": "Roses for the south fence, shipping in May."
+              }
+            ],
+            "outside": true,
+            "version": 6,
+            "written_at": "2026-11-30T12:03:00Z"
+          },
+          {
+            "lines": [
+              {
+                "text": "Roses for the south fence."
+              },
+              {
+                "text": "Ask the neighbour about the hedge."
+              }
+            ],
+            "outside": false,
+            "version": 7,
+            "written_at": "2026-11-30T12:04:00Z"
+          }
+        ],
+        "versions": [
+          {
+            "flags": [],
+            "level": "weak",
+            "outside": true,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "read_pages": [],
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "took_in_episodes": [
+              "act-garden-1",
+              "act-garden-2"
+            ],
+            "took_in_notes": [
+              2,
+              3,
+              5
+            ],
+            "version": 6,
+            "written_at": "2026-11-30T12:03:00Z"
+          },
+          {
+            "flags": [],
+            "level": "lowers_nothing",
+            "outside": false,
+            "placement": {
+              "reach": {
+                "groups": [],
+                "kind": "named",
+                "people": [
+                  "person:owner"
+                ]
+              },
+              "set_at": "2026-11-30T12:00:00Z",
+              "set_by": "derived"
+            },
+            "read_pages": [],
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "took_in_episodes": [],
+            "took_in_notes": [],
+            "version": 7,
+            "written_at": "2026-11-30T12:04:00Z"
+          }
+        ]
+      }
+    ]
+  },
+  "log/story:said-cleaning": {
+    "lines": [
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:05:00Z",
+        "change": "created",
+        "member": null,
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 4,
+        "story_id": "story:said-cleaning",
+        "trigger": null
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:05:00Z",
+        "change": "added",
+        "member": {
+          "id": "act-clean-1",
+          "kind": "activation"
+        },
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 5,
+        "story_id": "story:said-cleaning",
+        "trigger": null
+      }
+    ],
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:05:00Z",
+      "home": {
+        "id": null,
+        "kind": "shared"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-cleaning"
+    }
+  },
+  "log/story:said-garden": {
+    "lines": [
+      {
+        "actor": "planning",
+        "answers": null,
+        "at": "2026-11-30T12:00:00Z",
+        "change": "created",
+        "member": null,
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 1,
+        "story_id": "story:said-garden",
+        "trigger": "act-garden-1"
+      },
+      {
+        "actor": "planning",
+        "answers": null,
+        "at": "2026-11-30T12:00:00Z",
+        "change": "added",
+        "member": {
+          "id": "act-garden-1",
+          "kind": "activation"
+        },
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 2,
+        "story_id": "story:said-garden",
+        "trigger": "act-garden-1"
+      },
+      {
+        "actor": "understanding",
+        "answers": null,
+        "at": "2026-11-30T12:01:00Z",
+        "change": "added",
+        "member": {
+          "id": "act-garden-2",
+          "kind": "activation"
+        },
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 3,
+        "story_id": "story:said-garden",
+        "trigger": "act-garden-2"
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "split_off",
+        "member": null,
+        "note": null,
+        "other_story": "story:said-split",
+        "outcome": null,
+        "sequence": 7,
+        "story_id": "story:said-garden",
+        "trigger": null
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "removed",
+        "member": {
+          "id": "act-garden-2",
+          "kind": "activation"
+        },
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 9,
+        "story_id": "story:said-garden",
+        "trigger": null
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "note_moved_out",
+        "member": null,
+        "note": 5,
+        "other_story": "story:said-split",
+        "outcome": null,
+        "sequence": 11,
+        "story_id": "story:said-garden",
+        "trigger": null
+      }
+    ],
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:00:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-garden"
+    }
+  },
+  "log/story:said-quiet": {
+    "lines": [
+      {
+        "actor": "understanding",
+        "answers": null,
+        "at": "2026-11-30T12:09:00Z",
+        "change": "created",
+        "member": null,
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 13,
+        "story_id": "story:said-quiet",
+        "trigger": null
+      },
+      {
+        "actor": "understanding",
+        "answers": null,
+        "at": "2026-11-30T12:09:00Z",
+        "change": "added",
+        "member": {
+          "id": "act-quiet-1",
+          "kind": "activation"
+        },
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 14,
+        "story_id": "story:said-quiet",
+        "trigger": null
+      }
+    ],
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:09:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-quiet"
+    }
+  },
+  "log/story:said-split": {
+    "lines": [
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "created",
+        "member": null,
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 6,
+        "story_id": "story:said-split",
+        "trigger": null
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "split_off",
+        "member": null,
+        "note": null,
+        "other_story": "story:said-garden",
+        "outcome": null,
+        "sequence": 8,
+        "story_id": "story:said-split",
+        "trigger": null
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "added",
+        "member": {
+          "id": "act-garden-2",
+          "kind": "activation"
+        },
+        "note": null,
+        "other_story": null,
+        "outcome": null,
+        "sequence": 10,
+        "story_id": "story:said-split",
+        "trigger": null
+      },
+      {
+        "actor": "owner",
+        "answers": null,
+        "at": "2026-11-30T12:08:00Z",
+        "change": "note_moved_in",
+        "member": null,
+        "note": 5,
+        "other_story": "story:said-garden",
+        "outcome": null,
+        "sequence": 12,
+        "story_id": "story:said-split",
+        "trigger": null
+      }
+    ],
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:08:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-split"
+    }
+  },
+  "notes/story:said-cleaning": {
+    "next_cursor": null,
+    "notes": [
+      {
+        "author": "owner",
+        "level": "lowers_nothing",
+        "note_id": 9,
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "The cleaner comes on Fridays.",
+        "written_at": "2026-11-30T12:06:00Z",
+        "written_during": null
+      },
+      {
+        "author": "planning",
+        "level": "normal",
+        "note_id": 14,
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Book the cleaner for Friday.",
+        "written_at": "2026-12-01T19:16:40.544943Z",
+        "written_during": "act-clean-2"
+      },
+      {
+        "author": "planning",
+        "level": "none",
+        "note_id": 15,
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "The flyer says the price went up.",
+        "written_at": "2026-12-01T19:16:40.558484Z",
+        "written_during": "act-clean-2"
+      }
+    ],
+    "story": {
+      "created_at": "2026-11-30T12:05:00Z",
+      "home": {
+        "id": null,
+        "kind": "shared"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-cleaning"
+    }
+  },
+  "notes/story:said-garden": {
+    "next_cursor": null,
+    "notes": [
+      {
+        "author": "planning",
+        "level": "weak",
+        "note_id": 2,
+        "outside": true,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "The nursery's page says the roses ship in May.",
+        "written_at": "2026-11-30T12:00:00Z",
+        "written_during": "act-garden-1"
+      },
+      {
+        "author": "planning",
+        "level": "lowers_nothing",
+        "note_id": 3,
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Plant the roses along the south fence.",
+        "written_at": "2026-11-30T12:00:00Z",
+        "written_during": "act-garden-1"
+      }
+    ],
+    "story": {
+      "created_at": "2026-11-30T12:00:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-garden"
+    }
+  },
+  "notes/story:said-quiet": {
+    "next_cursor": null,
+    "notes": [],
+    "story": {
+      "created_at": "2026-11-30T12:09:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-quiet"
+    }
+  },
+  "notes/story:said-split": {
+    "next_cursor": null,
+    "notes": [
+      {
+        "author": "owner",
+        "level": "lowers_nothing",
+        "note_id": 5,
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Ask the neighbour about the hedge.",
+        "written_at": "2026-11-30T12:02:00Z",
+        "written_during": null
+      }
+    ],
+    "story": {
+      "created_at": "2026-11-30T12:08:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-split"
+    }
+  },
+  "position": 16,
+  "summaries/story:said-cleaning": {
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:05:00Z",
+      "home": {
+        "id": null,
+        "kind": "shared"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-cleaning"
+    },
+    "versions": [
+      {
+        "flags": [],
+        "level": "lowers_nothing",
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "read_pages": [],
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "took_in_episodes": [
+          "act-clean-1"
+        ],
+        "took_in_notes": [
+          9
+        ],
+        "version": 10,
+        "written_at": "2026-11-30T12:07:00Z"
+      },
+      {
+        "flags": [],
+        "level": "none",
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "read_pages": [],
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "took_in_episodes": [],
+        "took_in_notes": [
+          14,
+          15
+        ],
+        "version": 16,
+        "written_at": "2026-12-01T19:16:40.571666Z"
+      }
+    ]
+  },
+  "summaries/story:said-garden": {
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:00:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-garden"
+    },
+    "versions": [
+      {
+        "flags": [],
+        "level": "weak",
+        "outside": true,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "read_pages": [],
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "took_in_episodes": [
+          "act-garden-1",
+          "act-garden-2"
+        ],
+        "took_in_notes": [
+          2,
+          3,
+          5
+        ],
+        "version": 6,
+        "written_at": "2026-11-30T12:03:00Z"
+      },
+      {
+        "flags": [],
+        "level": "lowers_nothing",
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "read_pages": [],
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "took_in_episodes": [],
+        "took_in_notes": [],
+        "version": 7,
+        "written_at": "2026-11-30T12:04:00Z"
+      }
+    ]
+  },
+  "summaries/story:said-quiet": {
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:09:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-quiet"
+    },
+    "versions": []
+  },
+  "summaries/story:said-split": {
+    "next_cursor": null,
+    "story": {
+      "created_at": "2026-11-30T12:08:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-split"
+    },
+    "versions": []
+  },
+  "summary/story:said-cleaning": {
+    "as_of": 16,
+    "pending_episodes": [],
+    "pending_notes": [],
+    "story": {
+      "created_at": "2026-11-30T12:05:00Z",
+      "home": {
+        "id": null,
+        "kind": "shared"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-cleaning"
+    },
+    "summary": {
+      "lines": [
+        {
+          "text": "Cleaning on Fridays, price up."
+        }
+      ],
+      "outside": false,
+      "version": 16,
+      "written_at": "2026-12-01T19:16:40.571666Z"
+    }
+  },
+  "summary/story:said-garden": {
+    "as_of": 16,
+    "pending_episodes": [],
+    "pending_notes": [],
+    "story": {
+      "created_at": "2026-11-30T12:00:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-garden"
+    },
+    "summary": {
+      "lines": [
+        {
+          "text": "Roses for the south fence."
+        },
+        {
+          "text": "Ask the neighbour about the hedge."
+        }
+      ],
+      "outside": false,
+      "version": 7,
+      "written_at": "2026-11-30T12:04:00Z"
+    }
+  },
+  "summary/story:said-quiet": {
+    "as_of": 16,
+    "pending_episodes": [
+      "act-quiet-1"
+    ],
+    "pending_notes": [],
+    "story": {
+      "created_at": "2026-11-30T12:09:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-quiet"
+    },
+    "summary": null
+  },
+  "summary/story:said-split": {
+    "as_of": 16,
+    "pending_episodes": [
+      "act-garden-2"
+    ],
+    "pending_notes": [
+      {
+        "author": "owner",
+        "level": "lowers_nothing",
+        "note_id": 5,
+        "outside": false,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Ask the neighbour about the hedge.",
+        "written_at": "2026-11-30T12:02:00Z",
+        "written_during": null
+      }
+    ],
+    "story": {
+      "created_at": "2026-11-30T12:08:00Z",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "merged_into": null,
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "story_id": "story:said-split"
+    },
+    "summary": null
+  }
+}

@@ -155,14 +155,14 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every say and level the upgrade's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
     assert unsaid(head) == json.loads(_READ_BACK.read_text())
 
 
 async def test_every_note_and_version_takes_the_last_row(legacy: Path) -> None:
     """ADR-0395 §3's last row: its home's people's say, the owner's, never a stranger's;
-    weak exactly where it is marked as resting on outside content, lowers nothing
-    otherwise."""
+    and its level, which ADR-0401's step, chained after, reads again as sure whatever the
+    record's mark (ADR-0401 §2:5), the mark staying stored."""
     store = _open(legacy)
     try:
         exported = await store.export()
@@ -175,7 +175,7 @@ async def test_every_note_and_version_takes_the_last_row(legacy: Path) -> None:
     held: list[StoryNote | StorySummaryVersion] = [*notes, *versions]
     for record in held:
         assert record.say == Say.owner()
-        assert record.level == (Sureness.WEAK if record.outside else LOWERS_NOTHING)
+        assert record.level is LOWERS_NOTHING
     assert any(one.outside for one in notes)
     assert any(one.outside for one in versions)
 
@@ -226,7 +226,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
         _open(legacy).close()
 
     assert _tables(legacy) == once
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
     assert not [one for one in logs if one["event"] == "store_said_upgraded"]
 
 
@@ -244,7 +244,7 @@ def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
 async def test_a_file_from_a_later_build_is_refused(legacy: Path) -> None:
     """A version this build neither writes nor upgrades is refused at open, unchanged."""
     with sqlite3.connect(legacy) as conn:
-        conn.execute("PRAGMA user_version = 10")
+        conn.execute("PRAGMA user_version = 11")
     before = _tables(legacy)
 
     with pytest.raises(StoryStoreError, match="schema version"):
@@ -311,7 +311,7 @@ async def test_an_upgrade_failing_part_way_leaves_the_file_as_it_found_it(
     assert _label(legacy) == 8
     monkeypatch.undo()
     _open(legacy).close()
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
 
 
 async def test_writes_after_the_upgrade_carry_what_they_are_handed(legacy: Path) -> None:

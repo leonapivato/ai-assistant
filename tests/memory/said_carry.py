@@ -8,6 +8,11 @@ its home's people's say, the owner's, never a stranger's, and a level that is we
 the record is marked ``outside`` and lowers nothing otherwise. These helpers take that say
 and level back out, holding each to be the upgrade's, so each older test still pins what
 it pinned and nothing of this step.
+
+**ADR-0401's step chains after it** (§2:5, §3:1): a note, a summary version and a message
+the assistant sent are read again as sure, and a user's message keeps what it arrived
+with, which the earlier step wrote as lowering nothing. So every record these files hold
+ends sure, whatever its mark.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ from __future__ import annotations
 import json
 from typing import Any, Final
 
-from ai_assistant.core.types import LOWERS_NOTHING, Say, Sureness
+from ai_assistant.core.types import LOWERS_NOTHING, Say
 
 _SAY: Final = "say"
 _LEVEL: Final = "level"
@@ -27,8 +32,13 @@ type Tables = dict[str, tuple[tuple[str, ...], list[tuple[Any, ...]]]]
 
 
 def upgraded_level(outside: object) -> str:
-    """The level the upgrade gives a record marked ``outside`` or not, as stored."""
-    return Sureness.WEAK.value if outside in {True} else LOWERS_NOTHING.value
+    """The level the chained steps leave on a record marked ``outside`` or not, as stored.
+
+    ADR-0395's step gives a marked record weak, and ADR-0401's then reads every note,
+    summary version and message these files hold as sure (``outside`` is the mark alone).
+    """
+    del outside
+    return LOWERS_NOTHING.value
 
 
 def unsaid(value: Any) -> Any:

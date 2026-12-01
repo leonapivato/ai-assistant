@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory._says_upgrade import weak_where
 from ai_assistant.memory.person_model_store import (
     PERSON_MODEL_SCHEMA_VERSION,
+    SAID_PERSON_MODEL_SCHEMA_VERSION,
     SCORED_PERSON_MODEL_SCHEMA_VERSION,
     UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
     SqlitePersonModelStore,
@@ -78,6 +79,17 @@ _TABLES: Final = ("persons", "fields", "changes", "pins", "marks", "suggestions"
 
 #: The suggestion the base build recorded on outside content and accepted.
 _OUTSIDE_ACCEPTED: Final = "suggestion-before-adr-0395-1"
+
+
+@pytest.fixture(autouse=True)
+def _held_at_the_said_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold off ADR-0401's step, so this module pins ADR-0395's step alone.
+
+    The step chains after this one and reads every level again as sure (ADR-0401 §2:5,
+    §3:1), which would hide each level this step writes; it is pinned on its own by
+    ``test_person_model_store_upgrade_sure.py``, through the file this step leaves.
+    """
+    monkeypatch.setattr(SqlitePersonModelStore, "_upgrade_to_sure", staticmethod(lambda conn: None))
 
 
 @pytest.fixture
@@ -204,7 +216,7 @@ async def test_a_file_before_the_scores_is_carried_through_both_steps(tmp_path: 
     finally:
         store.close()
 
-    assert _label(target) == PERSON_MODEL_SCHEMA_VERSION
+    assert _label(target) == SAID_PERSON_MODEL_SCHEMA_VERSION
     said = [
         *((one.say, one.level) for _, one in exported.profiles),
         *((one.say, one.level) for one in exported.changes),
@@ -236,7 +248,7 @@ async def test_the_upgrade_adds_the_columns_and_moves_no_other_byte(legacy: Path
         )
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
             conn.execute("UPDATE changes SET new = 'x'")
-    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION == 3
+    assert _label(legacy) == SAID_PERSON_MODEL_SCHEMA_VERSION == 3
 
 
 async def test_the_upgrade_writes_one_event_of_counts_and_codes_alone(legacy: Path) -> None:
@@ -279,8 +291,8 @@ def test_a_build_at_the_earlier_label_refuses_the_upgraded_file(legacy: Path) ->
     way, leaving it untouched.
     """
     _open(legacy).close()
-    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION
-    assert PERSON_MODEL_SCHEMA_VERSION not in {
+    assert _label(legacy) == SAID_PERSON_MODEL_SCHEMA_VERSION
+    assert SAID_PERSON_MODEL_SCHEMA_VERSION not in {
         UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
         SCORED_PERSON_MODEL_SCHEMA_VERSION,
     }
@@ -318,7 +330,7 @@ async def test_an_upgrade_that_fails_leaves_the_file_as_it_was(legacy: Path) -> 
         conn.execute("DROP TRIGGER refuse_the_profile")
         conn.commit()
     _open(legacy).close()
-    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION
+    assert _label(legacy) == SAID_PERSON_MODEL_SCHEMA_VERSION
 
 
 async def test_a_suggestion_whose_proposal_does_not_decode_is_left_unsaid_and_refused(

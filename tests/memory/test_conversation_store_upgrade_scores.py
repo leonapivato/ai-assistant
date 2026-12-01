@@ -175,7 +175,7 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every score the upgrade's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 18
+    assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 19
     # The export's label moves with its shape (ADR-0039 §10): 8 then, 9 for the score, and
     # 10 for ADR-0395's say and level, which ``said_carry`` takes back out.
     exported = head["export"]

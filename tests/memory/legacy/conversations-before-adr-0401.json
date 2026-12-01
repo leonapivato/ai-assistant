@@ -1,0 +1,923 @@
+{
+  "changes": {
+    "changes": [
+      {
+        "conversation_id": "conv-said-kept",
+        "devices": [],
+        "kind": "conversation_started",
+        "seq": 1
+      },
+      {
+        "conversation_id": "conv-said-kept",
+        "devices": [
+          {
+            "access": "read",
+            "device_id": "laptop"
+          },
+          {
+            "access": "write",
+            "device_id": "phone"
+          }
+        ],
+        "kind": "devices_changed",
+        "seq": 2
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "user",
+          "conversation_id": "conv-said-kept",
+          "cut_off": false,
+          "device_id": "phone",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "lowers_nothing",
+          "message_id": "m-1",
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 1,
+          "replies_to": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "When do the roses ship?",
+          "written_at": "2026-11-30T12:11:00Z"
+        },
+        "seq": 3
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "assistant",
+          "conversation_id": "conv-said-kept",
+          "cut_off": false,
+          "device_id": null,
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "lowers_nothing",
+          "message_id": null,
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 2,
+          "replies_to": 1,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "In May, the nursery says.",
+          "written_at": "2026-11-30T12:12:00Z"
+        },
+        "seq": 4
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "user",
+          "conversation_id": "conv-said-kept",
+          "cut_off": false,
+          "device_id": "phone",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "lowers_nothing",
+          "message_id": "m-2",
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 3,
+          "replies_to": 2,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "Thanks",
+          "written_at": "2026-11-30T12:13:00Z"
+        },
+        "seq": 5
+      },
+      {
+        "kind": "message_deleted",
+        "marker": {
+          "conversation_id": "conv-said-kept",
+          "deleted": true,
+          "position": 4
+        },
+        "seq": 7
+      },
+      {
+        "conversation_id": "conv-said-gone",
+        "kind": "conversation_deleted",
+        "seq": 11
+      },
+      {
+        "conversation_id": "conv-said-shared",
+        "devices": [],
+        "kind": "conversation_started",
+        "seq": 12
+      },
+      {
+        "conversation_id": "conv-said-shared",
+        "devices": [
+          {
+            "access": "write",
+            "device_id": "phone"
+          }
+        ],
+        "kind": "devices_changed",
+        "seq": 13
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "user",
+          "conversation_id": "conv-said-shared",
+          "cut_off": false,
+          "device_id": "phone",
+          "home": {
+            "id": null,
+            "kind": "shared"
+          },
+          "level": "lowers_nothing",
+          "message_id": "m-5",
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-11-30T12:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 1,
+          "replies_to": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "Who takes the bins out?",
+          "written_at": "2026-11-30T12:19:00Z"
+        },
+        "seq": 14
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "user",
+          "conversation_id": "conv-said-kept",
+          "cut_off": false,
+          "device_id": "phone",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "normal",
+          "message_id": "phone-sure-1",
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-01-01T12:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 5,
+          "replies_to": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "Is it still on?",
+          "written_at": "2026-11-30T13:00:00Z"
+        },
+        "seq": 15
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "assistant",
+          "conversation_id": "conv-said-kept",
+          "cut_off": false,
+          "device_id": null,
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "weak",
+          "message_id": null,
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-01-01T12:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 6,
+          "replies_to": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "Yes, the page I read says so.",
+          "written_at": "2026-11-30T13:00:00Z"
+        },
+        "seq": 16
+      }
+    ],
+    "next_after": 16
+  },
+  "export": {
+    "conversations": [
+      {
+        "deleted_at": null,
+        "home": {
+          "id": null,
+          "kind": "shared"
+        },
+        "id": "conv-said-shared",
+        "last_active_at": "2026-11-30T12:18:00Z",
+        "last_turn_at": null,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "started_at": "2026-11-30T12:18:00Z"
+      },
+      {
+        "deleted_at": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "id": "conv-said-kept",
+        "last_active_at": "2026-11-30T12:10:00Z",
+        "last_turn_at": null,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "started_at": "2026-11-30T12:10:00Z"
+      }
+    ],
+    "exported_at": "2026-11-30T13:00:00Z",
+    "messages": [
+      {
+        "author": "user",
+        "conversation_id": "conv-said-shared",
+        "cut_off": false,
+        "device_id": "phone",
+        "effect_id": null,
+        "home": {
+          "id": null,
+          "kind": "shared"
+        },
+        "level": "lowers_nothing",
+        "message_id": "m-5",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 1,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Who takes the bins out?",
+        "written_at": "2026-11-30T12:19:00Z"
+      },
+      {
+        "author": "user",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": "phone",
+        "effect_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": "m-1",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 1,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "When do the roses ship?",
+        "written_at": "2026-11-30T12:11:00Z"
+      },
+      {
+        "author": "assistant",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": null,
+        "effect_id": "effect-1",
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": null,
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 2,
+        "replies_to": 1,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "In May, the nursery says.",
+        "written_at": "2026-11-30T12:12:00Z"
+      },
+      {
+        "author": "user",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": "phone",
+        "effect_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": "m-2",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 3,
+        "replies_to": 2,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Thanks",
+        "written_at": "2026-11-30T12:13:00Z"
+      },
+      {
+        "author": "user",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": "phone",
+        "effect_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "normal",
+        "message_id": "phone-sure-1",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 5,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Is it still on?",
+        "written_at": "2026-11-30T13:00:00Z"
+      },
+      {
+        "author": "assistant",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": null,
+        "effect_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "weak",
+        "message_id": null,
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 6,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Yes, the page I read says so.",
+        "written_at": "2026-11-30T13:00:00Z"
+      }
+    ],
+    "schema_version": 10
+  },
+  "get/conv-said-gone": null,
+  "get/conv-said-kept": {
+    "deleted_at": null,
+    "home": {
+      "id": "person:owner",
+      "kind": "person"
+    },
+    "id": "conv-said-kept",
+    "last_active_at": "2026-11-30T12:10:00Z",
+    "last_turn_at": null,
+    "placement": {
+      "reach": {
+        "groups": [],
+        "kind": "named",
+        "people": [
+          "person:owner"
+        ]
+      },
+      "set_at": "2026-11-30T12:00:00Z",
+      "set_by": "derived"
+    },
+    "started_at": "2026-11-30T12:10:00Z"
+  },
+  "get/conv-said-shared": {
+    "deleted_at": null,
+    "home": {
+      "id": null,
+      "kind": "shared"
+    },
+    "id": "conv-said-shared",
+    "last_active_at": "2026-11-30T12:18:00Z",
+    "last_turn_at": null,
+    "placement": {
+      "reach": {
+        "groups": [],
+        "kind": "named",
+        "people": [
+          "person:owner"
+        ]
+      },
+      "set_at": "2026-11-30T12:00:00Z",
+      "set_by": "derived"
+    },
+    "started_at": "2026-11-30T12:18:00Z"
+  },
+  "transcript/conv-said-gone": null,
+  "transcript/conv-said-kept": {
+    "as_of": 16,
+    "conversation_id": "conv-said-kept",
+    "entries": [
+      {
+        "author": "user",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": "phone",
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": "m-1",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 1,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "When do the roses ship?",
+        "written_at": "2026-11-30T12:11:00Z"
+      },
+      {
+        "author": "assistant",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": null,
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 2,
+        "replies_to": 1,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "In May, the nursery says.",
+        "written_at": "2026-11-30T12:12:00Z"
+      },
+      {
+        "author": "user",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": "phone",
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": "m-2",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 3,
+        "replies_to": 2,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Thanks",
+        "written_at": "2026-11-30T12:13:00Z"
+      },
+      {
+        "conversation_id": "conv-said-kept",
+        "deleted": true,
+        "position": 4
+      },
+      {
+        "author": "user",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": "phone",
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "normal",
+        "message_id": "phone-sure-1",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 5,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Is it still on?",
+        "written_at": "2026-11-30T13:00:00Z"
+      },
+      {
+        "author": "assistant",
+        "conversation_id": "conv-said-kept",
+        "cut_off": false,
+        "device_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "weak",
+        "message_id": null,
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 6,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Yes, the page I read says so.",
+        "written_at": "2026-11-30T13:00:00Z"
+      }
+    ]
+  },
+  "transcript/conv-said-shared": {
+    "as_of": 16,
+    "conversation_id": "conv-said-shared",
+    "entries": [
+      {
+        "author": "user",
+        "conversation_id": "conv-said-shared",
+        "cut_off": false,
+        "device_id": "phone",
+        "home": {
+          "id": null,
+          "kind": "shared"
+        },
+        "level": "lowers_nothing",
+        "message_id": "m-5",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 1,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Who takes the bins out?",
+        "written_at": "2026-11-30T12:19:00Z"
+      }
+    ]
+  },
+  "untaken/conv-said-gone": [],
+  "untaken/conv-said-kept": [
+    {
+      "author": "user",
+      "conversation_id": "conv-said-kept",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "level": "lowers_nothing",
+      "message_id": "m-2",
+      "options": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "position": 3,
+      "replies_to": 2,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "text": "Thanks",
+      "written_at": "2026-11-30T12:13:00Z"
+    },
+    {
+      "author": "user",
+      "conversation_id": "conv-said-kept",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "level": "normal",
+      "message_id": "phone-sure-1",
+      "options": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-01-01T12:00:00Z",
+        "set_by": "derived"
+      },
+      "position": 5,
+      "replies_to": null,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "text": "Is it still on?",
+      "written_at": "2026-11-30T13:00:00Z"
+    }
+  ],
+  "untaken/conv-said-shared": [
+    {
+      "author": "user",
+      "conversation_id": "conv-said-shared",
+      "cut_off": false,
+      "device_id": "phone",
+      "home": {
+        "id": null,
+        "kind": "shared"
+      },
+      "level": "lowers_nothing",
+      "message_id": "m-5",
+      "options": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-11-30T12:00:00Z",
+        "set_by": "derived"
+      },
+      "position": 1,
+      "replies_to": null,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "text": "Who takes the bins out?",
+      "written_at": "2026-11-30T12:19:00Z"
+    }
+  ]
+}

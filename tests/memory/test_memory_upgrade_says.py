@@ -84,6 +84,16 @@ _EXPECTED: Final[
 }
 
 
+#: The records whose own level ADR-0401's step, chained after this one, reads again: an
+#: episode weak by the old marks alone, which its own inputs do not lower, and a memory,
+#: each sure (ADR-0401 §2:3, §2:5). Every input and message keeps this step's.
+_STEPPED: Final[dict[str, LevelField]] = {
+    "activation:external": _NOTHING,
+    "activation:noted": _NOTHING,
+    "mem-outside": _NOTHING,
+}
+
+
 @pytest.fixture
 def legacy(tmp_path: Path) -> Path:
     """A copy of the file the previous release wrote, so the fixture itself never changes."""
@@ -151,7 +161,8 @@ def test_the_fixture_is_what_the_previous_release_wrote() -> None:
 
 
 async def test_every_record_input_and_message_takes_the_last_row(legacy: Path) -> None:
-    """§3's last row: the home's people's say, never a stranger's; weak by the three marks."""
+    """§3's last row: the home's people's say, never a stranger's; weak by the three marks,
+    save each record's own level ADR-0401's step reads again (:data:`_STEPPED`)."""
     exported = await _exported(legacy)
 
     assert _label(legacy) == MEMORY_RECORD_FORMAT
@@ -159,7 +170,7 @@ async def test_every_record_input_and_message_takes_the_last_row(legacy: Path) -
     owner = Say.owner()
     for record_id, (level, inputs) in _EXPECTED.items():
         record = exported[record_id]
-        assert (record.say, record.level) == (owner, level), record_id
+        assert (record.say, record.level) == (owner, _STEPPED.get(record_id, level)), record_id
         if not isinstance(record, EpisodicMemory):
             assert inputs == ()
             continue
@@ -233,7 +244,7 @@ async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
 def test_a_fresh_store_is_written_at_the_new_label(tmp_path: Path) -> None:
     path = tmp_path / "memory.db"
     _open(path).close()
-    assert _label(path) == MEMORY_RECORD_FORMAT == SHOWN_RECORD_FORMAT + 1
+    assert _label(path) == MEMORY_RECORD_FORMAT == SHOWN_RECORD_FORMAT + 2
 
 
 async def test_the_upgrades_outside_episode_is_the_phases_outside_episode(legacy: Path) -> None:

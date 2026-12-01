@@ -158,7 +158,7 @@ async def test_each_current_summary_is_kept_as_its_versions_text_and_no_earlier_
         assert await store.position() == previous[f"summary/{_TRIP}"]["as_of"] == 17
     finally:
         store.close()
-    assert _label(path) == 9
+    assert _label(path) == 10
     with sqlite3.connect(path) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
     assert "pages" not in tables

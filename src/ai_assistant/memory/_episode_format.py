@@ -252,7 +252,7 @@ SCORED_RECORD_FORMAT: Final[int] = 30
 #: whose episodes it would not read (ADR-0326 §5:3).
 SHOWN_RECORD_FORMAT: Final[int] = 31
 
-#: The memory store's own label, the one this build writes. It advances to 32 for
+#: The memory store's label for ADR-0395 §4's record. It advances to 32 for
 #: ADR-0395 §4's record, in a step of its own (§4:5): ``EpisodicMemory`` and ``Memory``,
 #: and in an episode its ``RecordedChannelTrigger``, each ``JoinedInput`` and each
 #: ``RecordedInputMessage``, gain ``say``, a ``Say`` or adds no one, and ``level``, a
@@ -265,13 +265,22 @@ SHOWN_RECORD_FORMAT: Final[int] = 31
 #: outside by its parties, lowers nothing otherwise
 #: (:mod:`~ai_assistant.memory._says_upgrade`). An older build, which serves 12 to 31,
 #: refuses a file at 32, whose records it would not read (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 32
+SAID_RECORD_FORMAT: Final[int] = 32
+
+#: The memory store's own label, the one this build writes. It advances to 33 for
+#: ADR-0401's step (§3:1), which changes no shape: every record a file at 32 holds is
+#: read again by ADR-0401 §2, an episode's level by its own inputs alone and a memory's
+#: as sure, each input and message keeping the level it arrived with, and no say moves
+#: (:mod:`~ai_assistant.memory._sure_upgrade`). The label moves so the step runs once and
+#: an older build, which serves 12 to 32 and would write weak again, refuses a file at 33
+#: (ADR-0326 §5:3, ADR-0401 §3's note).
+MEMORY_RECORD_FORMAT: Final[int] = 33
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
-#: memory store's records from :data:`MEMORY_RECORD_FORMAT` on, the story store's notes and
+#: memory store's records from :data:`SAID_RECORD_FORMAT` on, the story store's notes and
 #: versions from its ninth layout, the conversation store's messages from
-#: :data:`CONVERSATION_RECORD_FORMAT`, and the plan store's, the person model's and the
+#: :data:`SAID_CONVERSATION_RECORD_FORMAT`, and the plan store's, the person model's and the
 #: notification store's records, and the outbox's queued candidates, each from its own
 #: step. The reservation has ended everywhere, and no store writes under either name
 #: anything but a say or a level. The name stays for the tests of the scores' steps, which
@@ -302,6 +311,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         HOME_COLUMNS_RECORD_FORMAT,
         SCORED_RECORD_FORMAT,
         SHOWN_RECORD_FORMAT,
+        SAID_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )
@@ -359,7 +369,7 @@ DELETION_HOMES_CONVERSATION_RECORD_FORMAT: Final[int] = 16
 #: refuses a file at 17 (ADR-0326 §5:3).
 SCORED_CONVERSATION_RECORD_FORMAT: Final[int] = 17
 
-#: The conversation store's own label, the one this build writes. It advances to 18 for
+#: The conversation store's label for ADR-0395 §4's record. It advances to 18 for
 #: ADR-0395 §4's record, in a step of its own (§4:5): each message gains ``say``, a
 #: ``Say`` or adds no one, and ``level``, a ``Sureness`` or lowers nothing, as the ``say``
 #: and ``level`` columns of its ``messages`` row, each its JSON text, required on
@@ -371,7 +381,15 @@ SCORED_CONVERSATION_RECORD_FORMAT: Final[int] = 17
 #: carries a mark of resting on outside content or the parties it is outside by, a level
 #: that lowers nothing (ADR-0395 §3's last row). An older build, which serves 12 to 17,
 #: refuses a file at 18 (ADR-0326 §5:3).
-CONVERSATION_RECORD_FORMAT: Final[int] = 18
+SAID_CONVERSATION_RECORD_FORMAT: Final[int] = 18
+
+#: The conversation store's own label, the one this build writes. It advances to 19 for
+#: ADR-0401's step (§3:1), which changes no shape: every message the assistant sent that a
+#: file at 18 holds is read again as sure, and every user's message keeps the level it
+#: arrived with (ADR-0401 §2:2, §2:5); no say moves, and a deleted message's marker, whose
+#: level no read gives back, is left as it is. The label moves so the step runs once and
+#: an older build, which serves 12 to 18, refuses a file at 19 (ADR-0326 §5:3).
+CONVERSATION_RECORD_FORMAT: Final[int] = 19
 
 #: The conversation store's labels a build opens: its own, and each it upgrades from,
 #: in order (ADR-0326 §4:5, §5:1).
@@ -383,6 +401,7 @@ CONVERSATION_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         HOMED_CONVERSATION_RECORD_FORMAT,
         DELETION_HOMES_CONVERSATION_RECORD_FORMAT,
         SCORED_CONVERSATION_RECORD_FORMAT,
+        SAID_CONVERSATION_RECORD_FORMAT,
         CONVERSATION_RECORD_FORMAT,
     }
 )

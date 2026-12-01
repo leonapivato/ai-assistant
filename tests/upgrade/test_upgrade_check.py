@@ -1418,7 +1418,7 @@ def test_the_story_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None
     carried = stories.carries[1](base)
     head = asyncio.run(stories.read(tmp_path))
 
-    assert stories.shape == 2
+    assert stories.shape == 3
     assert carried["position"] == 17
     trip = carried["kept/story:legacy-1"]
     assert isinstance(trip, list)

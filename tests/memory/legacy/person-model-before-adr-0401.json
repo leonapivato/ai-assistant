@@ -1,0 +1,1331 @@
+{
+  "export": {
+    "changes": [
+      {
+        "act": {
+          "approval": null,
+          "by": null,
+          "episode_id": null,
+          "how": "seed"
+        },
+        "at": "2026-10-31T12:00:00Z",
+        "field": "time_zone",
+        "level": "lowers_nothing",
+        "new": "Europe/Lisbon",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "at": "2026-10-31T12:00:01Z",
+        "field": "name",
+        "level": "lowers_nothing",
+        "new": "Robin Vale",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": {
+            "part": 1,
+            "round": "round-before-1"
+          },
+          "by": "person:owner",
+          "episode_id": "activation:act-before-yes",
+          "how": "approval"
+        },
+        "at": "2026-10-31T12:00:02Z",
+        "field": "address",
+        "level": "lowers_nothing",
+        "new": "Robin",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-before-said",
+          "how": "suggestion"
+        },
+        "at": "2026-10-31T12:00:04Z",
+        "field": "language",
+        "level": "lowers_nothing",
+        "new": "Portuguese",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": "suggestion-before-1"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-before-approval",
+          "how": "approval",
+          "request": "q-before-1"
+        },
+        "at": "2026-11-29T12:00:00Z",
+        "field": "assistant_name",
+        "level": "lowers_nothing",
+        "new": "Iris",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-outside",
+          "how": "suggestion"
+        },
+        "at": "2026-11-30T12:00:01Z",
+        "field": "address",
+        "level": "weak",
+        "new": "Captain",
+        "old": "Robin",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": "suggestion-before-adr-0395-1"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-own",
+          "how": "suggestion"
+        },
+        "at": "2026-11-30T12:00:04Z",
+        "field": "language",
+        "level": "lowers_nothing",
+        "new": "English",
+        "old": "Portuguese",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": "suggestion-before-adr-0395-3"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:sure-1",
+          "how": "approval",
+          "request": "req-sure-1"
+        },
+        "at": "2026-12-01T19:16:40.643888Z",
+        "field": "language",
+        "level": "normal",
+        "new": "Portuguese",
+        "old": "English",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      }
+    ],
+    "persons": [
+      {
+        "created_at": "2026-10-31T12:00:00Z",
+        "id": "person:owner",
+        "role": "owner"
+      }
+    ],
+    "pins": [
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "id": "pin-before-4",
+        "memory_id": "memory:before-diet",
+        "person_id": "person:owner",
+        "pinned_at": "2026-10-31T12:00:08Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "act": {
+          "approval": {
+            "part": 1,
+            "round": "round-before-1"
+          },
+          "by": "person:owner",
+          "episode_id": "activation:act-before-yes",
+          "how": "approval"
+        },
+        "id": "pin-before-5",
+        "memory_id": "memory:before-sister",
+        "person_id": "person:owner",
+        "pinned_at": "2026-10-31T12:00:09Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "id": "pin-before-6",
+        "memory_id": "memory:before-removed",
+        "person_id": "person:owner",
+        "pinned_at": "2026-10-31T12:00:10Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": "2026-10-31T12:00:11Z"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-before-approval",
+          "how": "approval",
+          "request": "q-before-1"
+        },
+        "id": "pin-before-20",
+        "memory_id": "memory:before-tea",
+        "person_id": "person:owner",
+        "pinned_at": "2026-11-29T12:00:01Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "id": "pin-before-23",
+        "memory_id": "memory:before-garden",
+        "person_id": "person:owner",
+        "pinned_at": "2026-11-29T12:00:04Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      }
+    ],
+    "profiles": [
+      [
+        "person:owner",
+        {
+          "address": "Captain",
+          "assistant_name": "Iris",
+          "language": "Portuguese",
+          "level": "weak",
+          "name": "Robin Vale",
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": null,
+            "set_by": "derived"
+          },
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "time_zone": "Europe/Lisbon"
+        }
+      ]
+    ],
+    "style_marks": [
+      {
+        "id": "mark-before-7",
+        "marked_at": "2026-10-31T12:00:12Z",
+        "memory_id": "memory:before-style",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "id": "mark-before-8",
+        "marked_at": "2026-10-31T12:00:13Z",
+        "memory_id": "memory:before-style-removed",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": "2026-10-31T12:00:14Z"
+      },
+      {
+        "id": "mark-before-21",
+        "marked_at": "2026-11-29T12:00:02Z",
+        "memory_id": "memory:before-brief",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      }
+    ],
+    "suggestions": [
+      {
+        "decided_at": "2026-10-31T12:00:04Z",
+        "id": "suggestion-before-1",
+        "level": "lowers_nothing",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-before-said",
+          "field": "language",
+          "kind": "field",
+          "memory_id": null,
+          "origin": "user_message",
+          "part": {
+            "episode": "activation:act-before-said",
+            "message": null,
+            "part": "input"
+          },
+          "value": "Portuguese"
+        },
+        "recorded_at": "2026-10-31T12:00:03Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "accepted"
+      },
+      {
+        "decided_at": null,
+        "id": "suggestion-before-2",
+        "level": "lowers_nothing",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-before-said",
+          "field": null,
+          "kind": "pin",
+          "memory_id": "memory:before-pending",
+          "origin": null,
+          "part": null,
+          "value": null
+        },
+        "recorded_at": "2026-10-31T12:00:05Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "pending"
+      },
+      {
+        "decided_at": "2026-10-31T12:00:07Z",
+        "id": "suggestion-before-3",
+        "level": "lowers_nothing",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-before-said",
+          "field": null,
+          "kind": "pin",
+          "memory_id": "memory:before-dismissed",
+          "origin": null,
+          "part": null,
+          "value": null
+        },
+        "recorded_at": "2026-10-31T12:00:06Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "dismissed"
+      },
+      {
+        "decided_at": "2026-11-29T12:00:04Z",
+        "id": "suggestion-before-22",
+        "level": "lowers_nothing",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-before-garden",
+          "field": null,
+          "kind": "pin",
+          "memory_id": "memory:before-garden",
+          "origin": null,
+          "part": null,
+          "value": null
+        },
+        "recorded_at": "2026-11-29T12:00:03Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "accepted"
+      },
+      {
+        "decided_at": "2026-11-30T12:00:01Z",
+        "id": "suggestion-before-adr-0395-1",
+        "level": "weak",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-outside",
+          "field": "address",
+          "kind": "field",
+          "memory_id": null,
+          "origin": "outside_input",
+          "part": {
+            "episode": "activation:act-outside",
+            "message": null,
+            "part": "input"
+          },
+          "value": "Captain"
+        },
+        "recorded_at": "2026-11-30T12:00:00Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "accepted"
+      },
+      {
+        "decided_at": null,
+        "id": "suggestion-before-adr-0395-2",
+        "level": "weak",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-evidence",
+          "field": "assistant_name",
+          "kind": "field",
+          "memory_id": null,
+          "origin": "evidence",
+          "part": {
+            "episode": "activation:act-evidence",
+            "message": null,
+            "part": "input"
+          },
+          "value": "Hal"
+        },
+        "recorded_at": "2026-11-30T12:00:02Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "pending"
+      },
+      {
+        "decided_at": "2026-11-30T12:00:04Z",
+        "id": "suggestion-before-adr-0395-3",
+        "level": "lowers_nothing",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-own",
+          "field": "language",
+          "kind": "field",
+          "memory_id": null,
+          "origin": "user_message",
+          "part": {
+            "episode": "activation:act-own",
+            "message": null,
+            "part": "input"
+          },
+          "value": "English"
+        },
+        "recorded_at": "2026-11-30T12:00:03Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "accepted"
+      },
+      {
+        "decided_at": "2026-11-30T12:00:06Z",
+        "id": "suggestion-before-adr-0395-4",
+        "level": "weak",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-remembered",
+          "field": "name",
+          "kind": "field",
+          "memory_id": null,
+          "origin": "remembered_over_outside",
+          "part": {
+            "episode": "activation:act-remembered",
+            "message": null,
+            "part": "input"
+          },
+          "value": "Robert"
+        },
+        "recorded_at": "2026-11-30T12:00:05Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "dismissed"
+      }
+    ]
+  },
+  "read": {
+    "changes": [
+      {
+        "act": {
+          "approval": null,
+          "by": null,
+          "episode_id": null,
+          "how": "seed"
+        },
+        "at": "2026-10-31T12:00:00Z",
+        "field": "time_zone",
+        "level": "lowers_nothing",
+        "new": "Europe/Lisbon",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "at": "2026-10-31T12:00:01Z",
+        "field": "name",
+        "level": "lowers_nothing",
+        "new": "Robin Vale",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": {
+            "part": 1,
+            "round": "round-before-1"
+          },
+          "by": "person:owner",
+          "episode_id": "activation:act-before-yes",
+          "how": "approval"
+        },
+        "at": "2026-10-31T12:00:02Z",
+        "field": "address",
+        "level": "lowers_nothing",
+        "new": "Robin",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-before-said",
+          "how": "suggestion"
+        },
+        "at": "2026-10-31T12:00:04Z",
+        "field": "language",
+        "level": "lowers_nothing",
+        "new": "Portuguese",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": "suggestion-before-1"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-before-approval",
+          "how": "approval",
+          "request": "q-before-1"
+        },
+        "at": "2026-11-29T12:00:00Z",
+        "field": "assistant_name",
+        "level": "lowers_nothing",
+        "new": "Iris",
+        "old": null,
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-outside",
+          "how": "suggestion"
+        },
+        "at": "2026-11-30T12:00:01Z",
+        "field": "address",
+        "level": "weak",
+        "new": "Captain",
+        "old": "Robin",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": "suggestion-before-adr-0395-1"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-own",
+          "how": "suggestion"
+        },
+        "at": "2026-11-30T12:00:04Z",
+        "field": "language",
+        "level": "lowers_nothing",
+        "new": "English",
+        "old": "Portuguese",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": "suggestion-before-adr-0395-3"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:sure-1",
+          "how": "approval",
+          "request": "req-sure-1"
+        },
+        "at": "2026-12-01T19:16:40.643888Z",
+        "field": "language",
+        "level": "normal",
+        "new": "Portuguese",
+        "old": "English",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-01-01T12:00:00Z",
+          "set_by": "derived"
+        },
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "suggestion_id": null
+      }
+    ],
+    "person": {
+      "created_at": "2026-10-31T12:00:00Z",
+      "id": "person:owner",
+      "role": "owner"
+    },
+    "pins": [
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "id": "pin-before-4",
+        "memory_id": "memory:before-diet",
+        "person_id": "person:owner",
+        "pinned_at": "2026-10-31T12:00:08Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "act": {
+          "approval": {
+            "part": 1,
+            "round": "round-before-1"
+          },
+          "by": "person:owner",
+          "episode_id": "activation:act-before-yes",
+          "how": "approval"
+        },
+        "id": "pin-before-5",
+        "memory_id": "memory:before-sister",
+        "person_id": "person:owner",
+        "pinned_at": "2026-10-31T12:00:09Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "id": "pin-before-6",
+        "memory_id": "memory:before-removed",
+        "person_id": "person:owner",
+        "pinned_at": "2026-10-31T12:00:10Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": "2026-10-31T12:00:11Z"
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": "activation:act-before-approval",
+          "how": "approval",
+          "request": "q-before-1"
+        },
+        "id": "pin-before-20",
+        "memory_id": "memory:before-tea",
+        "person_id": "person:owner",
+        "pinned_at": "2026-11-29T12:00:01Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "act": {
+          "approval": null,
+          "by": "person:owner",
+          "episode_id": null,
+          "how": "panel"
+        },
+        "id": "pin-before-23",
+        "memory_id": "memory:before-garden",
+        "person_id": "person:owner",
+        "pinned_at": "2026-11-29T12:00:04Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      }
+    ],
+    "profile": {
+      "address": "Captain",
+      "assistant_name": "Iris",
+      "language": "Portuguese",
+      "level": "weak",
+      "name": "Robin Vale",
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": null,
+        "set_by": "derived"
+      },
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "time_zone": "Europe/Lisbon"
+    },
+    "style_marks": [
+      {
+        "id": "mark-before-7",
+        "marked_at": "2026-10-31T12:00:12Z",
+        "memory_id": "memory:before-style",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      },
+      {
+        "id": "mark-before-8",
+        "marked_at": "2026-10-31T12:00:13Z",
+        "memory_id": "memory:before-style-removed",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": "2026-10-31T12:00:14Z"
+      },
+      {
+        "id": "mark-before-21",
+        "marked_at": "2026-11-29T12:00:02Z",
+        "memory_id": "memory:before-brief",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "removed_at": null
+      }
+    ],
+    "suggestions": [
+      {
+        "decided_at": null,
+        "id": "suggestion-before-2",
+        "level": "lowers_nothing",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": null,
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-before-said",
+          "field": null,
+          "kind": "pin",
+          "memory_id": "memory:before-pending",
+          "origin": null,
+          "part": null,
+          "value": null
+        },
+        "recorded_at": "2026-10-31T12:00:05Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "pending"
+      },
+      {
+        "decided_at": null,
+        "id": "suggestion-before-adr-0395-2",
+        "level": "weak",
+        "person_id": "person:owner",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-11-30T12:00:00Z",
+          "set_by": "derived"
+        },
+        "proposed": {
+          "episode_id": "activation:act-evidence",
+          "field": "assistant_name",
+          "kind": "field",
+          "memory_id": null,
+          "origin": "evidence",
+          "part": {
+            "episode": "activation:act-evidence",
+            "message": null,
+            "part": "input"
+          },
+          "value": "Hal"
+        },
+        "recorded_at": "2026-11-30T12:00:02Z",
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "state": "pending"
+      }
+    ]
+  }
+}
