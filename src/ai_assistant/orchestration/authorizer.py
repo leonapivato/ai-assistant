@@ -2986,7 +2986,10 @@ class AuthorizingStage:
 
         A message is a ``send_text`` into its place, a reply where its place is in
         ``replies_into`` (§6:3, §6:6); the round's own message is never asked (§3:6). A
-        fault is logged under a fixed event name and never reaches a verdict.
+        fault is logged under a fixed event name and never reaches a verdict. Its lines are
+        the built check's last read in the round, or else planning's for the round, so a
+        line made between planning's read and authorizing is not seen by the count of a
+        message-only round (#3872).
 
         Args:
             state: The round.
