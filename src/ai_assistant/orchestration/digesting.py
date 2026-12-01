@@ -121,7 +121,9 @@ from ai_assistant.core.types import (
     ReplyFailure,
     Role,
     label_prefix,
+    people_meet,
 )
+from ai_assistant.orchestration.activation_state import active_state
 from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
@@ -372,6 +374,24 @@ class _Handed:
         every = self.blocks.blocks
         if every != before and self.told is not None:
             self.told(every)
+
+
+def _shown(handed: _Handed | None) -> PeopleSet | None:
+    """A digest's shown, from what this digest's own calls handed its model (ADR-0394 §3:2).
+
+    The meet of the people of every block its calls put in front of its model, kept per
+    digest, so two digests of one result run side by side each record their own; anyone's
+    where it was handed nothing. Written only once ADR-0393 §4:4 has ended for the running
+    work (``ActivationState.records_mark``, §3:3); ``None`` while it holds, or where no work
+    runs, so every stored byte is what it was.
+    """
+    state = active_state()
+    if state is None or not state.records_mark:
+        return None
+    met = PeopleSet.anyone()
+    for one in () if handed is None else handed.blocks.blocks:
+        met = people_meet(met, one.people)
+    return met
 
 
 def _kind(record: _Record) -> BlockKind:
@@ -726,7 +746,9 @@ class DigestingStage:
             )
         finally:
             chosen.counted(handed)
-        digested = await self._recorded(question, kept, labels, result_id=result_id)
+        digested = await self._recorded(
+            question, kept, labels, result_id=result_id, shown=_shown(handed)
+        )
         return replace(digested, blocks=handed.blocks.blocks)
 
     async def digest_recall(  # noqa: PLR0913 — the fetch, its question, the labels, the deadline, where what it shows goes, and what is kept back
@@ -828,7 +850,9 @@ class DigestingStage:
         result = None if result_id is None else str(result_id)
         fetched = await self._fetched(fetch, deadline)
         if isinstance(fetched, str):
-            return await self._recorded(question, fetched, labels, result_id=result)
+            return await self._recorded(
+                question, fetched, labels, result_id=result, shown=_shown(None)
+            )
         records = [
             _Record(kind=LabelKind.MEMORY, thing=one.id, text=one.content, source=one)
             for one in fetched
@@ -849,7 +873,9 @@ class DigestingStage:
             )
         finally:
             chosen.counted(handed)
-        digested = await self._recorded(question, kept, labels, result_id=result)
+        digested = await self._recorded(
+            question, kept, labels, result_id=result, shown=_shown(handed)
+        )
         return replace(digested, blocks=handed.blocks.blocks)
 
     async def _fetched(
@@ -878,8 +904,13 @@ class DigestingStage:
         labels: ActivationLabels,
         *,
         result_id: str | None,
+        shown: PeopleSet | None,
     ) -> Digested:
-        """The digest of what was ``kept``, or a failed one, recorded with its labels."""
+        """The digest of what was ``kept``, or a failed one, recorded with its labels.
+
+        ``shown`` is what its calls put in front of its model (ADR-0394 §3:2), written only
+        once the work's mark is recorded (:func:`_shown`); ``None`` otherwise.
+        """
         taken: list[PlanningLabel] = []
 
         def label(kind: LabelKind, thing: str) -> str:
@@ -911,6 +942,7 @@ class DigestingStage:
                 question=question,
                 outcome=DigestOutcome.FAILED,
                 recorded_at=self._now(),
+                shown=shown,
             )
         else:
             digest = ActivationDigest(
@@ -922,6 +954,7 @@ class DigestingStage:
                     for one in kept
                 ),
                 recorded_at=self._now(),
+                shown=shown,
             )
         recorded = await self._record(digest, tuple(taken))
         return Digested(

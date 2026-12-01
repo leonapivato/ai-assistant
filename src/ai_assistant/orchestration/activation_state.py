@@ -100,12 +100,10 @@ _log = structlog.get_logger(__name__)
 
 #: The stages whose runs a record names its shown by (ADR-0394 §3:2), as a run's blocks
 #: name them (:attr:`~ai_assistant.orchestration.cut.RunBlocks.stage`): an understanding
-#: version's run by its version, a planning round's by its id, and a digest's by its
-#: result's id, or ``recall`` for recall's digest.
+#: version's run by its version, and a planning round's by its id. A digest's shown is
+#: written by digesting from its own calls, as two digests of one result may run at once.
 _UNDERSTANDING_RUN: Final = "understanding"
 _PLANNING_RUN: Final = "planning"
-_DIGESTING_RUN: Final = "digesting"
-_RECALL_DIGEST: Final = "recall"
 
 
 class Commitment(StrEnum):
@@ -360,10 +358,6 @@ class ActivationState:
     #: run kept after it is one that follows the cut; ``None`` until the cut is taken. Set
     #: by :meth:`take_cut` alone, once.
     _runs_at_cut: int | None = field(default=None, init=False, repr=False)
-    #: ADR-0394 §3:2: for each digest's run, how many of :attr:`run_blocks` were kept when
-    #: the last digest of that run was recorded, so a later digest of the same result, a
-    #: follow-up's, is shown only what it was handed itself.
-    _digest_from: dict[str, int] = field(default_factory=dict, init=False, repr=False)
     #: The briefing's blocks and the cut they were last counted against (the
     #: coordinator's reading 6): counted again when a join narrows the cut.
     briefing: tuple[tuple[Block, ...], PeopleSet] | None = field(default=None, init=False)
@@ -630,14 +624,13 @@ class ActivationState:
     def recorded_digest(self, digest: ActivationDigest, labels: tuple[PlanningLabel, ...]) -> None:
         """Add a digest and the labels it took, after those recorded (ADR-0308 §5:2).
 
-        Once ADR-0393 §4:4 has ended the digest records its shown (ADR-0394 §3:2, §3:3):
-        the meet of the people of every block its calls put in front of its model, kept
-        part by part as each call was made; while §4:4 holds, none.
+        The digest carries its shown as digesting wrote it from its own calls (ADR-0394
+        §3:2), and only once ADR-0393 §4:4 has ended; while it holds, none is kept.
         """
-        self.labels = (*self.labels, *labels)
-        if self.records_mark:
-            digest = digest.model_copy(update={"shown": self._digest_shown(digest)})
+        if not self.records_mark and digest.shown is not None:
+            digest = digest.model_copy(update={"shown": None})
         self.digests = (*self.digests, digest)
+        self.labels = (*self.labels, *labels)
 
     def _planning_shown(self, round_id: str) -> PeopleSet:
         """A round's shown: every planning run's blocks kept up to and including its own.
@@ -652,24 +645,6 @@ class ActivationState:
             met = people_meet(met, one.shown)
             if one.run == round_id:
                 break
-        return met
-
-    def _digest_shown(self, digest: ActivationDigest) -> PeopleSet:
-        """A digest's shown: what its calls handed its model since its run's last digest.
-
-        Its run is its result's id, which the R label it names was taken for, or recall's;
-        a digest that was handed nothing was shown nothing, and its shown is anyone's.
-        """
-        run = _RECALL_DIGEST
-        if digest.result is not None:
-            named = next((one for one in self.labels if one.label == digest.result), None)
-            run = digest.result if named is None else named.id
-        since = self._digest_from.get(run, 0)
-        self._digest_from[run] = len(self.run_blocks)
-        met = PeopleSet.anyone()
-        for one in self.run_blocks[since:]:
-            if one.stage == _DIGESTING_RUN and one.run == run:
-                met = people_meet(met, one.shown)
         return met
 
     def holds_external(self, *, value: bool) -> None:
