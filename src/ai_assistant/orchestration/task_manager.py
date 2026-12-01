@@ -122,6 +122,7 @@ from ai_assistant.orchestration.task_scheduler import (
     SPAWN_CAPABILITY,
     TASK_ARGUMENT,
     TIME_PART,
+    UNREAD,
     UNTIL_PART,
     ZONE_ARGUMENT,
     ActivationEntry,
@@ -151,6 +152,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         ApprovalTap,
         FrozenJson,
+        PeopleSet,
         ProcessingReason,
         ProcessingStatus,
         ScheduledTask,
@@ -172,6 +174,7 @@ __all__ = [
     "TaskManager",
     "TaskManagerLimits",
     "TaskParent",
+    "TaskParents",
     "TaskSchedulerSeams",
     "spawn_when",
 ]
@@ -643,10 +646,39 @@ class TaskParent:
     Attributes:
         channel: The place its input came from.
         started_at: When it started.
+        score: The score of the episode both are read from, which a task's entry
+            described by them is built from (ADR-0394 §2:1).
     """
 
     channel: ChannelIdentity
     started_at: datetime
+    score: PeopleSet
+
+
+@dataclass(frozen=True, slots=True)
+class TaskParents:
+    """What one read of tasks' parents found (§4:6), and whether it could be made.
+
+    Attributes:
+        found: Each parent the read describes a task by, by its activation.
+        read: Whether the episodes could be read; where they could not, each task is
+            described from where and when it was set, its parent unread.
+    """
+
+    found: Mapping[str, TaskParent]
+    read: bool = True
+
+    def built_from(self, task: ScheduledTask) -> tuple[PeopleSet, ...]:
+        """The people of what the read gave ``task``'s entry (ADR-0394 §2:1).
+
+        Its parent's episode's score where that episode describes it; nothing where no
+        episode does, the task being described from its own record; and no one's where
+        the episodes could not be read, a source the entry is shown without.
+        """
+        if not self.read:
+            return UNREAD
+        parent = self.found.get(task.parent)
+        return () if parent is None else (parent.score,)
 
 
 class TaskManager:
@@ -801,7 +833,11 @@ class TaskManager:
         supply: TurnSupply | None,
         zone: ZoneInfo,
     ) -> list[ActivationEntry]:
-        """Each of ``running`` the list pull's running part would show, newest first."""
+        """Each of ``running`` the list pull's running part would show, newest first.
+
+        Each built from its in-progress entry, whose people are its inputs' labels and
+        its episode's score as it stands (ADR-0394 §2:1, reading 3).
+        """
         states = {one.activation_id: one for one in running}
         entries: list[ActivationEntry] = []
         for entry in in_progress(states.values(), viewer=asker, person=person, supply=supply):
@@ -817,6 +853,7 @@ class TaskManager:
                     outside=entry.outside,
                     acted=entry.acted,
                     assistants=not entry.outside and parties_are_assistants(entry.parties),
+                    built_from=(*entry.labels, *(() if entry.score is None else (entry.score,))),
                 )
             )
         return entries
@@ -871,7 +908,7 @@ class TaskManager:
         told = await read_zone(person) if zone is None else zone
         shown = held[: self._limits.listing_bound]
         parents = await self._parents(memory, shown)
-        return tuple(self.entry(one, told, parent=parents.get(one.parent)) for one in shown)
+        return tuple(self.entry(one, told, parents=parents) for one in shown)
 
     async def still_live(
         self,
@@ -900,8 +937,12 @@ class TaskManager:
         walk's own step (:meth:`_below`), so nothing awaited after it, the parents' read
         included, can change what it shows as running or starting.
 
+        Each entry carries the people of what built it, from the reads that built it
+        (ADR-0394 §2:1), and so does each task and activation the counts count: a task's
+        score and mark from the walk's read of it.
+
         Never raises but for a cancellation: where the tasks or the person's zone cannot
-        be read, what it answers says it was not read.
+        be read, what it answers says it was not read, and is built from no record.
         """
         try:
             zone = await self.zone_of(person)
@@ -918,12 +959,16 @@ class TaskManager:
         bound = self._limits.listing_bound
         shown = pending[:bound]
         parents = await self.parents(shown)
-        tasks = tuple(self.entry(one, zone, parent=parents.get(one.parent)) for one in shown)
+        tasks = tuple(self.entry(one, zone, parents=parents) for one in shown)
         return StillLive(
             tasks=tasks,
             more_tasks=len(pending) - len(shown),
             activations=below.activations[:bound],
             more_activations=max(0, len(below.activations) - bound),
+            more_from=(
+                *(people for one in pending[bound:] for people in _task_built_from(one)),
+                *(people for one in below.activations[bound:] for people in one.built_from),
+            ),
         )
 
     def _live(
@@ -939,14 +984,14 @@ class TaskManager:
 
         Read in one synchronous step, into entries that nothing later changes: a running
         one as the list pull's running part shows it, and one pushed and not yet admitted
-        as starting under its task (§3:4).
+        as starting under its task (§3:4), built from that task as ``tasks`` read it.
         """
-        from_task = {one: task.id for task in tasks for one in task.activations}
+        from_task = {one: task for task in tasks for one in task.activations}
         live = [one for one in self._running() if one.activation_id in from_task]
         running = self._running_entries(live, asker=viewer, person=person, supply=supply, zone=zone)
         held = {one.activation_id for one in live if not one.ended}
         starting = [
-            StartingEntry(task_id=task)
+            StartingEntry(task_id=task.id, built_from=_task_built_from(task))
             for one, task in from_task.items()
             if one not in held and one != viewer and self._starting(one)
         ]
@@ -994,7 +1039,7 @@ class TaskManager:
                 return _Below(tasks=again, activations=activations)
             frontier = _unwalked(again, walked)
 
-    async def parents(self, tasks: Sequence[ScheduledTask]) -> dict[str, TaskParent]:
+    async def parents(self, tasks: Sequence[ScheduledTask]) -> TaskParents:
         """Where and when each of ``tasks``' parents started, from the record (§4:6, §9:4).
 
         A task's parent is the activation that spawned it, or on a replace the replaced
@@ -1004,38 +1049,42 @@ class TaskManager:
         model (ADR-0286 §6:4). A parent still running, one whose episode is not held or
         came from no place, and every one where the episodes cannot be read, is left
         out, and its task is then described from where and when it was set, which is its
-        parent's own unless a replace wrote it. A work's read, by its sight (§7:7).
+        parent's own unless a replace wrote it; where the episodes cannot be read, what
+        it answers says so (ADR-0394 §2:1). A work's read, by its sight (§7:7).
         """
         return await self._parents(self._work_memory(), tasks)
 
     async def _parents(
         self, memory: Bound[MemoryStore], tasks: Sequence[ScheduledTask]
-    ) -> dict[str, TaskParent]:
+    ) -> TaskParents:
         """The one implementation of :meth:`parents`, over ``memory``."""
         found: dict[str, TaskParent] = {}
         rest = sorted({one.parent for one in tasks})
         if not rest:
-            return found
+            return TaskParents(found)
         try:
             read = without_open_episodes(
                 await memory.get_many([f"activation:{one}" for one in rest])
             )
         except MemoryStoreError:
             _log.warning("task_parent_unread", stage="task_scheduler", reason="store_failed")
-            return found
+            return TaskParents(found, read=False)
         for one in rest:
             record = read.get(f"activation:{one}")
-            processing = record.processing_record if isinstance(record, EpisodicMemory) else None
+            if not isinstance(record, EpisodicMemory):
+                continue
+            processing = record.processing_record
             if processing is not None and processing.trigger.channel is not None:
-                found[one] = TaskParent(processing.trigger.channel, processing.started_at)
-        return found
+                found[one] = TaskParent(
+                    processing.trigger.channel, processing.started_at, record.placement.reach
+                )
+        return TaskParents(found)
 
     async def described(
         self, task: ScheduledTask, zone: ZoneInfo, *, spawner: Spawner | None = None
     ) -> TaskEntry:
         """``task`` as :meth:`entry` shows it, its parent read from the record (§4:6)."""
-        parents = await self.parents((task,))
-        return self.entry(task, zone, spawner=spawner, parent=parents.get(task.parent))
+        return self.entry(task, zone, spawner=spawner, parents=await self.parents((task,)))
 
     async def recent(
         self, person: str, *, supply: TurnSupply | None, zone: ZoneInfo | None = None
@@ -1123,6 +1172,8 @@ class TaskManager:
                     status=status,
                     input=None if outside or not isinstance(text, str) else _brief(text),
                     outside=outside,
+                    # ADR-0394 §2:1: built from its episode, as this read gave it.
+                    built_from=(record.placement.reach,),
                 )
             )
         return await self._where_written(plans, shown)
@@ -1135,6 +1186,10 @@ class TaskManager:
         A message done went into its place; one whose outcome is not known, unfinished or
         unknown, may have; one not done went nowhere (ADR-0306 §5:5). Where the records
         cannot be read, nothing is said of where any spoke.
+
+        Each entry is then built from every message effect record of its whose place it
+        shows, whatever that record's outcome, as this one read gave them (ADR-0394 §2:1);
+        where the records cannot be read, it is shown without them, so it is no one's.
         """
         if not entries:
             return ()
@@ -1142,12 +1197,14 @@ class TaskManager:
             effects = await plans.activation_effects([one.activation_id for one in entries])
         except PlanningError:
             _log.warning("task_messages_unread", stage="task_scheduler", reason="store_failed")
-            return tuple(entries)
+            return tuple(replace(one, built_from=(*one.built_from, *UNREAD)) for one in entries)
         wrote: dict[str, dict[str, None]] = {}
         unknown: dict[str, dict[str, None]] = {}
+        messages: dict[str, list[ActivationEffect]] = {}
         for effect in effects:
             if effect.is_call or effect.place is None:
                 continue
+            messages.setdefault(effect.activation_id, []).append(effect)
             if effect.outcome is ToolOutcome.SUCCEEDED:
                 wrote.setdefault(effect.activation_id, {})[effect.place] = None
             elif effect.outcome is not ToolOutcome.FAILED:
@@ -1158,7 +1215,22 @@ class TaskManager:
             maybe = tuple(
                 place for place in unknown.get(one.activation_id, {}) if place not in done
             )
-            told.append(replace(one, wrote_into=done, may_have_written_into=maybe))
+            places = {*done, *maybe}
+            told.append(
+                replace(
+                    one,
+                    wrote_into=done,
+                    may_have_written_into=maybe,
+                    built_from=(
+                        *one.built_from,
+                        *(
+                            effect.placement.reach
+                            for effect in messages.get(one.activation_id, ())
+                            if effect.place in places
+                        ),
+                    ),
+                )
+            )
         return tuple(told)
 
     def entry(
@@ -1166,18 +1238,22 @@ class TaskManager:
         task: ScheduledTask,
         zone: ZoneInfo,
         *,
+        parents: TaskParents,
         spawner: Spawner | None = None,
-        parent: TaskParent | None = None,
     ) -> TaskEntry:
         """``task`` as a listing shows it, with the hub's renderings from its record.
 
         Its times in ``zone``, the person's, or its rule's own (ADR-0340 §6:1); for a
         rule, the rule in words (§8:2). For the task ``spawner``'s spawn wrote, the
         read-back too (§6:2), which says the line may still message the person where the
-        line's chat is on the spawner's place list. Its parent is described from
-        ``parent``, as :meth:`parents` read it, and from where and when the task was set
-        where that is ``None`` (ADR-0350 §4:6).
+        line's chat is on the spawner's place list. Its parent is described from what
+        ``parents``, as :meth:`parents` read them, found of it, and from where and when
+        the task was set where they found none (ADR-0350 §4:6).
+
+        It is built from ``task``, as the read that gave it says its score and its mark,
+        and from what ``parents`` gave it (ADR-0394 §2:1).
         """
+        parent = parents.found.get(task.parent)
         occurrence = shown_occurrence(task)
         now = self._now()
         shown = task_zone(task, zone)
@@ -1219,6 +1295,7 @@ class TaskManager:
                 else None
             ),
             read_back=(None if spawner is None else read_back(task, zone, now=now, line=line)),
+            built_from=(*_task_built_from(task), *parents.built_from(task)),
         )
 
     # --- the commands (§10:2) ---
@@ -1517,6 +1594,15 @@ def _schedule_shape(tasks: Iterable[ScheduledTask]) -> tuple[object, ...]:
         (task.id, tuple((one.number, one.state, one.activations) for one in task.occurrences))
         for task in tasks
     )
+
+
+def _task_built_from(task: ScheduledTask) -> tuple[PeopleSet, ...]:
+    """The people a task's record gives what is built from it: its score and its mark.
+
+    ADR-0394 §2:1: the record's score, and the mark it records, which are its
+    instruction's people.
+    """
+    return (task.placement.reach, task.mark)
 
 
 def _unwalked(tasks: Iterable[ScheduledTask], walked: list[str]) -> list[str]:
