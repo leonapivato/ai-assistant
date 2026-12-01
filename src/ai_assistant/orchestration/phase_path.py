@@ -2639,10 +2639,11 @@ class PhaseWorking:
         # worked-out check reads where the round's own check reads none; ``None`` unread.
         self.lines_read: tuple[PermissionLine, ...] | None = None
         # ADR-0397 §5:1, §5:2: once its check decides, whom what the work is offered and
-        # shown is weighed for, its ceiling, fixed as its first round is briefed, so a fall
-        # in its level, its say or its facts after it hides nothing and shows nothing;
-        # ``None`` until then, and for every round while the check counts.
-        self.ceiling: CheckSubject | None = None
+        # shown is weighed for, its ceiling, and whose work it is, whom a card in it would
+        # ask, both fixed as its first round is briefed, so a fall in its level, its say or
+        # its facts after it hides nothing and shows nothing; ``None`` until then, and for
+        # every round while the check counts.
+        self.ceiling: tuple[CheckSubject, str | None] | None = None
         # ADR-0382 §2:2: for an approval's work, where its request was asked, as code read
         # it from the asking activation; ``None`` for every other work.
         self.asked_from: AskedFrom | None = None
@@ -6138,8 +6139,9 @@ class PhasePath:
 
         **Once ADR-0397's check decides**, as the work's state reads it, both are weighed
         for the work's ceiling (§5:1, :func:`_ceiling`), never for the check's subject, and
-        that ceiling is fixed as its first round is briefed (§5:2): a later round reads the
-        lines and tickets again, never a fallen level, say or fact. A message into a place
+        that ceiling and whose work it is, whom a card would ask, are fixed as its first
+        round is briefed (§5:2): a later round reads the lines and tickets again, never a
+        fallen level, say or fact. A message into a place
         an input came from is weighed under that place's reply line (§6:3, §6:6), in place
         of ADR-0367 §4:7's exemption. And §7:4's count of the ceiling's offer is no longer
         written (§7:4, which counts only while the check does).
@@ -6164,15 +6166,16 @@ class PhasePath:
         )
         own = _own_places(state, working)
         asked = () if working.asked_from is None else working.asked_from.places
+        person = None if state is None else persons_work(state.work_facts, state.held_senders)
         decides = state is not None and state.check_decides
         if state is not None and decides:
             if working.ceiling is None:
-                working.ceiling = _ceiling(state, met=subject.met)
-            subject = working.ceiling
+                working.ceiling = (_ceiling(state, met=subject.met), person)
+            subject, person = working.ceiling
         authority = WorkAuthority(
             lines=lines,
             subject=subject,
-            person=None if state is None else persons_work(state.work_facts, state.held_senders),
+            person=person,
             replies=reply_lines((*own, *asked)) if decides else None,
         )
         # ADR-0381 §6:3: a record is read only where an outcome needs its thing's yes.
