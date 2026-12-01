@@ -1,6 +1,6 @@
 # 400. A profile field counts at the write that set it, and the profile at its fields as they stand
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
