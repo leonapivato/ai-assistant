@@ -290,11 +290,14 @@ def said_counted(
     """Write §6:2's event when a work's episode freezes: codes and numbers alone (§6:4).
 
     The work's kind and bounds as ADR-0383 §11:2 codes them; its say's kind; its sureness
-    and its level of context, each by level; and how many steps lowered its say and how
-    many its level, by kind, every kind named. Pairs of a kind's code and its count, never
-    a mapping keyed by kind: the hub log's redaction masks every value under a key naming
-    a message or a memory, a count included, so a kind is carried as a value. No record's
-    text, no person's words and no identifier, and to the hub's log alone.
+    and its level of context (``context_level``), each by level; and how many steps
+    lowered its say and how many its level, by kind, every kind named. Pairs of a kind's
+    code and its count, never a mapping keyed by kind: the hub log's redaction masks every
+    value under a key naming a message or a memory, a count included, so a kind is
+    carried as a value. No record's text, no person's words and no identifier, and to
+    the hub's log alone. No key is one the hub's log chain owns: ``add_log_level`` writes
+    ``level`` over whatever an event carries there, so the work's level is
+    ``context_level``.
 
     Args:
         fold: The work's fold as it stands at the freeze.
@@ -309,7 +312,7 @@ def said_counted(
         bounds=[] if sight is None else list(sight.codes),
         say=say_kind(fold.say),
         sureness=level_kind(sureness),
-        level=level_kind(fold.level),
+        context_level=level_kind(fold.level),
         say_lowered=tuple((kind, fold.say_lowered.get(kind, 0)) for kind in named),
         level_lowered=tuple((kind, fold.level_lowered.get(kind, 0)) for kind in named),
     )

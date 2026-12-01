@@ -518,7 +518,7 @@ def test_the_freeze_s_event_carries_the_kinds_levels_and_counts_and_no_text() ->
         "bounds": list(sight.codes),
         "say": "both",
         "sureness": "normal",
-        "level": "none",
+        "context_level": "none",
         "say_lowered": _counts(relay=1),
         "level_lowered": _counts(findings=1, relay=1),
     }
@@ -530,7 +530,11 @@ def test_the_freeze_s_event_carries_the_kinds_levels_and_counts_and_no_text() ->
 def test_a_work_shown_nothing_lower_writes_an_event_of_no_fall() -> None:
     """§6's evidence: a work in the owner's chat that read no outside content falls nowhere."""
     event = _frozen(_work())
-    assert (event["say"], event["sureness"], event["level"]) == ("owner", "normal", "normal")
+    assert (event["say"], event["sureness"], event["context_level"]) == (
+        "owner",
+        "normal",
+        "normal",
+    )
     assert event["say_lowered"] == _counts()
     assert event["level_lowered"] == _counts()
 
