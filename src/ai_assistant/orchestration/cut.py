@@ -94,6 +94,7 @@ __all__ = [
     "BlockSource",
     "BuiltFrom",
     "CutMode",
+    "Keeping",
     "PeopleKind",
     "RawResult",
     "ResultClass",
@@ -108,6 +109,7 @@ __all__ = [
     "handed_digest",
     "handed_round",
     "handed_understanding",
+    "keeping",
     "kept_back",
     "people_kind",
     "people_of",
@@ -771,21 +773,41 @@ def run_counted(  # noqa: PLR0913 — the run's blocks, its bound and which, the
     )
 
 
-def run_decided(kept_back: Iterable[BlockKind], *, stage: str) -> None:
+def run_decided(
+    kept_back: Iterable[BlockKind],
+    *,
+    stage: str,
+    against: str | None = None,
+    bound: PeopleSet | None = None,
+    blocks: int | None = None,
+) -> None:
     """Write the deciding mode's event at a run: what its cut kept back, by kind.
 
     Every kind named, its count of blocks left out of the run's rendering (ADR-0394
     §2:3); no record, no person and no identifier (§6:4). Pairs of a kind's code and its
-    count, as :func:`run_counted`'s are.
+    count, as :func:`run_counted`'s are. One event for every stage: a stage that knows
+    which bound it decided by, its kind, and how many blocks the run was handed adds
+    them, and each it does not know is left out of the event.
 
     Args:
         kept_back: The kind of each block kept back, once each.
         stage: The stage of the run.
+        against: ``cut`` or ``floor``: which bound the run decided by.
+        bound: That bound, written as its kind.
+        blocks: How many blocks the run was handed.
     """
     kept = Counter(kind.value for kind in kept_back)
+    known: dict[str, object] = {}
+    if against is not None:
+        known["against"] = against
+    if bound is not None:
+        known["bound"] = people_kind(bound)
+    if blocks is not None:
+        known["blocks"] = blocks
     _log.info(
         RUN_DECIDED,
         stage=stage,
+        **known,
         kept_back=tuple((kind.value, kept.get(kind.value, 0)) for kind in BlockKind),
     )
 
@@ -966,3 +988,83 @@ def _fetches_counted(state: ActivationState, blocks: Sequence[Block], *, stage: 
     if sight is None or floor is None or not fetched or state.held_senders:
         return
     run_counted(fetched, bound=floor, against="floor", sight=sight, stage=stage, fetches=True)
+
+
+# --- the deciding filter: what a run keeps back (§2:2 to §2:4) ----------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Keeping:
+    """What a work's run keeps back where the mode decides (§2:2 to §2:4).
+
+    A block below :attr:`bound` is kept back, but the work's own inputs, never below it
+    (§2:3), and what a fetch returned, which nothing leaves out for being below the cut
+    (§2:4); what a fetch returned below :attr:`fetch_floor` is kept back, a work with no
+    sender's floor (§2:4). A stage decides each record against it before it renders.
+
+    Attributes:
+        bound: The cut as it stands; on a first pass of a work with no sender, its floor.
+        against: ``cut`` or ``floor``: which :attr:`bound` is.
+        fetch_floor: A work with no sender's floor; ``None`` for a work with a sender.
+    """
+
+    bound: PeopleSet
+    against: str
+    fetch_floor: PeopleSet | None = None
+
+    def keeps(self, block: Block) -> bool:
+        """Whether ``block`` is put in front of the run: not kept back on either ground."""
+        if kept_back(block, self.bound):
+            return False
+        return self.fetch_floor is None or not fetch_kept_back(block, self.fetch_floor)
+
+    def keeps_source(self, kind: BlockKind, source: BlockSource, *, fetched: bool = False) -> bool:
+        """Whether the block ``source`` is rendered from is put in front of the run."""
+        return self.keeps(Block(kind=kind, people=people_of(source), fetched=fetched))
+
+    def decided(self, kept_back: Iterable[BlockKind], *, stage: str, blocks: int) -> None:
+        """Write the deciding mode's one event for a run bounded by this keeping.
+
+        :func:`run_decided`, with which bound the run decided by, its kind, and how many
+        blocks the run was handed (§6:4).
+
+        Args:
+            kept_back: The kind of each record kept back, once each.
+            stage: The stage of the run.
+            blocks: How many blocks the run was handed.
+        """
+        run_decided(kept_back, stage=stage, against=self.against, bound=self.bound, blocks=blocks)
+
+
+def keeping(state: ActivationState | None, mode: CutMode) -> Keeping | None:
+    """What a run of the work keeps back as it stands now, or ``None`` where it keeps nothing.
+
+    Only where the mode decides (§6:5); while it counts every stage puts in front what it
+    puts today (§6:2). After the first pass, once the cut is taken, every run is bounded
+    by the cut as it stands (§2:3), and a work with no sender's fetches by its floor too
+    (§2:4); on the first pass a work with a sender is unbounded by its floor (§2:2), and a
+    work with no sender is bounded by it (§2:2's last limb, §2:5). A work with no sender is
+    one whose inputs hold none (:attr:`ActivationState.held_senders`): a task's occurrence,
+    an approval's outcome, an event. A work with no floor, as a pass built with no labels
+    has, takes no cut and keeps nothing back, as it counts nothing; a cut that could not be
+    read is no one's, below which nothing is.
+
+    Args:
+        state: The work's activation state, or ``None`` for a pass no channel admitted.
+        mode: The engine's mode.
+
+    Returns:
+        The keeping, or ``None``.
+    """
+    if mode is not CutMode.DECIDE or state is None:
+        return None
+    floor = state.floor
+    if floor is None:
+        return None
+    sender = bool(state.held_senders)
+    cut = state.cut
+    if cut is not None:
+        return Keeping(bound=cut, against="cut", fetch_floor=None if sender else floor)
+    if sender:
+        return None
+    return Keeping(bound=floor, against="floor", fetch_floor=floor)

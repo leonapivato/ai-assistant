@@ -130,6 +130,7 @@ from ai_assistant.core.types import (
     DEFAULT_ASSISTANT_NAME,
     OWNER_PERSON_ID,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
+    ActivationRecall,
     ActivationUnderstanding,
     BeliefBand,
     DeletedMessage,
@@ -178,7 +179,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.prompts import PromptTemplate, RenderedPrompt
     from ai_assistant.core.protocols import DiagnosticSink, StructuredCompleter
     from ai_assistant.core.types import (
-        ActivationRecall,
         ChannelContext,
         ChannelContextItem,
         ChannelIdentity,
@@ -197,7 +197,7 @@ if TYPE_CHECKING:
         UnclearPoint,
     )
     from ai_assistant.orchestration.bound_stores import BoundStores
-    from ai_assistant.orchestration.cut import Block
+    from ai_assistant.orchestration.cut import Block, BlockSource, Keeping
     from ai_assistant.orchestration.disclosure import TurnSupply
     from ai_assistant.orchestration.matters import InProgressEntry
     from ai_assistant.orchestration.person_block import PersonBlock
@@ -210,6 +210,7 @@ __all__ = [
     "EpisodeWalk",
     "LineMessage",
     "RecentEpisodes",
+    "Shown",
     "SuppliedWindow",
     "TranscriptWindow",
     "UnderstandingStage",
@@ -3060,3 +3061,226 @@ def _window_blocks(held: BlockList, window: TranscriptWindow) -> None:
                 held.add(("message", message.position), BlockKind.MESSAGE, message.people)
         else:
             held.add(("message", message.position), BlockKind.MESSAGE, message)
+
+
+# --- what a bounded run is handed (ADR-0394 §2:2, §2:3) --------------------------------
+
+
+class Shown:
+    """What an understanding run is handed, decided record by record before it renders.
+
+    Where the mode decides (:func:`~ai_assistant.orchestration.cut.keeping`), each record
+    the run would be handed is put in front of it only where its block is not kept back
+    (ADR-0394 §2:2, §2:3), and a view built from records is built from those kept: the
+    candidates are assembled from the kept window and records, a short view keeps what of
+    it is not below, and recall's decision is rendered as it would be without what was kept
+    back. Each record is decided by its own people, as
+    :func:`~ai_assistant.orchestration.cut.people_of` has them, so
+    :func:`understanding_blocks` over what this hands back lists only blocks kept.
+
+    A record kept back is left out as one that was never handed: under no label, in no
+    count and in no view. A summary kept back renders through the withheld path every short
+    view already has (ADR-0304 §4:2, the coordinator's ruling), and the person block is
+    shown only where its profile is kept, which its every line is read from. Nothing here
+    renders and nothing new is said.
+
+    With no keeping, while the mode counts or for a run it does not bound, every method
+    hands back what it was given, the same object, so the run renders as it does today.
+
+    Attributes:
+        kept_back: The kind of each record kept back, each record once, in the order
+            decided: what the deciding mode's event counts (ADR-0394 §6:4).
+    """
+
+    def __init__(self, keeping: Keeping | None) -> None:
+        """Decide by ``keeping``; ``None`` keeps everything.
+
+        Args:
+            keeping: What the run keeps back, as the work's state has it now.
+        """
+        self._keeping = keeping
+        self._tallied: set[object] = set()
+        self.kept_back: list[BlockKind] = []
+
+    @property
+    def keeping(self) -> Keeping | None:
+        """What the run keeps back by, or ``None``."""
+        return self._keeping
+
+    def _keeps(self, key: object, kind: BlockKind, source: BlockSource) -> bool:
+        """Whether the record ``source`` is put in front of the run, tallied once if not."""
+        keeping = self._keeping
+        if keeping is None or keeping.keeps_source(kind, source):
+            return True
+        if key not in self._tallied:
+            self._tallied.add(key)
+            self.kept_back.append(kind)
+        return False
+
+    def window(self, window: ChannelWindow) -> ChannelWindow:
+        """The place window with each earlier message not kept back.
+
+        A message taken in as the input, or one it quotes, is the input's and never below
+        (``LineMessage.people`` ``None``); what a channel supplied with an input is the
+        input's too (the coordinator's reading 4), so a supplied window is handed whole.
+        """
+        if self._keeping is None or not isinstance(window, TranscriptWindow):
+            return window
+        messages = tuple(one for one in window.messages if self._message_kept(one))
+        replied = tuple(one for one in window.replied_to if self._message_kept(one))
+        if len(messages) == len(window.messages) and len(replied) == len(window.replied_to):
+            return window
+        return replace(window, messages=messages, replied_to=replied)
+
+    def _message_kept(self, message: TranscriptMessage | LineMessage | DeletedMessage) -> bool:
+        """Whether one earlier message of the place window is put in front of the run."""
+        key = ("message", message.position)
+        if isinstance(message, LineMessage):
+            return message.people is None or self._keeps(key, BlockKind.MESSAGE, message.people)
+        return self._keeps(key, BlockKind.MESSAGE, message)
+
+    def fetched(self, fetched: Fetched) -> Fetched:
+        """The episode window's and recall's records, those not kept back, in their order.
+
+        What the run is handed, and what its candidates are assembled from; the record of
+        what was fetched and what came back missing is left as it was.
+        """
+        if self._keeping is None:
+            return fetched
+        return replace(
+            fetched,
+            episodes=None if fetched.episodes is None else self._records(fetched.episodes),
+            recalled=self._records(fetched.recalled),
+        )
+
+    def _records[R: EpisodicMemory | Memory](self, records: Sequence[R]) -> tuple[R, ...]:
+        """Each stored record not kept back, by its score, in order."""
+        return tuple(
+            one
+            for one in records
+            if self._keeps(
+                one.id,
+                BlockKind.EPISODE if isinstance(one, EpisodicMemory) else BlockKind.MEMORY,
+                one,
+            )
+        )
+
+    def recall(
+        self, recall: ActivationRecall | None, fetched: Fetched, kept: Fetched
+    ) -> ActivationRecall | None:
+        """Recall's decision as the run renders it, less the items whose records were kept back.
+
+        Where every item it kept was kept back the run is told recall found nothing, as a
+        recall that kept nothing says; an item whose record did not come back is left as
+        it is, and renders as it renders today.
+
+        Args:
+            recall: Recall's decision, or ``None`` where it made none.
+            fetched: What the run fetched, before :meth:`fetched`.
+            kept: What :meth:`fetched` handed back of it.
+        """
+        if self._keeping is None or recall is None:
+            return recall
+        dropped = {one.id for one in fetched.recalled} - {one.id for one in kept.recalled}
+        if not dropped:
+            return recall
+        items = tuple(item for item in recall.items if item.id not in dropped)
+        if items:
+            return ActivationRecall(outcome=recall.outcome, cues=recall.cues, items=items)
+        return ActivationRecall(outcome=RecallOutcome.NOTHING_FOUND, cues=recall.cues)
+
+    def stories(self, candidates: Candidates | None) -> Candidates | None:
+        """The candidates, each short view holding only what of it is not kept back.
+
+        Its summary, by the score of the version that wrote it, renders withheld where it
+        is kept back (ADR-0304 §4:2); one whose score could not be read is no one's. Each
+        note and each latest episode is decided by its own score and left out silently.
+        A story's header renders nothing here, so it decides nothing.
+        """
+        if self._keeping is None or candidates is None:
+            return candidates
+        return replace(candidates, views=tuple(self._view(one) for one in candidates.views))
+
+    def _view(self, view: ShortView) -> ShortView:
+        """One short view, holding only what of it is not kept back."""
+        summary = PeopleSet.no_one() if view.summary_score is None else view.summary_score
+        withheld = bool(view.lines) and not self._keeps(
+            ("summary", view.story_id, view.summary_version), BlockKind.SUMMARY, summary
+        )
+        notes = (
+            view.notes
+            if view.notes_withheld
+            else tuple(
+                one
+                for one in view.notes
+                if self._keeps(("note", view.story_id, one.note_id), BlockKind.NOTE, one)
+            )
+        )
+        episodes = tuple(one for one in view.episodes if self._episode_kept(one))
+        if not withheld and len(notes) == len(view.notes) and len(episodes) == len(view.episodes):
+            return view
+        if withheld:
+            view = replace(view, lines=(), outside=False, withheld=True)
+        return replace(view, notes=notes, episodes=episodes)
+
+    def _episode_kept(self, record: EpisodicMemory) -> bool:
+        """Whether a short view's latest episode is kept, tallied only where it would render."""
+        if self._keeping is None or self._keeping.keeps_source(BlockKind.EPISODE, record):
+            return True
+        if _meaning_of(record) is not None:
+            self._keeps(record.id, BlockKind.EPISODE, record)
+        return False
+
+    def running(
+        self, running: tuple[InProgressEntry, ...], more: int
+    ) -> tuple[tuple[InProgressEntry, ...], int]:
+        """The other works' entries not kept back, and how many more run than are shown.
+
+        How many more run is counted by the matters before any record is decided, over
+        entries this run is never handed, so a bounded run shows no such count: one that
+        included an entry kept back would tell of it.
+        """
+        if self._keeping is None:
+            return running, more
+        kept = tuple(
+            one for one in running if self._keeps(("work", one.activation_id), BlockKind.WORK, one)
+        )
+        return kept, 0
+
+    def person(self, person: PersonBlock | None) -> PersonBlock | None:
+        """The person block with each pinned memory decided; none where its profile is kept back.
+
+        Its every line is read from its profile, so a block whose profile is kept back is
+        not shown, its pinned memories with it.
+        """
+        if self._keeping is None or person is None:
+            return person
+        if not self._keeps(("profile", person.person_id), BlockKind.PROFILE, person.profile):
+            for memory in person.pinned:
+                if memory.id not in self._tallied:
+                    self._tallied.add(memory.id)
+                    self.kept_back.append(BlockKind.MEMORY)
+            return None
+        kept = tuple(
+            one
+            for one in person.kept
+            if not one.pinned or self._keeps(one.memory.id, BlockKind.MEMORY, one.memory)
+        )
+        return person if len(kept) == len(person.kept) else replace(person, kept=kept)
+
+    def counted(self, shown: int) -> None:
+        """Write the deciding mode's event for a bounded run: what it kept back, by kind.
+
+        Nothing for a run it does not bound (ADR-0394 §6:4).
+
+        Args:
+            shown: How many blocks the run is handed.
+        """
+        if self._keeping is not None:
+            self._keeping.decided(self.kept_back, stage="understanding", blocks=shown)
+
+    def place_named(self, named: tuple[str, Profile] | None) -> tuple[str, Profile] | None:
+        """The place's person's name and the profile it was read from, or none where kept back."""
+        if self._keeping is None or named is None:
+            return named
+        return named if self._keeps(("profile", "place"), BlockKind.PROFILE, named[1]) else None

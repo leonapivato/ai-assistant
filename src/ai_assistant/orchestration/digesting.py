@@ -49,6 +49,15 @@ that raises does. Where no record comes back to read, no call is made and no dig
 recorded: there is nothing to answer from, and an answered digest would say the
 activation had read outside content it never read (§5:4).
 
+**What a bounded digest reads** (ADR-0394 §2:3, §2:4). Where the work's mode decides,
+each digest is handed what its run keeps back
+(:class:`~ai_assistant.orchestration.cut.Keeping`), and its records are decided one by
+one as they are chosen, before any part is cut: a record kept back takes no local label
+and no part, and no call is made with it. A result is what a fetch returned, which only
+a work with no sender's floor keeps back; recall's records are kept back by the cut.
+Where every record is kept back, no call is made and nothing is recorded, as where none
+came back to read. While the mode counts, no digest is handed one.
+
 **Labels** (§4:15, ADR-0307 §5:1). A kept item's source is recorded under the planning
 label of the record its local label named: the result's R label, for a result held as
 it arrived, which is one record, and a memory record's own M label, for recall's digest
@@ -88,7 +97,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol, overload
 
 import structlog
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -113,7 +122,14 @@ from ai_assistant.core.types import (
     Role,
     label_prefix,
 )
-from ai_assistant.orchestration.cut import Block, BlockKind, BlockList, BlockSource, RawResult
+from ai_assistant.orchestration.cut import (
+    Block,
+    BlockKind,
+    BlockList,
+    BlockSource,
+    Keeping,
+    RawResult,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -352,11 +368,36 @@ class _Handed:
         """
         before = self.blocks.blocks
         for one in records:
-            kind = BlockKind.RESULT if one.kind is LabelKind.RESULT else BlockKind.MEMORY
-            self.blocks.add((one.kind, one.thing), kind, one.source, fetched=self.fetched)
+            self.blocks.add((one.kind, one.thing), _kind(one), one.source, fetched=self.fetched)
         every = self.blocks.blocks
         if every != before and self.told is not None:
             self.told(every)
+
+
+def _kind(record: _Record) -> BlockKind:
+    """The kind of block a record a digest reads is: a result, or a memory record."""
+    return BlockKind.RESULT if record.kind is LabelKind.RESULT else BlockKind.MEMORY
+
+
+def _chosen(records: Sequence[_Record], keeping: Keeping | None, *, fetched: bool) -> list[_Record]:
+    """The records a digest's calls are made with: each not kept back (ADR-0394 §2:3, §2:4).
+
+    Decided record by record before any part is cut, so a record kept back takes no local
+    label and no part, and the model is told nothing of it. What a fetch returned is kept
+    back only by a work with no sender's floor; recall's records by the cut. Where the run
+    is bounded, the deciding mode's event counts what it kept back, by kind.
+    """
+    if keeping is None:
+        return list(records)
+    chosen: list[_Record] = []
+    held_back: list[BlockKind] = []
+    for one in records:
+        if keeping.keeps_source(_kind(one), one.source, fetched=fetched):
+            chosen.append(one)
+        else:
+            held_back.append(_kind(one))
+    keeping.decided(held_back, stage="digesting", blocks=len(chosen))
+    return chosen
 
 
 def _pieces(record: _Record, part_chars: int) -> list[_Piece]:
@@ -569,7 +610,8 @@ class DigestingStage:
         self._now = checked_clock(now, owner="DigestingStage")
         self._diagnostics = diagnostics
 
-    async def digest_result(  # noqa: PLR0913 — the result, its question, the labels, the deadline, its attribution and its tool
+    @overload
+    async def digest_result(
         self,
         held: HeldResult,
         *,
@@ -579,7 +621,35 @@ class DigestingStage:
         attribution: str | None = None,
         capability: str = "",
         handed_to: Callable[[tuple[Block, ...]], None] | None = None,
-    ) -> Digested:
+        keeping: None = None,
+    ) -> Digested: ...
+
+    @overload
+    async def digest_result(
+        self,
+        held: HeldResult,
+        *,
+        question: str,
+        labels: ActivationLabels,
+        deadline: datetime,
+        attribution: str | None = None,
+        capability: str = "",
+        handed_to: Callable[[tuple[Block, ...]], None] | None = None,
+        keeping: Keeping | None,
+    ) -> Digested | None: ...
+
+    async def digest_result(  # noqa: PLR0913 — the result, its question, the labels, the deadline, its attribution, its tool, and what is kept back
+        self,
+        held: HeldResult,
+        *,
+        question: str,
+        labels: ActivationLabels,
+        deadline: datetime,
+        attribution: str | None = None,
+        capability: str = "",
+        handed_to: Callable[[tuple[Block, ...]], None] | None = None,
+        keeping: Keeping | None = None,
+    ) -> Digested | None:
         """Digest ``held`` against ``question``, and record the digest with the episode.
 
         Never raises for a failure §4:11 names: a call that raised, a reply that did not
@@ -602,9 +672,14 @@ class DigestingStage:
                 front of the model so far, each record once, whenever the call hands one
                 new or narrower, so a caller keeps what the model is shown as it is
                 shown, whatever comes of the digest (ADR-0394 §3:1).
+            keeping: Where the work's mode decides, what its run keeps back: a result is
+                what a fetch returned, which only a work with no sender's floor keeps back
+                (ADR-0394 §2:4). ``None`` bounds nothing.
 
         Returns:
-            The digest, the labels it assigned, and whether it was recorded.
+            The digest, the labels it assigned, and whether it was recorded; or ``None``
+            where ``keeping`` kept the result back, so no call was made and nothing was
+            recorded, as where :meth:`digest_records` has no record to read.
 
         Raises:
             ValueError: If ``question`` is blank or not encodable text: planning's check
@@ -619,12 +694,16 @@ class DigestingStage:
             attribution=attribution,
             source=RawResult(capability),
         )
+        records = _chosen([record], keeping, fetched=True)
+        if not records:
+            _log.info("digest_skipped", stage="digesting", reason="kept_back")
+            return None
         handed = _Handed(BlockList(), fetched=True, told=handed_to)
-        kept = await self._read(question, [record], deadline, result_id=result_id, handed=handed)
+        kept = await self._read(question, records, deadline, result_id=result_id, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result_id)
         return replace(digested, blocks=handed.blocks.blocks)
 
-    async def digest_recall(
+    async def digest_recall(  # noqa: PLR0913 — the fetch, its question, the labels, the deadline, where what it shows goes, and what is kept back
         self,
         fetch: Callable[[], Awaitable[Sequence[Memory]]],
         *,
@@ -632,6 +711,7 @@ class DigestingStage:
         labels: ActivationLabels,
         deadline: datetime,
         handed_to: Callable[[tuple[Block, ...]], None] | None = None,
+        keeping: Keeping | None = None,
     ) -> Digested | None:
         """Digest recall's outside memory records against ``question``, and record it (§4:4).
 
@@ -649,11 +729,13 @@ class DigestingStage:
             deadline: The instant bounding the digest, its fetch included.
             handed_to: Told of what the calls have handed, as :meth:`digest_result`
                 has it.
+            keeping: Where the work's mode decides, what its run keeps back: recall's
+                records by the cut (ADR-0394 §2:3). ``None`` bounds nothing.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded; or ``None``
-            where the fetch returned no record to read, so no call was made and nothing
-            was recorded.
+            where the fetch returned no record to read, or every record it returned was
+            kept back, so no call was made and nothing was recorded.
 
         Raises:
             ValueError: If ``question`` is blank or not encodable text, which a recorded
@@ -666,9 +748,10 @@ class DigestingStage:
             labels=labels,
             deadline=deadline,
             handed_to=handed_to,
+            keeping=keeping,
         )
 
-    async def digest_records(  # noqa: PLR0913 — the fetch, the result, its question, the labels, the deadline and where what it shows goes
+    async def digest_records(  # noqa: PLR0913 — the fetch, the result, its question, the labels, the deadline, where what it shows goes, and what is kept back
         self,
         fetch: Callable[[], Awaitable[Sequence[Memory]]],
         *,
@@ -677,6 +760,7 @@ class DigestingStage:
         labels: ActivationLabels,
         deadline: datetime,
         handed_to: Callable[[tuple[Block, ...]], None] | None = None,
+        keeping: Keeping | None = None,
     ) -> Digested | None:
         """Digest memory records held by id against ``question``, and record it.
 
@@ -699,11 +783,15 @@ class DigestingStage:
             deadline: The instant bounding the digest, its fetch included.
             handed_to: Told of what the calls have handed, as :meth:`digest_result`
                 has it.
+            keeping: Where the work's mode decides, what its run keeps back: a result's
+                records are what a fetch returned, which only a work with no sender's
+                floor keeps back (ADR-0394 §2:4), and recall's are kept back by the cut
+                (§2:3). ``None`` bounds nothing.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded; or ``None``
-            where the fetch returned no record to read, so no call was made and nothing
-            was recorded.
+            where the fetch returned no record to read, or every record it returned was
+            kept back, so no call was made and nothing was recorded.
 
         Raises:
             ValueError: If ``question`` is blank or not encodable text: planning's check
@@ -723,6 +811,10 @@ class DigestingStage:
             _log.info("digest_skipped", stage="digesting", reason="nothing_fetched")
             return None
         # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
+        records = _chosen(records, keeping, fetched=result is not None)
+        if not records:
+            _log.info("digest_skipped", stage="digesting", reason="kept_back")
+            return None
         handed = _Handed(BlockList(), fetched=result is not None, told=handed_to)
         kept = await self._read(question, records, deadline, result_id=result, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result)

@@ -273,7 +273,13 @@ from ai_assistant.orchestration.conversations import (
     fit_changes,
     fit_transcript,
 )
-from ai_assistant.orchestration.cut import Block, CutMode, counted_run, handed_understanding
+from ai_assistant.orchestration.cut import (
+    Block,
+    CutMode,
+    counted_run,
+    handed_understanding,
+    keeping,
+)
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.device_checks import DeviceChecks, device_changes
 from ai_assistant.orchestration.disclosure import (
@@ -369,6 +375,7 @@ from ai_assistant.orchestration.telegram import (
 from ai_assistant.orchestration.traces import Observation, OperationTraces
 from ai_assistant.orchestration.understanding import (
     ChannelWindow,
+    Shown,
     SuppliedWindow,
     TranscriptWindow,
     place_window_links,
@@ -1711,6 +1718,21 @@ class _OccurrencePush:
     second_try: bool = False
     rule: RulePush | None = None
     skipped: int = 0
+
+
+def _versions_read(
+    state: ActivationState | None, second_pass: int | None
+) -> tuple[ActivationUnderstanding, ...]:
+    """The understanding versions a run reads its relay mark from (ADR-0351 §5:9).
+
+    Every version the work recorded; on a second pass, only those recorded after its first
+    pass's, of which it reads nothing (ADR-0372 §6:7, ADR-0394 §4:5).
+    """
+    if state is None:
+        return ()
+    return tuple(
+        one for one in state.understanding if second_pass is None or one.version > second_pass
+    )
 
 
 def _built_cut_mode(mode: CutMode) -> CutMode:
@@ -9659,6 +9681,7 @@ class Engine:
         input: ResolvedChannelInput,  # noqa: A002 — resolved channel input
         *,
         working: _ActivationPass,
+        second_pass: int | None = None,
     ) -> None:
         """Enter the understanding stage once, and carry what it records (ADR-0276 §5, §7).
 
@@ -9683,6 +9706,16 @@ class Engine:
         none, and the stage proceeds. A version the stage records is written on the
         working episode as well as the state, where the story-links rule reads it.
 
+        **Where the mode decides, it is shown only what the run keeps** (ADR-0394 §2:2,
+        §2:3): what :func:`~ai_assistant.orchestration.cut.keeping` gives as the work's
+        state stands, a work with no sender's first pass bounded by its floor and every
+        run after the cut is taken by the cut. Each record is decided before anything
+        renders (:class:`~ai_assistant.orchestration.understanding.Shown`), the candidates
+        are assembled from what is kept, the blocks kept for the mark are those the run is
+        handed, and the person block's pinned memories are recorded as given only where
+        shown; the run writes the deciding mode's count of what it kept back. While the
+        mode counts, nothing it is handed changes.
+
         **It runs inside the pass's existing deadline** (§5): the fetch and both
         completions are bounded by what is left of the budget the call was handed,
         and a deadline that expires is a classified timeout — ``ModelTimeoutError``,
@@ -9696,6 +9729,13 @@ class Engine:
             input: The resolved activation input.
             working: The pass's working episode, holding the window decision, recall's
                 decision, the audience posture and the deadline.
+            second_pass: Where the run is a work's second pass (ADR-0394 §4:5, ADR-0372
+                §6:7), how many understanding versions its first pass recorded: the re-run
+                calls the stage so once the cut is taken and recall's first run has run
+                again into ``working.recalled``, and the run is shown nothing that pass
+                found or wrote. It keeps back by the cut, as every run after it does, and
+                reads no relay mark a version of that first pass recorded (ADR-0351 §5:9).
+                ``None`` for every other run.
 
         Raises:
             ModelTimeoutError: If the deadline expired before the stage or inside it.
@@ -9714,21 +9754,31 @@ class Engine:
         held = working.inputs_held
         joined = state.joined if state is not None else ()
         blocks: tuple[Block, ...] = ()
+        # ADR-0394 §2:2, §2:3: where the mode decides, what the run keeps back, each
+        # record decided before it renders; while it counts, nothing is.
+        shown = Shown(keeping(state, self._cut_mode))
+        # ADR-0372 §6:7: a second pass reads no version its first pass recorded.
+        versions = _versions_read(state, second_pass)
         try:
             async with asyncio.timeout_at(deadline):
-                person = await self._person_block(state, working)
-                fetched = await self._fetch_held(working, windows)
-                stories = await self._assembled_candidates(working, fetched)
+                person = await self._person_block(state, working, shown)
+                every = await self._fetch_held(working, windows)
+                window = shown.window(windows.channel)
+                fetched = shown.fetched(every)
+                stories = shown.stories(
+                    await self._assembled_candidates(working, fetched, window=window)
+                )
                 recalled = working.recalled
+                recall = shown.recall(None if recalled is None else recalled.result, every, fetched)
                 # ADR-0349 §5:8: the in-progress section as it stands when the call is
                 # rendered, read with no await before the stage renders it.
-                running, more = self._in_progress(state, working)
+                running, more = shown.running(*self._in_progress(state, working))
                 # ADR-0353 §5:2: every time is rendered in the person's zone, or the hub's
                 # where they set none or the stimulus is no person's.
                 own = None if person is None else person_zone(person.profile, stage="understanding")
                 # ADR-0375 §6:3: in a work that is no person's, the name alone of the person
                 # whose place it is; a person's work names them from their block.
-                named = (
+                named = shown.place_named(
                     await place_named(
                         self._person_blocks,
                         state.work_facts,
@@ -9745,7 +9795,7 @@ class Engine:
                 blocks = understanding_blocks(
                     trigger=None if state is None else state.trigger,
                     joined=joined,
-                    window=windows.channel,
+                    window=window,
                     audience=working.supply,
                     episodes=fetched.episodes,
                     recalled=fetched.recalled,
@@ -9754,6 +9804,7 @@ class Engine:
                     person=person,
                     place_profile=None if named is None else named[1],
                 )
+                shown.counted(len(blocks))
                 version = 1 if state is None else state.next_understanding_version()
                 if state is not None:
                     # ADR-0394 §3:1: the mark meets the run's blocks as its model is handed
@@ -9762,18 +9813,18 @@ class Engine:
                 understood = await self._understanding.understand(
                     input.text,
                     channel=input.channel,
-                    window=windows.channel,
+                    window=window,
                     audience=working.supply,
                     episodes=fetched.episodes,
                     version=version,
                     now=self._clock,
                     deadline=deadline,
-                    recall=None if recalled is None else recalled.result,
+                    recall=recall,
                     recalled=fetched.recalled,
                     stories=stories,
                     # ADR-0351 §5:9: a relay mark an earlier version recorded holds for
                     # the rest of the activation, so this version records it too.
-                    relayed=state is not None and relayed_by(state.understanding),
+                    relayed=state is not None and relayed_by(versions),
                     joined=joined,
                     running=running,
                     running_more=more,
@@ -9849,7 +9900,10 @@ class Engine:
         )
 
     async def _person_block(
-        self, state: ActivationState | None, working: _ActivationPass
+        self,
+        state: ActivationState | None,
+        working: _ActivationPass,
+        shown: Shown | None = None,
     ) -> PersonBlock | None:
         """The activation's person block, assembled once, before understanding (§7:1).
 
@@ -9858,7 +9912,9 @@ class Engine:
         The block is carried on the state, which every planning round reads, so an
         understanding run again for joined input reads the same block, less what the
         memory store no longer holds (§7:10). ``None`` where no person-model store is
-        wired.
+        wired. What it returns is what ``shown`` puts in front of the run (ADR-0394 §2:3),
+        the whole block where none is handed, and only that block's pinned memories are
+        held as given; the state keeps the block whole, as every planning round reads it.
         """
         if self._person_blocks is None or state is None:
             return None
@@ -9877,11 +9933,12 @@ class Engine:
             state.person_block = await self._person_blocks.still_held(
                 state.person_block, sight=working.sight
             )
-        if state.person_block is not None:
+        person = state.person_block if shown is None else shown.person(state.person_block)
+        if person is not None:
             # ADR-0309 §5:10: what understanding is shown of the block is supply the
             # episode's placement inherits from, whether or not a round is planned.
-            state.gave_person_memories(state.person_block.pinned)
-        return state.person_block
+            state.gave_person_memories(person.pinned)
+        return person
 
     def _recorded_understanding(
         self,
@@ -9936,7 +9993,7 @@ class Engine:
         return self._matters.in_progress(state, supply=working.supply)
 
     async def _assembled_candidates(
-        self, working: _ActivationPass, fetched: Fetched
+        self, working: _ActivationPass, fetched: Fetched, *, window: ChannelWindow
     ) -> Candidates | None:
         """ADR-0300 §6:1-§6:4: the candidate stories, written on the working episode.
 
@@ -9949,24 +10006,20 @@ class Engine:
         them, the item with the higher search score first, from the items whose records
         the same fetch admitted. What the assembly fetched and what came back missing
         ride on the decision (ADR-0282 §2:7). ``None`` where no assembler is wired, and
-        then no section is rendered.
+        then no section is rendered. ``fetched`` and ``window`` are what the run is handed:
+        where the mode decides, only what it keeps (ADR-0394 §2:3).
         """
         if self._story_candidates is None:
             return None
         recalled = working.recalled
         admitted = frozenset(record.id for record in fetched.recalled)
-        windows = working.windows
         candidates = await self._story_candidates.assemble(
             fetched.episodes or (),
             # ADR-0383 §7:7: the candidates are read by the sight the pass carries.
             sight=working.sight,
             audience=working.supply,
             recalled=() if recalled is None else recalled.stories(admitted),
-            place=()
-            if windows is None
-            else place_window_links(
-                windows.channel, audience=working.supply, episodes=fetched.episodes
-            ),
+            place=place_window_links(window, audience=working.supply, episodes=fetched.episodes),
             # ADR-0394 §6:2: a summary's score is read for the count, in what the pass
             # can spare.
             deadline=working.deadline,
@@ -10046,6 +10099,9 @@ class Engine:
             deadline=working.deadline,
             # ADR-0282 §4: what the windows already hold is not recalled again.
             shown=windows.shared | frozenset(windows.episode_ids or ()),
+            # ADR-0394 §2:2, §4:5: where the mode decides, a work with no sender's first
+            # run keeps nothing below its floor, and a second pass's nothing below its cut.
+            keeping=keeping(active_state(), self._cut_mode),
         )
         late = _recall_expired(working)
         if late is not None:

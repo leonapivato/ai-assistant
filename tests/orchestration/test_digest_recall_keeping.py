@@ -1,0 +1,238 @@
+"""Recall's keep and the digests' records, where the mode decides (ADR-0394 §2:3, §2:4, §4:5).
+
+Recall's runs search as they would and keep only what a bounded run does not keep back. A
+digest's model is handed only the records its run keeps, decided as the call's records are
+chosen, before any part is cut: recall's records by the cut, a fetch's result by a work
+with no sender's floor alone (§2:4). A
+record kept back takes no local label and is no block of the digest's; where all are, no
+call is made and nothing is recorded. With no keeping, nothing changes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from structlog.testing import capture_logs
+from test_digesting import _DEADLINE, _QUESTION, _held, _Provider, _reply, _stage
+from understanding_support import OWNERS_SIGHT, bound_stores
+
+from ai_assistant.core.types import PeopleSet, RecallOutcome
+from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
+from ai_assistant.orchestration.digesting import ActivationLabels
+from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
+from ai_assistant.orchestration.recall import RecallStage
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing.memories import memory
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from ai_assistant.core.types import Memory, Message
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
+#: A work with a sender, after its cut is taken at anyone.
+CUT: Final = Keeping(bound=ANYONE, against="cut")
+#: A work with no sender whose floor is anyone, after its cut is taken.
+NO_SENDER: Final = Keeping(bound=ANYONE, against="cut", fetch_floor=ANYONE)
+
+
+def _records() -> tuple[Memory, ...]:
+    return (
+        memory("m-1", "The lower loop closes for Ada's party.", placement=OWNERS_SCORE),
+        memory("m-2", "The lower loop closes on the 15th."),
+    )
+
+
+def _shown(messages: Sequence[Message]) -> list[dict[str, Any]]:
+    """The records one call put in front of its model, as its document carries them."""
+    records: list[dict[str, Any]] = json.loads(messages[-1].content)["records"]
+    return records
+
+
+def _of(blocks: tuple[Block, ...]) -> list[tuple[BlockKind, PeopleSet, bool]]:
+    return [(one.kind, one.people, one.fetched) for one in blocks]
+
+
+# --- recall --------------------------------------------------------------------------------
+
+
+async def _recall(*records: Memory, keeping: Keeping | None, limit: int = 3) -> list[str]:
+    store = FakeMemoryStore()
+    for one in records:
+        await store.add(one)
+    stage = RecallStage(
+        stores=bound_stores(store), threshold=0.5, limit=limit, budget=timedelta(seconds=2)
+    )
+    recalled = await stage.recall(
+        "lower loop closes",
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        deadline=asyncio.get_running_loop().time() + 30,
+        keeping=keeping,
+    )
+    return [item.id for item in recalled.result.items]
+
+
+async def test_recall_keeps_no_find_a_bounded_run_keeps_back() -> None:
+    """§4:5: the search runs as it would, and the owner's find is passed over."""
+    with capture_logs() as logs:
+        kept = await _recall(*_records(), keeping=CUT)
+    assert kept == ["m-2"]
+    (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    assert (event["stage"], event["blocks"]) == ("recall", 1)
+    assert ("memory", 1) in event["kept_back"]
+
+
+async def test_recall_with_no_keeping_keeps_what_it_finds() -> None:
+    with capture_logs() as logs:
+        kept = await _recall(*_records(), keeping=None)
+    assert sorted(kept) == ["m-1", "m-2"]
+    assert [one for one in logs if one["event"] == RUN_DECIDED] == []
+
+
+async def test_recall_whose_every_find_is_kept_back_found_nothing() -> None:
+    store = FakeMemoryStore()
+    await store.add(_records()[0])
+    stage = RecallStage(
+        stores=bound_stores(store), threshold=0.5, limit=3, budget=timedelta(seconds=2)
+    )
+    recalled = await stage.recall(
+        "lower loop closes",
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        deadline=asyncio.get_running_loop().time() + 30,
+        keeping=CUT,
+    )
+    assert recalled.result.outcome is RecallOutcome.NOTHING_FOUND
+
+
+# --- the digests ---------------------------------------------------------------------------
+
+
+async def _digest_records(
+    keeping: Keeping | None, *, result_id: str | None
+) -> tuple[Any, _Provider]:
+    provider = _Provider(lambda _: _reply(("Closes on the 15th.", "D1")))
+    stage, _ = _stage(provider)
+    records = _records()
+
+    async def fetch() -> tuple[Memory, ...]:
+        return records
+
+    digested = await stage.digest_records(
+        fetch,
+        result_id=result_id,
+        question=_QUESTION,
+        labels=ActivationLabels(),
+        deadline=_DEADLINE,
+        keeping=keeping,
+    )
+    return digested, provider
+
+
+async def test_recall_s_digest_is_handed_only_records_not_below_the_cut() -> None:
+    """§2:3: decided as the call's records are chosen, so the one kept is ``D1`` and the
+    evidence it gives names that record's own label."""
+    with capture_logs() as logs:
+        digested, provider = await _digest_records(CUT, result_id=None)
+
+    assert digested is not None
+    ((messages, _),) = provider.calls
+    assert [(one["label"], one["text"]) for one in _shown(messages)] == [
+        ("D1", "The lower loop closes on the 15th.")
+    ]
+    assert _of(digested.blocks) == [(BlockKind.MEMORY, ANYONE, False)]
+    assert [(one.label, one.id) for one in digested.labels] == [("M1", "m-2")]
+    (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    assert (event["stage"], event["against"], event["blocks"]) == ("digesting", "cut", 1)
+    assert ("memory", 1) in event["kept_back"]
+
+
+async def test_a_result_s_records_are_a_fetch_the_cut_never_keeps_back() -> None:
+    """§2:4: a work with a sender reads every record its fetch returned."""
+    digested, provider = await _digest_records(CUT, result_id="result:7")
+    assert digested is not None
+    ((messages, _),) = provider.calls
+    assert len(_shown(messages)) == 2
+    assert _of(digested.blocks) == [
+        (BlockKind.MEMORY, OWNER, True),
+        (BlockKind.MEMORY, ANYONE, True),
+    ]
+
+
+async def test_a_work_with_no_sender_reads_none_of_a_fetch_below_its_floor() -> None:
+    """§2:4: such a work fetches only what is not below its floor."""
+    digested, provider = await _digest_records(NO_SENDER, result_id="result:7")
+    assert digested is not None
+    ((messages, _),) = provider.calls
+    assert [one["text"] for one in _shown(messages)] == ["The lower loop closes on the 15th."]
+    assert _of(digested.blocks) == [(BlockKind.MEMORY, ANYONE, True)]
+
+
+async def test_a_digest_whose_every_record_is_kept_back_makes_no_call_and_records_nothing() -> None:
+    """As where no record came back to read: no call, no digest, nothing told of them."""
+    provider = _Provider(lambda _: _reply())
+    stage, recorder = _stage(provider)
+
+    async def fetch() -> tuple[Memory, ...]:
+        return (_records()[0],)
+
+    digested = await stage.digest_records(
+        fetch,
+        result_id=None,
+        question=_QUESTION,
+        labels=ActivationLabels(),
+        deadline=_DEADLINE,
+        keeping=CUT,
+    )
+
+    assert digested is None
+    assert provider.calls == []
+    assert recorder.recorded == []
+
+
+@pytest.mark.parametrize(
+    ("capability", "keeping", "read"),
+    [
+        # A result no ruling places is no one's (reading 5): a no-sender floor keeps it back.
+        ("", NO_SENDER, False),
+        # The cut never keeps a fetch back (§2:4).
+        ("", CUT, True),
+        # A provider's public content is anyone's.
+        ("search_web", NO_SENDER, True),
+        ("", None, True),
+    ],
+)
+async def test_a_result_held_as_it_arrived_is_read_unless_a_no_sender_floor_keeps_it_back(
+    capability: str, keeping: Keeping | None, read: bool
+) -> None:
+    provider = _Provider(lambda _: _reply())
+    stage, recorder = _stage(provider)
+
+    digested = await stage.digest_result(
+        _held(),
+        question=_QUESTION,
+        labels=ActivationLabels(),
+        deadline=_DEADLINE,
+        capability=capability,
+        keeping=keeping,
+    )
+
+    assert (digested is not None) is read
+    assert bool(provider.calls) is read
+    assert bool(recorder.recorded) is read
+
+
+async def test_with_no_keeping_a_digest_is_handed_every_record_as_today() -> None:
+    digested, provider = await _digest_records(None, result_id=None)
+    assert digested is not None
+    ((messages, _),) = provider.calls
+    assert [one["label"] for one in _shown(messages)] == ["D1", "D2"]

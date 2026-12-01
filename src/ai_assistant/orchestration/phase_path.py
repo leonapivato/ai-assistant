@@ -406,6 +406,7 @@ from ai_assistant.orchestration.cut import (
     counted_round,
     handed_digest,
     handed_round,
+    keeping,
 )
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
@@ -6279,7 +6280,8 @@ class PhasePath:
                 if isinstance(one, Memory) and one.rests_on_outside_content
             )
 
-        shown = _DigestShown(active_state(), "recall")
+        state = active_state()
+        shown = _DigestShown(state, "recall")
         try:
             digested = await self._digesting.digest_recall(
                 fetch,
@@ -6287,6 +6289,9 @@ class PhasePath:
                 labels=working.labels,
                 deadline=self._now() + self._left(given, self._recall_digest_wait),
                 handed_to=shown.told,
+                # ADR-0394 §2:3: where the mode decides, its model is handed only records
+                # not below the cut, decided as the call's records are chosen.
+                keeping=keeping(state, self._cut_mode),
             )
         finally:
             working.recall_digest_decided = True
@@ -7187,8 +7192,17 @@ class PhasePath:
         audience: TurnSupply,
         shown: _DigestShown,
     ) -> Digested | None:
-        """The digest of ``held``: as it arrived, or its outside records fetched by id."""
+        """The digest of ``held``: as it arrived, or its outside records fetched by id.
+
+        Where the mode decides, its model is handed only what the work's run keeps
+        (ADR-0394 §2:4): a fetch's result is kept back only by a work with no sender's
+        floor. Where all of it is, nothing is recorded and planning is told it could not
+        read the result, as where no record came back.
+        """
         records = held.records
+        # As the work's state stands when the digest begins: a later join only narrows the
+        # cut, below which no more is then kept back.
+        kept = keeping(active_state(), self._cut_mode)
         if records is None:
             return await self._digesting.digest_result(
                 held,
@@ -7199,6 +7213,7 @@ class PhasePath:
                 # Reading 5: what the result's tool is places its people.
                 capability=working.result_capability(held.result_id),
                 handed_to=shown.told,
+                keeping=kept,
             )
 
         async def fetch() -> tuple[Memory, ...]:
@@ -7225,6 +7240,7 @@ class PhasePath:
             labels=working.labels,
             deadline=deadline,
             handed_to=shown.told,
+            keeping=kept,
         )
 
     @staticmethod
