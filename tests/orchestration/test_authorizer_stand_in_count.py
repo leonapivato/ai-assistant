@@ -1,0 +1,564 @@
+"""The outside-content stand-in's two rules, counted beside the authorizer (ADR-0398 §6:4).
+
+Over the stage and the canonical fakes, counting: each call the stand-in's hold holds, or
+whose recorded ruling the lineage floor confirms, writes one ``stand_in_counted`` event, in
+codes and levels alone (§6:4, §6:5), with ADR-0397's worked-out outcome for the same call;
+and every verdict, call handed on and ruling recorded is what it is with the count off
+(§6:2). The floor holds a bound call, so it is the rule the live hub's calls meet; the
+hold, a call no binding carries the fact on, is met on a stage with no binder.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, Final
+
+import anyio
+import pytest
+import structlog
+from sight_support import SIGHT, holder
+from structlog.testing import LogCapture, capture_logs
+from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
+from test_authorizer_send_check import _ASK_EMAIL, _Allowing, _asking, _email_values, _sends
+
+from ai_assistant.core.config import Settings
+from ai_assistant.core.logging import REDACTED, configure_logging
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    ActivationEffect,
+    ApprovalGiver,
+    ApprovalRequest,
+    ApprovalRequestState,
+    ApprovalTap,
+    CheckedFor,
+    PermissionOutcome,
+    PermissionRuling,
+    PlanningRound,
+    ProposedCall,
+    RecordHome,
+    Sureness,
+)
+from ai_assistant.orchestration import authorizer
+from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
+from ai_assistant.orchestration.authorizer import (
+    AuthorizingStage,
+    CallToAuthorize,
+    RoundAuthorization,
+    RoundToAuthorize,
+    Verdict,
+    WorkingRecord,
+)
+from ai_assistant.orchestration.permission_check import CheckSubject
+from ai_assistant.orchestration.say_check import (
+    SayCheckFacts,
+    WorkedOut,
+    WorkedOutcome,
+    WouldCarry,
+)
+from ai_assistant.orchestration.stand_in_count import (
+    STAND_IN_COUNTED,
+    AlsoAsks,
+    HeldBy,
+    WouldHave,
+    asks_without_the_floor,
+    hold_counted,
+)
+from ai_assistant.permissions.policy import ThresholdActionPolicy
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeAuditTrail,
+    FakeEgressBinder,
+    FakeMemoryStore,
+    FakePermissionLineStore,
+    FakePlanStore,
+    FakeStoryStore,
+    FakeToolRegistry,
+)
+from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.tools.send_email import EMAIL
+from ai_assistant.tools.web_search import ORIGIN_ARGUMENT, QUERY_ARGUMENT, WEB_SEARCH
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping, Sequence
+
+    from ai_assistant.core.protocols import ActionPolicy
+    from ai_assistant.core.types import ActionRequest, RequestedCall
+
+pytestmark = pytest.mark.anyio
+
+_APPROVALS: Final = "approvals:approvals"
+_LOOKUP: Final = _tool("lookup")
+
+_OWNER_AT_WEAK: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),))
+_OWNER_AT_NORMAL: Final = CheckSubject(
+    runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)
+)
+
+#: After a web search: the owner's say, the work's level of context weak (ADR-0395 §3).
+_SEARCHED: Final = SayCheckFacts(
+    say=OWNERS_SAY,
+    level=Sureness.WEAK,
+    sureness=Sureness.NORMAL,
+    carries=WouldCarry(persons=(OWNER_PERSON_ID,)),
+    lines=(),
+)
+
+
+def _search() -> ProposedCall:
+    return _call(
+        "c1", "search_web", **{ORIGIN_ARGUMENT: "https://search.example", QUERY_ARGUMENT: "trains"}
+    )
+
+
+def _email() -> ProposedCall:
+    return _call("c1", "send_email", **_email_values())
+
+
+def _outside(*calls: ProposedCall, **facts: Any) -> RoundToAuthorize:
+    """A round of ``calls`` in an activation that has read outside content: its own round's
+    notes are marked (ADR-0306 §4:5)."""
+    return _sends(_round(*calls, notes_marked=True), **facts)
+
+
+class _Hub:
+    """The stage, counting, over fakes: ``bound`` binds the email and the search to the
+    owner's accounts, so each carries the fact on its binding; unbound, none does."""
+
+    def __init__(self, policy: ActionPolicy, *, bound: bool) -> None:
+        self.lines = FakePermissionLineStore(now=_now)
+        binder: FakeEgressBinder | None = None
+        if bound:
+            binder = FakeEgressBinder()
+            binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
+            binder.register_egress(WEB_SEARCH, reference="conn-s", identity="search")
+        self.memory = FakeMemoryStore(now=_now)
+        self.plans = FakePlanStore()
+        self.trail = FakeAuditTrail(now=_now, lines=self.lines)
+        self.stage = AuthorizingStage(
+            stores=holder(stories=FakeStoryStore(now=_now), memory=self.memory, plans=self.plans),
+            registry=FakeToolRegistry((_LOOKUP, EMAIL, WEB_SEARCH, REQUEST_APPROVAL)),
+            policy=policy,
+            trail=self.trail,
+            binder=binder,
+            lines=self.lines,
+            now=_now,
+            new_decision_id=_Ids("decision"),
+            new_effect_id=_Ids("effect"),
+        )
+
+    async def authorize(self, given: RoundToAuthorize) -> RoundAuthorization:
+        episode = _episode()
+        if await self.memory.get(episode.id) is None:
+            await self.memory.add(episode)
+        return await self.stage.authorize(given, sight=SIGHT)
+
+
+def _bound(policy: ActionPolicy | None = None) -> _Hub:
+    return _Hub(ThresholdActionPolicy() if policy is None else policy, bound=True)
+
+
+def _unbound() -> _Hub:
+    return _Hub(_Allowing(), bound=False)
+
+
+def _off(hub: _Hub, monkeypatch: pytest.MonkeyPatch) -> _Hub:
+    """``hub`` with the stand-in's count off."""
+
+    def nothing(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+
+    monkeypatch.setattr(hub.stage, "_hold_counted", nothing)
+    return hub
+
+
+def _counted(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
+    return [one for one in logs if one["event"] == STAND_IN_COUNTED]
+
+
+def _event(
+    tool: str, held: str, would: str, *also: str, facts: SayCheckFacts | None = _SEARCHED
+) -> dict[str, Any]:
+    return {
+        "event": STAND_IN_COUNTED,
+        "log_level": "info",
+        "stage": "authorizing",
+        "reader": "unset" if facts is None else SIGHT.reader.value,
+        "bounds": [] if facts is None else list(SIGHT.codes),
+        "tool": tool,
+        "held_by": held,
+        "context_level": "unset" if facts is None else facts.context_level.value,
+        "would_have": would,
+        "also_needs_yes": list(also),
+    }
+
+
+async def _as_built(
+    given: RoundToAuthorize,
+    make: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    plain: _Hub | None = None,
+) -> tuple[RoundAuthorization, list[MutableMapping[str, Any]]]:
+    """``given`` decided counting, and with the count off: alike, every verdict, call handed
+    on, message and ruling recorded (§6:2). The decision and the events counting wrote."""
+    counting = make()
+    off = _off(make() if plain is None else plain, monkeypatch)
+    with capture_logs() as logs:
+        decided = await counting.authorize(given)
+    assert decided == await off.authorize(given)
+    assert await counting.trail.export() == await off.trail.export()
+    return decided, _counted(logs)
+
+
+# --- the stand-in's hold, on a stage with no binder ----------------------------------------
+
+
+async def test_a_search_after_a_search_held_by_the_hold_would_have_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§6's evidence: the card the switch takes away. Its default grant's bar is weak, the
+    work's level of context weak, so the check would run it."""
+    given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    decided, events = await _as_built(given, _unbound, monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
+    assert events == [_event("search_web", "stand_in", "run")]
+
+
+async def test_an_email_held_by_the_hold_would_ask_the_first_card_and_its_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§6's evidence: the first card the switch puts in the hold's place. The email's bar is
+    normal, above the work's weak; its rule needs approval of every email besides."""
+    given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    decided, events = await _as_built(given, _unbound, monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
+    assert events == [_event("send_email", "stand_in", "first_card", "rule")]
+
+
+# --- the lineage floor, on the bound path the live hub takes --------------------------------
+
+
+async def test_a_bound_search_after_a_search_is_held_by_the_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The search's binding carries the fact, so the policy confirms it (ADR-0181 §5:2) and
+    the hold is never reached; the check would run it, and the policy still asks on its
+    other grounds, the disclosure and unknown-cost floors."""
+    given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    decided, events = await _as_built(given, _bound, monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
+    assert events == [_event("search_web", "lineage_floor", "run", "policy")]
+
+
+async def test_a_bound_email_after_outside_content_is_held_by_the_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check would ask its first card; the disclosure floor still asks, the email is
+    beyond the work's mark, and its rule needs approval."""
+    given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    decided, events = await _as_built(given, _bound, monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
+    assert events == [_event("send_email", "lineage_floor", "first_card", "policy", "mark", "rule")]
+
+
+class _FloorAlone(_Allowing):
+    """A policy whose one ground is the lineage floor (ADR-0181 §5:2)."""
+
+    async def decide(self, request: ActionRequest) -> PermissionRuling:
+        binding = request.egress_binding
+        if binding is not None and binding.planned_with_external_content:
+            return PermissionRuling(outcome=PermissionOutcome.CONFIRM, reason="the floor")
+        return PermissionRuling(outcome=PermissionOutcome.ALLOW, reason="allowed")
+
+
+async def test_a_call_held_by_the_floor_alone_names_no_other_ground(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    _, events = await _as_built(given, lambda: _bound(_FloorAlone()), monkeypatch)
+    assert events == [_event("search_web", "lineage_floor", "run")]
+
+
+async def test_a_call_the_built_check_already_asks_of_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The built check falls short for the owner at weak, so it needs their yes before the
+    policy's confirm is read; the floor's ruling carries the ground all the same."""
+    given = _outside(_email(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    _, events = await _as_built(given, lambda: _bound(_FloorAlone()), monkeypatch)
+    assert events == [_event("send_email", "lineage_floor", "first_card", "check", "mark", "rule")]
+
+
+async def test_a_bound_call_the_policy_allows_is_held_by_neither(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No call is held by both, nor a bound one by the hold: it reads ``not carried``."""
+    given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    decided, events = await _as_built(given, lambda: _bound(_Allowing()), monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED]
+    assert events == []
+
+
+# --- where neither rule holds, or nothing is worked out --------------------------------------
+
+
+@pytest.mark.parametrize("bound", [True, False])
+async def test_a_work_that_read_nothing_outside_writes_no_event(
+    bound: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§6's evidence: no event from a work that read no outside content."""
+    search = _search().model_copy(update={"call_id": "c2"})
+    given = _sends(_round(_email(), search), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    _, events = await _as_built(given, _bound if bound else _unbound, monkeypatch)
+    assert events == []
+
+
+async def test_a_round_handed_nothing_to_read_counts_the_call_not_worked_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=None)
+    _, events = await _as_built(given, _bound, monkeypatch)
+    assert events == [_event("search_web", "lineage_floor", "not_worked_out", "policy", facts=None)]
+
+
+async def test_the_call_a_request_approval_asks_about_is_not_worked_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The floor holds the email asked about; C2a's count works nothing out for it, and the
+    request is written whether or not the ruling needs the person."""
+    asking = _asking(_ASK_EMAIL, check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    given = replace(
+        asking, round=asking.round.model_copy(update={"notes": "seen", "notes_marked": True})
+    )
+    decided, events = await _as_built(given, _bound, monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED]
+    assert events == [
+        _event("send_email", "lineage_floor", "not_worked_out", "policy", "mark", "rule")
+    ]
+
+
+async def test_a_call_under_a_ticket_writes_no_event() -> None:
+    """The tap is the yes: the hold is lifted, and the floor's confirm resolved."""
+    hub = _bound(_FloorAlone())
+    asked = await hub.authorize(_asking(_ASK_EMAIL, check_for=_OWNER_AT_NORMAL))
+    (asking,) = asked.allowed
+    requested: RequestedCall | None = asking.requested
+    assert requested is not None
+    request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+        id="approval:1",
+        person=OWNER_PERSON_ID,
+        activation_id="act-asker",
+        round="round:ask",
+        call=requested,
+        why="You asked me to write to Anna.",
+        written_at=_AT,
+        expires_at=_AT.replace(year=_AT.year + 1),
+    )
+    effect = ActivationEffect(
+        placement=OWNERS_SCORE,
+        home=RecordHome.owners(),
+        id="effect:ask",
+        activation_id="act-asker",
+        round="round:ask",
+        capability="request_approval",
+        values_digest="0" * 64,
+        decision_id="decision:ask",
+        claimed_at=_AT,
+        request=request.id,
+    )
+    await hub.plans.write_approval_request(request, effect, match=None)
+    tap = ApprovalTap(
+        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+        at=_AT,
+        person=OWNER_PERSON_ID,
+        level=Sureness.NORMAL,
+    )
+    await hub.plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)
+    given = _sends(
+        RoundToAuthorize(
+            activation_id="act-1",
+            round=PlanningRound(
+                id="round:1",
+                recorded_at=_AT,
+                calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
+                notes="seen",
+                notes_marked=True,
+            ),
+            working=WorkingRecord(),
+            calls=(
+                CallToAuthorize(
+                    ProposedCall(call_id="run-1", name="send_email", arguments={}),
+                    ticket=str(request.id),
+                ),
+            ),
+            input_place=_APPROVALS,
+            tickets=frozenset({str(request.id)}),
+            check_for=_OWNER_AT_NORMAL,
+            say_check=_SEARCHED,
+        )
+    )
+    with capture_logs() as logs:
+        decided = await hub.authorize(given)
+    assert decided.read_outside_content is True
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED]
+    assert _counted(logs) == []
+
+
+# --- a count that never reaches a verdict ----------------------------------------------------
+
+
+class _SecondAsk(ThresholdActionPolicy):
+    """The built policy, which on the count's second ask, the fact cleared, stalls or raises."""
+
+    def __init__(self, how: str) -> None:
+        super().__init__()
+        self.how = how
+        self.asked = 0
+
+    async def decide(self, request: ActionRequest) -> PermissionRuling:
+        binding = request.egress_binding
+        if binding is not None and not binding.planned_with_external_content:
+            self.asked += 1
+            if self.how == "stalls":
+                await anyio.sleep_forever()
+            msg = "the policy is gone"
+            raise RuntimeError(msg)
+        return await super().decide(request)
+
+
+@pytest.mark.parametrize("how", ["stalls", "raises"])
+async def test_a_second_ask_that_stalls_or_raises_changes_nothing(
+    how: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A count may never stall or fail what the built path does: the second ask is given no
+    time, and where it cannot answer the field reads unknown."""
+    policies: list[_SecondAsk] = []
+
+    def make() -> _Hub:
+        policies.append(_SecondAsk(how))
+        return _bound(policies[-1])
+
+    given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    with anyio.fail_after(5):
+        _, events = await _as_built(given, make, monkeypatch, plain=_bound())
+    assert policies[0].asked == 1
+    assert events == [
+        _event("send_email", "lineage_floor", "first_card", "policy_unknown", "mark", "rule")
+    ]
+
+
+async def test_a_fault_in_the_count_is_logged_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise RuntimeError
+
+    monkeypatch.setattr(authorizer, "hold_counted", broken)
+    given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    counting, off = _bound(), _off(_bound(), monkeypatch)
+    with capture_logs() as logs:
+        decided = await counting.authorize(given)
+    assert decided == await off.authorize(given)
+    assert await counting.trail.export() == await off.trail.export()
+    assert _counted(logs) == []
+    assert any(one["event"] == "stand_in_count_unrun" for one in logs)
+
+
+async def test_c2a_s_own_event_is_unchanged_beside_it() -> None:
+    """C2a's count still writes its one event for the email, as before this count."""
+    hub = _bound(_FloorAlone())
+    with capture_logs() as logs:
+        await hub.authorize(_outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED))
+    assert [one["worked_out"] for one in logs if one["event"] == "say_check_counted"] == [
+        "first_card_on_the_level"
+    ]
+
+
+# --- the event's words -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("outcome", "word"),
+    [
+        (WorkedOutcome.ALLOWED, WouldHave.RUN),
+        (WorkedOutcome.SECOND_CARD, WouldHave.RUN),
+        (WorkedOutcome.FIRST_CARD_ON_THE_LEVEL, WouldHave.FIRST_CARD),
+        (WorkedOutcome.FIRST_CARD_ON_ANOTHER, WouldHave.FIRST_CARD),
+        (WorkedOutcome.FIRST_CARD_ON_BOTH, WouldHave.FIRST_CARD),
+        (WorkedOutcome.NOT_DONE, WouldHave.NOT_DONE),
+        (WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK, WouldHave.NOT_DONE),
+    ],
+)
+def test_each_worked_out_outcome_has_its_word(outcome: WorkedOutcome, word: WouldHave) -> None:
+    assert WouldHave.of(WorkedOut(outcome=outcome, runs=())) is word
+    assert WouldHave.of(None) is WouldHave.NOT_WORKED_OUT
+
+
+def test_a_second_card_is_among_what_else_asks() -> None:
+    with capture_logs() as logs:
+        hold_counted(
+            HeldBy.STAND_IN,
+            tool="book",
+            worked=WorkedOut(outcome=WorkedOutcome.SECOND_CARD, runs=()),
+            facts=_SEARCHED,
+            sight=SIGHT,
+            also={AlsoAsks.RULE},
+        )
+    assert _counted(logs) == [_event("book", "stand_in", "run", "second_card", "rule")]
+
+
+class _Recording(_FloorAlone):
+    """The floor alone, keeping each request it is asked to rule on."""
+
+    def __init__(self) -> None:
+        self.requests: list[ActionRequest] = []
+
+    async def decide(self, request: ActionRequest) -> PermissionRuling:
+        self.requests.append(request)
+        return await super().decide(request)
+
+
+async def test_the_second_ask_reads_the_policy_without_the_fact() -> None:
+    """Asked again over a copy with the fact cleared, the request ruled on left as it was."""
+    policy = _Recording()
+    await _bound(policy).authorize(
+        _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    )
+    request = policy.requests[0]
+    assert asks_without_the_floor(_FloorAlone(), request) is False
+    assert asks_without_the_floor(ThresholdActionPolicy(), request) is True
+    assert request.egress_binding is not None
+    assert request.egress_binding.planned_with_external_content is True
+    assert len(policy.requests) == 2  # the built ask, and the count's own
+
+
+def test_the_event_keeps_every_field_through_the_configured_chain() -> None:
+    """The line a running hub writes, through the chain ``core.logging`` configures (#3865):
+    ``level`` is the chain's, so the work's is ``context_level``, and nothing is masked."""
+    configure_logging(Settings())
+    chain = structlog.get_config()["processors"]
+    captured = LogCapture()
+    structlog.configure(processors=[*chain[:-1], captured])
+    hold_counted(
+        HeldBy.LINEAGE_FLOOR,
+        tool="send_email",
+        worked=WorkedOut(outcome=WorkedOutcome.FIRST_CARD_ON_THE_LEVEL, runs=()),
+        facts=replace(_SEARCHED, level=Sureness.NONE),
+        sight=SIGHT,
+        also={AlsoAsks.POLICY, AlsoAsks.MARK},
+    )
+    (line,) = (one for one in captured.entries if one["event"] == STAND_IN_COUNTED)
+    assert line["level"] == "info"
+    assert line["context_level"] == "none"
+    assert line["held_by"] == "lineage_floor"
+    assert line["would_have"] == "first_card"
+    assert line["also_needs_yes"] == ["policy", "mark"]
+    assert line["tool"] == "send_email"
+    assert REDACTED not in line.values()

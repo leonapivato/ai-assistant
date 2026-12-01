@@ -118,6 +118,13 @@ ticket, each ``text`` call and the round's own message, from what the round is h
 (§2:1), and one ``say_check_counted`` event is written where it differs. It changes no
 verdict, and a fault in it is logged and passed over.
 
+**The stand-in's two rules are counted** (ADR-0398 §6:4, §6:5,
+:mod:`~ai_assistant.orchestration.stand_in_count`): each call the stand-in's hold holds, or
+whose recorded ruling the lineage floor confirms (its binding carrying the fact), writes one
+``stand_in_counted`` event, from the outcome the count above worked out for that same call,
+which ``_say_counted`` hands back for it. It changes no verdict, ruling or record, and a fault
+in it is logged and passed over.
+
 **It logs stage and code-owned reason only**, never arguments or rulings' text (ADR-0275
 §8).
 
@@ -252,6 +259,12 @@ from ai_assistant.orchestration.send_check import (
     reaches_named_addresses,
     send_outcome,
 )
+from ai_assistant.orchestration.stand_in_count import (
+    AlsoAsks,
+    HeldBy,
+    asks_without_the_floor,
+    hold_counted,
+)
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.work_facts import tap_runs_for
 
@@ -280,6 +293,7 @@ if TYPE_CHECKING:
         ToolDefinition,
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
+    from ai_assistant.orchestration.say_check import WorkedOut
 
 __all__ = [
     "AllowedCall",
@@ -1355,12 +1369,15 @@ class _Ruled:
 
     ``yes`` is why the check has the call need a yes (ADR-0379 §3:3), where it does: the
     call needs the person whatever the policy's other rules allow, unless they deny it.
+    ``worked`` is what ADR-0397's count worked out for the call, ``None`` where it worked
+    nothing out, read by the stand-in's count alone (ADR-0398 §6:4).
     """
 
     request: ActionRequest
     decision: PermissionDecision
     effect_id: str | None
     yes: str | None = None
+    worked: WorkedOut | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2051,9 +2068,10 @@ class AuthorizingStage:
         )
         thing = call_thing(str(request.tool.capability), binding=request.egress_binding)
         decided = await self._decided(made, state, thing=thing)
+        worked: WorkedOut | None = None
         if keep and _ran(made):
             # ADR-0397 §7:2: worked out beside the built check, which it changes nothing of.
-            self._say_counted(
+            worked = self._say_counted(
                 state,
                 request.tool,
                 built=_built(decided.verdict),
@@ -2077,7 +2095,9 @@ class AuthorizingStage:
         state.note(call, "policy", ruling.outcome.value, ruling.reason)
         decision = await self._recorded(request, ruling, effect_id)
         yes = decided.reason if decided.verdict is Verdict.NEEDS_YOU else None
-        return _Ruled(request=request, decision=decision, effect_id=effect_id, yes=yes)
+        return _Ruled(
+            request=request, decision=decision, effect_id=effect_id, yes=yes, worked=worked
+        )
 
     async def _recorded(
         self,
@@ -2139,16 +2159,21 @@ class AuthorizingStage:
         outcome = decision.ruling.outcome
         if outcome is PermissionOutcome.DENY:
             return verdict(Verdict.NOT_DONE, _DENIED)
+        tool = ruled.request.tool
+        binding = ruled.request.egress_binding
+        carried = isinstance(binding, EgressBinding) and binding.planned_with_external_content
+        if carried and outcome is PermissionOutcome.CONFIRM:
+            # ADR-0398 §6:4: the lineage floor holds it (ADR-0181 §5:2), counted.
+            self._hold_counted(HeldBy.LINEAGE_FLOOR, ruled, state)
         if ruled.yes is not None:
             # ADR-0379 §3:3, ADR-0361 §2:4: the check has it need the person's yes.
             return verdict(Verdict.NEEDS_YOU, ruled.yes)
         if outcome is PermissionOutcome.CONFIRM:
             return verdict(Verdict.NEEDS_YOU, _CONFIRM)
-        tool = ruled.request.tool
-        binding = ruled.request.egress_binding
-        carried = isinstance(binding, EgressBinding) and binding.planned_with_external_content
         if tool.leaves_hub and state.read_outside and not carried:
             state.note(call, "stand_in", Verdict.NEEDS_YOU.value, _STAND_IN)
+            # ADR-0398 §6:4: the stand-in's hold, counted.
+            self._hold_counted(HeldBy.STAND_IN, ruled, state)
             return verdict(Verdict.NEEDS_YOU, _STAND_IN)
         if tool.leaves_hub:
             state.note(call, "stand_in", "passed", None)
@@ -2981,7 +3006,7 @@ class AuthorizingStage:
         mark: bool = False,
         rule: bool = False,
         askable: bool = True,
-    ) -> None:
+    ) -> WorkedOut | None:
         """Work out what ADR-0397 §2 and §6 would make of a call, and count a difference.
 
         A message is a ``send_text`` into its place, a reply where its place is in
@@ -3000,16 +3025,20 @@ class AuthorizingStage:
             mark: Whether the check of a send has the call beyond the work's mark.
             rule: Whether a rule needs approval of the call.
             askable: Whether a card can ask about it: never for ``request_approval``.
+
+        Returns:
+            What it worked out, settled, for the stand-in's count to read (ADR-0398 §6:4);
+            ``None`` wherever it works nothing out.
         """
         count = state.say
         if count is None:
-            return
+            return None
         try:
             # §7:2: the lines the built check last read in the round, or else those its
             # offer was narrowed by; the count reads none of its own.
             lines = count.facts.lines if state.lines is None else state.lines
             if lines is None:
-                return
+                return None
             place = None if message is None else message.place
             if message is not None:
                 thing = call_thing(TEXT_CAPABILITY, place=place)
@@ -3036,11 +3065,11 @@ class AuthorizingStage:
                 # holder is the one the built check read in the round. The count reads no
                 # record of its own, so a holder no one read leaves the call unworked.
                 if thing is not None and thing not in state.holders:
-                    return
+                    return None
                 holder = state.person if thing is None else state.holders[thing]
                 worked = second_card_settled(worked, person=state.person, holder=holder)
             if worked.outcome.built_as is built:
-                return
+                return worked
             say_counted(
                 sight=count.sight,
                 tool=None if message is not None and not askable else str(tool.capability),
@@ -3052,6 +3081,49 @@ class AuthorizingStage:
             )
         except Exception:  # the count is read beside the check, never in its place
             _log.warning("say_check_unrun", stage="authorizing", reason="defect")
+            return None
+        return worked
+
+    # --- the stand-in's two rules, counted (ADR-0398 §6:4) -----------------------------
+
+    def _hold_counted(self, held: HeldBy, ruled: _Ruled, state: _Round) -> None:
+        """Write §6:4's one event for a call ``held`` holds, changing nothing (§6:2).
+
+        Each other check that already needs a yes of it is read as the checks after the
+        policy read it, beside them and never in their place: the built check's yes, the
+        mark (the check of a send, counting), and a rule's. For the floor, whether the
+        policy asks on another ground is asked of it once more, over a copy with the fact
+        cleared and given no time (:func:`asks_without_the_floor`); a call the stand-in
+        holds the policy allowed. The two holds that read the plan store, an unknown
+        repeat's and a call already on a card, are not read. A fault is logged under a
+        fixed event name and never reaches a verdict.
+        """
+        try:
+            request = ruled.request
+            also: set[AlsoAsks] = set()
+            if ruled.yes is not None:
+                also.add(AlsoAsks.CHECK)
+            if held is HeldBy.LINEAGE_FLOOR:
+                asks = asks_without_the_floor(self._policy, request)
+                if asks is None:
+                    also.add(AlsoAsks.POLICY_UNKNOWN)
+                elif asks:
+                    also.add(AlsoAsks.POLICY)
+            if self._call_send(request, state) is SendCheckOutcome.BEYOND_THE_MARK:
+                also.add(AlsoAsks.MARK)
+            if _needs_you_by_rule(request) is not None:
+                also.add(AlsoAsks.RULE)
+            count = state.say
+            hold_counted(
+                held,
+                tool=str(request.tool.capability),
+                worked=ruled.worked,
+                facts=None if count is None else count.facts,
+                sight=None if count is None else count.sight,
+                also=also,
+            )
+        except Exception:  # the count is read beside the rules, never in their place
+            _log.warning("stand_in_count_unrun", stage="authorizing", reason="defect")
 
     def _message(self, snapshot: RoundToAuthorize, message: RoundMessage) -> MessageVerdict:
         """A message's place, and nothing else, checked (§4:7).
