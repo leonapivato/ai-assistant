@@ -1,6 +1,6 @@
 # 401. A record from before the authority switch counts as sure, save what arrived from outside
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800) on the level of a
   record written before the authority half decides.
