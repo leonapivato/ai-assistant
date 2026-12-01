@@ -323,3 +323,38 @@ async def test_a_later_round_s_blocks_are_what_its_report_adds_and_no_call_resul
     (result,) = completer.last_call.exchange.steps[-1].report.results
     assert "Riverside has space." in result.text, "the found memory is rendered in the result"
     assert _kinds(second.blocks) == [(BlockKind.MESSAGE, OWNER)]
+
+
+async def test_two_suggestions_noticed_at_one_instant_are_two_blocks() -> None:
+    pin = memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE)
+    other = memory("m-other", "Has a sister.", placement=OWNERS_SCORE)
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(placement=OWNERS_SCORE),
+        suggestions=(
+            ShownSuggestion(
+                kind=SuggestionKind.PIN, recorded_at=AT, memory=pin, score=ANYONE, id="s-1"
+            ),
+            ShownSuggestion(
+                kind=SuggestionKind.PIN, recorded_at=AT, memory=other, score=OWNER, id="s-2"
+            ),
+        ),
+    )
+    kinds = _kinds(await _blocks(_inputs(person=person)))
+    suggestions = [people for kind, people in kinds if kind is BlockKind.SUGGESTION]
+    assert suggestions == [ANYONE, OWNER]
+
+
+async def test_a_merged_story_s_standing_is_a_block_of_its_header() -> None:
+    from ai_assistant.core.types import StoryHeader  # noqa: PLC0415 — one case's header
+
+    header = StoryHeader(
+        story_id="story:1",
+        created_at=AT,
+        merged_into="story:2",
+        home=RecordHome.owners(),
+        placement=NO_ONES,
+    )
+    story = _story(standing=StoryStanding(story=header), standing_from=BuiltFrom((NO_ONE,)))
+    kinds = _kinds(await _blocks(_inputs(stories=PlanningStories(stories=(story,)))))
+    assert (BlockKind.STANDING, NO_ONE) in kinds

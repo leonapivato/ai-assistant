@@ -192,3 +192,53 @@ async def test_every_score_a_story_read_takes_shares_one_allowance(
     assert loop.time() - began < 0.6
     assert len(read.stories) == 4
     assert {one.summary_score for one in read.stories} == {NO_ONE}
+
+
+async def test_no_score_read_begins_once_the_allowance_has_passed() -> None:
+    """A store that absorbs cancellation would run a begun read whole, so none is begun."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+    from typing import Any  # noqa: PLC0415
+
+    from ai_assistant.orchestration.story_links import summary_score  # noqa: PLC0415
+
+    world = _World(FakeMemoryStore(now=lambda: AT))
+    story = await world.story("a-1")
+    await world.tidied(story, "A camping trip.")
+    asked: list[object] = []
+    read = world.stories.summary_versions
+
+    async def counted(*args: Any, **kwargs: Any) -> Any:
+        asked.append(args)
+        return await read(*args, **kwargs)
+
+    world.stories.summary_versions = counted  # type: ignore[method-assign]  # count its reads
+    past = asyncio.get_running_loop().time() - 1
+
+    score = await summary_score(world.stories.bound(OWNERS_SIGHT), story, 1, until=past)
+
+    assert score == NO_ONE
+    assert asked == []
+
+
+async def test_a_standing_is_built_from_its_story_s_and_each_related_story_s_header() -> None:
+    """ADR-0394 §2:1: its relations and member counts are read from those headers."""
+    from story_support import story as story_member  # noqa: PLC0415
+
+    from ai_assistant.core.types import StoryActor  # noqa: PLC0415
+
+    memory = await memory_of(episode("a-1"))
+    world = _World(memory)
+    trip = await world.story("a-1", "now")
+    parent = await world.stories.create(
+        [story_member(trip)], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=NO_ONES
+    )
+    assert parent.story_id is not None
+
+    read = await world.reads.read(
+        "now", sight=OWNERS_SIGHT, understanding=None, audience=_BOUNDED, owner_records=True
+    )
+
+    standing = next(one for one in read.stories if one.story_id == trip)
+    assert standing.standing_from is not None
+    assert NO_ONE in standing.standing_from.people
+    assert people_of(standing.standing_from) == NO_ONE

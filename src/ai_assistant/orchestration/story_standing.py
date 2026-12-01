@@ -177,9 +177,10 @@ async def story_standing_scored(
 ) -> tuple[StoryStanding, tuple[PeopleSet, ...]] | None:
     """:func:`story_standing`'s read, with the people of what it is built from.
 
-    The score of each episode it shows and of each effect record it lists (ADR-0394
-    §2:1): a view code builds from records, whose people are their meet. A merged story's
-    standing, its header alone, is built from none.
+    The score of the story's header, of each episode it shows, of each effect record it
+    lists and of each related story's header, whose relation and member count it shows
+    (ADR-0394 §2:1): a view code builds from records, whose people are their meet. A
+    merged story's standing, naming where it went, is built from its header alone.
 
     Raises:
         As :func:`story_standing`.
@@ -188,7 +189,7 @@ async def story_standing_scored(
     if page is None:
         return None
     if page.story.merged_into is not None:
-        return StoryStanding(story=page.story), ()
+        return StoryStanding(story=page.story), (page.story.placement.reach,)
     entries: dict[StoryMember, StoryEntry] = {}
     _keep_latest(entries, page.entries)
     cursor = page.next_cursor
@@ -202,16 +203,19 @@ async def story_standing_scored(
     shown = await _shown(memory, members, reader)
     recent, earlier = _timeline(shown)
     done, effects = await _done(plans, shown)
+    related, headers = await _related(stories, page.story, members)
     standing = StoryStanding(
         story=page.story,
         done=done,
         recent=recent,
         earlier=earlier,
-        related=await _related(stories, page.story, members),
+        related=related,
     )
     return standing, (
+        page.story.placement.reach,
         *(record.placement.reach for record, _ in shown),
         *(one.placement.reach for one in effects),
+        *(header.placement.reach for header in headers),
     )
 
 
@@ -328,17 +332,21 @@ def _moment(record: EpisodicMemory, activation_id: str) -> StoryStandingEpisode:
 
 async def _related(
     stories: Bound[StoryStore], story: StoryHeader, entries: Sequence[StoryEntry]
-) -> tuple[StoryRelated, ...]:
+) -> tuple[tuple[StoryRelated, ...], tuple[StoryHeader, ...]]:
     """The stories ``story`` is part of, newest first, then those it contains, in link order.
+
+    With each related story's header, as read, whose relation and member count it shows.
 
     The reverse lookup is read after ``entries``, so where a story was moved from
     inside ``story`` to around it between the two reads, the later read decides and
     it is listed once, as a story ``story`` is part of.
     """
     related: list[StoryRelated] = []
+    headers: list[StoryHeader] = []
     member = StoryMember(kind=StoryMemberKind.STORY, id=story.story_id)
     for parent in await stories.stories_of(member):
-        count = await _member_count(stories, parent.story_id, story.story_id)
+        count, header = await _member_count(stories, parent.story_id, story.story_id)
+        headers.extend((parent, header))
         related.append(
             StoryRelated(
                 relation=StoryRelation.PART_OF, story_id=parent.story_id, member_count=count
@@ -347,17 +355,22 @@ async def _related(
     parents = {item.story_id for item in related}
     for entry in entries:
         if entry.member.kind is StoryMemberKind.STORY and entry.member.id not in parents:
-            count = await _member_count(stories, entry.member.id, story.story_id)
+            count, header = await _member_count(stories, entry.member.id, story.story_id)
+            headers.append(header)
             related.append(
                 StoryRelated(
                     relation=StoryRelation.CONTAINS, story_id=entry.member.id, member_count=count
                 )
             )
-    return tuple(related)
+    return tuple(related), tuple(headers)
 
 
-async def _member_count(stories: Bound[StoryStore], related_id: str, story_id: str) -> int:
+async def _member_count(
+    stories: Bound[StoryStore], related_id: str, story_id: str
+) -> tuple[int, StoryHeader]:
     """A related story's current member count, read as ADR-0289 §4:5 reads a story member's.
+
+    With its header, as the view read it.
 
     Raises:
         StoryStoreError: If the store names a related story it cannot read back.
@@ -366,4 +379,4 @@ async def _member_count(stories: Bound[StoryStore], related_id: str, story_id: s
     if view is None:
         msg = f"story {story_id!r} is related to story {related_id!r}, which it cannot read"
         raise StoryStoreError(msg)
-    return view.member_count
+    return view.member_count, view.story
