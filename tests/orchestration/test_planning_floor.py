@@ -62,13 +62,17 @@ NOTHING_SHOWN: Final = "Nothing is shown"
 
 
 async def _report(
-    capability: str, *, keeping: Keeping | None = NO_SENDER, **outcome: Any
+    capability: str,
+    *,
+    keeping: Keeping | None = NO_SENDER,
+    briefing: dict[str, Any] | None = None,
+    **outcome: Any,
 ) -> tuple[str, PlannedRound]:
     """The result text of a round's one call, done as ``outcome`` says, and the round."""
     stage, completer, _ = _stage(
         RoundResponse(calls=(_call("c1", capability),)), RoundResponse(text="done")
     )
-    given = _inputs(keeping=keeping)
+    given = _inputs(keeping=keeping, **(briefing or {}))
     planned = await stage.plan(given)
     fields: dict[str, Any] = {"kind": CallOutcomeKind.DONE, "result_id": "result:1"}
     fields.update(outcome)
@@ -359,3 +363,62 @@ async def test_a_view_s_records_are_kept_by_the_one_keeping_and_a_fetch_by_the_f
         assert not briefed(NO_ONE), "below its cut"
     finally:
         CURRENT_ACTIVATION.reset(token)
+
+
+# --- review round 1 -----------------------------------------------------------------------
+
+
+async def test_a_labelled_matter_whose_own_record_falls_below_the_floor_is_not_shown() -> None:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from ai_assistant.orchestration.planning import PlanningStories  # noqa: PLC0415
+
+    briefed = PlanningStory(
+        story_id="story:1",
+        tidied_at=datetime(2026, 10, 1, tzinfo=UTC),
+        changes=0,
+        written=True,
+        lines=(StorySummaryLine(text="A camping trip."),),
+        summary_version=1,
+        summary_score=OWNER,
+        header_score=OWNER,
+    )
+    found = EpisodesFound(
+        page=1,
+        episodes=(
+            EpisodeShown(
+                record=episode("a-1", placement=OWNER_ONLY),
+                matters=(
+                    MatterShown(
+                        story_id="story:1",
+                        summary_version=2,
+                        first_line="A secret trip.",
+                        summary_score=OWNER,
+                        header_score=NO_ONE,
+                    ),
+                ),
+            ),
+        ),
+    )
+    text, _ = await _report(
+        "search_episodes",
+        briefing={"stories": PlanningStories(stories=(briefed,))},
+        episodes=found,
+    )
+    assert "in_matters" in text
+    assert "S1" not in text.split("in_matters", 1)[1]
+
+
+async def test_an_older_history_page_the_floor_emptied_shows_nothing() -> None:
+    """ADR-0353 §8:2: never that the window already showed everything."""
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    at = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
+    history = OlderHistory(
+        readable=True,
+        items=(PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret", at=at, people=NO_ONE),),
+        more=True,
+    )
+    text, _ = await _report("read_origin_history", history=history)
+    assert f'"value": "{NOTHING_SHOWN}"' in text
+    assert "already showed" not in text

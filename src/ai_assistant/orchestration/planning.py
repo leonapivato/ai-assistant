@@ -5903,9 +5903,9 @@ class _Request:
         as it is held now, which always shows the first line (§10:7).
         """
         held = self._book.held(LabelKind.STORY, matter.story_id) is not None
-        if not held and not self._header_kept(matter.header_score, matter.story_id):
-            # ADR-0394 §2:3, §2:4: a matter whose own record is kept back is not shown,
-            # nor labelled.
+        if not self._header_kept(matter.header_score, matter.story_id):
+            # ADR-0394 §2:3, §2:4: a matter whose own record is kept back as it is held
+            # now is not shown, nor labelled, whatever label it holds.
             return None
         if (
             not matter.withheld
@@ -5998,6 +5998,10 @@ class _Request:
             if self._keeps(BlockKind.EPISODE, record, key=record.id)
         )
         whole = len(items) == len(history.items) and len(episodes) == len(history.episodes)
+        if not whole and not items and not episodes:
+            # A page the floor emptied: as ADR-0353 §8:2 has a section withholding
+            # emptied, "its note says only that nothing is shown, which stays true".
+            return _NOTHING_SHOWN
         history = replace(history, items=items, episodes=episodes, more=history.more and whole)
         if not history.items and not history.episodes and not history.more:
             return _NOTHING_OLDER if history.page == 1 else _NO_OLDER
