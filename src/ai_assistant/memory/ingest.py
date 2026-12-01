@@ -54,6 +54,7 @@ from ai_assistant.core.types import (
     ConflictRelation,
     DataTier,
     EpisodicMemory,
+    LevelField,
     Memory,
     MemoryDecisionKind,
     MemoryIngestResult,
@@ -65,6 +66,7 @@ from ai_assistant.core.types import (
     MemorySupport,
     MemoryWrite,
     MemoryWriteMode,
+    SayField,
     SituationLabel,
     SupportDirection,
     SupportOrigin,
@@ -769,10 +771,13 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
         successor=successor.id,
     )
     try:
-        return applied_operation(target, end, support=against)
+        ended = applied_operation(target, end, support=against)
     except ValueError as exc:
         msg = f"cannot retire {target.id!r}: {exc}"
         raise MemoryStoreError(msg) from exc
+    # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
+    say, level = said_folded(ended, successor.say, successor.level)
+    return ended.model_copy(update={"say": say, "level": level})
 
 
 #: How many of a channel's episode numbers one read takes, its bound (ADR-0283 §3:5).
@@ -1028,12 +1033,15 @@ class _Retiring:
             memory as ``against``.
         at: The operation's instant: one clock reading, checked and applied alike.
         by: The writer that wrote the new memory's create.
+        said: The new memory's say and level, which the write folds into the retired
+            memory's (ADR-0395 §3:5).
     """
 
     retirement: MemoryRetirement
     cited: MemorySupport
     at: datetime
     by: MemoryWriterName
+    said: tuple[SayField, LevelField]
 
     def applied(self, successor: str | None) -> Memory:
         """The retired memory once the operation is applied, naming ``successor``.
@@ -1043,12 +1051,15 @@ class _Retiring:
         """
         retired = self.retirement.memory
         try:
-            return retired_memory(
+            applied = retired_memory(
                 self.retirement, self.cited, successor=successor, at=self.at, by=self.by
             )
         except ValueError as exc:
             msg = f"refusing to retire {retired.id!r}: {exc}"
             raise MemoryStoreError(msg) from exc
+        # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
+        say, level = said_folded(applied, *self.said)
+        return applied.model_copy(update={"say": say, "level": level})
 
     def write(self, successor: str | None) -> MemoryWrite:
         """The retired memory's write, conditional on the revision it was read at (§5:4)."""
@@ -1972,7 +1983,11 @@ class MemoryIngestor:
             msg = f"refusing to ingest {proposed.id!r}: its retirement cites no support of it"
             raise MemoryStoreError(msg)
         retiring = _Retiring(
-            retirement=retirement, cited=cited, at=self._now_utc(), by=proposed.operations[0].by
+            retirement=retirement,
+            cited=cited,
+            at=self._now_utc(),
+            by=proposed.operations[0].by,
+            said=(proposed.say, proposed.level),
         )
         retiring.applied(proposed.id)
         return retiring

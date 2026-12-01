@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     ConflictRelation,
     DataTier,
     EpisodicMemory,
+    LevelField,
     Memory,
     MemoryDecisionKind,
     MemoryIngestResult,
@@ -64,6 +65,7 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     MemoryWriterName,
+    SayField,
     SituationLabel,
     SupportDirection,
     SupportOrigin,
@@ -587,10 +589,13 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
         successor=successor.id,
     )
     try:
-        return applied_operation(target, end, support=against)
+        ended = applied_operation(target, end, support=against)
     except ValueError as exc:
         msg = f"cannot retire {target.id!r}: {exc}"
         raise MemoryStoreError(msg) from exc
+    # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
+    say, level = said_folded(ended, successor.say, successor.level)
+    return ended.model_copy(update={"say": say, "level": level})
 
 
 def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Memory:
@@ -659,6 +664,7 @@ class _Retiring:
     cited: MemorySupport
     at: datetime
     by: MemoryWriterName
+    said: tuple[SayField, LevelField]
 
     def write(self, successor: str | None) -> MemoryWrite:
         """The retired memory's write, conditional on its revision as read (§5:4).
@@ -674,8 +680,12 @@ class _Retiring:
         except ValueError as exc:
             msg = f"refusing to retire {retired.id!r}: {exc}"
             raise MemoryStoreError(msg) from exc
+        # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
+        say, level = said_folded(record, *self.said)
         return MemoryWrite(
-            record=record, mode=MemoryWriteMode.IF_UNCHANGED, expected_revision=retired.revision
+            record=record.model_copy(update={"say": say, "level": level}),
+            mode=MemoryWriteMode.IF_UNCHANGED,
+            expected_revision=retired.revision,
         )
 
 
@@ -1015,7 +1025,11 @@ class FakeMemoryWriter:
             msg = f"refusing to ingest {proposed.id!r}: its retirement cites no support of it"
             raise MemoryStoreError(msg)
         retiring = _Retiring(
-            retirement=retirement, cited=cited, at=self._now_utc(), by=proposed.operations[0].by
+            retirement=retirement,
+            cited=cited,
+            at=self._now_utc(),
+            by=proposed.operations[0].by,
+            said=(proposed.say, proposed.level),
         )
         retiring.write(proposed.id)
         return retiring

@@ -66,7 +66,11 @@ async def test_both_committed_plan_files_still_open_and_read(tmp_path: Path, nam
 
 
 async def _written(path: Path, framed: Memory) -> tuple[str, Memory]:
-    """Write one observation record holding ``framed``; its stored blob and what reads back."""
+    """Write one observation record holding ``framed``; its stored blob and what reads back.
+
+    Everything else the record holds reads back as written: only the framed memory's say
+    and level are the translation's.
+    """
     record = _observation(_EPISODE, state=ObservationState.WAITING)
     first, pending = record.findings
     assert pending.outcome is None
@@ -74,7 +78,7 @@ async def _written(path: Path, framed: Memory) -> tuple[str, Memory]:
     record = record.model_copy(update={"findings": (first, pending)})
     store = SqlitePlanStore(path=path, now=_now)
     try:
-        await store.write_observation(record, expected_revision=0)
+        stored = await store.write_observation(record, expected_revision=0)
         (read,) = await store.observations([_EPISODE])
     finally:
         store.close()
@@ -82,7 +86,22 @@ async def _written(path: Path, framed: Memory) -> tuple[str, Memory]:
         (blob,) = conn.execute(
             "SELECT data FROM observations WHERE episode_id = ?", (_EPISODE,)
         ).fetchone()
-    return str(blob), read.findings[1].framed[0].memory
+    back = read.findings[1].framed[0].memory
+    restored = read.findings[1].model_copy(
+        update={
+            "framed": (
+                read.findings[1]
+                .framed[0]
+                .model_copy(
+                    update={
+                        "memory": back.model_copy(update={"say": framed.say, "level": framed.level})
+                    }
+                ),
+            )
+        }
+    )
+    assert read.model_copy(update={"findings": (read.findings[0], restored)}) == stored
+    return str(blob), back
 
 
 @pytest.mark.parametrize(
