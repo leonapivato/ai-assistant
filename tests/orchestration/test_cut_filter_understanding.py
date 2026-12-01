@@ -12,6 +12,7 @@ kept back, and with no keeping every record is handed as it was, the same object
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -368,6 +369,7 @@ async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withh
     §4:2); each note and latest episode by its own score, dropped silently."""
     view = ShortView(
         story_id="s-1",
+        header_score=ANYONE,
         lines=(StorySummaryLine(text="Ada's surprise party."),),
         notes=(
             _note(1, "Keep it from Ada.", OWNERS_SCORE),
@@ -405,6 +407,7 @@ def test_a_summary_whose_score_was_not_read_is_kept_back() -> None:
     """A summary version whose score could not be read in time is no one's, never wider."""
     view = ShortView(
         story_id="s-1",
+        header_score=ANYONE,
         lines=(StorySummaryLine(text="A trip."),),
         notes=(),
         episodes=(),
@@ -416,9 +419,29 @@ def test_a_summary_whose_score_was_not_read_is_kept_back() -> None:
     assert stories.views[0].withheld
 
 
+async def test_a_matter_whose_own_record_is_kept_back_is_not_shown_at_all() -> None:
+    """The coordinator's ruling: a matter whose header's score is below the bound is not
+    rendered, under no label; one whose header score was not carried is no one's."""
+    kept = ShortView(
+        story_id="s-2", header_score=ANYONE, lines=(), notes=(), episodes=(), written=False
+    )
+    private = replace(kept, story_id="s-1", header_score=OWNER)
+    unread = replace(kept, story_id="s-3", header_score=None)
+    shown = Shown(CUT)
+
+    stories = shown.stories(Candidates(views=(private, kept, unread)))
+
+    assert stories is not None
+    assert [one.story_id for one in stories.views] == ["s-2"]
+    assert shown.kept_back == [BlockKind.MATTER, BlockKind.MATTER]
+    rendered = await _render(stories=stories)
+    assert [one.label for one in rendered.containers("Matters")] == ["S1"]
+
+
 def test_a_matter_whose_parts_are_all_kept_is_handed_as_it_was() -> None:
     view = ShortView(
         story_id="s-1",
+        header_score=ANYONE,
         lines=(StorySummaryLine(text="A trip."),),
         notes=(),
         episodes=(episode("a-2", understanding=_meant("Plans a trip.")),),
@@ -537,6 +560,7 @@ async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
     )
     view = ShortView(
         story_id="s-1",
+        header_score=ANYONE,
         lines=(StorySummaryLine(text="A trip."),),
         notes=(_note(1, "n", OWNERS_SCORE),),
         episodes=(episode("a-3", placement=OWNER_ONLY, understanding=_meant("m")),),

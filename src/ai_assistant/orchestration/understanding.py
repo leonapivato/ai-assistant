@@ -3192,14 +3192,27 @@ class Shown:
     def stories(self, candidates: Candidates | None) -> Candidates | None:
         """The candidates, each short view holding only what of it is not kept back.
 
-        Its summary, by the score of the version that wrote it, renders withheld where it
-        is kept back (ADR-0304 §4:2); one whose score could not be read is no one's. Each
-        note and each latest episode is decided by its own score and left out silently.
-        A story's header renders nothing here, so it decides nothing.
+        A candidate whose own record, its header, is kept back is not shown at all, under
+        no label (the coordinator's ruling); one whose header score was not carried is no
+        one's. Its summary, by the score of the version that wrote it, renders withheld
+        where it is kept back (ADR-0304 §4:2); one whose score could not be read is no
+        one's. Each note and each latest episode is decided by its own score and left out
+        silently.
         """
         if self._keeping is None or candidates is None:
             return candidates
-        return replace(candidates, views=tuple(self._view(one) for one in candidates.views))
+        return replace(
+            candidates,
+            views=tuple(
+                self._view(one)
+                for one in candidates.views
+                if self._keeps(
+                    ("matter", one.story_id),
+                    BlockKind.MATTER,
+                    PeopleSet.no_one() if one.header_score is None else one.header_score,
+                )
+            ),
+        )
 
     def _view(self, view: ShortView) -> ShortView:
         """One short view, holding only what of it is not kept back."""
