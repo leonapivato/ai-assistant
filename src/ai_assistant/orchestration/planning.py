@@ -6001,16 +6001,16 @@ class _Request:
             for record in history.episodes
             if self._keeps(BlockKind.EPISODE, record, key=record.id)
         )
-        whole = (
-            len(items) == len(history.items)
-            and len(episodes) == len(history.episodes)
-            and not history.left_out
-        )
-        if not whole and not items and not episodes:
+        # Left out here, from a page the store cut: its word that more is older stands
+        # only where nothing was. Left out by the look-up before it cut its pages, its
+        # word that more follow is made over those kept, and stands.
+        whole = len(items) == len(history.items) and len(episodes) == len(history.episodes)
+        more = history.more and whole
+        if not items and not episodes and not more and (not whole or history.left_out):
             # A page the floor emptied: as ADR-0353 §8:2 has a section withholding
             # emptied, "its note says only that nothing is shown, which stays true".
             return _NOTHING_SHOWN
-        history = replace(history, items=items, episodes=episodes, more=history.more and whole)
+        history = replace(history, items=items, episodes=episodes, more=more)
         if not history.items and not history.episodes and not history.more:
             return _NOTHING_OLDER if history.page == 1 else _NO_OLDER
         shown: dict[str, object] = {"page": history.page}

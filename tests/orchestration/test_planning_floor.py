@@ -432,3 +432,16 @@ async def test_an_older_history_the_look_up_emptied_shows_nothing() -> None:
     )
     assert f'"value": "{NOTHING_SHOWN}"' in text
     assert "already showed" not in text
+
+
+async def test_an_older_history_paged_from_the_kept_says_more_follow() -> None:
+    """The look-up cut its pages from the episodes kept: its word that more follow
+    stands, whatever it left out (ADR-0358 §6:6)."""
+    history = OlderHistory(
+        readable=True,
+        episodes=(episode("a-1", placement=OWNER_ONLY), episode("a-2", placement=OWNER_ONLY)),
+        more=True,
+        left_out=True,
+    )
+    text, _ = await _report("read_origin_history", history=history)
+    assert '"more"' in text
