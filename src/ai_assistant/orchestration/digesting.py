@@ -379,16 +379,37 @@ def _kind(record: _Record) -> BlockKind:
     return BlockKind.RESULT if record.kind is LabelKind.RESULT else BlockKind.MEMORY
 
 
-def _chosen(records: Sequence[_Record], keeping: Keeping | None, *, fetched: bool) -> list[_Record]:
+@dataclass(frozen=True, slots=True)
+class _Chosen:
+    """The records a digest's calls are made with, and what it kept back, by kind."""
+
+    records: list[_Record]
+    held_back: tuple[BlockKind, ...] = ()
+    keeping: Keeping | None = None
+
+    def counted(self, handed: _Handed | None) -> None:
+        """Write the deciding mode's event once the digest ends, for a bounded run alone.
+
+        Its count of blocks shown is what the calls actually handed the model, none where
+        no call was made (ADR-0394 §3:1, §6:4).
+        """
+        if self.keeping is not None:
+            self.keeping.decided(
+                self.held_back,
+                stage="digesting",
+                blocks=0 if handed is None else len(handed.blocks.blocks),
+            )
+
+
+def _chosen(records: Sequence[_Record], keeping: Keeping | None, *, fetched: bool) -> _Chosen:
     """The records a digest's calls are made with: each not kept back (ADR-0394 §2:3, §2:4).
 
     Decided record by record before any part is cut, so a record kept back takes no local
     label and no part, and the model is told nothing of it. What a fetch returned is kept
-    back only by a work with no sender's floor; recall's records by the cut. Where the run
-    is bounded, the deciding mode's event counts what it kept back, by kind.
+    back only by a work with no sender's floor; recall's records by the cut.
     """
     if keeping is None:
-        return list(records)
+        return _Chosen(list(records))
     chosen: list[_Record] = []
     held_back: list[BlockKind] = []
     for one in records:
@@ -396,8 +417,7 @@ def _chosen(records: Sequence[_Record], keeping: Keeping | None, *, fetched: boo
             chosen.append(one)
         else:
             held_back.append(_kind(one))
-    keeping.decided(held_back, stage="digesting", blocks=len(chosen))
-    return chosen
+    return _Chosen(chosen, tuple(held_back), keeping)
 
 
 def _pieces(record: _Record, part_chars: int) -> list[_Piece]:
@@ -694,12 +714,18 @@ class DigestingStage:
             attribution=attribution,
             source=RawResult(capability),
         )
-        records = _chosen([record], keeping, fetched=True)
-        if not records:
+        chosen = _chosen([record], keeping, fetched=True)
+        if not chosen.records:
+            chosen.counted(None)
             _log.info("digest_skipped", stage="digesting", reason="kept_back")
             return None
         handed = _Handed(BlockList(), fetched=True, told=handed_to)
-        kept = await self._read(question, records, deadline, result_id=result_id, handed=handed)
+        try:
+            kept = await self._read(
+                question, chosen.records, deadline, result_id=result_id, handed=handed
+            )
+        finally:
+            chosen.counted(handed)
         digested = await self._recorded(question, kept, labels, result_id=result_id)
         return replace(digested, blocks=handed.blocks.blocks)
 
@@ -811,12 +837,18 @@ class DigestingStage:
             _log.info("digest_skipped", stage="digesting", reason="nothing_fetched")
             return None
         # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
-        records = _chosen(records, keeping, fetched=result is not None)
-        if not records:
+        chosen = _chosen(records, keeping, fetched=result is not None)
+        if not chosen.records:
+            chosen.counted(None)
             _log.info("digest_skipped", stage="digesting", reason="kept_back")
             return None
         handed = _Handed(BlockList(), fetched=result is not None, told=handed_to)
-        kept = await self._read(question, records, deadline, result_id=result, handed=handed)
+        try:
+            kept = await self._read(
+                question, chosen.records, deadline, result_id=result, handed=handed
+            )
+        finally:
+            chosen.counted(handed)
         digested = await self._recorded(question, kept, labels, result_id=result)
         return replace(digested, blocks=handed.blocks.blocks)
 
