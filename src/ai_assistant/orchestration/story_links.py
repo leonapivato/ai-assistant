@@ -148,9 +148,8 @@ class ShortView:
         summary_score: The score of the version that wrote its summary (ADR-0393 §4:1),
             what its lines are read from, so its people are the meet of it and of its
             notes' and episodes' scores (ADR-0394 §2:1); no one where that version could
-            not be read, and ``None`` where none has been written or the view was read
-            for planning (:meth:`StoryCandidates.short_views`), whose blocks this build
-            does not count.
+            not be read, and ``None`` where none has been written or it was read with no
+            allowance (:meth:`StoryCandidates.short_views`' ``scored_until``).
         header_score: The score of the story's own record (ADR-0393 §4:1), by which
             planning's deciding filter shows the view at all (ADR-0394 §2:3); ``None``
             where it was not carried.
@@ -392,7 +391,9 @@ class StoryCandidates:
             scored_until: Where each summary version's score is read for the count
                 (ADR-0394 §2:1), when those reads stop, on the running loop's clock, as
                 :func:`~ai_assistant.orchestration.read_allowance.reads_until` gave it
-                (§6:2); ``None`` reads none, as a look-up's views do not yet.
+                (§6:2); ``None`` reads none. Planning's views, the cited and the
+                inherited, are each read so; a score not read is no one's, so where the
+                mode decides the view's summary is withheld (§2:3).
 
         Returns:
             The short views, in the order named.
@@ -488,8 +489,8 @@ class StoryCandidates:
             members=await self._members(stories, story_id, state),
             written=summary is not None,
             summary_version=None if summary is None else summary.version,
-            # ADR-0394 §2:1, for understanding's count alone: planning's short views are
-            # counted by a later build, which reads their score within its own deadline.
+            # ADR-0394 §2:1: read where the reader reads its views scored, within the
+            # allowance it was given.
             summary_score=None
             if summary is None or not scored
             else await summary_score(stories, story_id, summary.version, until=until),

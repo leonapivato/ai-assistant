@@ -556,6 +556,9 @@ async def _matter(
         )
         if first and summary is not None
         else None,
+        # ADR-0394 §2:4: the story's own record's score, by which a work with no sender's
+        # floor shows the matter at all.
+        header_score=state.story.placement.reach,
     )
 
 
