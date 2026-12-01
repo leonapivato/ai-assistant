@@ -396,6 +396,7 @@ from ai_assistant.orchestration.could_use import (
     capabilities_it_could_use,
     connections_it_could_use,
     records_it_needs,
+    reply_lines,
 )
 from ai_assistant.orchestration.cut import (
     Block,
@@ -500,7 +501,9 @@ from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.say_check import (
     SayCheckMode,
     ceiling_offer_counted,
+    ceiling_subject,
     say_check_facts,
+    would_carry,
 )
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
@@ -2386,6 +2389,22 @@ def _own_places(state: ActivationState | None, working: PhaseWorking) -> tuple[s
     return (place_of(trigger.channel),)
 
 
+def _ceiling(state: ActivationState, *, met: str | None) -> CheckSubject:
+    """The subject a work's offer is weighed for once ADR-0397's check decides (§5:1).
+
+    Each one whose authority the work carries, as its facts record it (§2:3), at its
+    sureness, its facts' level as they stand, with no one else in its say counted
+    (:func:`~ai_assistant.orchestration.say_check.ceiling_subject`); a work carrying none,
+    no one at none, as the built check has it. ``met`` is the built subject's.
+    """
+    facts = state.work_facts
+    return ceiling_subject(
+        would_carry(facts, state.trigger, state.joined),
+        None if facts is None else facts.level,
+        met=met,
+    )
+
+
 def _taken_places(state: ActivationState | None, own: str | None) -> tuple[str, ...]:
     """The places inputs this activation took by a take came from (ADR-0361 §7:3).
 
@@ -2619,6 +2638,11 @@ class PhaseWorking:
         # ADR-0397 §7:2: the standing lines this round's offer was narrowed by, which the
         # worked-out check reads where the round's own check reads none; ``None`` unread.
         self.lines_read: tuple[PermissionLine, ...] | None = None
+        # ADR-0397 §5:1, §5:2: once its check decides, whom what the work is offered and
+        # shown is weighed for, its ceiling, fixed as its first round is briefed, so a fall
+        # in its level, its say or its facts after it hides nothing and shows nothing;
+        # ``None`` until then, and for every round while the check counts.
+        self.ceiling: CheckSubject | None = None
         # ADR-0382 §2:2: for an approval's work, where its request was asked, as code read
         # it from the asking activation; ``None`` for every other work.
         self.asked_from: AskedFrom | None = None
@@ -6112,6 +6136,14 @@ class PhasePath:
         work it is are read as the authorizer is handed them (ADR-0368 §7). Where no line
         store is wired, nothing is narrowed, as the authorizer then checks nothing.
 
+        **Once ADR-0397's check decides**, as the work's state reads it, both are weighed
+        for the work's ceiling (§5:1, :func:`_ceiling`), never for the check's subject, and
+        that ceiling is fixed as its first round is briefed (§5:2): a later round reads the
+        lines and tickets again, never a fallen level, say or fact. A message into a place
+        an input came from is weighed under that place's reply line (§6:3, §6:6), in place
+        of ADR-0367 §4:7's exemption. And §7:4's count of the ceiling's offer is no longer
+        written (§7:4, which counts only while the check does).
+
         Returns:
             At the first round, the capabilities it could use, by name; ``None`` on a
             later round, and where nothing narrows the offer.
@@ -6127,14 +6159,22 @@ class PhasePath:
                 accounts = await self._accounts_acting()
         except TimeoutError:
             raise ModelTimeoutError(_PLANNING_EXPIRED) from None
-        authority = WorkAuthority(
-            lines=lines,
-            subject=working.check_subject(
-                None if self._connections is None else had_connections(working.connections)
-            ),
-            person=None if state is None else persons_work(state.work_facts, state.held_senders),
+        subject = working.check_subject(
+            None if self._connections is None else had_connections(working.connections)
         )
         own = _own_places(state, working)
+        asked = () if working.asked_from is None else working.asked_from.places
+        decides = state is not None and state.check_decides
+        if state is not None and decides:
+            if working.ceiling is None:
+                working.ceiling = _ceiling(state, met=subject.met)
+            subject = working.ceiling
+        authority = WorkAuthority(
+            lines=lines,
+            subject=subject,
+            person=None if state is None else persons_work(state.work_facts, state.held_senders),
+            replies=reply_lines((*own, *asked)) if decides else None,
+        )
         # ADR-0381 §6:3: a record is read only where an outcome needs its thing's yes.
         needed = records_it_needs(
             authority,
@@ -6159,7 +6199,7 @@ class PhasePath:
             tickets=tickets,
             # ADR-0382 §2:5: in an approval's work, where its request was asked, kept
             # apart from its own places, so what it is offered stays as it is.
-            asked=() if working.asked_from is None else working.asked_from.places,
+            asked=asked,
         )
         working.could_show = could
         working.shown_connections = tuple(
@@ -6170,21 +6210,23 @@ class PhasePath:
         usable = capabilities_it_could_use(
             authority, offered, had=working.connections, own_place=bool(own), tickets=tickets
         )
-        # ADR-0397 §7:4: the ceiling's offer, weighed as this one is, and counted.
-        ceiling_offer_counted(
-            state,
-            built=usable,
-            met=authority.subject.met,
-            weigh=None
-            if lines is None
-            else lambda subject: capabilities_it_could_use(
-                replace(authority, subject=subject),
-                offered,
-                had=working.connections,
-                own_place=bool(own),
-                tickets=tickets,
-            ),
-        )
+        if not decides:
+            # ADR-0397 §7:4: the ceiling's offer, weighed as this one is, and counted, only
+            # while the check counts.
+            ceiling_offer_counted(
+                state,
+                built=usable,
+                met=authority.subject.met,
+                weigh=None
+                if lines is None
+                else lambda subject: capabilities_it_could_use(
+                    replace(authority, subject=subject),
+                    offered,
+                    had=working.connections,
+                    own_place=bool(own),
+                    tickets=tickets,
+                ),
+            )
         # Counts alone, so how much a filter left out can be read without a briefing.
         _log.info(
             "could_use_narrowed",

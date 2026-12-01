@@ -9,7 +9,9 @@ alike. Neither decides any of it itself.
 its maker, then the default line of each declared tool that holds one (ADR-0380), with the
 tool's id: a grant to anyone, its tool's capability, no thing, the declaration's how and
 bar, no condition (§3:1). A tool whose declaration holds no default grant has no default
-line, and lists none.
+line, and lists none. **Once ADR-0397's check decides** (§6:7), then each reply line: the
+default line of each kind of connection that declares one (§6:1, §6:2), its entry carrying
+that kind in place of a tool's id; while the check counts, none (§1:3).
 
 **The order of a making's outcomes is §4:5's.** This module decides the four refusals,
 which need what the hub knows and the store does not: ``unknown_who`` where the who is
@@ -47,6 +49,7 @@ from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
     LINE_WHO,
     OWNER_PERSON_ID,
+    GrantHow,
     LineConnection,
     LineDeclarer,
     LineMakingKind,
@@ -64,6 +67,7 @@ from ai_assistant.core.types import (
     grant_bar,
     grant_how,
 )
+from ai_assistant.orchestration.channel_kinds import ACCOUNT_KINDS, CONNECTION_KINDS
 from ai_assistant.orchestration.message_tools import EMAIL_CAPABILITY, TEXT_CAPABILITY
 from ai_assistant.orchestration.payloads import identifier
 
@@ -72,7 +76,6 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.protocols import PermissionLineStore
     from ai_assistant.core.types import (
-        GrantHow,
         Sureness,
         ThingKey,
         ToolDefinition,
@@ -166,24 +169,54 @@ def _default_entries(tools: Sequence[ToolDefinition]) -> list[PermissionLineEntr
     return entries
 
 
+def _reply_entries() -> list[PermissionLineEntry]:
+    """Each kind's reply line, with its kind in place of a tool's id (ADR-0397 §6:2, §6:7).
+
+    A grant to anyone of the ``text`` capability, allowed, at its kind's bar, with no thing
+    and no condition, for each kind of connection that declares one, in the order the
+    channel kinds and then the account kinds are declared.
+    """
+    return [
+        PermissionLineEntry(
+            kind=PermissionLineKind.GRANT,
+            who=ANYONE_GROUP_ID,
+            action=TEXT_CAPABILITY,
+            how=GrantHow.ALLOWED,
+            bar=declared.reply_bar,
+            declared_by=LineDeclarer.connection_kind(name),
+        )
+        for name, declared in (*CONNECTION_KINDS.items(), *ACCOUNT_KINDS.items())
+        if declared.reply_bar is not None
+    ]
+
+
 async def permission_lines(
-    store: PermissionLineStore | None, tools: Sequence[ToolDefinition]
+    store: PermissionLineStore | None,
+    tools: Sequence[ToolDefinition],
+    *,
+    reply_lines: bool = False,
 ) -> tuple[PermissionLineEntry, ...]:
     """Every line that stands, one entry each (ADR-0376 §4:2, §5).
 
     Args:
         store: The line store, or ``None`` where the hub holds none.
         tools: Every tool the running hub declares, each once.
+        reply_lines: Whether ADR-0397's check decides, so each kind's reply line is listed
+            (§6:7); ``False``, the default, while it counts, which lists none (§1:3).
 
     Returns:
-        The made lines, in the order made, then the default lines, in ``tools``' order;
-        which is no contractual order.
+        The made lines, in the order made, then the default lines, in ``tools``' order,
+        then the reply lines; which is no contractual order.
 
     Raises:
         PermissionLineStoreError: If the store cannot be read.
     """
     made = () if store is None else await store.standing()
-    return (*(made_entry(one) for one in made), *_default_entries(tools))
+    return (
+        *(made_entry(one) for one in made),
+        *_default_entries(tools),
+        *(_reply_entries() if reply_lines else ()),
+    )
 
 
 def _refusal(

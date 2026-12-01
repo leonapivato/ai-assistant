@@ -8213,6 +8213,9 @@ class Engine:
     async def permission_lines(self) -> tuple[PermissionLineEntry, ...]:
         """Every line that stands, one entry each (ADR-0376 §4:2, §5).
 
+        Each kind's reply line among them once the check's mode decides (ADR-0397 §6:7),
+        as :attr:`_check_decides` reads it; none while it counts (§1:3).
+
         Measured whole against the contract limit and never truncated (§4:2).
 
         Raises:
@@ -8223,7 +8226,10 @@ class Engine:
         self._reject_if_closing()
 
         async def listed() -> tuple[PermissionLineEntry, ...]:
-            return await owners_lines.permission_lines(self._lines, await self._declared())
+            # ADR-0397 §6:7: the reply lines, listed once the check decides (§1:3).
+            return await owners_lines.permission_lines(
+                self._lines, await self._declared(), reply_lines=self._check_decides
+            )
 
         return await self._tracked(listed(), "permission_lines", checked=True)
 
