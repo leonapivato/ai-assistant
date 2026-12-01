@@ -288,7 +288,9 @@ class SayCheckFacts:
         carries: Whose authority the work would carry (:func:`would_carry`).
         lines: The standing lines this round's offer was narrowed by, read by planning,
             which the count reads where the round's own check reads none: it reads no
-            line of its own (§7:2). ``None`` where none were read.
+            line of its own (§7:2). ``None`` where none were read. A limit of the count
+            (#3872): a line made or removed between planning's read and authorizing is not
+            seen by the count of a round whose own check reads no line.
     """
 
     say: SayField
