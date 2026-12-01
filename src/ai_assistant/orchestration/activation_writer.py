@@ -40,7 +40,6 @@ from ai_assistant.core.types import (
     MemoryWriteMode,
     Modality,
     Placement,
-    PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
     Provenance,
@@ -48,7 +47,7 @@ from ai_assistant.core.types import (
     RecordedSpeechInput,
     StageOutcome,
     UnderstandingOmission,
-    home_people,
+    home_score,
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
@@ -646,10 +645,11 @@ class ActivationWriter:
     ) -> EpisodicMemory:
         """The open episode as the pass stands now (ADR-0286 §1, §3).
 
-        Empty ``content`` and its home's people set ``DERIVED`` (ADR-0393 §4:4), stamped
-        with the admission write's reading (§1:3); no response, which the freezing write sets
-        (§4); and ADR-0223's value as the pass last held it, ``False`` until it holds
-        one (§4:3).
+        Empty ``content`` and its score (:func:`_scored`): its home's people set ``DERIVED``
+        while ADR-0393 §4:4 holds, and once it has ended the mark as it stands (§4:3),
+        stamped with the admission write's reading (§1:3); no response, which the freezing
+        write sets (§4); and ADR-0223's value as the pass last held it, ``False`` until it
+        holds one (§4:3).
         """
         now = progress.captured_at
         said = state.episode_said()
@@ -667,7 +667,7 @@ class ActivationWriter:
                 last_updated=now,
                 derived_from_external=bool(state.derived_from_external),
             ),
-            placement=_scored(state, now),
+            placement=_scored(state, progress, now, frozen=False, withheld=False),
             # ADR-0395 §5:6: the work's say and level at this write, folded with what
             # the episode already carries, so it never rises.
             say=said[0],
@@ -703,8 +703,15 @@ class ActivationWriter:
                 derived_from_external=facts is not None and facts.derived_from_external,
             ),
             # ADR-0393 §4:4: until the mark is kept, every record a work writes is scored
-            # for its home's people, whatever the derivation found of its supply.
-            placement=_scored(state, now),
+            # for its home's people, whatever the derivation found of its supply; from
+            # then, the mark at freezing, which ADR-0204's stamp meets (ADR-0394 §5:1).
+            placement=_scored(
+                state,
+                progress,
+                now,
+                frozen=True,
+                withheld=facts is not None and facts.supplied_withheld,
+            ),
             # ADR-0395 §5:6: as every write of the episode, its first included.
             say=said[0],
             level=said[1],
@@ -840,15 +847,43 @@ class OpenEpisodes:
         )
 
 
-def _scored(state: ActivationState, now: datetime) -> Placement:
-    """A work's episode's score while ADR-0393 §4:4 holds: its home's people, derived.
+def _scored(
+    state: ActivationState,
+    progress: EpisodeProgress,
+    now: datetime,
+    *,
+    frozen: bool,
+    withheld: bool,
+) -> Placement:
+    """A work's episode's score at one of its writes (ADR-0393 §4:3 to §4:5).
 
-    The episode lands in the work's home (ADR-0383 §5:2), and until the send decision
-    keeps the mark, every record a work writes is scored for the home's people of the
-    record written, set by a write's rule and so ``DERIVED`` (§4:1), at the write's own
-    reading.
+    The episode lands in the work's home (ADR-0383 §5:2), and while ADR-0393 §4:4 holds,
+    every record a work writes is scored for the home's people of the record written, set
+    by a write's rule and so ``DERIVED`` (§4:1), at the write's own reading: exactly the
+    score every write of it carried before.
+
+    Once §4:4 has ended, the episode takes the mark as it stands while open, and the mark at
+    freezing (§4:3, ADR-0372 §3:3), which ``withheld``, ADR-0204's stamp of a supply that
+    held what a channel of unbounded audience withholds, meets with the home's people
+    (ADR-0394 §5:1's row for it); and each write changes the one record the earlier ones
+    wrote, so it carries the meet of the score that record had and its own (ADR-0393
+    §4:5). An episode whose work re-ran is so placed by the meet of every write's, its first
+    pass's included (ADR-0394 §4:7), and no write widens it.
+
+    **An open write also meets the home's people** (ADR-0286 §1:3, which stands): the type
+    holds an open episode narrower than anyone, set by derivation, so a mark of anyone is
+    met with the home's people while the episode is open; and the freezing write meets
+    what the open writes had (§4:5), so no episode is scored wider than its home's people.
     """
-    return Placement(reach=home_people(state.home), set_by=PlacementSetter.DERIVED, set_at=now)
+    home = state.home
+    score = state.score_at(home, now)
+    if not state.records_mark:
+        return score
+    sides = [score]
+    if withheld or not frozen:
+        sides.append(home_score(home, at=now))
+    sides.extend(one.placement for one in (progress.written, progress.uncertain) if one is not None)
+    return Placement.narrowest_of(sides)
 
 
 def _trigger_modality(state: ActivationState) -> Modality:

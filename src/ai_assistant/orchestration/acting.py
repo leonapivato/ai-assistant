@@ -142,6 +142,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         FrozenJson,
         FrozenJsonValue,
+        Placement,
         RecordHome,
         Sight,
         ToolDefinition,
@@ -684,7 +685,7 @@ class ActingStage:
             raise ValueError(msg)
         self._own_records = _Beside(runners, self._own_records)
 
-    async def act(
+    async def act(  # noqa: PLR0913 — the round, the held results, the home, the sight, the hand-back and the scoring
         self,
         authorized: AuthorizedRound,
         *,
@@ -692,6 +693,7 @@ class ActingStage:
         home: RecordHome | None,
         sight: Sight | None,
         on_acted: Callable[[ActedCall], None] | None = None,
+        scores: Callable[[RecordHome, datetime], Placement] | None = None,
     ) -> ActedRound:
         """Run every call of ``authorized`` in parallel and say what came of each.
 
@@ -730,6 +732,10 @@ class ActingStage:
             on_acted: Handed each call's outcome as it is known, once per call. It is
                 called synchronously and must not raise. ``None`` hands back nothing
                 but the round.
+            scores: The score an effect record the round claims in a home carries at its
+                claim's reading: the work's, as its state gives every record it writes
+                (ADR-0393 §4:3, §4:4). ``None`` scores it for its home's people, as every
+                record a work writes is while §4:4 holds.
 
         Returns:
             Each call's outcome, in the round's order.
@@ -762,7 +768,7 @@ class ActingStage:
 
         async def each(one: AuthorizedCall) -> ActedCall:
             acted = await self._act(
-                _Round(activation_id, round_id, match, held, home, plans), one, hand_back
+                _Round(activation_id, round_id, match, held, home, plans, scores), one, hand_back
             )
             hand_back(acted)
             return acted
@@ -821,9 +827,9 @@ class ActingStage:
                 id=effect_id,
                 activation_id=activation_id,
                 home=home,
-                # ADR-0393 §4:4: a work's record is scored for its home's people while the
-                # mark is not kept, set by the write's rule at its own clock reading.
-                placement=home_score(home, at=claimed_at),
+                # ADR-0393 §4:3, §4:4: a work's record takes its mark once that is kept, and
+                # its home's people while not, set by the write's rule at its own reading.
+                placement=facts.score(home, claimed_at),
                 round=round_id,
                 capability=one.recorded if one.recorded is not None else tool.capability,
                 values_digest=values_digest(call),
@@ -1227,6 +1233,15 @@ class _Round:
     held: HeldResults
     home: RecordHome | None
     plans: Bound[PlanStore] | None
+    scores: Callable[[RecordHome, datetime], Placement] | None = None
+
+    def score(self, home: RecordHome, at: datetime) -> Placement:
+        """The score an effect record the round claims in ``home`` at ``at`` carries.
+
+        The work's (ADR-0393 §4:3), where the round was handed its scoring; otherwise its
+        home's people, as while ADR-0393 §4:4 holds.
+        """
+        return home_score(home, at=at) if self.scores is None else self.scores(home, at)
 
     def bound_plans(self) -> Bound[PlanStore]:
         """The plan store a record is claimed, spent and finished in, bound to the sight.

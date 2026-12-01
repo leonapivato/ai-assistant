@@ -1,0 +1,134 @@
+"""The mark recorded, as composed: nothing moves while either mode counts (ADR-0393 §4:4).
+
+The root builds the cut and the check of a send counting (ADR-0394 §6:1, ADR-0396 §9:1), so
+ADR-0393 §4:4 holds: every record a work writes is scored for its home's people, and no
+shown and no mark is written, even in a chat set to anyone, where a work's mark is anyone.
+Built with both modes deciding, as the switch will build it, §4:4 has ended: each run
+records its shown, the episode's processing record its mark, and the reply the work sends
+into the owner's chat takes the mark with that chat's audience, the owner's (ADR-0396 §8:3).
+
+**Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
+it built.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from phases_composition_support import REPLY, Phased, build_phased
+
+from ai_assistant.app import composition
+from ai_assistant.core.types import (
+    EpisodicMemory,
+    MessageAuthor,
+    PeopleSet,
+    PlacementSetter,
+    RecordHome,
+    TranscriptMessage,
+)
+from ai_assistant.orchestration.cut import CutMode
+from ai_assistant.orchestration.send_check import SendCheckMode
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+
+
+async def _turn(built: Phased) -> tuple[EpisodicMemory, list[TranscriptMessage]]:
+    """One turn in a chat set to anyone: its frozen episode, and the chat's messages."""
+    await built.engine.start()
+    try:
+        conversation = await built.start_conversation()
+        await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+        turn = await built.say("Is the camping trip still on?", conversation)
+        episode = await built.stored(turn.address)
+        messages = await built.messages(conversation)
+    finally:
+        await built.engine.aclose()
+    assert episode is not None
+    return episode, messages
+
+
+def _owners(score_reach: PeopleSet, setter: PlacementSetter | None) -> bool:
+    return score_reach == OWNER and setter is PlacementSetter.DERIVED
+
+
+async def test_as_composed_today_nothing_recorded_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both modes count: the turn's work, its mark anyone, writes as before."""
+    assert (composition.CUT_MODE, composition.SEND_CHECK_MODE) == (
+        CutMode.COUNT,
+        SendCheckMode.COUNT,
+    )
+    built = build_phased(tmp_path, monkeypatch)
+    assert built.engine._records_mark is False
+
+    episode, messages = await _turn(built)
+
+    record = episode.processing_record
+    assert record is not None
+    assert record.mark is None
+    assert record.understanding
+    assert record.rounds
+    assert all(one.shown is None for one in record.understanding)
+    assert all(one.shown is None for one in record.rounds)
+    assert all(one.shown is None for one in record.digests)
+    assert episode.home == RecordHome.owners()
+    assert _owners(episode.placement.reach, episode.placement.set_by)
+    replies = [one for one in messages if one.author is MessageAuthor.ASSISTANT]
+    assert [one.text for one in replies] == [REPLY]
+    assert all(_owners(one.placement.reach, one.placement.set_by) for one in replies)
+
+
+@pytest.mark.parametrize(
+    ("cut", "send_check"),
+    [(CutMode.DECIDE, SendCheckMode.COUNT), (CutMode.COUNT, SendCheckMode.DECIDE)],
+    ids=["cut-decides", "send-check-decides"],
+)
+async def test_with_either_mode_counting_nothing_recorded_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: CutMode, send_check: SendCheckMode
+) -> None:
+    monkeypatch.setattr(composition, "CUT_MODE", cut)
+    monkeypatch.setattr(composition, "SEND_CHECK_MODE", send_check)
+    built = build_phased(tmp_path, monkeypatch)
+    assert built.engine._records_mark is False
+
+    episode, _ = await _turn(built)
+
+    record = episode.processing_record
+    assert record is not None
+    assert record.mark is None
+    assert all(one.shown is None for one in record.understanding)
+    assert all(one.shown is None for one in record.rounds)
+    assert _owners(episode.placement.reach, episode.placement.set_by)
+
+
+async def test_with_both_modes_deciding_the_mark_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§4:4 has ended: the runs record their shown and the episode its mark, anyone's; the
+    episode, open while the work ran, stays its home's people's (ADR-0286 §1:3); and the
+    reply takes the mark with the owner's chat's audience, the owner's."""
+    monkeypatch.setattr(composition, "CUT_MODE", CutMode.DECIDE)
+    monkeypatch.setattr(composition, "SEND_CHECK_MODE", SendCheckMode.DECIDE)
+    built = build_phased(tmp_path, monkeypatch)
+    assert built.engine._records_mark is True
+
+    episode, messages = await _turn(built)
+
+    record = episode.processing_record
+    assert record is not None
+    assert record.mark == ANYONE
+    assert [one.shown for one in record.understanding] == [ANYONE]
+    assert record.rounds
+    assert all(one.shown == ANYONE for one in record.rounds)
+    assert _owners(episode.placement.reach, episode.placement.set_by)
+    replies = [one for one in messages if one.author is MessageAuthor.ASSISTANT]
+    assert [one.text for one in replies] == [REPLY]
+    assert all(_owners(one.placement.reach, one.placement.set_by) for one in replies)

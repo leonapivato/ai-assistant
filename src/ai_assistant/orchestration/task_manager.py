@@ -1345,6 +1345,9 @@ class TaskManager:
             # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
             # state holds them when acting runs this call.
             said=_work_said(),
+            # ADR-0394 §3:5: its mark and its score are the setting work's, on its state
+            # when acting runs this call.
+            setting=_setting_work(),
             instruction=instruction,
             when=when,
             places=places,
@@ -1361,6 +1364,7 @@ class TaskManager:
         spawner: Spawner,
         *,
         said: tuple[SayField, LevelField],
+        setting: ActivationState | None = None,
         instruction: str,
         when: TaskWhen,
         places: tuple[ChannelIdentity, ...],
@@ -1374,6 +1378,9 @@ class TaskManager:
 
         ``said`` is its instruction's say and level (ADR-0395 §4:1, §4:3): the setting
         work's when acting runs the call, or the owner's own act's for a replace.
+        ``setting`` is the setting work's state, whose mark the task records and is scored
+        by (ADR-0394 §3:5, ADR-0393 §4:3); ``None`` for a replace, the owner's own act and
+        no work's, whose task is scored for its home's people, and that is its mark too.
         """
         set_at = self._now()
         home = RecordHome.person(spawner.person)
@@ -1384,10 +1391,13 @@ class TaskManager:
             author_person=spawner.author_person,
             setting_level=spawner.setting_level,
             setting_connection=spawner.connection,
-            # ADR-0393 §4:4, §5:4: while the mark is not kept, the task is scored for its
-            # home's people, the person it is for, and that is its mark too.
-            placement=home_score(home, at=set_at),
-            mark=home_people(home),
+            # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
+            # scored for its home's people, the person it is for, and that is its mark too;
+            # once it is, the setting work's mark as acting runs the call is both.
+            placement=(
+                home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at)
+            ),
+            mark=home_people(home) if setting is None else setting.mark_for(home),
             say=said[0],
             level=said[1],
             when=when,
@@ -1652,6 +1662,19 @@ def _work_said() -> tuple[SayField, LevelField]:
         msg = "no work is running, so a task has no say to be written with"
         raise RuntimeError(msg)
     return state.said_now()
+
+
+def _setting_work() -> ActivationState:
+    """The setting work's state as acting runs its call (ADR-0394 §3:5).
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which sets no task.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a task has no mark to be written with"
+        raise RuntimeError(msg)
+    return state
 
 
 def _command_effect(command: str, at: datetime) -> ActivationEffect:
