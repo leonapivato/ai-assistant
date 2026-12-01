@@ -1,11 +1,11 @@
 """The mark kept on the activation's state and handed to the send check, as composed.
 
-ADR-0394 §3:1 to §3:3, ADR-0396 §4:2, §9:2. The root builds the cut and the check of a send
-counting; each work's mark is kept on its state from what each run put in front of its model,
-and the phases hand it in with every round they authorize. Nothing any stage renders, and no
-call's outcome, changes: the reply is sent as before, and a reply into the owner's chat is
+ADR-0394 §3:1 to §3:3, ADR-0396 §4:2, §9:4. The root builds the cut and the check of a send
+deciding; each work's mark is kept on its state from what each run put in front of its model,
+and the phases hand it in with every round they authorize. A reply into the owner's chat is
 never beyond its mark, since its audience is its kind's, the owner, and every mark here takes
-in the owner (ADR-0396 §4's closing note).
+in the owner (ADR-0396 §4's closing note), so it is sent as before and nothing is counted.
+Where a case needs the cut counting, so that no work re-runs, it sets that back by hand.
 
 **Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
 it built.
@@ -20,11 +20,12 @@ import pytest
 from phases_composition_support import REPLY, build_phased
 from structlog.testing import capture_logs
 
+from ai_assistant.app import composition
 from ai_assistant.core.errors import UnderstandingError
 from ai_assistant.core.types import PeopleSet
 from ai_assistant.orchestration.activation_state import active_state
 from ai_assistant.orchestration.authorizer import AuthorizingStage
-from ai_assistant.orchestration.cut import Block, BlockKind
+from ai_assistant.orchestration.cut import Block, BlockKind, CutMode
 from ai_assistant.orchestration.planning import PlanningStage
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED
 from ai_assistant.orchestration.understanding import UnderstandingStage
@@ -88,8 +89,11 @@ async def test_in_a_chat_set_to_anyone_the_mark_narrows_once_the_owners_record_i
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§3:3: the first turn, shown nothing narrower, carries anyone; the second, shown the
-    earlier reply scored for the owner alone while ADR-0393 §4:4 holds, carries the owner.
-    Each reply is sent as before, inside its mark, and nothing is counted."""
+    earlier reply scored for the owner alone, carries the owner. Each reply is sent inside
+    its mark, and nothing is counted. With the cut counting, by hand, so the second work
+    does not re-run; deciding, it re-runs and its mark is met afresh from its floor
+    (``test_composition_audience_decides``)."""
+    monkeypatch.setattr(composition, "CUT_MODE", CutMode.COUNT)
     first, second, logs, answered = await _two_turns(tmp_path, monkeypatch, level=ANYONE)
 
     assert answered == [REPLY, REPLY]

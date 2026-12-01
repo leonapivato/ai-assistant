@@ -1,11 +1,11 @@
-"""The mark recorded, as composed: nothing moves while either mode counts (ADR-0393 §4:4).
+"""The mark recorded, as composed: both modes decide, so ADR-0393 §4:4 has ended.
 
-The root builds the cut and the check of a send counting (ADR-0394 §6:1, ADR-0396 §9:1), so
-ADR-0393 §4:4 holds: every record a work writes is scored for its home's people, and no
-shown and no mark is written, even in a chat set to anyone, where a work's mark is anyone.
-Built with both modes deciding, as the switch will build it, §4:4 has ended: each run
-records its shown, the episode's processing record its mark, and the reply the work sends
-into the owner's chat takes the mark with that chat's audience, the owner's (ADR-0396 §8:3).
+The root builds the cut and the check of a send deciding (ADR-0394 §6:5, ADR-0396 §9:4), so
+each run records its shown, the episode's processing record its mark, and the reply the
+work sends into the owner's chat takes the mark with that chat's audience, the owner's
+(ADR-0396 §8:3). Built with either mode counting, by hand, as the counting build before
+this one was, §4:4 holds: every record a work writes is scored for its home's people, and
+no shown and no mark is written, even in a chat set to anyone, where a work's mark is anyone.
 
 **Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
 it built.
@@ -58,14 +58,12 @@ def _owners(score_reach: PeopleSet, setter: PlacementSetter | None) -> bool:
     return score_reach == OWNER and setter is PlacementSetter.DERIVED
 
 
-async def test_as_composed_today_nothing_recorded_moves(
+async def test_with_both_modes_counting_nothing_recorded_moves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Both modes count: the turn's work, its mark anyone, writes as before."""
-    assert (composition.CUT_MODE, composition.SEND_CHECK_MODE) == (
-        CutMode.COUNT,
-        SendCheckMode.COUNT,
-    )
+    """The counting build, by hand: the turn's work, its mark anyone, writes as before."""
+    monkeypatch.setattr(composition, "CUT_MODE", CutMode.COUNT)
+    monkeypatch.setattr(composition, "SEND_CHECK_MODE", SendCheckMode.COUNT)
     built = build_phased(tmp_path, monkeypatch)
     assert built.engine._records_mark is False
 
@@ -109,14 +107,16 @@ async def test_with_either_mode_counting_nothing_recorded_moves(
     assert _owners(episode.placement.reach, episode.placement.set_by)
 
 
-async def test_with_both_modes_deciding_the_mark_is_recorded(
+async def test_as_composed_the_mark_is_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§4:4 has ended: the runs record their shown and the episode its mark, anyone's; the
     episode, open while the work ran, stays its home's people's (ADR-0286 §1:3); and the
     reply takes the mark with the owner's chat's audience, the owner's."""
-    monkeypatch.setattr(composition, "CUT_MODE", CutMode.DECIDE)
-    monkeypatch.setattr(composition, "SEND_CHECK_MODE", SendCheckMode.DECIDE)
+    assert (composition.CUT_MODE, composition.SEND_CHECK_MODE) == (
+        CutMode.DECIDE,
+        SendCheckMode.DECIDE,
+    )
     built = build_phased(tmp_path, monkeypatch)
     assert built.engine._records_mark is True
 

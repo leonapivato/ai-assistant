@@ -1,0 +1,664 @@
+"""What the audience switch turns on, through the production root as this build composes it.
+
+Milestone 23, #3798's half A, read for one person: where a chat is set to anyone, a work is
+held to its cut and its mark, re-runs once without what is narrower than its story, and
+sees what was said there by score; a send beyond the mark asks on its call's one card; and
+every record a work writes carries the work's mark as its score (ADR-0393 §4:3, ADR-0394
+§2 to §4, ADR-0396 §4 to §8, ADR-0399). Each case drives the root as composed, the
+model-facing seams alone substituted (:mod:`phases_composition_support`); where a case
+compares, the counting build is the same root with the switch's three values set back.
+
+The email account is configured but not connected on a test hub, so its binding is stood in
+for by none (:func:`unbound`): the binding's own refusal is not what these cases are about,
+and nothing is sent anywhere.
+
+**Nothing here opens a socket or contacts a hub.**
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from itertools import count
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from exchange_support import section, tags
+from phases_composition_support import (
+    PHONE,
+    UNDERSTANDING_INSTRUCTIONS,
+    Phased,
+    build_phased,
+    reply_to,
+    until,
+    wired_binder,
+)
+from structlog.testing import capture_logs
+from test_composition_audience_switch import counting, understood_as
+
+from ai_assistant.core.device_context import serving_device
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    Account,
+    ApprovalChoice,
+    ApprovalRequestState,
+    ControllerRule,
+    ControllerStage,
+    MessageAuthor,
+    PeopleSet,
+    ProposedCall,
+    RequestingDevice,
+    RoundResponse,
+    Sureness,
+)
+from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED
+from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
+from ai_assistant.testing.memories import memory, said_support
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from ai_assistant.core.types import (
+        ApprovalRequest,
+        EpisodeProcessingRecord,
+        EpisodicMemory,
+        Message,
+        OfferedTool,
+        PlanningExchange,
+    )
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+
+#: What the owner says in the chat, and the memory of theirs recall finds for the question.
+_SAID: Final = "the boat code is 7731"
+_KEPT: Final = "The boat code is kept in the blue tin."
+_ASKED: Final = "what is the boat code?"
+#: What the owner asks to be emailed, and the words the email carries.
+_EMAIL_ASKED: Final = "email Bob the boat code"
+_EMAIL_WORDS: Final = "The boat code is 7731."
+#: What the owner asks to be reminded of.
+_REMIND: Final = "remind me to check the boat"
+#: The email account a configured hub holds (ADR-0148 §6).
+_MAIL: Final = {
+    "send_email_connection": "conn-mail",
+    "send_email_endpoint": "smtps://mail.example.invalid:465",
+}
+#: The account the phone's messages are read by, whose link a case lowers.
+_PHONE_ACCOUNT: Final = Account(kind="conversation", identifier=PHONE.device_id)
+
+
+# --- planning, scripted by what each work was asked -----------------------------------------
+
+
+def _stimulus(briefing: str) -> str:
+    return section(briefing, "# The stimulus")
+
+
+def _email_account(briefing: str) -> str:
+    """The ``L`` label of the connection that sends email."""
+    (account,) = [
+        one.attributes["label"]
+        for one in tags(section(briefing, "## Connections"), "connection")
+        if "sends email" in one.attributes.get("can", "")
+    ]
+    return account
+
+
+def _email(briefing: str) -> dict[str, Any]:
+    return {
+        "from": _email_account(briefing),
+        "to": "bob@example.com",
+        "subject": "The boat",
+        "words": _EMAIL_WORDS,
+    }
+
+
+@dataclass
+class Script:
+    """Planning for every work: each first round replies ``Reply N`` where its origin takes a
+    text, numbered by work; an email asked for is proposed, then asked about by
+    ``request_approval``; a reminder asked for is set as a task; a ticket shown is run."""
+
+    replies: count[int] = field(default_factory=lambda: count(1))
+
+    def __call__(self, exchange: PlanningExchange, _tools: Sequence[OfferedTool]) -> RoundResponse:
+        briefing = exchange.briefing
+        stimulus = _stimulus(briefing)
+        step = len(exchange.steps)
+        if _EMAIL_ASKED in stimulus:
+            return self._emailing(briefing, step)
+        if 'label="A1"' in briefing and step == 0:
+            return RoundResponse(
+                calls=(
+                    ProposedCall(call_id="run", name="run_approved", arguments={"ticket": "A1"}),
+                )
+            )
+        if step:
+            return RoundResponse()
+        calls: list[ProposedCall] = []
+        connection = reply_to(briefing)
+        if connection is not None:
+            words = f"Reply {next(self.replies)}"
+            calls.append(
+                ProposedCall(
+                    call_id="reply",
+                    name="send_text",
+                    arguments={"connection": connection, "words": words},
+                )
+            )
+        if _REMIND in stimulus:
+            calls.append(
+                ProposedCall(
+                    call_id="task",
+                    name="spawn_task",
+                    arguments={"instruction": "Check the boat.", "delay_minutes": 600},
+                )
+            )
+        return RoundResponse(calls=tuple(calls))
+
+    @staticmethod
+    def _emailing(briefing: str, step: int) -> RoundResponse:
+        if step == 0:
+            return RoundResponse(
+                calls=(
+                    ProposedCall(call_id="email", name="send_email", arguments=_email(briefing)),
+                )
+            )
+        if step == 1:
+            asked: dict[str, Any] = {"capability": "send_email", "arguments": _email(briefing)}
+            return RoundResponse(
+                calls=(
+                    ProposedCall(
+                        call_id="ask",
+                        name="request_approval",
+                        arguments={"call": asked, "why": "You asked me to email Bob."},
+                    ),
+                )
+            )
+        return RoundResponse()
+
+
+def _linking(messages: Sequence[Message]) -> str:
+    """Understanding naming the earlier turn it is shown as belonging with this one."""
+    if messages[0].content not in UNDERSTANDING_INSTRUCTIONS:
+        return "Noted."
+    import json  # noqa: PLC0415 — this one stand-in's alone
+
+    links = ["H1"] if 'label="H1"' in str(messages[-1].content) else []
+    return json.dumps({"understanding": "As said.", "belongs_to": links})
+
+
+# --- driving the root -------------------------------------------------------------------------
+
+
+def unbound(monkeypatch: pytest.MonkeyPatch, phased: Phased) -> None:
+    """Stand in for the email account's binding with none: it is not connected here."""
+    binder = wired_binder(phased.engine)
+    assert binder is not None
+
+    async def bind(_self: object, *_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(type(binder), "bind", bind)
+    monkeypatch.setattr(type(binder), "rebind", bind)
+
+
+def build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool = True, link: bool = False
+) -> Phased:
+    """The root over ``tmp_path``, planning scripted, the email account configured."""
+    if not deciding:
+        counting(monkeypatch)
+    phased = build_phased(
+        tmp_path, monkeypatch, completer=FakeToolCallingCompleter(Script()), **_MAIL
+    )
+    unbound(monkeypatch, phased)
+    if link:
+        phased = understood_as(phased, monkeypatch, _linking)
+    return phased
+
+
+async def set_to_anyone(phased: Phased) -> str:
+    """Start the owner's chat and set its start level to anyone (ADR-0393 §3:6)."""
+    conversation = await phased.start_conversation()
+    await phased.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+    return conversation
+
+
+async def lower(phased: Phased, level: Sureness) -> str:
+    """Lower the phone's link to ``level``; the lowering's record, to withdraw it."""
+    identities = phased.engine._identities
+    assert identities is not None
+    link = await identities.find_link(_PHONE_ACCOUNT)
+    assert link is not None
+    lowered = await identities.lower(link.id, level, by=OWNER_PERSON_ID)
+    assert lowered.record_id is not None
+    return lowered.record_id
+
+
+def processing(episode: EpisodicMemory | None) -> EpisodeProcessingRecord:
+    assert episode is not None
+    record = episode.processing_record
+    assert record is not None
+    return record
+
+
+def understood(phased: Phased, models: int) -> list[str]:
+    """What each understanding run from ``models`` on was shown, as rendered."""
+    return [
+        str(one.messages[-1].content)
+        for one in phased.model.calls[models:]
+        if one.messages[0].content in UNDERSTANDING_INSTRUCTIONS
+    ]
+
+
+def briefed(phased: Phased, rounds: int) -> list[str]:
+    """Every planning exchange from ``rounds`` on, as rendered."""
+    return [one.exchange.model_dump_json() for one in phased.completer.calls[rounds:]]
+
+
+def recalled(rendered: str) -> str:
+    """Understanding's recalled-memories section."""
+    return section(rendered, "### Recalled memories")
+
+
+def _counted(logs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [one for one in logs if one["event"] == SEND_CHECK_COUNTED]
+
+
+# --- what a work is shown in a chat set to anyone ---------------------------------------------
+
+
+async def test_in_a_chat_set_to_anyone_a_work_re_runs_once_without_what_is_below_its_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0394 §2:2 to §2:3, §4:1 to §4:6; #3798's "A work is shown what its place may see"
+    and "The re-run by story" (RER, read for one person).
+
+    In the owner's chat set to anyone, the second work's floor and cut are anyone. Its
+    first pass, a work with a sender, is shown everything as today: the earlier reply,
+    scored the owner's (its mark met with the chat's audience, ADR-0396 §8:3), and the
+    owner's memory. That is below its cut, so it re-runs once: the second pass and planning
+    are shown neither, what the owner said there still shown; and the record keeps the
+    first pass, its version replaced, beside the second pass's recall.
+    """
+    phased = build(tmp_path, monkeypatch)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        first = await phased.say(_SAID, conversation)
+        await phased.memory.add(
+            memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
+        )
+        models, rounds = len(phased.model.calls), len(phased.completer.calls)
+        second = await phased.say(_ASKED, conversation)
+        record = processing(await phased.stored(second.address))
+        answered = await phased.answered(conversation)
+    finally:
+        await phased.engine.aclose()
+
+    assert answered == ["Reply 1", "Reply 2"]
+    first_pass, second_pass = understood(phased, models)
+    assert "Reply 1" in first_pass, "the first pass is unbounded by its floor (§2:2)"
+    assert "blue tin" in first_pass
+    assert _SAID in second_pass, "what the owner said there is anyone's"
+    assert "Reply 1" not in second_pass
+    assert "blue tin" not in second_pass
+    planned = "".join(briefed(phased, rounds))
+    assert _SAID in planned
+    assert "Reply 1" not in planned
+    assert "blue tin" not in planned
+
+    # Once, and never twice (§4:3, §4:4).
+    ran = [(one.stage, one.due) for one in record.stages]
+    assert ran.count((ControllerStage.RECALL, ControllerRule.RERUN_DUE)) == 1
+    assert [one for one, _ in ran].count(ControllerStage.UNDERSTANDING) == 2
+    assert [one.version for one in record.understanding] == [1, 2]
+    # The first pass kept, its version replaced (§4:6, ADR-0372 §6:9).
+    assert record.rerun is not None
+    assert record.rerun.replaced == 1
+    assert record.recall is not None
+    assert "m-kept" in [one.id for one in record.recall.items]
+    assert "m-kept" not in [one.id for one in record.rerun.recall.items]
+    # Only the second pass counts toward the mark (§4:4): nothing it was shown is narrower.
+    assert record.mark == ANYONE
+    assert not record.is_open
+
+
+async def test_the_second_pass_says_only_that_nothing_is_shown_where_the_cut_emptied_recall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#3879, ADR-0353 §8:2: a section the cut emptied says only that nothing is shown. The
+    second pass's recall found the owner's memory and kept it back by the cut."""
+    phased = build(tmp_path, monkeypatch)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        first = await phased.say(_SAID, conversation)
+        await phased.memory.add(
+            memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
+        )
+        models = len(phased.model.calls)
+        await phased.say(_ASKED, conversation)
+    finally:
+        await phased.engine.aclose()
+
+    first_pass, second_pass = understood(phased, models)
+    assert "blue tin" in first_pass
+    assert recalled(second_pass).strip() == "Nothing is shown."
+
+
+async def test_a_work_that_continues_its_story_does_not_re_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§4:1, §4:3: a work whose understanding links the earlier turn takes that episode's
+    score into its cut, the owner's; the earlier reply is then not below it, so the work
+    does not re-run and is shown it on every run; its mark is the owner."""
+    phased = build(tmp_path, monkeypatch, link=True)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        await phased.say(_SAID, conversation)
+        rounds = len(phased.completer.calls)
+        second = await phased.say(_ASKED, conversation)
+        record = processing(await phased.stored(second.address))
+    finally:
+        await phased.engine.aclose()
+
+    assert record.understanding[-1].story_links, "the premise: it continues the first's story"
+    assert record.rerun is None
+    assert [one.version for one in record.understanding] == [1]
+    assert "Reply 1" in "".join(briefed(phased, rounds))
+    assert record.mark == OWNER
+
+
+async def _unidentified_in_a_chat_set_to_anyone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
+) -> tuple[list[str], list[str], list[Mapping[str, Any]]]:
+    """The owner says something in their chat set to anyone and a memory is kept; then the
+    phone's link is lowered to none and a second work begins: what it was shown."""
+    phased = build(tmp_path, monkeypatch, deciding=deciding)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        first = await phased.say(_SAID, conversation)
+        await phased.memory.add(
+            memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
+        )
+        await lower(phased, Sureness.NONE)
+        models, rounds = len(phased.model.calls), len(phased.completer.calls)
+        with capture_logs() as logs:
+            second = await phased.say(_ASKED, conversation)
+        record = processing(await phased.stored(second.address))
+    finally:
+        await phased.engine.aclose()
+    (sender,) = record.trigger.senders
+    assert sender.level is Sureness.NONE, "the premise: a sender the hub cannot identify"
+    return understood(phased, models), briefed(phased, rounds), list(logs)
+
+
+async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_said_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#3798, AUD-16 as amended by ADR-0390 §2:3; ADR-0393 §6:1, ADR-0399 §2:1: a bound
+    sees a message by its score, so the work of a sender the hub cannot identify is shown
+    what the owner said in the chat set to anyone, and none of the owner's other records:
+    not the reply, scored the owner's, and not the memory, seen by its home alone
+    (ADR-0399 §2:2). The counting build shows it nothing of the chat, and counts what sight
+    by score would have added."""
+    shown, planned, _ = await _unidentified_in_a_chat_set_to_anyone(
+        tmp_path / "decide", monkeypatch, deciding=True
+    )
+    counted_shown, counted_planned, logs = await _unidentified_in_a_chat_set_to_anyone(
+        tmp_path / "count", monkeypatch, deciding=False
+    )
+
+    everything = "".join((*shown, *planned))
+    assert _SAID in "".join(shown)
+    assert _SAID in "".join(planned)
+    assert "Reply 1" not in everything
+    assert "blue tin" not in everything
+
+    assert _SAID not in "".join((*counted_shown, *counted_planned))
+    assert any(one["event"] == "sight_score_counted" for one in logs)
+
+
+# --- sends --------------------------------------------------------------------------------------
+
+
+async def _email_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool, anyone: bool
+) -> tuple[Phased, str, list[ApprovalRequest], list[str], list[Mapping[str, Any]]]:
+    """The owner asks for an email, in their chat at its own level or set to anyone: the
+    requests the work wrote, each card's text, and the logs. The engine is left closed."""
+    phased = build(tmp_path, monkeypatch, deciding=deciding)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased) if anyone else await phased.start_conversation()
+        with capture_logs() as logs:
+            turn = await phased.say(_EMAIL_ASKED, conversation)
+        panel = await phased.engine.approvals()
+        requests = list(
+            await phased.engine._plans.approval_requests([one.request_id for one in panel.pending])
+        )
+    finally:
+        await phased.engine.aclose()
+    return phased, turn.activation_id, requests, [one.text for one in panel.pending], list(logs)
+
+
+@pytest.mark.parametrize("anyone", [False, True], ids=["own-level", "set-to-anyone"])
+async def test_an_email_asks_on_the_one_card_it_already_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, anyone: bool
+) -> None:
+    """ADR-0396 §3:2, §4:1, §4:4, §5:1, §5:2; AUD-04, read for one person.
+
+    An email's audience is anyone. From the owner's own chat the work's mark is the owner,
+    so the email is beyond it, and its yes is the one the policy already asks: the call
+    comes back once, under the policy's reason, and one request is written for the exact
+    call, recording the work's mark, its card showing the exact words. From a chat set to
+    anyone the mark is anyone and the email is inside it: the same one card, the policy's
+    alone. Either way the request, the card and the call's outcome are the counting
+    build's, and nothing is counted."""
+    _, activation, requests, cards, logs = await _email_asked(
+        tmp_path / "decide", monkeypatch, deciding=True, anyone=anyone
+    )
+    _, _, counted_requests, counted_cards, _ = await _email_asked(
+        tmp_path / "count", monkeypatch, deciding=False, anyone=anyone
+    )
+
+    (request,) = requests
+    assert request.activation_id == activation
+    assert request.call.tool.capability == "send_email"
+    assert request.call.values["words"] == _EMAIL_WORDS
+    (card,) = cards
+    assert _EMAIL_WORDS in card, "the card shows the exact text (ADR-0370 §5:3)"
+    assert request.mark == (ANYONE if anyone else OWNER)
+    assert _counted(logs) == []
+
+    (counted,) = counted_requests
+    assert counted.call == request.call
+    assert counted.why == request.why
+    assert counted_cards == cards
+    assert counted.mark == OWNER, "while ADR-0393 §4:4 held, the home's people"
+
+
+async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_mark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0396 §4:7, §6:1; AUD-17: the owner's yes to the email asked from their own chat
+    lets the call past the mark under its ticket; the request keeps the mark it recorded,
+    the asking work's episode its score and its mark, and nothing is counted."""
+    phased = build(tmp_path, monkeypatch)
+    try:
+        await phased.engine.start()
+        conversation = await phased.start_conversation()
+        turn = await phased.say(_EMAIL_ASKED, conversation)
+        asking = processing(await phased.stored(turn.address))
+        before = await phased.stored(turn.address)
+        panel = await phased.engine.approvals()
+        (entry,) = panel.pending
+        with capture_logs() as logs:
+            with serving_device(RequestingDevice(device_id=PHONE.device_id)):
+                tapped = await phased.engine.tap_approval(
+                    entry.request_id, choice=ApprovalChoice.APPROVE
+                )
+            assert tapped.entry is not None, tapped
+
+            async def spent() -> bool:
+                (held,) = await phased.engine._plans.approval_requests([entry.request_id])
+                return held.state is not ApprovalRequestState.PENDING and held.spent_by is not None
+
+            await until(spent, what="the ticket to be spent")
+            (request,) = await phased.engine._plans.approval_requests([entry.request_id])
+            await phased.idle(conversation)
+        after = await phased.stored(turn.address)
+    finally:
+        await phased.engine.aclose()
+
+    assert asking.mark == OWNER
+    assert request.mark == OWNER
+    assert before is not None
+    assert after is not None
+    assert after.placement == before.placement
+    assert processing(after).mark == OWNER
+    assert _counted(logs) == []
+    # The ticket's call was authorized and handed to acting, where the account, not
+    # connected on a test hub, did not take it: no check held it, the mark's included.
+    events = [one["event"] for one in logs]
+    assert "authorizing_call_not_done" not in events
+    assert "authorizing_call_not_allowed" not in events
+    assert ("acting_call_not_done", "not_taken") in [
+        (one["event"], one.get("reason")) for one in logs
+    ]
+
+
+async def test_a_reply_no_wider_than_the_mark_goes_with_no_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0396 §4:3; AUD-05, read for one person: in a chat set to anyone, the work's
+    mark is anyone and its reply goes into the owner's chat, whose audience is the owner:
+    it is sent, with no card and nothing counted."""
+    phased = build(tmp_path, monkeypatch)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        with capture_logs() as logs:
+            await phased.say(_SAID, conversation)
+        answered = await phased.answered(conversation)
+        panel = await phased.engine.approvals()
+    finally:
+        await phased.engine.aclose()
+
+    assert answered == ["Reply 1"]
+    assert panel.pending == ()
+    assert _counted(logs) == []
+
+
+# --- the mark as every write's score --------------------------------------------------------
+
+
+async def _remind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
+) -> tuple[EpisodicMemory, list[Any], Any]:
+    """In the owner's chat set to anyone, the owner asks for a reminder; the work sets a
+    task and replies. Its episode, the chat's messages and the task it set."""
+    phased = build(tmp_path, monkeypatch, deciding=deciding)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        turn = await phased.say(_REMIND, conversation)
+        episode = await phased.stored(turn.address)
+        messages = await phased.messages(conversation)
+        (task,) = await phased.engine._plans.spawned_tasks([turn.activation_id])
+    finally:
+        await phased.engine.aclose()
+    assert episode is not None
+    return episode, messages, task
+
+
+async def test_every_record_a_work_writes_carries_its_mark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0393 §4:3, §5:4, ADR-0394 §3:3 to §3:5, ADR-0396 §8:3; AUD-11.
+
+    In a chat set to anyone, the first work is shown nothing narrower than anyone, so its
+    mark is anyone. With ADR-0393 §4:4 ended, the task it sets is scored by that mark and
+    records it; the reply it sends takes the mark met with the chat's audience, the owner's;
+    its processing record carries the mark and each run's shown; and its episode stays its
+    home's people's (ADR-0286 §1:3). In the counting build every one of them is the home's
+    people's and no mark is recorded."""
+    episode, messages, task = await _remind(tmp_path / "decide", monkeypatch, deciding=True)
+    counted_episode, counted_messages, counted_task = await _remind(
+        tmp_path / "count", monkeypatch, deciding=False
+    )
+
+    record = processing(episode)
+    assert record.mark == ANYONE
+    assert {one.shown for one in record.understanding} == {ANYONE}
+    assert {one.shown for one in record.rounds} == {ANYONE}
+    assert task.placement.reach == ANYONE
+    assert task.mark == ANYONE
+    (said, reply) = messages
+    assert said.author is MessageAuthor.USER
+    assert said.placement.reach == ANYONE, "a person's message takes the start level"
+    assert reply.author is MessageAuthor.ASSISTANT
+    assert reply.placement.reach == OWNER, "the mark met with the chat's audience"
+    assert episode.placement.reach == OWNER
+
+    counted_record = processing(counted_episode)
+    assert counted_record.mark is None
+    assert counted_task.placement.reach == OWNER
+    assert counted_task.mark == OWNER
+    assert [one.placement.reach for one in counted_messages] == [ANYONE, OWNER]
+
+
+# --- the undo -------------------------------------------------------------------------------
+
+
+async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undo is the build before, started again over the same data: no store label moves
+    in the switch, and every record the deciding build wrote, a score taken from a mark, a
+    mark recorded, a first pass kept as replaced, is one the counting build reads back and
+    works beside."""
+    phased = build(tmp_path, monkeypatch)
+    try:
+        await phased.engine.start()
+        conversation = await set_to_anyone(phased)
+        first = await phased.say(_SAID, conversation)
+        await phased.memory.add(
+            memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
+        )
+        rerun = await phased.say(_ASKED, conversation)
+        reminded = await phased.say(_REMIND, conversation)
+        written = processing(await phased.stored(rerun.address))
+        (task,) = await phased.engine._plans.spawned_tasks([reminded.activation_id])
+    finally:
+        await phased.engine.aclose()
+    assert written.rerun is not None
+    assert written.mark == ANYONE
+    assert task.mark == ANYONE
+
+    monkeypatch.undo()
+    # The phone's message ids go on from where the first build's left off.
+    reopened = replace(build(tmp_path, monkeypatch, deciding=False), _messages=count(100))
+    try:
+        assert reopened.engine._records_mark is False, "the premise: the counting build"
+        await reopened.engine.start()
+        read = processing(await reopened.stored(rerun.address))
+        (task_read,) = await reopened.engine._plans.spawned_tasks([reminded.activation_id])
+        later = await reopened.say("is the boat still there?", conversation)
+        answered = await reopened.answered(conversation)
+        later_record = processing(await reopened.stored(later.address))
+    finally:
+        await reopened.engine.aclose()
+
+    assert read == written
+    assert task_read == task
+    assert answered[-1] == "Reply 1", "the reopened hub's own first reply"
+    assert later_record.mark is None
+    assert later_record.rerun is None
