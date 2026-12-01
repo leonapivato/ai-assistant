@@ -2,8 +2,9 @@
 
 ADR-0397's check (§2, §3, §6), as code the authorizer runs beside its own while it only
 counts (§7:1 to §7:3, §7:5), with no Protocol, model or ``core`` change (§11's second item).
-Nothing here changes a built outcome, card, offer, read or message, or what a built reader
-of a work's facts returns (§1:3, §7:2).
+Counting, nothing here changes a built outcome, card, offer, read or message, or what a
+built reader of a work's facts returns (§1:3, §7:2). Where the authorizer's mode decides,
+:func:`worked_out` is what it decides a call by, in place of the built check (§7:6).
 
 - **What a round reads once** (§2:1, :class:`SayCheckFacts`): the say, the level of context
   and the sureness its activation's state holds, and whose authority the work would carry
@@ -152,7 +153,8 @@ class SayCheckMode(StrEnum):
     """Every call, message, read and offer runs as built; each call or round's own message
     whose worked-out outcome differs from the built one writes an event (§7:2, §7:3)."""
     DECIDE = "decide"
-    """§2 to §6 decide (§7:6). No build of this lane holds it: the authorizer refuses it."""
+    """§2 to §6 decide (§7:6). The authorizer's construction refuses it until the switch;
+    its deciding arm is built behind it, and no composed hub holds it."""
 
 
 class BuiltOutcome(StrEnum):
@@ -502,18 +504,28 @@ class WorkedOut:
         bar: For a first card, the level a tap must reach (§3:2); ``None`` otherwise.
         rests_on: The made grant a ruling would name, only where the check ran for one
             alone and it allowed resting on one (§2:6); ``None`` otherwise.
+        refused: For a call not done by §2:5's first limb, what refused it for one whose
+            authority the work carries: a limit before no grant (ADR-0367 §4:2), which the
+            authorizer says why by when the check decides; ``None`` otherwise, a card no
+            one can ask about included.
     """
 
     outcome: WorkedOutcome
     runs: tuple[CheckRun, ...]
     bar: Sureness | None = None
     rests_on: str | None = None
+    refused: CheckOutcomeKind | None = None
+
+
+#: §2:5's first limb, the outcomes that leave a call not done for one whose authority the
+#: work carries, in the order a refusal names them: a limit, then no grant.
+_REFUSING: Final = (CheckOutcomeKind.NOT_DONE_LIMIT, CheckOutcomeKind.NOT_DONE_NO_GRANT)
 
 
 def _joined(made: Sequence[tuple[SayRun, CheckOutcome]]) -> WorkedOutcome:
     """§2:5's join of the runs, in its order, the first that applies deciding."""
     carried = [outcome.kind for run, outcome in made if run.carried]
-    if {CheckOutcomeKind.NOT_DONE_LIMIT, CheckOutcomeKind.NOT_DONE_NO_GRANT} & set(carried):
+    if set(_REFUSING) & set(carried):
         return WorkedOutcome.NOT_DONE
     on_the_level = CheckOutcomeKind.NEEDS_YES_SHORTFALL in carried
     on_another = any(not outcome.allows for run, outcome in made if not run.carried)
@@ -566,6 +578,8 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
         for run in runs_for(facts, reply=reply)
     ]
     outcome = _joined(made)
+    carried = {one.kind for run, one in made if run.carried}
+    refused = next((kind for kind in _REFUSING if kind in carried), None)
     asked = person if person is not None and facts.carries == WouldCarry((person,)) else None
     if outcome in _CARDS and asked is None:
         outcome = WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK
@@ -583,7 +597,13 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
         and outcome is WorkedOutcome.ALLOWED
         else None
     )
-    return WorkedOut(outcome=outcome, runs=runs, bar=first_bar, rests_on=rests_on)
+    return WorkedOut(
+        outcome=outcome,
+        runs=runs,
+        bar=first_bar,
+        rests_on=rests_on,
+        refused=refused if outcome is WorkedOutcome.NOT_DONE else None,
+    )
 
 
 def _first_card_bar(  # noqa: PLR0913 — the lines, the call, and whom it asks
