@@ -11,6 +11,7 @@ from datetime import timedelta
 from typing import Final
 
 import pytest
+from said_support import built, people_in, scored
 from story_support import AT, OWNER_ONLY, episode, memory_of
 from test_person_block import BOUNDED as PERSON_BOUNDED
 from test_person_block import _field
@@ -33,6 +34,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.cut import BuiltFrom, people_of
 from ai_assistant.orchestration.phase_path import place_window
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 
@@ -67,14 +69,20 @@ def test_a_window_item_carries_its_message_s_people() -> None:
         messages=(
             _transcript(1, NO_ONES),
             LineMessage(
-                position=2, written_at=AT, author=MessageAuthor.USER, text="hi", people=OWNER
+                position=2,
+                written_at=AT,
+                author=MessageAuthor.USER,
+                text="hi",
+                people=scored(OWNER),
             ),
             LineMessage(position=3, written_at=AT, author=MessageAuthor.USER, text="quoted"),
         ),
         input_messages=(_transcript(4, OWNERS_SCORE),),
     )
     items = place_window(window).items
-    assert [(one.text, one.is_input, one.people) for one in items] == [
+    assert [
+        (one.text, one.is_input, None if one.people is None else one.people.people) for one in items
+    ] == [
         ("Find a campsite.", False, NO_ONE),
         ("hi", False, OWNER),
         ("quoted", False, None),
@@ -98,7 +106,8 @@ async def test_a_story_read_for_planning_carries_its_summary_s_score_and_standin
     )
 
     (story,) = read.stories
-    assert story.summary_score == OWNER
+    assert story.summary_score is not None
+    assert story.summary_score.people == OWNER
     assert story.standing_from is not None
     assert people_of(story.standing_from) == OWNER
 
@@ -113,7 +122,8 @@ async def test_a_story_view_for_a_look_up_carries_its_scores_too() -> None:
     view = await world.reads.view(trip, sight=OWNERS_SIGHT, audience=_BOUNDED, owner_records=True)
 
     assert view is not None
-    assert view.summary_score == OWNER
+    assert view.summary_score is not None
+    assert view.summary_score.people == OWNER
     assert view.standing_from is not None
 
 
@@ -142,7 +152,7 @@ async def test_a_peer_read_carries_what_its_view_is_built_from() -> None:
 
     assert read is not None
     assert people_of(BuiltFrom(read[1])) == OWNER
-    assert ANYONE in read[1]
+    assert ANYONE in people_in(read[1])
 
 
 async def test_a_suggestion_carries_its_record_s_score() -> None:
@@ -156,13 +166,13 @@ async def test_a_suggestion_carries_its_record_s_score() -> None:
     )
     block = await people.blocks.assemble(OWNER_PERSON_ID, supply=PERSON_BOUNDED, sight=OWNERS_SIGHT)
     assert block is not None
-    assert [one.score for one in block.suggestions] == [OWNER]
+    assert [None if one.score is None else one.score.people for one in block.suggestions] == [OWNER]
 
 
 def test_a_built_from_s_people_are_the_meet_of_its_parts() -> None:
     assert people_of(BuiltFrom()) == ANYONE
-    assert people_of(BuiltFrom((ANYONE, OWNER))) == OWNER
-    assert people_of(BuiltFrom((OWNER, NO_ONE))) == NO_ONE
+    assert people_of(built(ANYONE, OWNER)) == OWNER
+    assert people_of(built(OWNER, NO_ONE)) == NO_ONE
 
 
 async def test_every_score_a_story_read_takes_shares_one_allowance(
@@ -197,7 +207,7 @@ async def test_every_score_a_story_read_takes_shares_one_allowance(
 
     assert loop.time() - began < 0.6
     assert len(read.stories) == 4
-    assert {one.summary_score for one in read.stories} == {NO_ONE}
+    assert {one.summary_score for one in read.stories} == {Recorded.unread()}
 
 
 async def test_no_score_read_begins_once_the_allowance_has_passed() -> None:
@@ -222,7 +232,7 @@ async def test_no_score_read_begins_once_the_allowance_has_passed() -> None:
 
     score = await summary_score(world.stories.bound(OWNERS_SIGHT), story, 1, until=past)
 
-    assert score == NO_ONE
+    assert score == Recorded.unread()
     assert asked == []
 
 

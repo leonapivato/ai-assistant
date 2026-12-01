@@ -72,6 +72,7 @@ from ai_assistant.orchestration.planning import (
     relayed_episodes,
 )
 from ai_assistant.orchestration.read_allowance import reads_until
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_links import summary_score
 from ai_assistant.orchestration.story_privacy import activation_of, story_visibility
@@ -613,6 +614,6 @@ def _item(message: TranscriptMessage, links: Mapping[int, str]) -> PlaceItem:
         text=message.text,
         at=message.written_at,
         episode_id=None if linked is None else episode_address(linked),
-        # ADR-0394 §2:1: a stored message's people are its score.
-        people=message.placement.reach,
+        # ADR-0394 §2:1, ADR-0395 §5:3: a stored message's score, say and level.
+        people=Recorded.of(message),
     )

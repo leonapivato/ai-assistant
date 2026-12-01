@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import entry_of
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
@@ -106,7 +107,8 @@ async def test_a_short_view_carries_the_score_of_the_version_that_wrote_its_summ
     )
 
     (view,) = candidates.views
-    assert view.summary_score == OWNER
+    assert view.summary_score is not None
+    assert view.summary_score.people == OWNER
 
 
 async def test_a_version_log_that_cannot_be_read_scores_it_no_one_and_shows_the_same() -> None:
@@ -122,7 +124,7 @@ async def test_a_version_log_that_cannot_be_read_scores_it_no_one_and_shows_the_
     )
 
     (view,) = unread.views
-    assert view.summary_score == PeopleSet.no_one()
+    assert view.summary_score == Recorded.unread()
     (before,) = shown.views
     assert view.lines == before.lines
     assert view.notes == before.notes
@@ -162,7 +164,8 @@ async def test_the_score_is_the_version_s_that_wrote_the_summary_of_many() -> No
     )
     (view,) = candidates.views
     assert view.summary_version is not None
-    assert view.summary_score == OWNER
+    assert view.summary_score is not None
+    assert view.summary_score.people == OWNER
     assert asked == [(view.summary_version - 1, 1)]
 
 
@@ -257,7 +260,10 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
 
     window = line.windows[0]
     messages = [one for one in window.messages if isinstance(one, LineMessage)]
-    assert [(one.position, one.author, one.people) for one in messages] == [
+    assert [
+        (one.position, one.author, None if one.people is None else one.people.people)
+        for one in messages
+    ] == [
         (20, MessageAuthor.USER, ANYONE),
         (21, MessageAuthor.ASSISTANT, OWNER),
     ]
@@ -291,7 +297,11 @@ async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_episode_
     await line.stop()
 
     shown = line.windows[0].messages
-    assert [one.people for one in shown if isinstance(one, LineMessage)] == [OWNER]
+    assert [
+        None if one.people is None else one.people.people
+        for one in shown
+        if isinstance(one, LineMessage)
+    ] == [OWNER]
 
 
 async def test_a_stalled_version_log_read_scores_it_no_one_within_its_allowance(
@@ -323,7 +333,7 @@ async def test_a_stalled_version_log_read_scores_it_no_one_within_its_allowance(
     assert loop.time() - began < 5
     (view,) = candidates.views
     (before,) = shown.views
-    assert view.summary_score == PeopleSet.no_one()
+    assert view.summary_score == Recorded.unread()
     assert (view.lines, view.notes, view.episodes) == (before.lines, before.notes, before.episodes)
 
 
@@ -348,7 +358,7 @@ async def test_with_too_little_of_the_pass_left_no_score_is_read() -> None:
     )
 
     (view,) = candidates.views
-    assert view.summary_score == PeopleSet.no_one()
+    assert view.summary_score == Recorded.unread()
     assert view.lines
     assert asked == []
 

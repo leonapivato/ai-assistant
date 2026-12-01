@@ -17,6 +17,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import scored
 from story_support import AT, OWNER_ONLY, episode
 from understanding_support import STATED_PROPOSAL, Rendered, TextAsStructured
 
@@ -304,10 +305,14 @@ def test_a_line_message_is_decided_by_the_people_its_window_recorded() -> None:
         conversation=CHAT,
         messages=(
             LineMessage(
-                position=1, written_at=AT, author=MessageAuthor.USER, text="a", people=OWNER
+                position=1, written_at=AT, author=MessageAuthor.USER, text="a", people=scored(OWNER)
             ),
             LineMessage(
-                position=2, written_at=AT, author=MessageAuthor.USER, text="b", people=ANYONE
+                position=2,
+                written_at=AT,
+                author=MessageAuthor.USER,
+                text="b",
+                people=scored(ANYONE),
             ),
         ),
         replied_to=(
@@ -385,7 +390,7 @@ async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withh
         ),
         written=True,
         summary_version=3,
-        summary_score=OWNER,
+        summary_score=scored(OWNER),
     )
     shown = Shown(CUT)
 
@@ -451,7 +456,7 @@ def test_a_matter_whose_parts_are_all_kept_is_handed_as_it_was() -> None:
         episodes=(episode("a-2", understanding=_meant("Plans a trip.")),),
         written=True,
         summary_version=1,
-        summary_score=ANYONE,
+        summary_score=scored(ANYONE),
     )
     stories = Shown(CUT).stories(Candidates(views=(view,)))
     assert stories is not None
@@ -560,7 +565,7 @@ async def test_the_work_s_own_inputs_are_never_kept_back() -> None:
         running=(),
         person=None,
     )
-    assert blocks[1] == Block(kind=BlockKind.INPUT, people=OWNER)
+    assert (blocks[1].kind, blocks[1].people) == (BlockKind.INPUT, OWNER)
     assert all(CUT.keeps(one) for one in blocks)
     rendered = await _render(joined=(joined,))
     assert "and the surprise for Ada?" in rendered.stimulus
@@ -585,7 +590,7 @@ async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
         episodes=(episode("a-3", placement=OWNER_ONLY, understanding=_meant("m")),),
         written=True,
         summary_version=1,
-        summary_score=OWNER,
+        summary_score=scored(OWNER),
     )
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
@@ -627,7 +632,11 @@ async def test_with_no_keeping_every_record_is_handed_as_it_was() -> None:
     )
     recall = _recall(*every.recalled)
     candidates = Candidates(
-        views=(ShortView(story_id="s-1", lines=(), notes=(), episodes=(), summary_score=NO_ONE),)
+        views=(
+            ShortView(
+                story_id="s-1", lines=(), notes=(), episodes=(), summary_score=scored(NO_ONE)
+            ),
+        )
     )
     running = (_entry("a-8", OWNER),)
     person = PersonBlock(

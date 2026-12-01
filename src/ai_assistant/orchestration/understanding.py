@@ -169,6 +169,7 @@ from ai_assistant.orchestration.cut import BlockKind, BlockList
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
 from ai_assistant.orchestration.matters import EntryInput
+from ai_assistant.orchestration.said import NOTHING, Recorded
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_privacy import activation_of
 from ai_assistant.orchestration.work_facts import held_senders, persons_work
@@ -385,12 +386,13 @@ class LineMessage:
         text: What it says.
         replies_to: The position of the earlier message it replies to, or ``None``.
         cut_off: Never set on a line: its writer splits a long message, never cuts it.
-        people: Who may see it (ADR-0394 §2:1), as its window built it from what it was
-            read from: a user's message, the audience label its input recorded, or the
-            episode's score where that input recorded none; the assistant's, the score
-            of the episode or the request whose words it is. ``None`` for a message that
-            came with the input, one taken in as it or one it quotes, whose people are
-            the input's.
+        people: Who may see it (ADR-0394 §2:1), with its say and level (ADR-0395 §5:3),
+            as its window built them from what it was read from: a user's message, the
+            audience label its input recorded, or the episode's score where that input
+            recorded none, and the say and level the message records; the assistant's,
+            the score, say and level of the episode or the request whose words it is.
+            ``None`` for a message that came with the input, one taken in as it or one it
+            quotes, which is the input's.
     """
 
     position: int
@@ -399,7 +401,7 @@ class LineMessage:
     text: str
     replies_to: int | None = None
     cut_off: bool = False
-    people: PeopleSet | None = None
+    people: Recorded | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2985,9 +2987,13 @@ def understanding_blocks(  # noqa: PLR0913 — what the run is handed, each a ki
         The blocks, each record once.
     """
     held = BlockList()
-    # A pass built with no trigger records no label: its input is the work's own all
-    # the same, never below its cut.
-    held.add(("input", 0), BlockKind.INPUT, PeopleSet.anyone() if trigger is None else trigger)
+    # A pass built with no trigger records no label, say or level: its input is the work's
+    # own all the same, never below its cut.
+    held.add(
+        ("input", 0),
+        BlockKind.INPUT,
+        Recorded(people=PeopleSet.anyone(), said=NOTHING) if trigger is None else trigger,
+    )
     for index, one in enumerate(joined, start=1):
         held.add(("input", index), BlockKind.INPUT, one)
     if isinstance(window, TranscriptWindow):
@@ -3216,7 +3222,7 @@ class Shown:
 
     def _view(self, view: ShortView) -> ShortView:
         """One short view, holding only what of it is not kept back."""
-        summary = PeopleSet.no_one() if view.summary_score is None else view.summary_score
+        summary = Recorded.unread() if view.summary_score is None else view.summary_score
         withheld = bool(view.lines) and not self._keeps(
             ("summary", view.story_id, view.summary_version), BlockKind.SUMMARY, summary
         )

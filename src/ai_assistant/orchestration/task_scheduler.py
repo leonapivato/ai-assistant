@@ -47,6 +47,8 @@ from typing import TYPE_CHECKING, Final, cast
 from ai_assistant.core.channel_validation import APPROVALS, TASK_SCHEDULER
 from ai_assistant.core.config import Settings
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     CapabilityEffect,
     CapabilityResult,
     ChannelIdentity,
@@ -67,6 +69,7 @@ from ai_assistant.core.types import (
     Reversibility,
     RiskLevel,
     RuleDay,
+    Say,
     ScheduledTaskAuthor,
     Sureness,
     TaskRuleKind,
@@ -82,6 +85,7 @@ from ai_assistant.orchestration.channel_kinds import (
     place_of,
 )
 from ai_assistant.orchestration.outside_content import holds_outside
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.task_rules import (
     clock_text,
     computed_elsewhere,
@@ -99,6 +103,8 @@ if TYPE_CHECKING:
         EpisodicMemory,
         FrozenJson,
         FrozenJsonValue,
+        LevelField,
+        SayField,
         ScheduledOccurrence,
         ScheduledTask,
     )
@@ -649,9 +655,10 @@ def current_spawner() -> Spawner | None:
 # --- the listing (ADR-0350 §4:6-§4:8) ------------------------------------------------------
 
 
-#: What an entry built without the reads that would give its people is built from: no
-#: one's, failing closed (ADR-0394 §2:1). Each entry the Task Manager builds says its own.
-UNREAD: Final[tuple[PeopleSet, ...]] = (PeopleSet.no_one(),)
+#: What an entry built without the reads that would give its people, say and level is
+#: built from: no one's and unread, failing closed (ADR-0394 §2:1, ADR-0395 §5:3). Each
+#: entry the Task Manager builds says its own.
+UNREAD: Final[tuple[Recorded, ...]] = (Recorded.unread(),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -693,7 +700,7 @@ class TaskEntry:
     waits_on: tuple[str, ...] = ()
     repeats: str | None = None
     read_back: str | None = None
-    built_from: tuple[PeopleSet, ...] = UNREAD
+    built_from: tuple[Recorded, ...] = UNREAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,7 +743,7 @@ class ActivationEntry:
     assistants: bool = False
     wrote_into: tuple[str, ...] | None = None
     may_have_written_into: tuple[str, ...] = ()
-    built_from: tuple[PeopleSet, ...] = UNREAD
+    built_from: tuple[Recorded, ...] = UNREAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -762,7 +769,7 @@ class TaskListing:
     listed: bool = False
 
     @property
-    def built_from(self) -> tuple[PeopleSet, ...]:
+    def built_from(self) -> tuple[Recorded, ...]:
         """The people of every record its entries are built from (ADR-0394 §2:1).
 
         Each entry's, as the reads that built it gave them; none for a listing of none,
@@ -791,7 +798,7 @@ class StartingEntry:
     """
 
     task_id: str
-    built_from: tuple[PeopleSet, ...] = UNREAD
+    built_from: tuple[Recorded, ...] = UNREAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -821,10 +828,10 @@ class StillLive:
     activations: tuple[ActivationEntry | StartingEntry, ...] = ()
     more_activations: int = 0
     read: bool = True
-    more_from: tuple[PeopleSet, ...] = ()
+    more_from: tuple[Recorded, ...] = ()
 
     @property
-    def built_from(self) -> tuple[PeopleSet, ...]:
+    def built_from(self) -> tuple[Recorded, ...]:
         """The people of every record it is built from (ADR-0394 §2:1).
 
         Each entry's, and each record its counts count; none where nothing below is live,
@@ -855,24 +862,62 @@ class StillLive:
 _LISTING_KIND: Final = "task_scheduler_listing"
 
 
-def _people_json(built_from: tuple[PeopleSet, ...]) -> list[FrozenJson]:
-    """An entry's people, carried through the call's result to planning, never shown.
+def _people_json(built_from: tuple[Recorded, ...]) -> list[FrozenJson]:
+    """An entry's people, say and level, carried through the call's result, never shown.
 
     The listing reaches planning only as its call's result, held in memory and never
-    stored; planning reads it back into the listing, whose rendering shows no people.
+    stored; planning reads it back into the listing, whose rendering shows none of them.
     """
     return [
-        {"kind": one.kind.value, "people": list(one.people), "groups": list(one.groups)}
+        {
+            "kind": one.people.kind.value,
+            "people": list(one.people.people),
+            "groups": list(one.people.groups),
+            "say": _say_json(one.said.say),
+            "level": _level_json(one.said.level),
+        }
         for one in built_from
     ]
 
 
-def _people_of(held: Mapping[str, object]) -> tuple[PeopleSet, ...]:
-    """An entry's people as :func:`_people_json` carried them; no one's where none were.
+def _say_json(say: SayField) -> FrozenJson:
+    """A say as :func:`_people_json` carries it: the form that adds no one by its code."""
+    if say is ADDS_NO_ONE:
+        return ADDS_NO_ONE.value
+    return {"people": list(say.people), "stranger": say.stranger}
+
+
+def _level_json(level: LevelField) -> str:
+    """A level as :func:`_people_json` carries it: the form that lowers nothing by its code."""
+    return level.value
+
+
+def _said_of(held: Mapping[str, object]) -> Said:
+    """One record's say and level as :func:`_people_json` carried them; unread where not.
+
+    Raises:
+        TypeError: If either is not of a shape :func:`_people_json` writes.
+        ValueError: If either is not a say or a level.
+    """
+    if "say" not in held or "level" not in held:
+        return Recorded.unread().said
+    say_held, level_held = held["say"], held["level"]
+    say: SayField = ADDS_NO_ONE if say_held == ADDS_NO_ONE.value else Say.model_validate(say_held)
+    if not isinstance(level_held, str):
+        msg = "a listing entry's level is text"
+        raise TypeError(msg)
+    level: LevelField = (
+        LOWERS_NOTHING if level_held == LOWERS_NOTHING.value else Sureness(level_held)
+    )
+    return Said(say=say, level=level)
+
+
+def _people_of(held: Mapping[str, object]) -> tuple[Recorded, ...]:
+    """An entry's people, say and level as :func:`_people_json` carried them; unread where not.
 
     Raises:
         TypeError: If they are not a list.
-        ValueError: If one is not a people set.
+        ValueError: If one is not a people set, a say or a level.
     """
     if "built_from" not in held:
         return UNREAD
@@ -880,7 +925,15 @@ def _people_of(held: Mapping[str, object]) -> tuple[PeopleSet, ...]:
     if not isinstance(value, list | tuple):
         msg = "a listing entry's people are a list"
         raise TypeError(msg)
-    return tuple(PeopleSet.model_validate(one) for one in value)
+    held_parts: list[Recorded] = []
+    for one in value:
+        if not isinstance(one, Mapping):
+            msg = "a listing entry's record is a mapping"
+            raise TypeError(msg)
+        part = cast("Mapping[str, object]", one)
+        people = {key: part[key] for key in ("kind", "people", "groups") if key in part}
+        held_parts.append(Recorded(people=PeopleSet.model_validate(people), said=_said_of(part)))
+    return tuple(held_parts)
 
 
 def _task_json(entry: TaskEntry) -> dict[str, FrozenJson]:

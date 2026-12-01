@@ -252,6 +252,8 @@ from ai_assistant.orchestration.cut import (
     BlockList,
     BlockSource,
     BuiltFrom,
+    Findings,
+    HeldSource,
     Keeping,
     RawResult,
     run_decided,
@@ -283,6 +285,7 @@ from ai_assistant.orchestration.renames import (
     current_name,
     translated,
 )
+from ai_assistant.orchestration.said import NOTHING, Recorded
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
     MEMBER_SPLIT,
@@ -523,10 +526,12 @@ class PlaceItem:
         task_id: The scheduled task the item links to, where an activation the Task
             Scheduler started wrote it and the Task Scheduler still holds its task: it is
             shown with that task's ``T`` label beside its episode label (ADR-0350 §9:1-§9:2).
-        people: Who may see it (ADR-0394 §2:1), as the glue that built the window read
-            it: a stored message's score, the mark a task or an approval request records
-            for its occurrence or outcome. ``None`` for an item that came with the input,
-            one taken in as it or one it quotes, which is the input's.
+        people: Who may see it (ADR-0394 §2:1), with its say and level (ADR-0395 §5:3),
+            as the glue that built the window read them: a stored message's score, say and
+            level; the mark a task or an approval request records for its occurrence or
+            outcome, with the task's or the request's say and level. ``None`` for an item
+            that came with the input, one taken in as it or one it quotes, which is the
+            input's.
     """
 
     author: PlaceAuthor
@@ -536,7 +541,7 @@ class PlaceItem:
     episode_id: str | None = None
     referent_id: str | None = None
     task_id: str | None = None
-    people: PeopleSet | None = None
+    people: Recorded | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -752,9 +757,9 @@ class PlanningStory:
         standing: Where its matter stands, for this pass's reader.
         summary_version: The version that wrote its summary, or ``None`` where none
             has been written, by which a call that showed it keeps it (ADR-0358 §11:2).
-        summary_score: The score of that version (ADR-0393 §4:1), read for the count
-            (ADR-0394 §2:1); no one where it could not be read, ``None`` where none has
-            been written.
+        summary_score: The score, say and level of that version (ADR-0393 §4:1, ADR-0395
+            §4:1), read for the count (ADR-0394 §2:1, ADR-0395 §5:3); unread where they
+            could not be read, ``None`` where none has been written.
         standing_from: What ``standing`` is built from: the score of each episode and
             effect record it was read from (ADR-0394 §2:1); ``None`` where none is shown.
         header_score: The score of the story's own record (ADR-0393 §4:1), which decides
@@ -782,7 +787,7 @@ class PlanningStory:
     inherited: tuple[ShortView, ...] = ()
     standing: StoryStanding | None = None
     summary_version: int | None = None
-    summary_score: PeopleSet | None = None
+    summary_score: Recorded | None = None
     standing_from: BuiltFrom | None = None
     header_score: PeopleSet | None = None
     standing_whole: bool = True
@@ -824,8 +829,9 @@ class MatterShown:
         first_line: Its summary's first line, where the summary may be shown and has one.
         outside: The summary's mark, where the summary is shown (ADR-0303 §3:4).
         withheld: A summary was written and may not be shown (ADR-0304 §4:2).
-        summary_score: The score of the version that wrote the first line shown, read
-            for the count (ADR-0394 §2:1); ``None`` where none is shown or it was not read.
+        summary_score: The score, say and level of the version that wrote the first line
+            shown, read for the count (ADR-0394 §2:1, ADR-0395 §5:3); ``None`` where none
+            is shown or it was not read.
         header_score: The score of the story's own record (ADR-0393 §4:1), which decides
             whether the matter is shown at all where the mode decides (ADR-0394 §2:4);
             ``None`` where it was not carried, decided as no one's.
@@ -836,7 +842,7 @@ class MatterShown:
     first_line: str | None = None
     outside: bool = False
     withheld: bool = False
-    summary_score: PeopleSet | None = None
+    summary_score: Recorded | None = None
     header_score: PeopleSet | None = None
 
 
@@ -1492,9 +1498,9 @@ class PlanningInputs:
         place_profile: For a work that is no person's, the profile ``place_name`` was
             read from, whose score is the people of the block naming them (ADR-0394
             §2:1); ``None`` where no name is read.
-        matters_now_scores: For each matter in ``matters_now`` with a summary, the score
-            of the version that wrote it, read for the count (ADR-0394 §2:1); no one
-            where it could not be read.
+        matters_now_scores: For each matter in ``matters_now`` with a summary, the score,
+            say and level of the version that wrote it, read for the count (ADR-0394 §2:1,
+            ADR-0395 §5:3); unread where they could not be read.
         handed: Told the round's id and its blocks just before its completer is asked,
             so the work's mark meets what the round puts in front of its model whatever
             the round then comes to (ADR-0394 §3:1); ``None`` tells no one.
@@ -1554,7 +1560,7 @@ class PlanningInputs:
     place_name: str | None = None
     input_messages: tuple[RecordedInputMessage, ...] = ()
     place_profile: Profile | None = None
-    matters_now_scores: Mapping[str, PeopleSet] = field(default_factory=dict)
+    matters_now_scores: Mapping[str, Recorded] = field(default_factory=dict)
     handed: Callable[[str, tuple[Block, ...]], None] | None = None
     keeping: Keeping | None = None
 
@@ -2816,7 +2822,7 @@ class _Request:
             (texts.user if item.author is PlaceAuthor.USER else texts.assistant).append(item.text)
 
     def _hold(
-        self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool | None = None
+        self, key: object, kind: BlockKind, source: HeldSource, *, fetched: bool | None = None
     ) -> bool:
         """Decide the block a section would render from ``source``, and record it if kept.
 
@@ -3038,7 +3044,9 @@ class _Request:
         trigger = inputs.trigger
         # The work's own inputs, each a block never below its cut (ADR-0394 §2:3).
         self._hold(
-            ("input", 0), BlockKind.INPUT, PeopleSet.anyone() if trigger is None else trigger
+            ("input", 0),
+            BlockKind.INPUT,
+            Recorded(people=PeopleSet.anyone(), said=NOTHING) if trigger is None else trigger,
         )
         for index, one in enumerate(inputs.joined, start=1):
             self._hold(("input", index), BlockKind.INPUT, one)
@@ -3550,7 +3558,7 @@ class _Request:
         before = inputs.received_at or self._now
         # ADR-0394 §2:3: read from the records kept alone, each with the block it is, which
         # the round records where the mode decides once one is chosen.
-        found: list[tuple[datetime, str, tuple[object, BlockKind, BlockSource | None]]] = [
+        found: list[tuple[datetime, str, tuple[object, BlockKind, HeldSource | None]]] = [
             (item.at, _origin_where(self._origin), (("item", item), BlockKind.MESSAGE, item.people))
             for item in inputs.place.items
             if item.at is not None
@@ -4200,7 +4208,7 @@ class _Request:
                 None if one.memory is None else one.memory.id,
             ),
             BlockKind.SUGGESTION,
-            PeopleSet.no_one() if one.score is None else one.score,
+            Recorded.unread() if one.score is None else one.score,
         ):
             return None
         noticed = self._at(one.recorded_at)
@@ -4375,7 +4383,7 @@ class _Request:
         summary = (
             not one.written
             or one.withheld
-            or self._keeps(BlockKind.SUMMARY, _scored(one.summary_score))
+            or self._keeps(BlockKind.SUMMARY, _summary(one.summary_score))
         )
         notes = one.notes_withheld or all(
             self._shown_note(note) for note in (*one.notes, *(one.older or ()))
@@ -4397,7 +4405,7 @@ class _Request:
             and (
                 not view.written
                 or view.withheld
-                or self._keeps(BlockKind.SUMMARY, _scored(view.summary_score))
+                or self._keeps(BlockKind.SUMMARY, _summary(view.summary_score))
             )
             and (view.notes_withheld or all(self._shown_note(note) for note in view.notes))
             and all(
@@ -4429,7 +4437,7 @@ class _Request:
             and not self._hold(
                 ("summary", one.story_id, one.summary_version),
                 BlockKind.SUMMARY,
-                _scored(one.summary_score),
+                _summary(one.summary_score),
             )
         ):
             # ADR-0304 §4:2, kept by ADR-0394 §5: a summary that may not be shown is
@@ -4554,7 +4562,7 @@ class _Request:
             and not self._hold(
                 ("summary", view.story_id, view.summary_version),
                 BlockKind.SUMMARY,
-                _scored(view.summary_score),
+                _summary(view.summary_score),
             )
         ):
             view = replace(view, lines=(), outside=False, withheld=True)
@@ -4921,11 +4929,12 @@ class _Request:
     def _evidence_lines(self, one: DigestedEvidence) -> list[str]:
         """One digest's evidence, each item an ``evidence`` tag marked outside (ADR-0308 §5)."""
         # Reading 1: a digest's people are the meet of what it read; a result's digest is
-        # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept.
+        # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept. Its say
+        # and level are findings', whatever it read (ADR-0395 §5:2).
         if not self._hold(
             ("evidence", one),
             BlockKind.EVIDENCE,
-            _built(one.built_from),
+            Findings(_built(one.built_from)),
             fetched=one.result_id is not None,
         ):
             # ADR-0394 §2:3: evidence below the cut is not shown.
@@ -5506,7 +5515,7 @@ class _Request:
             and self._hold(
                 ("summary", state.story.story_id, summary.version),
                 BlockKind.SUMMARY,
-                _scored(self._inputs.matters_now_scores.get(state.story.story_id)),
+                _summary(self._inputs.matters_now_scores.get(state.story.story_id)),
             )
         ):
             # A rewritten summary below the cut is said to be rewritten with no line of
@@ -5540,7 +5549,7 @@ class _Request:
         """Whether a matter's summary as now held is kept, decided and not recorded."""
         return self._keeps(
             BlockKind.SUMMARY,
-            _scored(self._inputs.matters_now_scores.get(state.story.story_id)),
+            _summary(self._inputs.matters_now_scores.get(state.story.story_id)),
         )
 
     def _notes_changed(
@@ -5917,7 +5926,7 @@ class _Request:
             and matter.first_line is not None
             and not self._keeps(
                 BlockKind.SUMMARY,
-                _scored(matter.summary_score),
+                _summary(matter.summary_score),
                 key=("summary", matter.story_id, matter.summary_version),
             )
         ):
@@ -5941,7 +5950,7 @@ class _Request:
             self._hold(
                 ("summary", matter.story_id, matter.summary_version),
                 BlockKind.SUMMARY,
-                _scored(matter.summary_score),
+                _summary(matter.summary_score),
             )
             shown["summary"] = matter.first_line
             if matter.outside:
@@ -6310,8 +6319,8 @@ class _Request:
 
 
 def _built(built: BuiltFrom | None) -> BuiltFrom:
-    """What a shape is built from, or no one's where the phases did not read it."""
-    return BuiltFrom((PeopleSet.no_one(),)) if built is None else built
+    """What a shape is built from, or no one's and unread where the phases did not read it."""
+    return BuiltFrom((Recorded.unread(),)) if built is None else built
 
 
 def _profile_kept(inputs: PlanningInputs) -> bool:
@@ -6324,8 +6333,17 @@ def _profile_kept(inputs: PlanningInputs) -> bool:
 
 
 def _scored(score: PeopleSet | None) -> PeopleSet:
-    """A summary version's score, or no one where it was not read: never wider."""
+    """A story header's score, or no one where it was not carried: never wider."""
     return PeopleSet.no_one() if score is None else score
+
+
+def _summary(read: Recorded | None) -> Recorded:
+    """A summary version's score, say and level, or unread where they were not read.
+
+    No one's where the score was not read, never wider (ADR-0394 §2:1), and a stranger's
+    at none, never more (ADR-0395 §5:3).
+    """
+    return Recorded.unread() if read is None else read
 
 
 def short_view(  # noqa: PLR0913 — the projection, its label, and how its parts are named and bounded

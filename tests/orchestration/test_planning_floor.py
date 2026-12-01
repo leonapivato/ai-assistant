@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import built, scored
 from story_support import OWNER_ONLY, episode
 from structlog.testing import capture_logs
 from test_planning import _call, _inputs, _stage
@@ -23,7 +24,7 @@ from ai_assistant.core.types import (
     RoundResponse,
     StorySummaryLine,
 )
-from ai_assistant.orchestration.cut import RUN_DECIDED, BuiltFrom, Keeping
+from ai_assistant.orchestration.cut import RUN_DECIDED, Keeping
 from ai_assistant.orchestration.planning import (
     CallOutcome,
     CallOutcomeKind,
@@ -133,8 +134,8 @@ async def test_a_listing_below_the_floor_is_left_out_whole_as_the_empty_listing(
         author="",
     )
     listing = TaskListing(listed=True, scheduled=(task,))
-    kept, _ = await _report("list_tasks", tasks=listing, tasks_from=BuiltFrom((OWNER,)))
-    left, _ = await _report("list_tasks", tasks=listing, tasks_from=BuiltFrom((NO_ONE,)))
+    kept, _ = await _report("list_tasks", tasks=listing, tasks_from=built(OWNER))
+    left, _ = await _report("list_tasks", tasks=listing, tasks_from=built(NO_ONE))
 
     assert "T1" in kept
     assert "T1" not in left
@@ -168,10 +169,10 @@ async def test_a_stop_s_set_up_below_the_floor_is_nothing_set_up(
         activation_id="a-peer",
         ended=True,
         stopped=True,
-        built_from=BuiltFrom((OWNER,)),
+        built_from=built(OWNER),
         set_up=StillLive(tasks=(_task("feed the cat"),)),
     )
-    text, planned = await _report("stop_work", peer=peer, tasks_from=BuiltFrom((people,)))
+    text, planned = await _report("stop_work", peer=peer, tasks_from=built(people))
     assert ("feed the cat" in text) is shown
     assert ("task:left" in _labels(planned, LabelKind.SCHEDULED_TASK)) is shown
     assert ("nothing it set up is still live" in text) is not shown
@@ -188,7 +189,7 @@ async def test_a_peer_below_the_floor_is_shown_unread_with_the_call_s_own_outcom
         ended=True,
         stopped=True,
         view=_view(meaning="the surprise party", notes=()),
-        built_from=BuiltFrom((people,)),
+        built_from=built(people),
     )
     text, _ = await _report("stop_work", peer=peer)
     assert ("the surprise party" in text) is shown
@@ -211,14 +212,14 @@ async def test_an_episode_search_keeps_its_episodes_and_matters_above_the_floor(
                         story_id="story:1",
                         summary_version=1,
                         first_line="A camping trip.",
-                        summary_score=OWNER,
+                        summary_score=scored(OWNER),
                         header_score=OWNER,
                     ),
                     MatterShown(
                         story_id="story:2",
                         summary_version=1,
                         first_line="A surprise.",
-                        summary_score=OWNER,
+                        summary_score=scored(OWNER),
                         header_score=NO_ONE,
                     ),
                 ),
@@ -245,7 +246,7 @@ async def test_a_look_up_s_matter_whose_summary_is_below_the_floor_is_withheld()
                         story_id="story:1",
                         summary_version=1,
                         first_line="A secret trip.",
-                        summary_score=NO_ONE,
+                        summary_score=scored(NO_ONE),
                         header_score=OWNER,
                     ),
                 ),
@@ -264,8 +265,10 @@ async def test_an_older_history_page_keeps_what_is_not_below_the_floor() -> None
     history = OlderHistory(
         readable=True,
         items=(
-            PlaceItem(author=PlaceAuthor.USER, text="the owner's words", at=at, people=OWNER),
-            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret", at=at, people=NO_ONE),
+            PlaceItem(
+                author=PlaceAuthor.USER, text="the owner's words", at=at, people=scored(OWNER)
+            ),
+            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret", at=at, people=scored(NO_ONE)),
         ),
         more=True,
     )
@@ -300,7 +303,7 @@ async def test_a_story_read_whose_own_record_is_below_the_floor_shows_nothing() 
         written=True,
         lines=(StorySummaryLine(text="A secret trip."),),
         summary_version=1,
-        summary_score=OWNER,
+        summary_score=scored(OWNER),
         header_score=NO_ONE,
     )
     text, _ = await _report("read_matter", story=story)
@@ -308,7 +311,7 @@ async def test_a_story_read_whose_own_record_is_below_the_floor_shows_nothing() 
     assert f'"value": "{NOTHING_SHOWN}"' in text
 
     kept, _ = await _report(
-        "read_matter", story=replace(story, header_score=OWNER, summary_score=NO_ONE)
+        "read_matter", story=replace(story, header_score=OWNER, summary_score=scored(NO_ONE))
     )
     assert "A secret trip." not in kept
     assert 'withheld=\\"yes\\"' in kept, "ruling (a): withheld, as ADR-0304 §4:2 renders one"
@@ -359,7 +362,7 @@ async def test_a_short_view_whose_score_was_not_read_is_withheld_where_the_mode_
             episodes=(),
             written=True,
             summary_version=1,
-            summary_score=score,
+            summary_score=None if score is None else scored(score),
             header_score=OWNER,
         )
 
@@ -414,7 +417,7 @@ async def test_a_labelled_matter_whose_own_record_falls_below_the_floor_is_not_s
         written=True,
         lines=(StorySummaryLine(text="A camping trip."),),
         summary_version=1,
-        summary_score=OWNER,
+        summary_score=scored(OWNER),
         header_score=OWNER,
     )
     found = EpisodesFound(
@@ -427,7 +430,7 @@ async def test_a_labelled_matter_whose_own_record_falls_below_the_floor_is_not_s
                         story_id="story:1",
                         summary_version=2,
                         first_line="A secret trip.",
-                        summary_score=OWNER,
+                        summary_score=scored(OWNER),
                         header_score=NO_ONE,
                     ),
                 ),
@@ -450,7 +453,9 @@ async def test_an_older_history_page_the_floor_emptied_shows_nothing() -> None:
     at = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
     history = OlderHistory(
         readable=True,
-        items=(PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret", at=at, people=NO_ONE),),
+        items=(
+            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret", at=at, people=scored(NO_ONE)),
+        ),
         more=True,
     )
     text, _ = await _report("read_origin_history", history=history)

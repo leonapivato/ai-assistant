@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import built, scored
 from structlog.testing import capture_logs
 from test_cut import ANYONE, NO_ONE, OWNER, _as_logged, _run, _version, _work, _zeros
 
@@ -19,7 +20,6 @@ from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
     BlockList,
-    BuiltFrom,
     RawResult,
     ResultClass,
     RunBlocks,
@@ -84,7 +84,7 @@ def test_what_a_fetch_returned_is_kept_back_by_a_floor_and_never_by_a_cut() -> N
 
 def test_a_block_list_marks_what_a_fetch_returned() -> None:
     held = BlockList()
-    held.add("m-1", BlockKind.MEMORY, OWNER, fetched=True)
+    held.add("m-1", BlockKind.MEMORY, scored(OWNER), fetched=True)
     assert held.blocks == (FETCHED_OWNERS,)
 
 
@@ -95,7 +95,7 @@ def test_a_record_rendered_twice_is_one_block_of_the_meet_of_its_views(
     """ADR-0394 §2:1, §3:2: never wider than any view of it a run was shown."""
     held = BlockList()
     for people in order:
-        held.add("w-1", BlockKind.MEMORY, BuiltFrom((people,)), fetched=True)
+        held.add("w-1", BlockKind.MEMORY, built(people), fetched=True)
     assert held.blocks == (FETCHED_OWNERS,)
 
 

@@ -77,6 +77,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
+from ai_assistant.orchestration.said import Recorded
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -85,7 +86,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, PersonModelStore
     from ai_assistant.core.types import (
         MemoryRecord,
-        PeopleSet,
         PersonModel,
         PersonModelAct,
         PersonModelWrite,
@@ -178,8 +178,9 @@ class ShownSuggestion:
         value: A field suggestion's value.
         memory: A pin suggestion's memory, as the memory store holds it.
         recorded_at: When it was recorded.
-        score: The suggestion record's score (ADR-0393 §4:1), the people of the block
-            showing it (ADR-0394 §2:1); ``None`` for one built without it.
+        score: The suggestion record's score (ADR-0393 §4:1), say and level (ADR-0395
+            §4:1), the people, say and level of the block showing it (ADR-0394 §2:1,
+            ADR-0395 §5:3); ``None`` for one built without them.
         id: The suggestion record's id, which names its block; ``None`` for one built
             without it.
     """
@@ -189,7 +190,7 @@ class ShownSuggestion:
     field: ProfileField | None = None
     value: str | None = None
     memory: Memory | None = None
-    score: PeopleSet | None = None
+    score: Recorded | None = None
     id: str | None = None
 
 
@@ -678,7 +679,7 @@ class PersonBlocks:
                         recorded_at=one.recorded_at,
                         field=proposed.field,
                         value=proposed.value,
-                        score=one.placement.reach,
+                        score=Recorded.of(one),
                         id=one.id,
                     )
                 )
@@ -696,7 +697,7 @@ class PersonBlocks:
                     kind=proposed.kind,
                     recorded_at=one.recorded_at,
                     memory=record,
-                    score=one.placement.reach,
+                    score=Recorded.of(one),
                     id=one.id,
                 )
             )

@@ -1,0 +1,314 @@
+"""A block's say and level, and the fold a work keeps both by (ADR-0395 §5, §6:2).
+
+ADR-0395's keeping, its §10's fifth item: no Protocol, no model and no ``core`` change
+(§9). Everything here is orchestration's, and nothing here decides anything (§6:1).
+
+**A block's say and level** (§5:3) are a :class:`Said`, decided where its people are
+(:func:`~ai_assistant.orchestration.cut.said_of`, beside
+:func:`~ai_assistant.orchestration.cut.people_of`): for a stored record or an input,
+those recorded on it; for a view or a result code builds from records, theirs taken
+together and the lowest; and §3's rows for the rest, each a constant here
+(:data:`NOTHING`, :data:`FINDINGS`, :data:`UNRULED`). A reader that records a block's
+people from the record it read records its say and level from the same record, as a
+:class:`Recorded`.
+
+**The fold** (§5:1, §5:4, §5:5) is :func:`folded`, over a work's steps in the order they
+came: its inputs as it started, each join, each relay mark and each block of every run
+that counts for it. The activation's state lists the steps
+(:meth:`~ai_assistant.orchestration.activation_state.ActivationState.said_steps`); the
+say and level it holds, and the event its episode's freezing writes (:func:`said_counted`),
+are both read from the one fold, so the count cannot drift from the values written.
+
+This module imports no other of orchestration's, so the readers that build the shapes a
+block is rendered from may each import it.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final, Protocol
+
+import structlog
+
+from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
+    PeopleSet,
+    Say,
+    Sureness,
+    level_field_of,
+    say_field_of,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ai_assistant.core.types import LevelField, Placement, SayField, Sight
+
+__all__ = [
+    "FINDINGS",
+    "NOTHING",
+    "SAID_COUNTED",
+    "UNREAD",
+    "UNRULED",
+    "Recorded",
+    "Said",
+    "SaidFold",
+    "SaidKind",
+    "SaidStep",
+    "folded",
+    "said_counted",
+    "said_together",
+    "say_kind",
+]
+
+_log = structlog.get_logger(__name__)
+
+#: §6:2's event, written once when a work's episode freezes.
+SAID_COUNTED: Final = "work_said_counted"
+
+
+class _Carries(Protocol):
+    """A record or an input that carries the say and level it was written under."""
+
+    @property
+    def say(self) -> SayField:
+        """Its say, as recorded."""
+        ...
+
+    @property
+    def level(self) -> LevelField:
+        """Its level, as recorded."""
+        ...
+
+
+class _Scored(_Carries, Protocol):
+    """A stored record that carries its score beside its say and level."""
+
+    @property
+    def placement(self) -> Placement:
+        """Its score."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Said:
+    """A block's say and level (ADR-0395 §5:3): each a value, or its form that changes none.
+
+    Attributes:
+        say: Its say, or :data:`~ai_assistant.core.types.ADDS_NO_ONE`.
+        level: Its level, or :data:`~ai_assistant.core.types.LOWERS_NOTHING`.
+    """
+
+    say: SayField
+    level: LevelField
+
+    @classmethod
+    def of(cls, record: _Carries) -> Said:
+        """The say and level recorded on ``record`` (§3, §4): a stored record's, an input's."""
+        return cls(say=record.say, level=record.level)
+
+    def taken_with(self, other: Said) -> Said:
+        """This and ``other``: their says taken together, and the lower of their levels."""
+        return Said(
+            say=say_field_of((self.say, other.say)),
+            level=level_field_of((self.level, other.level)),
+        )
+
+
+#: §3's row for a typed value, a value code sets and text the code ships for every work
+#: alike, and §3:2's for an approval's outcome offered to the work that asked: adds no
+#: one, lowers nothing (ADR-0371 §3:2, §5:2; ADR-0368 §4:1).
+NOTHING: Final = Said(say=ADDS_NO_ONE, level=LOWERS_NOTHING)
+
+#: §3's row for a digest's findings, its answer and its evidence: today's separate work
+#: (ADR-0371 §4:5), adding no one and carrying weak.
+FINDINGS: Final = Said(say=ADDS_NO_ONE, level=Sureness.WEAK)
+
+#: §3's row for a source's text shown to a model by no rule of ADR-0371 §3: a stranger's
+#: say at none (ADR-0371 §6:1).
+UNRULED: Final = Said(say=Say.a_stranger(), level=Sureness.NONE)
+
+#: What a reader could not read the say and level of, though the block was shown: a
+#: stranger's at none, so a work is never counted as holding more than it might, as a
+#: score that could not be read is no one's (ADR-0394 §2:1, §6:2).
+UNREAD: Final = Said(say=Say.a_stranger(), level=Sureness.NONE)
+
+
+def said_together(saids: Iterable[Said]) -> Said:
+    """Every one of ``saids`` taken together and the lowest: :data:`NOTHING` for none (§5:3)."""
+    held = tuple(saids)
+    return Said(
+        say=say_field_of(one.say for one in held),
+        level=level_field_of(one.level for one in held),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Recorded:
+    """A record's people, say and level, as the reader that read it recorded them.
+
+    What a shape a block is rendered from carries where it holds less than the record:
+    a line's message built from an episode, a place window's item, a summary's version.
+    Its people are :func:`~ai_assistant.orchestration.cut.people_of`'s, and its say and
+    level :func:`~ai_assistant.orchestration.cut.said_of`'s, each the record's (§5:3).
+
+    Attributes:
+        people: Who may see the record (ADR-0394 §2:1).
+        said: Its say and level.
+    """
+
+    people: PeopleSet
+    said: Said
+
+    @classmethod
+    def of(cls, record: _Scored) -> Recorded:
+        """A stored record's score, say and level, as it is held."""
+        return cls(people=record.placement.reach, said=Said.of(record))
+
+    @classmethod
+    def unread(cls) -> Recorded:
+        """A record shown whose score, say and level could not be read: no one's, unread."""
+        return cls(people=PeopleSet.no_one(), said=UNREAD)
+
+
+# --- the fold -------------------------------------------------------------------------
+
+
+class SaidKind(StrEnum):
+    """The kind of what lowered a work's say or level, as §6:2's event names it.
+
+    Closed, **added to and never renamed**. A stored record is named by its block's kind
+    (:class:`~ai_assistant.orchestration.cut.BlockKind`), so its code is that kind's.
+    """
+
+    INPUT = "input"
+    """One of the work's inputs, its own words: its trigger's or a joined one's, or the
+    sureness an input's facts recorded when it joined."""
+    FORWARDED = "forwarded"
+    """Words an input's medium marks as forwarded or quoted (§3's rows for them)."""
+    RELAY = "relay"
+    """An input understanding marked relayed (§5:4)."""
+    FINDINGS = "findings"
+    """A digest's findings, shown to a later run of the work (§5:2)."""
+    UNRULED = "unruled"
+    """A source's text shown to a model by no rule of ADR-0371 §3."""
+
+
+@dataclass(frozen=True, slots=True)
+class SaidStep:
+    """One step of a work's fold: what it is and its say and level.
+
+    Attributes:
+        kind: What lowered the work, should it: a :class:`SaidKind` or a block's kind.
+        said: Its say and level.
+    """
+
+    kind: str
+    said: Said
+
+
+@dataclass(frozen=True, slots=True)
+class SaidFold:
+    """A work's say and level as its fold holds them, and what lowered each.
+
+    Attributes:
+        say: Its say: every step's taken together.
+        level: Its level of context: the lowest of its sureness and every step's.
+        say_lowered: How many steps changed the say, by kind, after the first that held one.
+        level_lowered: How many steps lowered the level, by kind.
+    """
+
+    say: SayField
+    level: LevelField
+    say_lowered: Counter[str]
+    level_lowered: Counter[str]
+
+
+def folded(steps: Iterable[SaidStep], *, sureness: Sureness | None) -> SaidFold:
+    """A work's say and level from its steps in order (§5:1), and what lowered each (§6:2).
+
+    The say starts as the first step's that holds one; each later step that changes it,
+    taking in a person or a stranger it did not hold, lowered it. The level starts at the
+    work's sureness, or with none at the first step's that holds one, and each step that
+    takes it lower lowered it. A step that adds no one or lowers nothing changes neither.
+    The values do not depend on the order; only the counts do.
+
+    Args:
+        steps: The work's steps, in the order they came.
+        sureness: The work's sureness when it started, or ``None`` with no facts recorded.
+
+    Returns:
+        The fold.
+    """
+    say: SayField = ADDS_NO_ONE
+    level: LevelField = LOWERS_NOTHING if sureness is None else sureness
+    say_lowered: Counter[str] = Counter()
+    level_lowered: Counter[str] = Counter()
+    for step in steps:
+        now_say = say_field_of((say, step.said.say))
+        if say is not ADDS_NO_ONE and now_say != say:
+            say_lowered[step.kind] += 1
+        say = now_say
+        now_level = level_field_of((level, step.said.level))
+        if level is not LOWERS_NOTHING and now_level != level:
+            level_lowered[step.kind] += 1
+        level = now_level
+    return SaidFold(say=say, level=level, say_lowered=say_lowered, level_lowered=level_lowered)
+
+
+def say_kind(say: SayField) -> str:
+    """A say's kind, as an event names it: the owner, a stranger, or both (§6:2).
+
+    ``adds_no_one`` for a field that holds none, and ``named`` for any other say, which no
+    write of this milestone carries (§2:5).
+    """
+    if say is ADDS_NO_ONE:
+        return "adds_no_one"
+    if say == Say.owner():
+        return "owner"
+    if say == Say.a_stranger():
+        return "stranger"
+    if say == Say.owner_with_a_stranger():
+        return "both"
+    return "named"
+
+
+def _level_kind(level: LevelField | None) -> str:
+    """A level's code, ``lowers_nothing`` for the form that holds none, ``unset`` for none."""
+    if level is None:
+        return "unset"
+    return "lowers_nothing" if level is LOWERS_NOTHING else level.value
+
+
+def said_counted(
+    fold: SaidFold, *, sureness: Sureness | None, sight: Sight | None, kinds: Iterable[str]
+) -> None:
+    """Write §6:2's event when a work's episode freezes: codes and numbers alone (§6:4).
+
+    The work's kind and bounds as ADR-0383 §11:2 codes them; its say's kind; its sureness
+    and its level of context, each by level; and how many steps lowered its say and how
+    many its level, by kind, every kind named. Pairs of a kind's code and its count, never
+    a mapping keyed by kind: the hub log's redaction masks every value under a key naming
+    a message or a memory, a count included, so a kind is carried as a value. No record's
+    text, no person's words and no identifier, and to the hub's log alone.
+
+    Args:
+        fold: The work's fold as it stands at the freeze.
+        sureness: The work's sureness when it started, or ``None`` with no facts recorded.
+        sight: The work's sight, whose kind and bounds the event codes; ``None`` for none.
+        kinds: Every kind the counts name, in order.
+    """
+    named = tuple(kinds)
+    _log.info(
+        SAID_COUNTED,
+        reader="unset" if sight is None else sight.reader.value,
+        bounds=[] if sight is None else list(sight.codes),
+        say=say_kind(fold.say),
+        sureness=_level_kind(sureness),
+        level=_level_kind(fold.level),
+        say_lowered=tuple((kind, fold.say_lowered.get(kind, 0)) for kind in named),
+        level_lowered=tuple((kind, fold.level_lowered.get(kind, 0)) for kind in named),
+    )

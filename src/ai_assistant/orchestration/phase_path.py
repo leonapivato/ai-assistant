@@ -403,6 +403,7 @@ from ai_assistant.orchestration.cut import (
     CutMode,
     counted_digest,
     counted_round,
+    entry_built_from,
     handed_digest,
     handed_round,
     keeping,
@@ -494,6 +495,7 @@ from ai_assistant.orchestration.remembering import (
     candidate_similar,
     is_candidate_result,
 )
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
     MEMBER_WRITTEN,
@@ -1529,7 +1531,7 @@ class _Reread:
     ended: dict[str, EpisodicMemory | None] = field(default_factory=dict)
     person: PersonNow | None = None
     members: dict[str, int] = field(default_factory=dict)
-    summary_scores: dict[str, PeopleSet] = field(default_factory=dict)
+    summary_scores: dict[str, Recorded] = field(default_factory=dict)
 
 
 def people_keeps(mode: CutMode, *, fetched: bool) -> Callable[[PeopleSet], bool] | None:
@@ -1706,8 +1708,10 @@ class StoryReads:
         *,
         sight: Sight,
         deadline: float | None,
-    ) -> dict[str, PeopleSet]:
-        """The score of the version that wrote each summary ``states`` hold, for the count.
+    ) -> dict[str, Recorded]:
+        """The score, say and level of the version that wrote each summary ``states`` hold.
+
+        Read for the count (ADR-0394 §2:1, ADR-0395 §5:3).
 
         ADR-0394 §2:1: what the news shows of a rewritten summary is read from that
         version. Each read within ``deadline`` as
@@ -3372,8 +3376,8 @@ def listings_scored(outcomes: tuple[CallOutcome, ...]) -> tuple[CallOutcome, ...
     )
 
 
-def _listed_from(outcome: CallOutcome) -> tuple[PeopleSet, ...]:
-    """The people of each record a call's listing was built from, as its entries carry them.
+def _listed_from(outcome: CallOutcome) -> tuple[Recorded, ...]:
+    """Each record a call's listing was built from, as its entries carry them.
 
     A list pull's, a spawn's or a cancel's, and what a stopped work set up still live.
     """
@@ -3425,11 +3429,6 @@ class _DigestShown:
             counted_digest(self._state, self._blocks, counting=counting)
 
 
-def _entry_built_from(entry: InProgressEntry) -> BuiltFrom:
-    """What another work's entry is built from: its inputs' labels and its episode's score."""
-    return BuiltFrom((*entry.labels, *(() if entry.score is None else (entry.score,))))
-
-
 def place_window(
     window: TranscriptWindow, *, description: str | None = CHAT_DESCRIPTION
 ) -> PlaceWindow:
@@ -3473,9 +3472,9 @@ def place_window(
             # The id understanding's referent names the message by (understanding.py
             # `_message_item`), pinned equal by test_phase_path.py.
             referent_id=f"message:{position}",
-            # ADR-0394 §2:1: a stored message's score, or the people the line's window
-            # recorded; none for one that came with the input.
-            people=one.placement.reach if isinstance(one, TranscriptMessage) else one.people,
+            # ADR-0394 §2:1, ADR-0395 §5:3: a stored message's score, say and level, or
+            # those the line's window recorded; none for one that came with the input.
+            people=Recorded.of(one) if isinstance(one, TranscriptMessage) else one.people,
         )
         for position, one in sorted(shown.items())
     )
@@ -3708,7 +3707,9 @@ def digested_evidence(digested: Digested, labels: Sequence[PlanningLabel]) -> Di
         items=tuple(items),
         question=None if digested.result_id is None else digested.digest.question,
         # Reading 1: what the digest read, each record's people, whose meet is its own.
-        built_from=BuiltFrom(tuple(one.people for one in digested.blocks)),
+        built_from=BuiltFrom(
+            tuple(Recorded(people=one.people, said=one.said) for one in digested.blocks)
+        ),
     )
 
 
@@ -5620,11 +5621,11 @@ class PhasePath:
 
     async def _summary_scores(
         self, states: Mapping[str, StorySummaryState | None], *, deadline: float
-    ) -> dict[str, PeopleSet]:
-        """Each re-read summary's version's score, for the count (ADR-0394 §2:1, §6:2).
+    ) -> dict[str, Recorded]:
+        """Each re-read summary's version's score, say and level, for the count.
 
-        Nothing where none can be read: a summary the news shows with no score read is
-        counted as no one's, never wider.
+        ADR-0394 §2:1, §6:2, ADR-0395 §5:3. Nothing where none can be read: a summary the
+        news shows with none read is counted as no one's, never wider, and as unread.
         """
         if self._story_reads is None or not states:
             return {}
@@ -5743,7 +5744,7 @@ class PhasePath:
                         acted=entry.acted,
                         parties=entry.parties,
                         outside=entry.outside,
-                        built_from=_entry_built_from(entry),
+                        built_from=entry_built_from(entry),
                     )
                 )
         return tuple(shown)
@@ -5761,7 +5762,7 @@ class PhasePath:
                     activation_id=offer.offering,
                     input=given,
                     meaning=offer.meaning,
-                    built_from=None if entry is None else _entry_built_from(entry),
+                    built_from=None if entry is None else entry_built_from(entry),
                 )
             )
         return tuple(shown)

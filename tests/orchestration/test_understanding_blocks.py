@@ -7,9 +7,11 @@ the stage is handed, record by record, before it renders; their people are
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Final
 
+from said_support import scored
 from story_support import AT, OWNER_ONLY, episode
 
 from ai_assistant.core.types import (
@@ -36,6 +38,7 @@ from ai_assistant.orchestration.cut import Block, BlockKind
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
+from ai_assistant.orchestration.said import NOTHING
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.orchestration.understanding import (
     LineMessage,
@@ -90,7 +93,7 @@ def _line(position: int, people: PeopleSet | None) -> LineMessage:
         written_at=AT,
         author=MessageAuthor.USER,
         text="a line message",
-        people=people,
+        people=None if people is None else scored(people),
     )
 
 
@@ -107,7 +110,10 @@ def _blocks(**handed: object) -> tuple[Block, ...]:
         "person": None,
     }
     given.update(handed)
-    return understanding_blocks(**given)  # type: ignore[arg-type]  # each case's knobs
+    listed = understanding_blocks(**given)  # type: ignore[arg-type]  # each case's knobs
+    # Each block's people and kind, which these cases are about; its say and level are
+    # test_said.py's.
+    return tuple(replace(one, said=NOTHING, lowers=None) for one in listed)
 
 
 def test_the_work_s_own_inputs_are_one_block_each() -> None:
@@ -180,7 +186,7 @@ def test_each_candidate_and_each_other_work_is_a_block() -> None:
         episodes=(),
         written=True,
         summary_version=1,
-        summary_score=OWNER,
+        summary_score=scored(OWNER),
     )
     entry = InProgressEntry(
         activation_id="a-9",

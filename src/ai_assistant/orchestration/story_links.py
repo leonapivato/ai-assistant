@@ -82,6 +82,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.disclosure import admits_owner_placed, admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
 from ai_assistant.orchestration.read_allowance import reads_until
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.stories import (
     episode_address,
     of_another_home,
@@ -150,11 +151,13 @@ class ShortView:
         summary_version: The version that wrote its summary, or ``None`` where none has
             been written, by which a call whose result showed it keeps it (ADR-0358
             §11:2).
-        summary_score: The score of the version that wrote its summary (ADR-0393 §4:1),
-            what its lines are read from, so its people are the meet of it and of its
-            notes' and episodes' scores (ADR-0394 §2:1); no one where that version could
-            not be read, and ``None`` where none has been written or it was read with no
-            allowance (:meth:`StoryCandidates.short_views`' ``scored_until``).
+        summary_score: The score, say and level of the version that wrote its summary
+            (ADR-0393 §4:1, ADR-0395 §4:1), what its lines are read from, so its people
+            are the meet of it and of its notes' and episodes' scores (ADR-0394 §2:1), and
+            its say and level theirs taken together and the lowest (ADR-0395 §5:3); unread
+            where that version could not be read, and ``None`` where none has been written
+            or it was read with no allowance (:meth:`StoryCandidates.short_views`'
+            ``scored_until``).
         header_score: The score of the story's own record (ADR-0393 §4:1), by which
             planning's deciding filter shows the view at all (ADR-0394 §2:3); ``None``
             where it was not carried.
@@ -169,7 +172,7 @@ class ShortView:
     notes_withheld: bool = False
     written: bool = False
     summary_version: int | None = None
-    summary_score: PeopleSet | None = None
+    summary_score: Recorded | None = None
     header_score: PeopleSet | None = None
 
 
@@ -209,7 +212,7 @@ class _Read:
     members: tuple[str, ...]
     written: bool
     summary_version: int | None = None
-    summary_score: PeopleSet | None = None
+    summary_score: Recorded | None = None
     header_score: PeopleSet | None = None
 
     def addresses(self) -> list[str]:
@@ -545,8 +548,11 @@ class StoryCandidates:
 
 async def summary_score(
     stories: Bound[StoryStore], story_id: str, version: int, *, until: float | None
-) -> PeopleSet:
-    """The score of the summary version ``version`` of ``story_id`` wrote (ADR-0393 §4:1).
+) -> Recorded:
+    """The score, say and level of the summary version ``version`` of ``story_id`` wrote.
+
+    ADR-0393 §4:1's score and ADR-0395 §4:1's say and level, which the version carries and
+    the summary it wrote shows (ADR-0395 §5:3).
 
     One read of the story's version log, of that version alone: its page resumes after the
     version before it, as a page's ``next_cursor`` names the version to resume after. It
@@ -554,7 +560,8 @@ async def summary_score(
     :func:`~ai_assistant.orchestration.read_allowance.reads_until` gave the reader once for
     every score it reads: a read that fails, runs past that or is not begun for want of
     time (``until`` ``None``), or a version the log does not give back, is no one, never
-    wider, and the view is read as before.
+    wider, and unread, a stranger's at none, never more (ADR-0395 §5:3); and the view is
+    read as before.
     """
     try:
         # A read is begun only within the allowance: an expired timeout cancels at the next
@@ -565,12 +572,12 @@ async def summary_score(
             page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)
     except StoryStoreError, TimeoutError:
         _log.warning("story_version_score_unread", stage="counting")
-        return PeopleSet.no_one()
+        return Recorded.unread()
     if page is not None:
         for one in page.versions:
             if one.version == version:
-                return one.placement.reach
-    return PeopleSet.no_one()
+                return Recorded.of(one)
+    return Recorded.unread()
 
 
 async def admitted_episodes(

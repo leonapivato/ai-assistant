@@ -75,4 +75,4 @@ async def test_a_task_s_lineage_items_carry_its_mark(monkeypatch: pytest.MonkeyP
 
     (lineage,) = seen
     assert lineage
-    assert {one.people for one in lineage} == {OWNERS_MARK}
+    assert {None if one.people is None else one.people.people for one in lineage} == {OWNERS_MARK}

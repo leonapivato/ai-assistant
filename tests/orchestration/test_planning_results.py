@@ -11,11 +11,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import built, scored
 from story_support import OWNER_ONLY, episode
 from test_planning import _call, _inputs, _stage
 
 from ai_assistant.core.types import PeopleSet, RoundResponse
-from ai_assistant.orchestration.cut import Block, BlockKind, BuiltFrom
+from ai_assistant.orchestration.cut import Block, BlockKind
 from ai_assistant.orchestration.planning import (
     CallOutcome,
     CallOutcomeKind,
@@ -86,7 +87,7 @@ async def test_a_digested_result_s_evidence_is_what_the_digest_read() -> None:
             ),
         ),
         question="space?",
-        built_from=BuiltFrom((ANYONE, OWNER)),
+        built_from=built(ANYONE, OWNER),
     )
     blocks = await _report_blocks(
         "list_tasks", digested=True, ran="search_web", evidence=(evidence,)
@@ -103,7 +104,7 @@ def _result_kind() -> Any:
 
 async def test_a_task_listing_is_a_fetched_block_of_what_it_is_built_from() -> None:
     blocks = await _report_blocks(
-        "list_tasks", tasks=TaskListing(listed=True), tasks_from=BuiltFrom((OWNER,))
+        "list_tasks", tasks=TaskListing(listed=True), tasks_from=built(OWNER)
     )
     assert _of(blocks) == [(BlockKind.TASK, OWNER, True)]
 
@@ -114,7 +115,7 @@ async def test_a_listing_whose_people_were_not_read_is_no_one_s() -> None:
 
 
 async def test_a_peer_a_call_came_back_with_is_a_fetched_work_block() -> None:
-    peer = PeerShown(activation_id="a-peer", ended=True, built_from=BuiltFrom((OWNER,)))
+    peer = PeerShown(activation_id="a-peer", ended=True, built_from=built(OWNER))
     blocks = await _report_blocks("stop_work", peer=peer)
     assert _of(blocks) == [(BlockKind.WORK, OWNER, True)]
 
@@ -130,7 +131,7 @@ async def test_an_episode_search_s_episodes_and_matters_are_fetched_blocks() -> 
                         story_id="story:1",
                         summary_version=1,
                         first_line="A camping trip.",
-                        summary_score=NO_ONE,
+                        summary_score=scored(NO_ONE),
                     ),
                 ),
             ),
@@ -147,7 +148,7 @@ async def test_a_briefing_s_recall_digest_is_evidence_the_cut_counts() -> None:
     """Recall is no fetch: its digest's evidence is not marked fetched."""
     stage, _, _ = _stage()
     evidence = DigestedEvidence(
-        result_id=None, answered=True, items=(), question=None, built_from=BuiltFrom((OWNER,))
+        result_id=None, answered=True, items=(), question=None, built_from=built(OWNER)
     )
     planned = await stage.plan(_inputs(evidence=(evidence,)))
     assert (BlockKind.EVIDENCE, OWNER, False) in _of(planned.blocks)
@@ -179,7 +180,7 @@ async def test_a_fetched_summary_and_a_rewritten_one_in_the_news_are_two_blocks(
         written=True,
         lines=(StorySummaryLine(text="A trip."),),
         summary_version=1,
-        summary_score=ANYONE,
+        summary_score=scored(ANYONE),
     )
     stage, _, _ = _stage(
         RoundResponse(calls=(_call("c1", "read_matter"),)), RoundResponse(text="done")
@@ -220,7 +221,7 @@ async def test_a_fetched_summary_and_a_rewritten_one_in_the_news_are_two_blocks(
                 ),
             ),
             matters_now={"story:1": rewritten},
-            matters_now_scores={"story:1": OWNER},
+            matters_now_scores={"story:1": scored(OWNER)},
         )
     )
     summaries = [one for one in _of(second.blocks) if one[0] is BlockKind.SUMMARY]
@@ -240,8 +241,8 @@ async def test_two_views_of_one_work_are_one_block_of_the_narrower_people() -> N
     given: PlanningInputs = _inputs()
     planned = await stage.plan(given)
     views = (
-        PeerShown(activation_id="a-peer", ended=False, built_from=BuiltFrom((ANYONE,))),
-        PeerShown(activation_id="a-peer", ended=True, built_from=BuiltFrom((OWNER,))),
+        PeerShown(activation_id="a-peer", ended=False, built_from=built(ANYONE)),
+        PeerShown(activation_id="a-peer", ended=True, built_from=built(OWNER)),
     )
     later = replace(
         given,

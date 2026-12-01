@@ -76,7 +76,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
 )
-from ai_assistant.orchestration.cut import BuiltFrom
+from ai_assistant.orchestration.cut import BuiltFrom, entry_built_from
 from ai_assistant.orchestration.matters import (
     ANSWER_OFFER_CAPABILITY,
     STOP_ACTIVATION_CAPABILITY,
@@ -510,9 +510,7 @@ class MatterCalls:
             not_as_asked=short,
             meaning=answer.meaning,
             # Reading 3: the offering work's meaning, as its entry is built from.
-            built_from=None
-            if entry is None
-            else BuiltFrom((*entry.labels, *(() if entry.score is None else (entry.score,)))),
+            built_from=None if entry is None else entry_built_from(entry),
         )
         output: dict[str, FrozenJson] = {"kind": "matter_answer", "answered": answered.value}
         if answer.reason is not None:

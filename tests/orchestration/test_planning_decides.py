@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import built, scored
 from structlog.testing import capture_logs
 from test_planning import _call, _episode, _inputs, _stage, _understanding
 
@@ -121,9 +122,15 @@ async def test_a_window_item_below_the_cut_is_left_out_and_the_rest_shown() -> N
     place = PlaceWindow(
         takes_message=True,
         items=(
-            PlaceItem(author=PlaceAuthor.USER, text="the owner's words", at=AT, people=OWNER),
-            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret reply", at=AT, people=NO_ONE),
-            PlaceItem(author=PlaceAuthor.USER, text="now", at=AT, is_input=True, people=OWNER),
+            PlaceItem(
+                author=PlaceAuthor.USER, text="the owner's words", at=AT, people=scored(OWNER)
+            ),
+            PlaceItem(
+                author=PlaceAuthor.ASSISTANT, text="a secret reply", at=AT, people=scored(NO_ONE)
+            ),
+            PlaceItem(
+                author=PlaceAuthor.USER, text="now", at=AT, is_input=True, people=scored(OWNER)
+            ),
         ),
     )
     planned, briefing, handed = await _planned(_deciding(place=place))
@@ -205,7 +212,7 @@ async def test_the_counting_mode_logs_no_decision() -> None:
 
 async def test_a_summary_below_the_cut_is_withheld_beside_the_notes_kept() -> None:
     """Ruling (a): through ADR-0304 §4:2's withheld path; (b): no count of changes."""
-    story = _story(summary_score=NO_ONE)
+    story = _story(summary_score=scored(NO_ONE))
     planned, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(story,))))
 
     assert 'withheld="yes"' in briefing
@@ -283,7 +290,7 @@ async def test_a_matter_s_news_counts_only_the_notes_the_cut_keeps() -> None:
             ),
             owner_records=True,
             matters_now={"story:1": now},
-            matters_now_scores={"story:1": OWNER},
+            matters_now_scores={"story:1": scored(OWNER)},
         )
     )
     news = completer.last_call.exchange.steps[-1].report.news
@@ -333,7 +340,6 @@ async def test_a_fetched_record_below_the_cut_is_shown() -> None:
 
 async def test_other_works_below_the_cut_are_not_shown_nor_seen() -> None:
     from ai_assistant.core.types import ChannelIdentity  # noqa: PLC0415
-    from ai_assistant.orchestration.cut import BuiltFrom  # noqa: PLC0415
     from ai_assistant.orchestration.matters import InProgressEntry  # noqa: PLC0415
     from ai_assistant.orchestration.planning import (  # noqa: PLC0415
         OfferShown,
@@ -361,7 +367,7 @@ async def test_other_works_below_the_cut_are_not_shown_nor_seen() -> None:
         score=NO_ONE,
     )
     offer = OfferShown(
-        activation_id="a-offer", input="and Saturday", meaning="m", built_from=BuiltFrom((NO_ONE,))
+        activation_id="a-offer", input="and Saturday", meaning="m", built_from=built(NO_ONE)
     )
     waiting = RunningShown(
         activation_id="a-wait",
@@ -369,9 +375,9 @@ async def test_other_works_below_the_cut_are_not_shown_nor_seen() -> None:
         input=None,
         acted=False,
         parties=None,
-        built_from=BuiltFrom((ANYONE, OWNER)),
+        built_from=built(ANYONE, OWNER),
     )
-    peer = PeerShown(activation_id="a-peer", ended=True, built_from=BuiltFrom((NO_ONE,)))
+    peer = PeerShown(activation_id="a-peer", ended=True, built_from=built(NO_ONE))
     planned, briefing, _ = await _planned(
         _deciding(
             running=(running, hidden),
@@ -413,7 +419,7 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
                 recorded_at=AT,
                 field=None,
                 value="Rob the Builder",
-                score=NO_ONE,
+                score=scored(NO_ONE),
             ),
         ),
     )
@@ -444,7 +450,6 @@ async def test_the_place_s_person_is_named_only_where_their_profile_is_kept() ->
 
 async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
     from ai_assistant.core.types import StoryStanding  # noqa: PLC0415
-    from ai_assistant.orchestration.cut import BuiltFrom  # noqa: PLC0415
 
     header = StoryHeader(
         story_id="story:1",
@@ -456,7 +461,7 @@ async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
     hidden = _episode("activation:a-2").model_copy(update={"placement": NO_ONES})
     story = _story(
         standing=StoryStanding(story=header),
-        standing_from=BuiltFrom((NO_ONE,)),
+        standing_from=built(NO_ONE),
         latest=(hidden,),
     )
     planned, briefing, _ = await _planned(
@@ -550,7 +555,6 @@ async def test_a_profile_below_the_cut_lends_the_round_no_time_zone() -> None:
 
 async def test_an_offer_below_the_cut_is_never_seen_nor_said_to_close() -> None:
     from ai_assistant.core.types import ChannelIdentity  # noqa: PLC0415
-    from ai_assistant.orchestration.cut import BuiltFrom  # noqa: PLC0415
     from ai_assistant.orchestration.matters import InProgressEntry  # noqa: PLC0415
     from ai_assistant.orchestration.planning import OfferShown  # noqa: PLC0415
 
@@ -564,7 +568,7 @@ async def test_an_offer_below_the_cut_is_never_seen_nor_said_to_close() -> None:
         score=OWNER,
     )
     offer = OfferShown(
-        activation_id="a-run", input="and Saturday", meaning="m", built_from=BuiltFrom((NO_ONE,))
+        activation_id="a-run", input="and Saturday", meaning="m", built_from=built(NO_ONE)
     )
     given = _deciding(running=(running,), offers=(offer,))
     stage, completer, _ = _stage(
@@ -599,7 +603,7 @@ async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
         episodes=(),
         written=True,
         summary_version=1,
-        summary_score=OWNER,
+        summary_score=scored(OWNER),
         header_score=OWNER,
     )
     now = StorySummaryState(
@@ -637,7 +641,9 @@ async def test_the_last_stimulus_is_read_from_the_records_kept_alone() -> None:
     earlier = AT - timedelta(hours=3)
     place = PlaceWindow(
         takes_message=True,
-        items=(PlaceItem(author=PlaceAuthor.USER, text="a secret", at=earlier, people=OWNER),),
+        items=(
+            PlaceItem(author=PlaceAuthor.USER, text="a secret", at=earlier, people=scored(OWNER)),
+        ),
     )
     _, shown, _ = await _planned(_deciding(cut=OWNER, place=place))
     _, hidden, _ = await _planned(_deciding(cut=ANYONE, place=place))
@@ -703,11 +709,10 @@ def _running(activation_id: str, score: PeopleSet) -> Any:
 
 
 async def test_a_hidden_offer_does_not_hide_the_work_that_makes_it_in_the_news() -> None:
-    from ai_assistant.orchestration.cut import BuiltFrom  # noqa: PLC0415
     from ai_assistant.orchestration.planning import OfferShown  # noqa: PLC0415
 
     offer = OfferShown(
-        activation_id="a-run", input="and Saturday", meaning="m", built_from=BuiltFrom((NO_ONE,))
+        activation_id="a-run", input="and Saturday", meaning="m", built_from=built(NO_ONE)
     )
     second, news = await _second_round(
         _deciding(), running=(_running("a-run", OWNER),), offers=(offer,)
