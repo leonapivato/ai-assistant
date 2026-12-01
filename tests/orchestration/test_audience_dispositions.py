@@ -556,13 +556,13 @@ def _harness(
 
 
 async def test_the_engine_as_the_root_builds_it_renders_nothing_differently() -> None:
-    """The composition root builds the engine counting (§6:1), and a turn over a story with
+    """The composition root builds the engine deciding (§6:5), and a turn over a story with
     a summary and the owner's note renders, in every understanding call and every planning
-    round, what it renders where the cut decides: on this hub every record is the owner's,
+    round, what it renders where the cut counts: on this hub every record is the owner's,
     its cut the owner, and every pass bounded (§5's note)."""
-    assert CUT_MODE is CutMode.COUNT
+    assert CUT_MODE is CutMode.DECIDE
     rendered: list[tuple[list[tuple[Message, ...]], list[PlanningExchange]]] = []
-    for mode in (CUT_MODE, CutMode.DECIDE):
+    for mode in (CutMode.COUNT, CUT_MODE):
         stories = _stories()
         await _story_with_notes(stories)
         store = await memory_of(episode("a-1", placement=OWNERS_SCORE), now=AT)

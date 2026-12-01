@@ -1,0 +1,488 @@
+"""The audience switch, through the production root: the cut, the send check and sight by score.
+
+Milestone 23's first switch (#3798, half A). The root moves three values and no other:
+:data:`~ai_assistant.app.composition.CUT_MODE` decides (ADR-0394 §6:5),
+:data:`~ai_assistant.app.composition.SEND_CHECK_MODE` decides (ADR-0396 §9:4), and
+:data:`~ai_assistant.app.composition.SCORE_SIGHT_MODE` adds (ADR-0393 §7:1, ADR-0399), so
+ADR-0393 §4:4 ends in this build (ADR-0396 §8:2). :data:`~ai_assistant.app.composition.SIGHT_MODE`
+and :data:`~ai_assistant.app.composition.SAY_CHECK_MODE` stay as they were.
+
+The counting build these cases compare with is the same root with the three values set back,
+which is what starting the build before this one again amounts to.
+
+Here, the pins and the owner's own work: in their own chat at its own level, at normal, with
+a link lowered to weak, and continuing a story, every rendered model input, the chat and the
+episode frozen are the counting build's, save the shown and the mark the processing record
+now carries (ADR-0394 §3:3), which are the owner's.
+
+**Nothing here opens a socket or contacts a hub.**
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Final, cast
+
+import pytest
+from phases_composition_support import (
+    PHONE,
+    REPLY,
+    UNDERSTANDING_INSTRUCTIONS,
+    Phased,
+    build_phased,
+    structured_through,
+)
+from structlog.testing import capture_logs
+
+from ai_assistant.app import composition
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    Account,
+    MessageAuthor,
+    PeopleSet,
+    ScoreSightMode,
+    SightMode,
+    Sureness,
+)
+from ai_assistant.memory.conversation_store import SqliteConversationStore
+from ai_assistant.models import PydanticAIProvider
+from ai_assistant.orchestration import cut as cut_module
+from ai_assistant.orchestration.cut import (
+    GROUNDS_CUT_COUNTED,
+    GROUNDS_RUN_COUNTED,
+    CutMode,
+    has_a_sender,
+)
+from ai_assistant.orchestration.say_check import SAY_CHECK_COUNTED, SayCheckMode
+from ai_assistant.orchestration.send_check import SendCheckMode
+from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider
+from ai_assistant.testing.memories import memory, said_support
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+    from ai_assistant.core.types import EpisodicMemory, Message
+    from ai_assistant.orchestration.activation_state import ActivationState
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+
+#: What the owner says first, and the memory recall finds for the second question.
+_SAID: Final = "the boat code is 7731"
+_KEPT: Final = "The boat code is kept in the blue tin."
+_ASKED: Final = "what is the boat code?"
+#: The account the phone's messages are read by, whose link a case lowers.
+_PHONE_ACCOUNT: Final = Account(kind="conversation", identifier=PHONE.device_id)
+
+#: A time as the briefing renders it, to the minute, and a date, long or short.
+_TIME: Final = re.compile(r"\b\d{1,2}:\d{2} [ap]m\b")
+_DATE: Final = re.compile(
+    r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]* \d{1,2} "
+    r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{4}\b"
+)
+
+
+def counting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the root's three values back: the counting build, as it is live before this one."""
+    monkeypatch.setattr(composition, "CUT_MODE", CutMode.COUNT)
+    monkeypatch.setattr(composition, "SEND_CHECK_MODE", SendCheckMode.COUNT)
+    monkeypatch.setattr(composition, "SCORE_SIGHT_MODE", ScoreSightMode.COUNT)
+
+
+def understood_as(
+    phased: Phased, monkeypatch: pytest.MonkeyPatch, reply: Callable[[Sequence[Message]], str]
+) -> Phased:
+    """``phased`` with understanding answered by ``reply`` instead, every call recorded."""
+    model = FakeModelProvider(reply)
+
+    async def complete(
+        _self: PydanticAIProvider, messages: Sequence[Message], *, model_name: str | None = None
+    ) -> Message:
+        del model_name
+        return await model.complete(messages)
+
+    async def complete_named(
+        self: PydanticAIProvider, messages: Sequence[Message], *, model: str | None = None
+    ) -> Message:
+        return await complete(self, messages, model_name=model)
+
+    monkeypatch.setattr(PydanticAIProvider, "complete", complete_named)
+    monkeypatch.setattr(
+        PydanticAIProvider, "complete_structured", structured_through(complete_named)
+    )
+    return replace(phased, model=model)
+
+
+# --- the pins -----------------------------------------------------------------------------
+
+
+def test_the_three_values_move_and_the_two_others_stay() -> None:
+    """ADR-0394 §6:5, ADR-0396 §9:4, ADR-0393 §7:1: the switch is three values of the
+    root's; the stores' sight and ADR-0397's check stay where they were."""
+    assert composition.CUT_MODE is CutMode.DECIDE
+    assert composition.SEND_CHECK_MODE is SendCheckMode.DECIDE
+    assert composition.SCORE_SIGHT_MODE is ScoreSightMode.ADD
+    assert composition.SIGHT_MODE is SightMode.WITHHOLD
+    assert composition.SAY_CHECK_MODE is SayCheckMode.COUNT
+
+
+async def test_the_engine_the_authorizer_and_the_conversation_store_are_built_in_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each value reaches the one object it is constructed into, and ADR-0393 §4:4 has
+    ended: the engine records the mark (ADR-0396 §8:2)."""
+    built = build_phased(tmp_path, monkeypatch)
+    try:
+        engine = built.engine
+        assert engine._cut_mode is CutMode.DECIDE
+        phases = engine._phases
+        assert phases is not None
+        assert phases._authorizing._deciding is True
+        assert phases._authorizing.say_check is SayCheckMode.COUNT
+        assert phases.say_check_mode is SayCheckMode.COUNT
+        assert engine._records_mark is True
+        store = built.conversations
+        assert isinstance(store, SqliteConversationStore)
+        assert vars(store)["_score_mode"] is ScoreSightMode.ADD
+        assert vars(store)["_sight_mode"] is SightMode.WITHHOLD
+    finally:
+        await built.engine.aclose()
+
+
+# --- the owner's own work, unchanged ------------------------------------------------------
+
+
+@dataclass
+class OwnersRun:
+    """What one build left of the owner's second work in their own chat."""
+
+    conversation: str
+    inputs: list[str]
+    messages: list[tuple[MessageAuthor, str, PeopleSet, Any, Any]]
+    episode: EpisodicMemory
+
+
+def rendered(phased: Phased, models: int, rounds: int) -> list[str]:
+    """Every input a model was handed from the given counts on, as rendered."""
+    understood = [repr(one) for one in phased.model.calls[models:]]
+    planned = [one.exchange.model_dump_json() for one in phased.completer.calls[rounds:]]
+    return [*understood, *planned]
+
+
+def _belonging(messages: Sequence[Message]) -> str:
+    """Understanding naming the earlier turn it is shown as belonging with this one."""
+    if messages[0].content not in UNDERSTANDING_INSTRUCTIONS:
+        return "Noted."
+    links = ["H1"] if 'label="H1"' in str(messages[-1].content) else []
+    return json.dumps({"understanding": "As said.", "belongs_to": links})
+
+
+async def owners_second_work(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    deciding: bool,
+    level: Sureness = Sureness.NORMAL,
+    story: bool = False,
+) -> OwnersRun:
+    """The owner's first work and a kept memory, then a second work at ``level``.
+
+    With ``story``, understanding names the matter it is shown, so the second work
+    continues the first's story.
+    """
+    if not deciding:
+        counting(monkeypatch)
+    phased = build_phased(tmp_path, monkeypatch)
+    if story:
+        phased = understood_as(phased, monkeypatch, _belonging)
+    engine = phased.engine
+    try:
+        await engine.start()
+        conversation = await phased.start_conversation()
+        first = await phased.say(_SAID, conversation)
+        await phased.memory.add(memory("m-kept", _KEPT, said_support(first.address)))
+        if level is not Sureness.NORMAL:
+            identities = engine._identities
+            assert identities is not None
+            link = await identities.find_link(_PHONE_ACCOUNT)
+            assert link is not None
+            await identities.lower(link.id, level, by=OWNER_PERSON_ID)
+        models, rounds = len(phased.model.calls), len(phased.completer.calls)
+        second = await phased.say(_ASKED, conversation)
+        inputs = rendered(phased, models, rounds)
+        messages = [
+            (one.author, one.text, one.placement.reach, one.placement.set_by, one.placement.set_at)
+            for one in await phased.messages(conversation)
+        ]
+        episode = await phased.stored(second.address)
+    finally:
+        await engine.aclose()
+    assert episode is not None
+    return OwnersRun(conversation, inputs, messages, episode)
+
+
+def _timeless(text: str) -> str:
+    return _DATE.sub("<date>", _TIME.sub("<time>", text))
+
+
+def normalized(run: OwnersRun) -> list[str]:
+    """The run's inputs, its own ids and the rendered times named alike."""
+    activation = run.episode.id.removeprefix("activation:")
+    return [
+        _timeless(one.replace(activation, "<work>").replace(run.conversation, "<chat>"))
+        for one in run.inputs
+    ]
+
+
+def frozen(run: OwnersRun, *, exclude: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The work's frozen episode, its ids and instants named alike, ``exclude`` left out of
+    its processing record and of each run the record holds."""
+    dumped = json.loads(run.episode.model_dump_json(exclude={"id"}))
+    record = dumped.get("processing_record") or {}
+    for name in exclude:
+        record.pop(name, None)
+        for runs in ("understanding", "rounds", "digests"):
+            for one in record.get(runs) or ():
+                one.pop(name, None)
+    text = json.dumps(dumped, sort_keys=True)
+    text = text.replace(run.episode.id.removeprefix("activation:"), "<work>")
+    text = text.replace(run.conversation, "<chat>")
+    text = re.sub(r"\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})?", "<at>", text)
+    text = re.sub(r"\b[0-9a-f]{32}\b", "<minted>", text)
+    text = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "<id>", text)
+    result: dict[str, Any] = json.loads(text)
+    return result
+
+
+def _instantless(
+    messages: list[tuple[MessageAuthor, str, PeopleSet, Any, Any]],
+) -> list[tuple[Any, ...]]:
+    """Each message, its score's instant named only as set or not."""
+    return [(*one[:4], one[4] is not None) for one in messages]
+
+
+def _shown_and_marks(episode: EpisodicMemory) -> list[PeopleSet | None]:
+    record = episode.processing_record
+    assert record is not None
+    return [
+        record.mark,
+        *(one.shown for one in record.understanding),
+        *(one.shown for one in record.rounds),
+        *(one.shown for one in record.digests),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("level", "story"),
+    [(Sureness.NORMAL, False), (Sureness.WEAK, False), (Sureness.NORMAL, True)],
+    ids=["normal", "weak", "continuing-a-story"],
+)
+async def test_the_owners_work_in_their_own_chat_is_the_counting_builds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, level: Sureness, story: bool
+) -> None:
+    """#3798: "For the owner on their own private chats, with no outside content, nothing
+    changes." The second work's every rendered model input, the chat it leaves, each
+    message's score included, and the episode it freezes are the counting build's, byte
+    for byte; the one thing written beside them is ADR-0394 §3:3's record of the shown and
+    the mark, which are the owner's, as the floor and the cut are."""
+    deciding = await owners_second_work(
+        tmp_path / "decide", monkeypatch, deciding=True, level=level, story=story
+    )
+    counted = await owners_second_work(
+        tmp_path / "count", monkeypatch, deciding=False, level=level, story=story
+    )
+    record = deciding.episode.processing_record
+    assert record is not None
+    assert record.trigger.senders[0].level is level, "the premise: the owner at this level"
+    assert record.trigger.senders[0].person == OWNER_PERSON_ID
+    if story:
+        assert record.understanding[-1].story_links, "the premise: it continues a story"
+
+    shown = "".join(deciding.inputs)
+    assert _SAID in shown, "the owner's work is shown its chat's earlier messages"
+    assert _KEPT in shown, "and recalls the owner's memory"
+    assert normalized(deciding) == normalized(counted)
+    assert _instantless(deciding.messages) == _instantless(counted.messages)
+    assert record.rerun is None, "it did not re-run"
+    assert frozen(deciding, exclude=frozenset({"mark", "shown"})) == frozen(
+        counted, exclude=frozenset({"mark", "shown"})
+    )
+    assert set(_shown_and_marks(counted.episode)) == {None}
+    assert set(_shown_and_marks(deciding.episode)) == {OWNER}
+
+
+# --- what does not turn on ------------------------------------------------------------------
+
+
+@dataclass
+class LaterWork:
+    """What one build left of the owner's work after an unidentified sender's turn."""
+
+    run: OwnersRun
+    logs: list[dict[str, Any]]
+
+
+async def owners_work_after_an_unidentified_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
+) -> LaterWork:
+    """The owner speaks; the phone's link is lowered to none and it speaks again, so that
+    message's level is none; the lowering is withdrawn and the owner asks again.
+
+    The third work, the owner's at normal in their own chat, is shown the second message:
+    a block below its cut on the level's ground (ADR-0398 §4), which only counts.
+    """
+    if not deciding:
+        counting(monkeypatch)
+    phased = build_phased(tmp_path, monkeypatch)
+    engine = phased.engine
+    try:
+        await engine.start()
+        conversation = await phased.start_conversation()
+        await phased.say(_SAID, conversation)
+        identities = engine._identities
+        assert identities is not None
+        link = await identities.find_link(_PHONE_ACCOUNT)
+        assert link is not None
+        lowered = await identities.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+        assert lowered.record_id is not None
+        await phased.say("the gate code is 4410", conversation)
+        await identities.withdraw_lowering(lowered.record_id, by=OWNER_PERSON_ID)
+        models, rounds = len(phased.model.calls), len(phased.completer.calls)
+        with capture_logs() as logs:
+            third = await phased.say(_ASKED, conversation)
+        inputs = rendered(phased, models, rounds)
+        messages = [
+            (one.author, one.text, one.placement.reach, one.placement.set_by, one.placement.set_at)
+            for one in await phased.messages(conversation)
+        ]
+        episode = await phased.stored(third.address)
+    finally:
+        await engine.aclose()
+    assert episode is not None
+    return LaterWork(
+        OwnersRun(conversation, inputs, messages, episode), [dict(one) for one in logs]
+    )
+
+
+def _events(logs: Sequence[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    return [one for one in logs if one["event"] == name]
+
+
+async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0397 §7:1, ADR-0398 §6:1 to §6:3: with ``SAY_CHECK_MODE`` counting, the owner's
+    work shown a message at level none falls to none, and still replies as built, the say
+    check counting whatever it works out exactly as the counting build's does; the cut's
+    level ground counts the message below it and the re-run it would owe, and keeps
+    nothing back. The work is shown, sends and writes what the counting build's does, byte
+    for byte (#3869's live shape)."""
+    deciding = await owners_work_after_an_unidentified_turn(
+        tmp_path / "decide", monkeypatch, deciding=True
+    )
+    counted = await owners_work_after_an_unidentified_turn(
+        tmp_path / "count", monkeypatch, deciding=False
+    )
+
+    (cut,) = _events(deciding.logs, GROUNDS_CUT_COUNTED)
+    assert cut["rerun_beyond_audience"] is True, "the level ground would re-run it"
+    assert dict(cut["level_below"])["message"] >= 1
+    assert _events(deciding.logs, GROUNDS_RUN_COUNTED), "and counts each later run"
+    (said,) = _events(deciding.logs, "work_said_counted")
+    assert said["context_level"] == "none", "the work falls to the message's level"
+    record = deciding.run.episode.processing_record
+    assert record is not None
+    assert record.rerun is None, "nothing re-ran on those grounds"
+    assert "4410" in "".join(deciding.run.inputs[1:]), "the message is shown after the cut"
+    assert REPLY in [one[1] for one in deciding.run.messages[-1:]], "the reply was sent"
+
+    assert normalized(deciding.run) == normalized(counted.run)
+    assert _instantless(deciding.run.messages) == _instantless(counted.run.messages)
+    assert frozen(deciding.run, exclude=frozenset({"mark", "shown"})) == frozen(
+        counted.run, exclude=frozenset({"mark", "shown"})
+    )
+    assert [one["outcome"] for one in _events(deciding.logs, SAY_CHECK_COUNTED)] == [
+        one["outcome"] for one in _events(counted.logs, SAY_CHECK_COUNTED)
+    ]
+
+
+async def test_a_tasks_work_stays_one_with_no_sender(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0398 §5:1, §6:2: a task's work whose author in advance is a person is one with
+    a sender only where both the cut's and the say check's modes decide; this build's say
+    check counts, so the fetch arm is not live, whatever the work's facts carry."""
+    # A task's work, as far as the one reading reads it: no sender among its inputs, and
+    # facts carrying a person's authority in advance.
+    state = cast("ActivationState", SimpleNamespace(held_senders=(), work_facts=None))
+    monkeypatch.setattr(cut_module, "carries_in_advance", lambda _facts: True)
+    assert not state.held_senders, "the premise: its inputs hold no sender"
+    assert not has_a_sender(state, cut=composition.CUT_MODE, say_check=composition.SAY_CHECK_MODE)
+    assert has_a_sender(state, cut=CutMode.DECIDE, say_check=SayCheckMode.DECIDE), (
+        "the arm is built, behind the say check's switch"
+    )
+    built = build_phased(tmp_path, monkeypatch)
+    try:
+        assert built.engine._say_check is SayCheckMode.COUNT
+    finally:
+        await built.engine.aclose()
+
+
+def test_no_hub_is_composed_with_the_say_check_deciding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The authorizer still refuses a deciding say check, with the switch's three values
+    deciding: the authority half is not switched here."""
+    monkeypatch.setattr(composition, "SAY_CHECK_MODE", SayCheckMode.DECIDE)
+    with pytest.raises(ValueError, match="decides only from its switch"):
+        build_phased(tmp_path, monkeypatch)
+
+
+async def _event_after_the_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
+) -> tuple[list[str], list[dict[str, Any]]]:
+    if not deciding:
+        counting(monkeypatch)
+    phased = build_phased(tmp_path, monkeypatch)
+    engine = phased.engine
+    try:
+        await engine.start()
+        conversation = await phased.start_conversation()
+        first = await phased.say(_SAID, conversation)
+        await phased.memory.add(
+            memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
+        )
+        models, rounds = len(phased.model.calls), len(phased.completer.calls)
+        with capture_logs() as logs:
+            await phased.event("the boat code changed")
+        inputs = rendered(phased, models, rounds)
+    finally:
+        await engine.aclose()
+    return inputs, [dict(one) for one in logs]
+
+
+async def test_an_events_work_is_shown_only_what_is_not_below_its_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0394 §2:2's last limb, §2:5: a work with no sender is bounded by its floor from
+    its first pass. An informational event's place declares no private audience, so its
+    work's floor is anyone, and it is shown none of the owner's records, which the counting
+    build shows it. No source pushes such an event on a hub today (#3798's choice 2); a
+    task's work and an approval's take their floor from the mark their record holds."""
+    deciding, logs = await _event_after_the_owner(tmp_path / "decide", monkeypatch, deciding=True)
+    counted, _ = await _event_after_the_owner(tmp_path / "count", monkeypatch, deciding=False)
+
+    assert counted
+    assert any("blue tin" in one for one in counted)
+    assert any(_SAID in one for one in counted)
+    assert deciding
+    assert not any("blue tin" in one or _SAID in one for one in deciding)
+    decided = [one for one in logs if one["event"] == "reading_run_decided"]
+    assert decided
+    assert {one["bound"] for one in decided} == {"anyone"}

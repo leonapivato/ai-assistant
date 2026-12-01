@@ -297,29 +297,31 @@ SIGHT_MODE: Final = SightMode.WITHHOLD
 #: what that would add** (ADR-0393 §7:1): one value, beside :data:`SIGHT_MODE` and apart
 #: from it, read from no setting and no running act. Only the conversation store takes it,
 #: a message being the one kind a bound sees by score (§6:2, ADR-0399 §2:1); every other
-#: store sees by home alone whatever it is (§6:3, ADR-0399 §2:2). This build **counts**:
-#: every read answers by home alone, as before, and each read sight by score would have
-#: added a message or a conversation to writes one ``sight_score_counted`` event to the
-#: hub's log (§7:2, §7:3).
-#: A later build switches it to :attr:`~ScoreSightMode.ADD`.
-SCORE_SIGHT_MODE: Final = ScoreSightMode.COUNT
+#: store sees by home alone whatever it is (§6:3, ADR-0399 §2:2). This build **adds**: a
+#: bound that withholds also sees a message, with its conversation, whose score admits it
+#: (§6:1, ADR-0399 §2:1), and writes no ``sight_score_counted`` event. The build before
+#: counted, every read answering by home alone (§7:2, §7:3); starting it again is this
+#: switch's undo.
+SCORE_SIGHT_MODE: Final = ScoreSightMode.ADD
 
 #: **Whether the check of a send decides or only counts** (ADR-0396 §9:1): one value of
 #: orchestration's, beside :data:`SIGHT_MODE` and ADR-0393 §7:1's mode and apart from both,
 #: the one the authorizer is constructed with, read from no setting and no running act.
-#: This build **counts**: every send runs or asks as it does today, and each the check would
-#: not have passed writes one ``send_check_counted`` event to the hub's log (§9:2, §9:3). A
-#: later build switches it to :attr:`~SendCheckMode.DECIDE` (§9:4).
-SEND_CHECK_MODE: Final = SendCheckMode.COUNT
+#: This build **decides**: §4's outcomes decide and nothing else changes (§9:4), so a send
+#: beyond its work's mark asks on its call's one card, or is not done, and writes no
+#: ``send_check_counted`` event. The build before counted (§9:2, §9:3). With
+#: :data:`CUT_MODE` deciding too, this is the build in which ADR-0393 §4:4 ends (§8:2).
+SEND_CHECK_MODE: Final = SendCheckMode.DECIDE
 
 #: **Whether ADR-0394's reads decide or only count** (§6:1): one value of orchestration's,
 #: beside :data:`SIGHT_MODE`, ADR-0393 §7:1's mode and :data:`SEND_CHECK_MODE` and apart from
 #: each, the one the engine is constructed with, read from no setting and no running act.
-#: This build **counts**: every stage puts in front of a work what it puts today, the cut is
-#: taken and kept on the activation's state, and ``reading_cut_counted`` and
-#: ``reading_run_counted`` are written to the hub's log (§6:2 to §6:4). A later build
-#: switches it to :attr:`~CutMode.DECIDE`.
-CUT_MODE: Final = CutMode.COUNT
+#: This build **decides**: after a work's first pass every stage puts in front of it only
+#: what is not below its cut, ``rerun_due`` answers, §5's dispositions start, and the cut's
+#: count events are no longer written (§6:5). The build before counted (§6:2 to §6:4). With
+#: :data:`SEND_CHECK_MODE` deciding too, a work's mark is recorded and every record it
+#: writes is scored from it (§3:4, ADR-0393 §4:4).
+CUT_MODE: Final = CutMode.DECIDE
 
 #: **Whether ADR-0397's check for everyone in a work's say decides or only counts** (§7:1):
 #: one value of orchestration's, beside :data:`SIGHT_MODE`, ADR-0393 §7:1's mode,
