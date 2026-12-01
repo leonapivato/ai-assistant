@@ -387,6 +387,69 @@ async def test_a_framed_memorys_say_and_level_survive_a_restart_after_what_it_wa
     assert (record.say, record.level) == (_BOTH, Sureness.NONE)
 
 
+async def test_a_framed_memory_written_after_a_failed_checkpoint_keeps_what_was_read() -> None:
+    """#3838, ADR-0395 §3's producer row: an attempt reads an earlier episode at a stranger's
+    say and none, scouts a finding, frames a memory, and fails to put the framed memory on
+    its record; the episode is gone before the retry, which frames again from the recorded
+    finding and reads only the owner's. The memory written still carries the stranger at
+    none: the finding rests on what the first attempt read, which the observation record
+    holds."""
+    harness = Harness()
+    await harness.hold(
+        # Nothing of its own to observe, so it is skipped with no model call; it is read
+        # because the leaving episode points at it.
+        episode("zero", at=AT - timedelta(minutes=4), text="").model_copy(
+            update={"say": _STRANGER, "level": Sureness.NONE}
+        ),
+        episode(
+            "one",
+            at=AT - timedelta(minutes=3),
+            text=_PREFERENCE,
+            labels=(PlanningLabel(label="E1", kind=LabelKind.EPISODE, id=address("zero")),),
+        ),
+        episode("two", at=AT - timedelta(minutes=2), text="What time is it?"),
+        episode("three", at=AT - timedelta(minutes=1), text="Thanks."),
+    )
+    write_observation = harness.plans.write_observation
+    refused = False
+
+    async def failing_framed(record: Any, *, expected_revision: int) -> Any:
+        nonlocal refused
+        if not refused and any(one.framed for one in record.findings):
+            refused = True
+            msg = "the plan store could not write"
+            raise PlanningError(msg)
+        return await write_observation(record, expected_revision=expected_revision)
+
+    harness.plans.write_observation = failing_framed  # type: ignore[method-assign]  # one outage
+    first = harness.observer(
+        scout=FakeModelProvider.scripted(_scout("P1")),
+        commit=FakeModelProvider.scripted(_frame()),
+    )
+    await first.run()
+    assert refused
+    (checkpoint,) = await harness.plans.observations(["activation:one"])
+    assert checkpoint.findings
+    assert not checkpoint.findings[0].framed
+    assert (checkpoint.say, checkpoint.level) == (_BOTH, Sureness.NONE)
+    assert await harness.memory.delete(address("zero"))
+    restarted = harness.observer(
+        scout=FakeModelProvider.scripted(_scout("P1")),
+        commit=FakeModelProvider.scripted(_frame()),
+    )
+
+    await restarted.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert record.state is ObservationState.PROCESSED
+    (finding,) = record.findings
+    assert finding.outcome is not None
+    (write,) = finding.outcome.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (_BOTH, Sureness.NONE)
+
+
 _STRANGER = Say.a_stranger()
 _BOTH = Say.owner_with_a_stranger()
 
