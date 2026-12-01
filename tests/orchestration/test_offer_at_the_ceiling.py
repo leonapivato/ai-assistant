@@ -43,6 +43,7 @@ from phases_support import (
 from structlog.testing import capture_logs
 from task_support import seams
 from test_engine_contract import _wire
+from test_engine_phases import _CAPABILITIES
 from test_facts_and_sight_decide import (
     _UNLINKED,
     _joining,
@@ -67,6 +68,7 @@ from ai_assistant.core.types import (
     CallOutcomeKind,
     CheckedFor,
     GrantHow,
+    InputSender,
     LineDeclarer,
     LineParts,
     MessageAuthor,
@@ -74,11 +76,16 @@ from ai_assistant.core.types import (
     PermissionLineEntry,
     PermissionLineKind,
     Sureness,
+    ToolDefinition,
     WorkAuthority,
     WorkFacts,
     WorkFor,
 )
-from ai_assistant.orchestration.channel_kinds import CONNECTION_KINDS
+from ai_assistant.orchestration.channel_kinds import (
+    ACCOUNT_KINDS,
+    CONNECTION_KINDS,
+    EMAIL_ACCOUNT_KIND,
+)
 from ai_assistant.orchestration.could_use import WorkAuthority as Authority
 from ai_assistant.orchestration.could_use import (
     capabilities_it_could_use,
@@ -266,16 +273,27 @@ async def _narrowed(
     state: ActivationState,
     working: PhaseWorking,
     lines: tuple[LineParts, ...] = (_grant(),),
+    *,
+    tools: tuple[ToolDefinition, ...] = (_DECLARED_BOOK,),
+    had: tuple[ConnectionShown, ...] = _HAD,
 ) -> tuple[frozenset[str] | None, tuple[str, ...], list[dict[str, Any]]]:
     """``_narrowed`` as planning runs it on a round: what is offered, what is shown, and
-    the ceiling's count events, over a line store holding ``lines``."""
+    the ceiling's count events, over a line store holding ``lines``, ``tools`` declared
+    and ``had`` the connections the hub has."""
     store = FakePermissionLineStore()
     for one in lines:
         await store.record_making(one, by=OWNER_PERSON_ID)
-    harness = phases_harness(tools=(_DECLARED_BOOK,), identities=_linked(), phases={"lines": store})
+    harness = phases_harness(
+        tools=tools,
+        identities=_linked(),
+        phases={
+            "lines": store,
+            "capabilities": (*_CAPABILITIES, *(str(one.capability) for one in tools)),
+        },
+    )
     path = cast("PhasePath", harness.engine._phases)
     offered = await path._offered()
-    working.connections = _HAD
+    working.connections = had
     given = cast("PhasePass", SimpleNamespace(deadline=asyncio.get_running_loop().time() + 30))
     with capture_logs() as logs:
         usable = await path._narrowed(given, working, state, offered, ())
@@ -680,3 +698,36 @@ async def test_the_engine_lists_reply_lines_only_once_deciding(*, decides: bool)
     assert len([one for one in listed if one.reply_line]) == (2 if decides else 0)
     assert_reply_lines(listed)
     assert len([one for one in listed if not one.reply_line]) == len(DECLARED)
+
+
+#: ``send_email``, its default grant allowed from normal (as the tool's own declaration),
+#: and an email account the hub has, which it acts in (ADR-0364 §3:3).
+_SEND_EMAIL: Final = ToolDefinition.model_validate(
+    {**_DECLARED_BOOK.model_dump(), "id": "mail", "capability": "send_email"}
+)
+_MAIL: Final = ConnectionShown(
+    place="account:mail-1", kind=ACCOUNT_KINDS[EMAIL_ACCOUNT_KIND], account=EMAIL_ACCOUNT_KIND
+)
+
+
+@_MODES
+async def test_a_join_that_leaves_the_work_no_ones_hides_no_card_usable_connection(
+    *, decides: bool
+) -> None:
+    """§5:2, round 1's finding: the owner's work at weak, where ``send_email``'s default
+    grant at normal falls short, so the email account is one a card could use. An
+    unidentified sender's words joining it leave it no person's, so no card could ask;
+    counting, a later round hides the account, as built; deciding, whose work it is was
+    fixed with its ceiling as its first round was briefed, and the account stays shown."""
+    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    state = _on_the_line(_message(sender=weak), decides=decides)
+    working = _working(state, own_input=True, authored_input=True)
+    _, first, _ = await _narrowed(state, working, tools=(_SEND_EMAIL,), had=(*_HAD, _MAIL))
+    assert _MAIL.place in first
+    working.work = cast("PlanningWork", object())  # its first round is briefed
+
+    state.take_inputs((_joining(_message("me too", sender=_UNLINKED)),), merged=("act-0",))
+    _, later, _ = await _narrowed(state, working, tools=(_SEND_EMAIL,), had=(*_HAD, _MAIL))
+
+    assert (_MAIL.place in later) is decides
+    assert later == (first if decides else _ITS_OWN)
