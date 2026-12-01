@@ -142,11 +142,14 @@ class PlacedSaidStep:
             then for a join or a relay mark, and the run's own and every earlier one for
             a block of a run.
         step: The step.
+        rerun_began: Whether it came once the work's re-run had begun: the second pass's
+            runs, and each join or relay mark kept after the re-run began.
     """
 
     came: SaidCame
     reads_from: int
     step: SaidStep
+    rerun_began: bool = False
 
 
 class Commitment(StrEnum):
@@ -428,6 +431,10 @@ class ActivationState:
     )
     #: Whether :attr:`_arrivals` holds the trigger's relay mark.
     _relayed: bool = field(default=False, init=False, repr=False)
+    #: ADR-0397 §7:4: how many of :attr:`_arrivals` were kept when the work's re-run
+    #: began, so a count tells a join or a relay mark of the first pass from one of the
+    #: second; ``None`` until it re-runs. Set by :meth:`rerun_begins` alone, once.
+    _arrivals_at_rerun: int | None = field(default=None, init=False, repr=False)
     #: ADR-0397 §7:4, as the coordinator's ruling on #3874 reads its reads: each store the
     #: work's stages bound to its sight to read, as how many of :attr:`run_blocks` were
     #: kept by then, the store's code, and whether the work's re-run had begun, in the
@@ -921,16 +928,24 @@ class ActivationState:
         start = _input_steps(self.trigger.messages, Said.of(self.trigger))
         yield from _placed(start, came=SaidCame.START, reads_from=0)
         discounted = 0 if every_run else self._runs_discounted
+        rerun = self._runs_discounted if self.rerun_replaced is not None else None
+        arrivals = self._arrivals_at_rerun
         for index in range(len(self.run_blocks) + 1):
-            for at, one in self._arrivals:
+            for order, (at, one) in enumerate(self._arrivals):
                 if at == index:
                     steps = (_RELAY,) if one is None else _joined_steps(one)
-                    yield from _placed(steps, came=SaidCame.JOIN, reads_from=index)
+                    began = arrivals is not None and order >= arrivals
+                    yield from _placed(
+                        steps, came=SaidCame.JOIN, reads_from=index, rerun_began=began
+                    )
             if index < len(self.run_blocks) and index >= discounted:
                 run = self.run_blocks[index]
                 if run.counts_for_said:
                     blocks = (SaidStep(kind=one.said_as, said=one.said) for one in run.blocks)
-                    yield from _placed(blocks, came=SaidCame.RUN, reads_from=index + 1)
+                    began = rerun is not None and index >= rerun
+                    yield from _placed(
+                        blocks, came=SaidCame.RUN, reads_from=index + 1, rerun_began=began
+                    )
 
     @property
     def said_fold(self) -> SaidFold:
@@ -1108,6 +1123,7 @@ class ActivationState:
             raise RuntimeError(msg)
         self.rerun_replaced = replaced
         self.rerun_pending = False
+        self._arrivals_at_rerun = len(self._arrivals)
         self.rerun_mark()
         return replaced
 
@@ -1643,12 +1659,12 @@ _RELAY: Final = SaidStep(
 
 
 def _placed(
-    steps: Iterable[SaidStep], *, came: SaidCame, reads_from: int
+    steps: Iterable[SaidStep], *, came: SaidCame, reads_from: int, rerun_began: bool = False
 ) -> Iterator[PlacedSaidStep]:
     """``steps``, each placed where it came: a relay mark as one, wherever it is held."""
     for step in steps:
         at = SaidCame.RELAY if step is _RELAY else came
-        yield PlacedSaidStep(came=at, reads_from=reads_from, step=step)
+        yield PlacedSaidStep(came=at, reads_from=reads_from, step=step, rerun_began=rerun_began)
 
 
 def _input_steps(messages: Sequence[RecordedInputMessage], whole: Said) -> Iterator[SaidStep]:
