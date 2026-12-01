@@ -2721,17 +2721,6 @@ class PhaseWorking:
         self.version = version
         self.trigger_relayed = self.trigger_relayed or relayed
 
-    def reran(self) -> None:
-        """Hold nothing of a work's first pass once it re-runs (ADR-0394 §4:5, ADR-0372 §6:7).
-
-        Planning starts from the second pass's version, so none is held until it records
-        one, and the trigger's relay mark is the second pass's alone: every later stage
-        reads the second pass's version (§4:5), as its understanding reads no relay mark a
-        first pass's version recorded. An appended input's mark is no version's and stands.
-        """
-        self.version = None
-        self.trigger_relayed = False
-
     @property
     def relayed(self) -> bool:
         """Whether any input the activation holds is relayed (ADR-0351 §5:11, §5:14)."""

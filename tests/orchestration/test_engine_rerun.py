@@ -22,9 +22,10 @@ from phases_support import (
     replying,
 )
 from structlog.testing import capture_logs
-from test_engine import AT
+from test_engine import AT, Harness
 from understanding_support import STATED_PROPOSAL, recall_stage, understanding_stage
 
+from ai_assistant.core.errors import ConfigurationError
 from ai_assistant.core.types import (
     ControllerRule,
     ControllerStage,
@@ -43,8 +44,6 @@ from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
-
-    from test_engine import Harness
 
     from ai_assistant.core.types import EpisodeProcessingRecord, EpisodicMemory
     from ai_assistant.testing import FakeToolCallingCompleter
@@ -268,3 +267,19 @@ async def test_while_the_mode_counts_no_work_re_runs_and_nothing_shown_changes()
     assert "Ada" in chat.understood(0)
     assert "Ada" in chat.planning.calls[0].exchange.briefing
     assert not [one for one in logs if one["event"] == RUN_DECIDED]
+
+
+def test_an_engine_that_could_not_re_run_is_not_built_deciding() -> None:
+    """§4:3: the re-run makes recall due, so the deciding mode needs it beside
+    understanding; an engine without understanding takes no cut and re-runs nothing."""
+    with pytest.raises(ConfigurationError, match="recall stage wired beside understanding"):
+        Harness(understanding=understanding_stage(), cut_mode=CutMode.DECIDE)
+    assert Harness(cut_mode=CutMode.DECIDE).engine._cut_mode is CutMode.DECIDE
+    store = FakeMemoryStore(now=lambda: AT)
+    wired = Harness(
+        memory=store,
+        understanding=understanding_stage(),
+        recall=recall_stage(store),
+        cut_mode=CutMode.DECIDE,
+    )
+    assert wired.engine._cut_mode is CutMode.DECIDE

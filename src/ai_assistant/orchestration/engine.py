@@ -1205,8 +1205,9 @@ class _ActivationPass:
         rerun_begins`, which meets the mark afresh from the floor), so ``not_understood``
         reads only versions recorded after it (§4:4) and understanding runs once more; and
         what the first pass's run of understanding left on the working set is set down,
-        the phases' version and relay mark with it, so every later stage reads the second
-        pass's version (§4:5).
+        so every later stage reads the second pass's version (§4:5). A relay mark a
+        first-pass version recorded still holds for the activation (ADR-0351 §5:9), as
+        every reader of a work's versions reads it.
 
         Raises:
             RuntimeError: For a pass no channel admitted, which takes no cut.
@@ -1220,8 +1221,6 @@ class _ActivationPass:
         self.understanding = None
         self.understanding_fetch = None
         self.story_candidates = None
-        if self.phases is not None:
-            self.phases.reran()
 
     @property
     def takeover_undecided(self) -> bool:
@@ -1784,6 +1783,25 @@ def _versions_read(
     )
 
 
+def _check_rerun_wiring(mode: CutMode, *, understanding: bool, recall: bool) -> None:
+    """Refuse a deciding engine that could not re-run a work (ADR-0394 §4:3, §6:1).
+
+    Where the mode decides, a work whose first pass was shown a block below its cut
+    re-runs, and the re-run makes recall due; an engine wiring understanding, which takes
+    the cut, without recall could not run it, and planning would read a first pass it
+    must replace. Without understanding no cut is taken and nothing re-runs.
+
+    Raises:
+        ConfigurationError: If the mode decides and understanding is wired without recall.
+    """
+    if mode is CutMode.DECIDE and understanding and not recall:
+        msg = (
+            "the deciding mode re-runs a work through recall, so it needs the recall "
+            "stage wired beside understanding (ADR-0394 §4:3)"
+        )
+        raise ConfigurationError(msg)
+
+
 def _second_pass(working: _ActivationPass) -> int | None:
     """How many versions a work's first pass recorded, where it re-ran (ADR-0394 §4:5).
 
@@ -2308,7 +2326,8 @@ class Engine:
                 it counts, every stage puts in front of a work what it puts today, the
                 cut is taken and kept on the activation's state, and §6:3's events are
                 written. Where it decides, every stage puts in front of a work only what
-                §2 allows, and a work re-runs once without what is below its cut (§4:3).
+                §2 allows, and a work re-runs once without what is below its cut (§4:3),
+                so an engine wiring understanding is refused it without recall.
 
         Raises:
             TypeError: If ``max_spoken_audio_bytes`` or ``max_payload_bytes`` is
@@ -2458,6 +2477,9 @@ class Engine:
                 "windows before recall (ADR-0282 §3)"
             )
             raise ConfigurationError(msg)
+        _check_rerun_wiring(
+            cut_mode, understanding=understanding is not None, recall=recall is not None
+        )
         _check_story_wiring(
             candidates=story_candidates is not None,
             links=story_links is not None,
