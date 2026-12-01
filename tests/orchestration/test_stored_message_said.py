@@ -14,8 +14,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from identity_support import owners_identities
-from phases_support import hold_start_waits
 from test_chat_reader import _answered, _conversation, _episodes, _harness, _messages, _said
+from test_engine import AT
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -30,11 +30,9 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.conversations import WIDEST_LEVEL, WIDEST_SAY
 from ai_assistant.orchestration.engine import _chat_recorded
 from ai_assistant.orchestration.work_facts import chat_account
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
 
 if TYPE_CHECKING:
-    import pytest
-
     from ai_assistant.testing import FakeIdentityStore
 
 #: The device the chat reader's harness writes from.
@@ -86,25 +84,28 @@ async def test_a_message_from_a_device_no_link_ties_is_a_strangers_at_none() -> 
     assert (processing.trigger.say, processing.trigger.level) == (Say.a_stranger(), Sureness.NONE)
 
 
-async def test_the_decision_is_made_once_as_the_message_arrives(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_the_decision_is_made_once_as_the_message_arrives() -> None:
     """§3:1: fixed when it arrives. A link lowered after the write and before the reader
-    takes the message in changes neither the stored message's level nor the recorded
-    one's: the input records what the transcript holds."""
+    takes the message in changes neither the stored message's level nor the input's: the
+    input records what the transcript holds. The message is written with no reader
+    running, and taken in by an engine built after the link was lowered, over the same
+    stores, so nothing of the order is left to timing."""
     identities = owners_identities()
-    harness = _harness(identities=identities)
-    conversation = await _conversation(harness)
-    over = hold_start_waits(harness, monkeypatch)
-
-    await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
-    (waiting,) = await harness.conversation_store.untaken_messages(conversation)
+    conversations = FakeConversationStore(now=lambda: AT)
+    memory = FakeMemoryStore(now=lambda: AT)
+    before = _harness(store=conversations, memory=memory, identities=identities, chat_reader=False)
+    conversation = await _conversation(before)
+    await before.engine.write_message(conversation, message=_said("m-1", "hi"))
+    await before.engine.aclose()
+    (waiting,) = await conversations.untaken_messages(conversation)
     await _lower(identities, Sureness.WEAK)
-    over.set()
-    await _answered(harness, conversation, 1)
 
-    assert waiting.level is not Sureness.WEAK
-    (episode,) = await _episodes(harness.memory)
+    after = _harness(store=conversations, memory=memory, identities=identities)
+    await after.engine.start()
+    await _answered(after, conversation, 1)
+
+    assert waiting.level is Sureness.NORMAL
+    (episode,) = await _episodes(memory)
     processing = episode.processing_record
     assert processing is not None
     (sender,) = processing.trigger.senders

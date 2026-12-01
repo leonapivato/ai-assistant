@@ -1104,6 +1104,62 @@ class StoryStoreContract:
             (Say.owner_with_a_stranger(), Sureness.NONE),
         ]
 
+    @pytest.mark.parametrize("lowest", ["note", "read", "replaced"])
+    async def test_each_record_a_version_is_written_from_lowers_it_alone(
+        self, store: StoryStore, lowest: str
+    ) -> None:
+        """§3's producer row: each of the store's records a version is written from counts
+        on its own: the note it takes in, the other story's version its run read, or the
+        version it replaces, whichever alone holds a stranger at none, gives the version
+        both, under a draft that is the owner's at normal."""
+        story_id = await made(store, act("a1"))
+        other = await made(store, act("b1"))
+
+        def at(source: str) -> tuple[Say, Sureness]:
+            if source == lowest:
+                return Say.a_stranger(), Sureness.NONE
+            return OWNERS_SAY, Sureness.STRONG
+
+        say, level = at("read")
+        read_from = await written(
+            store,
+            other,
+            draft(line("Another matter."), say=say, level=level),
+            as_of=(await state_of(store, other)).as_of,
+        )
+        say, level = at("replaced")
+        await written(
+            store,
+            story_id,
+            draft(line("First."), say=say, level=level),
+            as_of=(await state_of(store, story_id)).as_of,
+        )
+        say, level = at("note")
+        await store.append_note(
+            story_id,
+            "Noted.",
+            author=_PLANNING,
+            placement=OWNERS_SCORE,
+            say=say,
+            level=level,
+            written_during="a1",
+        )
+        state = await state_of(store, story_id)
+        version = await written(
+            store,
+            story_id,
+            draft(
+                line("Second."),
+                took_in_notes=tuple(one.note_id for one in state.pending_notes),
+                read_pages=(StorySummaryVersionName(story=other, version=read_from.version),),
+                say=OWNERS_SAY,
+                level=Sureness.NORMAL,
+            ),
+            as_of=state.as_of,
+        )
+
+        assert (version.say, version.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
     async def test_a_summary_version_never_takes_anyone_out_or_rises(
         self, store: StoryStore
     ) -> None:
@@ -4784,7 +4840,12 @@ class StoryStoreContract:
             ),
             (
                 StoryFirstNote.model_construct(
-                    text="  ", author=_PLANNING, written_during="a1", placement=OWNERS_SCORE
+                    text="  ",
+                    author=_PLANNING,
+                    written_during="a1",
+                    placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
             (
@@ -4793,11 +4854,18 @@ class StoryStoreContract:
                     author=_PLANNING,
                     written_during="a1",
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
             (
                 StoryFirstNote.model_construct(
-                    text="Mine.", author=_PLANNING, written_during=None, placement=OWNERS_SCORE
+                    text="Mine.",
+                    author=_PLANNING,
+                    written_during=None,
+                    placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
             (
@@ -4807,6 +4875,8 @@ class StoryStoreContract:
                     written_during="a1",
                     outside=False,
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
             (
@@ -4816,6 +4886,8 @@ class StoryStoreContract:
                     written_during=None,
                     outside=True,
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
             ("A bare string.",),
@@ -4839,12 +4911,13 @@ class StoryStoreContract:
         """§3:3: refused as ``append_note`` refuses it, before any check or write.
 
         No story is minted, no member added, no line logged and no note written: the
-        store reads as it did, its position included.
+        store reads as it did, its position included. Each note carries a say and a level
+        a write may carry, so the refusal is its own field's (ADR-0395 §4:1).
         """
         earlier = await made(store, act("a0"))
         await noted(store, earlier, "An earlier note.", on="a0")
         before = await everything(store)
-        with pytest.raises(ValueError):  # noqa: PT011 — each note's own message
+        with pytest.raises(ValueError) as refused:  # noqa: PT011 — each note's own message
             await store.create(
                 [act("a1"), sub(earlier)],
                 home=RecordHome.owners(),
@@ -4852,6 +4925,7 @@ class StoryStoreContract:
                 notes=notes,
                 placement=OWNERS_SCORE,
             )
+        assert "no write may carry" not in str(refused.value)
         assert await everything(store) == before
         assert await store.stories_of(act("a1")) == ()
 
