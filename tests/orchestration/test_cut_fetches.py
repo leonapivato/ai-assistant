@@ -107,7 +107,7 @@ async def test_a_round_s_fetched_blocks_are_never_kept_back_for_a_work_with_a_se
     state = _work(ANYONE)
     await _run(state, _version(1), ())
     with capture_logs() as logs:
-        counted_round(state, "r-1", (SHOWN_OWNERS, FETCHED_OWNERS), briefing=True, counting=True)
+        counted_round(state, (SHOWN_OWNERS, FETCHED_OWNERS), briefing=True, counting=True)
     (event,) = _counted(logs)
     assert (event["against"], event["blocks"], event["kept"]) == ("cut", 2, _zeros(memory=1))
 
@@ -117,7 +117,7 @@ async def test_a_work_with_no_sender_counts_its_fetches_against_its_floor() -> N
     state = _work(ANYONE, senders=())
     await _run(state, _version(1), ())
     with capture_logs() as logs:
-        counted_round(state, "r-1", (SHOWN_OWNERS, FETCHED_OWNERS), briefing=True, counting=True)
+        counted_round(state, (SHOWN_OWNERS, FETCHED_OWNERS), briefing=True, counting=True)
     cut_event, floor_event = _counted(logs)
     assert (cut_event["against"], cut_event["kept"]) == ("cut", _zeros(memory=1))
     assert (floor_event["against"], floor_event["bound"]) == ("floor", "anyone")

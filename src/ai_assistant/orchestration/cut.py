@@ -105,6 +105,7 @@ __all__ = [
     "cut_counted",
     "fetch_kept_back",
     "handed_digest",
+    "handed_round",
     "handed_understanding",
     "kept_back",
     "people_kind",
@@ -837,30 +838,43 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
         run_counted(blocks, bound=cut, against="cut", sight=sight, stage=_UNDERSTANDING)
 
 
-def counted_round(
-    state: ActivationState, run: str, blocks: Sequence[Block], *, briefing: bool, counting: bool
-) -> None:
-    """Keep a planning round's blocks, and count them against the cut (§3:1, §6:3).
+def handed_round(state: ActivationState, run: str, blocks: Sequence[Block]) -> None:
+    """Keep a planning round's blocks as its model is handed its rendering (§3:1).
 
-    The round's blocks are what its rendering added: the briefing's on a work's first
-    round, and on each later round what its report adds, since the exchange it is handed
-    holds every earlier round's rendering unchanged (the coordinator's reading 6). Where a
-    join has narrowed the cut since the briefing was last counted, the briefing's blocks
-    are counted again with the round's. Kept on the activation's state whatever the mode;
-    counted only while it counts, and only once the cut is taken.
-
-    Kept as the round returns, before anything it proposed is authorized: planning hands
-    its blocks out only with the round, so the mark the round's calls are checked at has
-    met them (§3:1), though a round whose completion fails keeps none.
+    Planning hands them over just before its completer is asked, so the mark meets what
+    the round put in front of its model whatever the round then comes to: one that
+    fails, times out or is cancelled has met it too. Kept whatever the mode; the round
+    is counted when it returns (:func:`counted_round`).
 
     Args:
         state: The work's activation state.
         run: The round's id.
         blocks: The blocks its rendering added.
+    """
+    state.ran(RunBlocks(stage=_PLANNING, run=run, blocks=tuple(blocks)))
+
+
+def counted_round(
+    state: ActivationState, blocks: Sequence[Block], *, briefing: bool, counting: bool
+) -> None:
+    """Count a planning round's blocks against the cut as the round returns (§6:3).
+
+    The round's blocks are what its rendering added: the briefing's on a work's first
+    round, and on each later round what its report adds, since the exchange it is handed
+    holds every earlier round's rendering unchanged (the coordinator's reading 6). Where a
+    join has narrowed the cut since the briefing was last counted, the briefing's blocks
+    are counted again with the round's. Counted only while the mode counts, and only once
+    the cut is taken.
+
+    The blocks are kept on the state as the round's model is handed them
+    (:func:`handed_round`), not here, so they are kept once.
+
+    Args:
+        state: The work's activation state.
+        blocks: The blocks its rendering added.
         briefing: Whether it rendered the briefing, the work's first round.
         counting: Whether the mode counts (§6:2).
     """
-    state.ran(RunBlocks(stage=_PLANNING, run=run, blocks=tuple(blocks)))
     sight = state.sight
     cut = state.cut
     if sight is None or cut is None:

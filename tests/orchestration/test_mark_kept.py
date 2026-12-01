@@ -11,6 +11,7 @@ nothing (ADR-0372 §6:8). Nothing here is written to any store.
 
 from __future__ import annotations
 
+from functools import partial
 from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
@@ -35,6 +36,7 @@ from ai_assistant.orchestration.cut import (
     BlockKind,
     RunBlocks,
     counted_round,
+    handed_round,
     handed_understanding,
 )
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckMode
@@ -55,7 +57,8 @@ NO_ONES_MEMORY: Final = Block(kind=BlockKind.MEMORY, people=NO_ONE)
 
 
 def _round(state: ActivationState, run: str, *blocks: Block, briefing: bool = False) -> None:
-    counted_round(state, run, blocks, briefing=briefing, counting=False)
+    handed_round(state, run, blocks)
+    counted_round(state, blocks, briefing=briefing, counting=False)
 
 
 # --- a run's shown (§3:2) ---------------------------------------------------------------
@@ -248,9 +251,9 @@ async def test_reading_an_owner_scored_record_makes_a_later_email_count_beyond_t
     stage, _, _ = _stage(
         RoundResponse(calls=(_call("c1", "search_memories"),)), RoundResponse(text="done")
     )
-    given = _inputs()
+    given = replace(_inputs(), handed=partial(handed_round, state))
     first = await stage.plan(given)
-    counted_round(state, first.round.id, first.blocks, briefing=True, counting=False)
+    counted_round(state, first.blocks, briefing=True, counting=False)
     assert await _beyond_after(state) == [], "a wide work shown nothing narrower"
 
     found = memory("m-1", "Robin's door code.", placement=OWNERS_SCORE)
@@ -271,7 +274,7 @@ async def test_reading_an_owner_scored_record_makes_a_later_email_count_beyond_t
             ),
         )
     )
-    counted_round(state, second.round.id, second.blocks, briefing=False, counting=False)
+    counted_round(state, second.blocks, briefing=False, counting=False)
 
     assert any(one.fetched and one.people == OWNER for one in second.blocks)
     assert state.mark == OWNER

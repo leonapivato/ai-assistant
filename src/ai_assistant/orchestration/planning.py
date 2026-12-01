@@ -251,6 +251,7 @@ from ai_assistant.orchestration.cut import (
     BlockList,
     BlockSource,
     BuiltFrom,
+    CutMode,
     RawResult,
 )
 from ai_assistant.orchestration.matters import (
@@ -1471,6 +1472,15 @@ class PlanningInputs:
         matters_now_scores: For each matter in ``matters_now`` with a summary, the score
             of the version that wrote it, read for the count (ADR-0394 §2:1); no one
             where it could not be read.
+        handed: Told the round's id and its blocks just before its completer is asked,
+            so the work's mark meets what the round puts in front of its model whatever
+            the round then comes to (ADR-0394 §3:1); ``None`` tells no one.
+        cut_mode: Whether ADR-0394's reads decide or only count (§6:1), as the engine
+            was built. Carried for the deciding filter; nothing here reads it yet.
+        cut: The work's cut as it stands for the round (§2), or ``None`` before it is
+            taken. Carried for the deciding filter; nothing here reads it yet.
+        floor: The work's floor (ADR-0393 §5:3), or ``None`` where it has none.
+            Carried for the deciding filter; nothing here reads it yet.
     """
 
     activation_id: str
@@ -1523,6 +1533,10 @@ class PlanningInputs:
     input_messages: tuple[RecordedInputMessage, ...] = ()
     place_profile: Profile | None = None
     matters_now_scores: Mapping[str, PeopleSet] = field(default_factory=dict)
+    handed: Callable[[str, tuple[Block, ...]], None] | None = None
+    cut_mode: CutMode = CutMode.COUNT
+    cut: PeopleSet | None = None
+    floor: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -6867,6 +6881,10 @@ class PlanningStage:
             )
             instruction = None
             number = work.number + 1
+        round_id = self._new_id()
+        if inputs.handed is not None:
+            # ADR-0394 §3:1: the round's blocks meet the mark as its model is handed them.
+            inputs.handed(round_id, request.blocks.blocks)
         response = await self._responded(exchange, offered_here, instruction)
         read_outside = inputs.outside_content_read or inputs.outside_trigger or request.shown.marked
         # ADR-0356 §7:2-§7:3: the round's text is its reply to the system, kept as its
@@ -6875,7 +6893,7 @@ class PlanningStage:
         # ADR-0357 §8:1: a round recorded under ADR-0356 carries no ``text``, and so no
         # ``place``; and ADR-0361 §8:5: no round records an asked call.
         planning_round = PlanningRound(
-            id=self._new_id(),
+            id=round_id,
             follows=inputs.rounds[-1].id if inputs.rounds else None,
             recorded_at=self._now(),
             calls=response.calls,

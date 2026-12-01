@@ -66,14 +66,14 @@ async def test_a_digest_that_read_nothing_is_code_s_notice_and_leaves_the_mark(
 
     monkeypatch.setattr(DigestingStage, "digest_result", vanished)
     rounds: list[tuple[tuple[Any, ...], PeopleSet, PeopleSet]] = []
-    count = cut.counted_round
+    keep = cut.handed_round
 
-    def recording(state: Any, run: str, blocks: Any, *, briefing: bool, counting: bool) -> None:
+    def recording(state: Any, run: str, blocks: Any) -> None:
         before = state.mark
-        count(state, run, blocks, briefing=briefing, counting=counting)
+        keep(state, run, blocks)
         rounds.append((tuple(blocks), before, state.mark))
 
-    monkeypatch.setattr(phase_path, "counted_round", recording)
+    monkeypatch.setattr(phase_path, "handed_round", recording)
     completer = FakeToolCallingCompleter.scripted(
         RoundResponse(
             calls=(

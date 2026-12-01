@@ -250,6 +250,7 @@ import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol, overload
 from uuid import uuid4
 
@@ -396,6 +397,7 @@ from ai_assistant.orchestration.cut import (
     counted_digest,
     counted_round,
     handed_digest,
+    handed_round,
 )
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
@@ -5305,6 +5307,10 @@ class PhasePath:
             # a ticket waits, with the rest of its work, for the rounds after the wait.
             tickets=() if waiting else tickets,
             approvals=self._approval_calls is not None,
+            handed=None if state is None else partial(handed_round, state),
+            cut_mode=self._cut_mode,
+            cut=None if state is None else state.cut,
+            floor=None if state is None else state.floor,
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -5313,10 +5319,9 @@ class PhasePath:
         except TimeoutError:
             raise ModelTimeoutError(_PLANNING_EXPIRED) from None
         if state is not None:
-            # ADR-0394 §3:1, §6:3: the round's blocks kept for the keeping, and counted.
+            # ADR-0394 §6:3: the round's blocks, kept as its model was handed them, counted.
             counted_round(
                 state,
-                planned.round.id,
                 planned.blocks,
                 briefing=inputs.work is None,
                 counting=self._cut_mode is CutMode.COUNT,
