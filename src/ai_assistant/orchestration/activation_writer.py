@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     home_score,
+    score_of,
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
@@ -313,12 +314,20 @@ class ActivationWriter:
         fails processing, replaces an answer or repeats a stage (§3:8): a capture
         failure ends capture and deletes the episode (§5), and the pass runs on.
         Never raises but for a cancellation.
+
+        **Nothing is written in a re-run's window** (ADR-0404 §2:3): from the moment the cut
+        finds the work's re-run owed until its record holds the re-run and a version after
+        it (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.
+        episode_withheld`), so no first pass's version is stored, and the write that ends
+        the window, or the freeze, carries every stage end since.
         """
         progress = state.capture
         if progress is None or progress.ended or progress.frozen:
             return
         memory = self._episodes(state)
         progress.conversation_id = state.conversation_id
+        if state.episode_withheld:
+            return
         try:
             revision = self._open(state, progress, payload_limit)
         except Exception:
@@ -883,7 +892,9 @@ def _scored(
     (ADR-0394 §5:1's row for it); and each write changes the one record the earlier ones
     wrote, so it carries the meet of the score that record had and its own (ADR-0393
     §4:5). An episode whose work re-ran is so placed by the meet of every write's, its first
-    pass's included (ADR-0394 §4:7), and no write widens it.
+    pass's included (ADR-0394 §4:7), and no write widens it: the writes of its re-run's
+    window are withheld (ADR-0404 §2:3), so each write from its finding on meets in the mark
+    its first pass held then, as the withheld writes would have (§4:2).
 
     **An open write also meets the home's people** (ADR-0286 §1:3, which stands): the type
     holds an open episode narrower than anyone, set by derivation, so a mark of anyone is
@@ -895,6 +906,8 @@ def _scored(
     if not state.records_mark:
         return score
     sides = [score]
+    if (first := state.first_pass_mark) is not None:
+        sides.append(score_of(first, at=now))
     if withheld or not frozen:
         sides.append(home_score(home, at=now))
     sides.extend(one.placement for one in (progress.written, progress.uncertain) if one is not None)

@@ -20,6 +20,7 @@ from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
     LOWERS_NOTHING,
+    ActivationRecall,
     ActivationUnderstanding,
     ChannelContext,
     ChannelIdentity,
@@ -30,6 +31,8 @@ from ai_assistant.core.types import (
     MessageAuthor,
     NewConversation,
     PeopleSet,
+    RecallCue,
+    RecallOutcome,
     RecordedChannelTrigger,
     RecordedInputMessage,
     RecordedTextInput,
@@ -53,6 +56,7 @@ from ai_assistant.orchestration.cut import (
     BuiltFrom,
     Findings,
     RawResult,
+    TakenCut,
     entry_built_from,
     handed_digest,
     handed_round,
@@ -91,6 +95,10 @@ BOTH: Final = Say.owner_with_a_stranger()
 #: The text of the work's input, which no event may carry.
 WORDS: Final = "the surprise party is on Friday"
 WORK_ID: Final = "9b1c3f6e-2f44-4f0f-9d6a-2d1b7c1f4a10"
+#: A run of recall that found nothing: a re-run's, as recorded.
+_FOUND_NOTHING: Final = ActivationRecall(
+    outcome=RecallOutcome.NOTHING_FOUND, cues=(RecallCue.ACTIVATION_INPUT,)
+)
 #: The owner's own words, at the sureness the owner's sender records.
 OWNERS: Final = Said(say=OWNERS_SAY, level=Sureness.NORMAL)
 
@@ -412,18 +420,49 @@ def test_from_the_version_that_marks_the_input_relayed_it_counts_with_a_stranger
     assert state.said_now() == (BOTH, Sureness.NONE)
 
 
-def test_a_re_run_counts_afresh_its_episode_keeping_what_its_first_pass_carried() -> None:
-    """§5:5, §5:6: the first pass counts for nothing on the state; the episode never rises."""
-    state = _work()
-    handed_understanding(state, 1, (_block(BlockKind.EVIDENCE, Findings(BuiltFrom())),))
+def _found_owed(state: ActivationState) -> None:
+    """The first pass shown findings, at weak, below the cut's normal; the re-run found."""
+    findings = _block(BlockKind.EVIDENCE, Findings(BuiltFrom()))
+    handed_understanding(state, 1, (findings,))
     state.understood(_version(1), limit=4)
-    first = state.episode_said()
+    state.take_cut(
+        TakenCut(people=OWNER, links=0, unread=0, first_pass=(findings,), grounds_decide=True)
+    )
+    assert state.rerun_owed
+    state.rerun_found()
+
+
+def test_a_re_run_counts_afresh_and_its_episode_carries_its_second_pass_s() -> None:
+    """§5:5 and ADR-0404 §2:1: the first pass counts for nothing on the state, and a write of
+    a re-run episode takes the second pass's, met with the writes before the cut alone."""
+    state = _work()
+    before_the_cut = state.episode_said()
+    _found_owed(state)
+    assert state.said_now() == (OWNERS_SAY, Sureness.WEAK), "the first pass counted"
     state.rerun_begins()
-    assert first == (OWNERS_SAY, Sureness.WEAK)
     assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL), "counted afresh"
-    assert state.episode_said() == (OWNERS_SAY, Sureness.WEAK), "what the episode carries stays"
-    handed_understanding(state, 2, (_block(BlockKind.MEMORY, Recorded.unread()),))
+    state.rerun_recalled(_FOUND_NOTHING)
+    state.understood(_version(2), limit=4)
+    assert before_the_cut == (OWNERS_SAY, Sureness.NORMAL)
+    assert state.episode_said() == (OWNERS_SAY, Sureness.NORMAL), "the second pass's"
+    handed_understanding(state, 3, (_block(BlockKind.MEMORY, Recorded.unread()),))
     assert state.said_now() == (BOTH, Sureness.NONE), "the second pass counts"
+    assert state.episode_said() == (BOTH, Sureness.NONE), "and the episode never rises after"
+
+
+@pytest.mark.parametrize("recalled", [False, True], ids=["before-the-second-recall", "after-it"])
+def test_an_episode_whose_pass_ends_before_its_second_version_carries_its_first_pass_s(
+    *, recalled: bool
+) -> None:
+    """ADR-0404 §2:2: until its record holds the re-run and a version after it, the episode
+    takes the first pass's say and level, met in as the cut found them."""
+    state = _work()
+    _found_owed(state)
+    state.rerun_begins()
+    if recalled:
+        state.rerun_recalled(_FOUND_NOTHING)
+    assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL)
+    assert state.episode_said() == (OWNERS_SAY, Sureness.WEAK)
 
 
 def test_a_relay_mark_survives_the_re_run() -> None:
