@@ -599,9 +599,10 @@ class DigestingStage:
             attribution=attribution,
             source=RawResult(capability),
         )
-        kept = await self._read(question, [record], deadline, result_id=result_id)
+        handed: list[_Record] = []
+        kept = await self._read(question, [record], deadline, result_id=result_id, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result_id)
-        return replace(digested, blocks=_blocks_of([record], fetched=True))
+        return replace(digested, blocks=_blocks_of(handed, fetched=True))
 
     async def digest_recall(
         self,
@@ -690,10 +691,11 @@ class DigestingStage:
         if not records:
             _log.info("digest_skipped", stage="digesting", reason="nothing_fetched")
             return None
-        kept = await self._read(question, records, deadline, result_id=result)
+        handed: list[_Record] = []
+        kept = await self._read(question, records, deadline, result_id=result, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result)
         # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
-        return replace(digested, blocks=_blocks_of(records, fetched=result is not None))
+        return replace(digested, blocks=_blocks_of(handed, fetched=result is not None))
 
     async def _fetched(
         self, fetch: Callable[[], Awaitable[Sequence[Memory]]], deadline: datetime
@@ -782,12 +784,16 @@ class DigestingStage:
         deadline: datetime,
         *,
         result_id: str | None,
+        handed: list[_Record],
     ) -> list[_Kept] | DigestFailure:
         """Read ``records`` in parts, in parallel; their kept items in part order, or why not.
 
         A reason is a failed digest (§4:11): a part's call raised, its reply did not
         parse, or the deadline passed before every part answered. ``result_id`` names
-        the digest in the diagnostic record, which the parts' entries carry.
+        the digest in the diagnostic record, which the parts' entries carry. Each record
+        a part's call is made with is added to ``handed`` as the call is made, so what
+        the model was put in front of is known whatever the digest comes to (ADR-0394
+        §3:1).
         """
         parts = _parts(records, self._part_chars)
         # The budget is read after the parts are cut, so their cutting is inside it,
@@ -799,7 +805,7 @@ class DigestingStage:
         escaped: Exception | None = None
         try:
             async with asyncio.timeout(remaining):
-                return await self._every_part(question, parts, deadline, result_id)
+                return await self._every_part(question, parts, deadline, result_id, handed)
         except TimeoutError:
             _log.info("digest_failed", stage="digesting", reason="deadline")
             return "deadline"
@@ -822,6 +828,7 @@ class DigestingStage:
         parts: Sequence[Sequence[_Piece]],
         deadline: datetime,
         result_id: str | None,
+        handed: list[_Record],
     ) -> list[_Kept]:
         """Every part's call, in parallel; the first to fail cancels the rest (§4:9)."""
         async with asyncio.TaskGroup() as group:
@@ -836,6 +843,7 @@ class DigestingStage:
                             "part": number,
                             "parts": len(parts),
                         },
+                        handed=handed,
                     )
                 )
                 for number, part in enumerate(parts, start=1)
@@ -849,6 +857,7 @@ class DigestingStage:
         deadline: datetime,
         *,
         about: Mapping[str, object],
+        handed: list[_Record],
     ) -> list[_Kept]:
         """One part's call: its records under local labels, and the items it kept.
 
@@ -893,6 +902,8 @@ class DigestingStage:
                 "reply_shape": _reply_shape(),
             },
         )
+        # ADR-0394 §3:1: its records are put in front of the model as the call is made.
+        handed.extend(one for one in names if one not in handed)
         try:
             reply = await self._provider.complete_structured(messages, DigestReply)
         except asyncio.CancelledError:
