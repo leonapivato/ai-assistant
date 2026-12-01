@@ -281,7 +281,8 @@ async def test_recording_the_blocks_changes_nothing_rendered(
     await stage.plan(given)
     recorded = completer.last_call.exchange.briefing
 
-    monkeypatch.setattr(planning._Request, "_hold", lambda *_args, **_kwargs: None)
+    # Keeps every block, as the counting mode does, and records none.
+    monkeypatch.setattr(planning._Request, "_hold", lambda *_args, **_kwargs: True)
     stage, completer, _ = _stage()
     planned = await stage.plan(given)
 
