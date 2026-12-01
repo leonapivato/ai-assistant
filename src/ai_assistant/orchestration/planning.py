@@ -245,7 +245,14 @@ from ai_assistant.orchestration.channel_kinds import (
     sender_line,
     sender_unknown,
 )
-from ai_assistant.orchestration.cut import Block, BlockKind, BlockList, BlockSource, BuiltFrom
+from ai_assistant.orchestration.cut import (
+    Block,
+    BlockKind,
+    BlockList,
+    BlockSource,
+    BuiltFrom,
+    RawResult,
+)
 from ai_assistant.orchestration.matters import (
     STOP_ACTIVATION_CAPABILITY,
     EntryInput,
@@ -631,6 +638,7 @@ class CallOutcome:
     full: EpisodeRead | None = None
     connections: ConnectionsFound | None = None
     ran: str | None = None
+    tasks_from: BuiltFrom | None = None
 
     def __post_init__(self) -> None:
         """A result is shown under its label, so it carries the id the label names."""
@@ -687,12 +695,15 @@ class DigestedEvidence:
             for*, which tells a follow-up's digest apart from the first one of the same
             result (ADR-0308 §6:7); ``None`` for recall's digest, which answers the
             understood meaning.
+        built_from: What the digest read, each record's people, whose meet is its own
+            (ADR-0394 §2:1, the coordinator's reading 1); ``None`` where not carried.
     """
 
     result_id: str | None
     answered: bool
     items: tuple[DigestItem, ...] = ()
     question: str | None = None
+    built_from: BuiltFrom | None = None
 
     def __post_init__(self) -> None:
         """A failed digest records no evidence (ADR-0308 §7's ``ActivationDigest``)."""
@@ -806,6 +817,7 @@ class MatterShown:
     first_line: str | None = None
     outside: bool = False
     withheld: bool = False
+    summary_score: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2707,10 +2719,10 @@ class _Request:
         self._remembered = kind is not None and kind.remembered
         self.shown = _Shown()
         # ADR-0394 §2:1: each block this request renders, recorded where it renders it,
-        # with its people and kind; a call's result is a later build's, and none of its
-        # blocks is recorded while ``_recording`` is off.
+        # with its people and kind; one a call's result shows is what a fetch returned,
+        # recorded so while ``_fetching`` is on (§2:4).
         self.blocks = BlockList()
-        self._recording = True
+        self._fetching = False
         self._reads_stories = False
         # Each earlier work's view as rendered, by its activation, which the news compares
         # to what the exchange showed (ADR-0356 §5:5).
@@ -2753,10 +2765,11 @@ class _Request:
             texts = self._in_place.setdefault(item.episode_id, _PlaceTexts())
             (texts.user if item.author is PlaceAuthor.USER else texts.assistant).append(item.text)
 
-    def _hold(self, key: object, kind: BlockKind, source: BlockSource) -> None:
-        """Record the block a section renders from ``source``, unless a call's result."""
-        if self._recording:
-            self.blocks.add(key, kind, source)
+    def _hold(
+        self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool | None = None
+    ) -> None:
+        """Record the block a section renders from ``source``, a fetch's within a result."""
+        self.blocks.add(key, kind, source, fetched=self._fetching if fetched is None else fetched)
 
     # --- times ---
 
@@ -4520,6 +4533,14 @@ class _Request:
 
     def _evidence_lines(self, one: DigestedEvidence) -> list[str]:
         """One digest's evidence, each item an ``evidence`` tag marked outside (ADR-0308 §5)."""
+        # Reading 1: a digest's people are the meet of what it read; a result's digest is
+        # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept.
+        self._hold(
+            ("evidence", one),
+            BlockKind.EVIDENCE,
+            _built(one.built_from),
+            fetched=one.result_id is not None,
+        )
         source = (
             _RECALL_DIGEST
             if one.result_id is None
@@ -4580,9 +4601,9 @@ class _Request:
         digests = _digests_by_call(work.response.calls, outcomes, fresh)
         reported = {at for held in digests.values() for at, _ in held}
         results: list[CallResult] = []
-        # A call's result is what a fetch returned, whose blocks a later build lists
-        # (ADR-0394 §2:4): none is recorded here.
-        self._recording = False
+        # A call's result is what a fetch returned (ADR-0394 §2:4): each block it shows is
+        # recorded as fetched.
+        self._fetching = True
         for call in work.response.calls:
             outcome = outcomes.get(call.call_id)
             result, shown_as = self._call(call, outcome)
@@ -4597,7 +4618,7 @@ class _Request:
                     outcome=shown_as,
                 )
             )
-        self._recording = True
+        self._fetching = False
         started = self._stories_started(work, outcomes, results, shown.stories)
         news = self._news(shown, [one for at, one in fresh if at not in reported], work.round_id)
         self._name_running()
@@ -5258,7 +5279,7 @@ class _Request:
         the Task Scheduler's and a request's fields as they are; a candidate's and the
         person model's under ``result``, with no label.
         """
-        value = self._result_value(outcome)
+        value = self._result_value(outcome, name)
         if (name in _FIELDS_AS_THEY_ARE or outcome.tasks is not None) and isinstance(value, dict):
             return value
         if outcome.candidate is not None or name in PERSON_MODEL_CAPABILITIES:
@@ -5274,7 +5295,7 @@ class _Request:
             result["set_up_still_live"] = self._set_up(outcome.peer.set_up)
         return {"result": result}
 
-    def _result_value(self, outcome: CallOutcome) -> object:
+    def _result_value(self, outcome: CallOutcome, name: str = "") -> object:
         """What a done call's result shows: what it looked up, or what it returned.
 
         A story read's view, its marks with it, a marked line outside content read,
@@ -5294,10 +5315,27 @@ class _Request:
             (outcome.full, self._full_episode),
             (outcome.connections, self._found_connections),
         )
+        if outcome.tasks is not None or (
+            outcome.peer is not None and outcome.peer.set_up is not None
+        ):
+            # ADR-0394 §2:1: a listing code builds from the tasks and works it lists, a
+            # stop's of what the stopped work set up among them.
+            self._hold(("tasks", outcome.call_id), BlockKind.TASK, _built(outcome.tasks_from))
+        if outcome.peer is not None:
+            # Reading 3: another work's view, as a call came back with it.
+            self._hold(
+                ("work", outcome.peer.activation_id),
+                BlockKind.WORK,
+                _built(outcome.peer.built_from),
+            )
         for found, rendered in looked:
             if found is not None:
                 return rendered(found)
-        return _DIGESTED_RESULT if outcome.digested else _thawed(outcome.result)
+        if outcome.digested:
+            return _DIGESTED_RESULT
+        # Reading 5, as ruled: the result as the tool returned it, by what the tool is.
+        self._hold(("result", outcome.call_id), BlockKind.RESULT, RawResult(outcome.ran or name))
+        return _thawed(outcome.result)
 
     def _found_connections(self, found: ConnectionsFound) -> dict[str, object]:
         """A connections search: one page of what it found (ADR-0364 §3:7).
@@ -5378,6 +5416,9 @@ class _Request:
         elif matter.first_line is None:
             shown["summary"] = _NO_LINES
         else:
+            self._hold(
+                ("summary", matter.story_id), BlockKind.SUMMARY, _scored(matter.summary_score)
+            )
             shown["summary"] = matter.first_line
             if matter.outside:
                 shown["summary_outside_content"] = _OUTSIDE
@@ -5461,6 +5502,7 @@ class _Request:
             shown["full_record"] = _RECORD_GONE
             return shown
         self._rendered.add(read.episode_id)
+        self._hold(read.record.id, BlockKind.EPISODE, read.record)
         shown |= self._full_head(projection)
         if read.matters:
             # ADR-0358 §8:1: the matters it belongs to, as an episode search names them.

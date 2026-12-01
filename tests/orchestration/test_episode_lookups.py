@@ -171,6 +171,10 @@ class _Stories:
             for one in self.of.get(member.id, ())
         )
 
+    async def summary_versions(self, story_id: str, **_page: object) -> None:
+        """The version log, which this stub does not hold: a version's score is no one's."""
+        del story_id
+
     async def current_summary(self, story_id: str) -> StorySummaryState | None:
         if story_id not in self.summaries:
             return None

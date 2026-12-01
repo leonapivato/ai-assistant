@@ -85,6 +85,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CUT_COUNTED",
+    "RAW_RESULT_CLASS",
     "RUN_COUNTED",
     "Block",
     "BlockKind",
@@ -93,12 +94,16 @@ __all__ = [
     "BuiltFrom",
     "CutMode",
     "PeopleKind",
+    "RawResult",
+    "ResultClass",
     "RunBlocks",
     "TakenCut",
     "below",
+    "counted_digest",
     "counted_round",
     "counted_run",
     "cut_counted",
+    "fetch_kept_back",
     "handed_understanding",
     "kept_back",
     "people_kind",
@@ -121,6 +126,7 @@ STORY_WALK_LIMIT: Final = 256
 #: The stages whose runs this build counts.
 _UNDERSTANDING: Final = "understanding"
 _PLANNING: Final = "planning"
+_DIGESTING: Final = "digesting"
 
 
 class CutMode(StrEnum):
@@ -169,6 +175,12 @@ class BlockKind(StrEnum):
     """An approval's outcome a work holds, its request's ticket."""
     SUGGESTION = "suggestion"
     """A pending suggestion about the person the system noticed."""
+    RESULT = "result"
+    """A call's result as the tool returned it."""
+    EVIDENCE = "evidence"
+    """A model's digest of records or a result, shown as evidence."""
+    TASK = "task"
+    """A call's listing of scheduled tasks and works."""
 
 
 class PeopleKind(StrEnum):
@@ -183,10 +195,15 @@ class PeopleKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Block:
-    """One block a run puts in front of its model: its kind of record and its people."""
+    """One block a run puts in front of its model: its kind of record and its people.
+
+    ``fetched`` marks what a fetch returned, a call's result or its digest (§2:4): the cut
+    never keeps it back, and a work with no sender's floor does.
+    """
 
     kind: BlockKind
     people: PeopleSet
+    fetched: bool = False
 
 
 type BlockSource = (
@@ -203,6 +220,7 @@ type BlockSource = (
     | InProgressEntry
     | Ticket
     | BuiltFrom
+    | RawResult
     | PeopleSet
 )
 """What a block is rendered from, which :func:`people_of` decides the people of.
@@ -213,6 +231,90 @@ from recorded them from the record it read, as a line's window records each mess
 record, and the record's rule is this function's. A :class:`BuiltFrom` is a view or a
 result code builds from records, the people of each it is built from as its reader
 recorded them."""
+
+
+@dataclass(frozen=True, slots=True)
+class RawResult:
+    """A call's result as the tool it ran returned it, named by that tool's capability.
+
+    Its people are reading 5's, as the coordinator ruled them (2026-11-30), by the
+    capability alone: :data:`RAW_RESULT_CLASS`.
+    """
+
+    capability: str
+
+
+class ResultClass(StrEnum):
+    """Which of reading 5's limbs a tool's raw result falls under."""
+
+    PERSONS_ACCOUNT = "persons_account"
+    """Read through a person's own account, holding their data: its home's people."""
+    OUTSIDE = "outside"
+    """A provider reached with a hub-wide key, returning public content: anyone."""
+    BUILT_FROM_RECORDS = "built_from_records"
+    """Built by code from records: their meet, carried by its own block, never raw."""
+    OWN_OUTCOME = "own_outcome"
+    """Code's own outcome, carrying no record's text: anyone."""
+
+
+#: Reading 5 for each capability whose result planning may be shown as returned. A
+#: capability not here is placed by no ruling, and its result counts as no one's.
+RAW_RESULT_CLASS: Final[Mapping[str, ResultClass]] = {
+    # Providers reached with a hub-wide key, returning public content (the ruling).
+    "search_web": ResultClass.OUTSIDE,
+    "read_forecast": ResultClass.OUTSIDE,
+    # Through no connection: the booking provider, by the hub's own key.
+    "booking_availability": ResultClass.OUTSIDE,
+    "book_stay": ResultClass.OUTSIDE,
+    # Code's own outcome: the time, a delivery, a card's words, a word saying what was
+    # done, a look-up's marker; none carries a record's text.
+    "report_current_time": ResultClass.OWN_OUTCOME,
+    "send_email": ResultClass.OWN_OUTCOME,
+    "send_text": ResultClass.OWN_OUTCOME,
+    "request_approval": ResultClass.OWN_OUTCOME,
+    "pin_memory": ResultClass.OWN_OUTCOME,
+    "unpin_memory": ResultClass.OWN_OUTCOME,
+    "set_profile_field": ResultClass.OWN_OUTCOME,
+    "keep_private": ResultClass.OWN_OUTCOME,
+    "note_reliance": ResultClass.OWN_OUTCOME,
+    "note_matter": ResultClass.OWN_OUTCOME,
+    "add_to_matter": ResultClass.OWN_OUTCOME,
+    "remove_from_matter": ResultClass.OWN_OUTCOME,
+    "merge_matters": ResultClass.OWN_OUTCOME,
+    "move_to_matter": ResultClass.OWN_OUTCOME,
+    "split_matter": ResultClass.OWN_OUTCOME,
+    "start_matter": ResultClass.OWN_OUTCOME,
+    "tidy_matter": ResultClass.OWN_OUTCOME,
+    "group_matters": ResultClass.OWN_OUTCOME,
+    # Built by code from records: each shows its records through a block of its own.
+    "search_memories": ResultClass.BUILT_FROM_RECORDS,
+    "search_episodes": ResultClass.BUILT_FROM_RECORDS,
+    "read_episode": ResultClass.BUILT_FROM_RECORDS,
+    "read_matter": ResultClass.BUILT_FROM_RECORDS,
+    "read_origin_history": ResultClass.BUILT_FROM_RECORDS,
+    "search_connections": ResultClass.BUILT_FROM_RECORDS,
+    "look_up_activation": ResultClass.BUILT_FROM_RECORDS,
+    "stop_work": ResultClass.BUILT_FROM_RECORDS,
+    "answer_offer": ResultClass.BUILT_FROM_RECORDS,
+    "list_tasks": ResultClass.BUILT_FROM_RECORDS,
+    "spawn_task": ResultClass.BUILT_FROM_RECORDS,
+    "cancel_task": ResultClass.BUILT_FROM_RECORDS,
+    "remember_fact": ResultClass.BUILT_FROM_RECORDS,
+    "reread_result": ResultClass.BUILT_FROM_RECORDS,
+}
+
+
+def _raw_result_people(capability: str) -> PeopleSet:
+    """A raw result's people, reading 5's, by its capability's class (§2:1)."""
+    match RAW_RESULT_CLASS.get(capability):
+        case ResultClass.OUTSIDE | ResultClass.OWN_OUTCOME:
+            return PeopleSet.anyone()
+        case ResultClass.PERSONS_ACCOUNT:
+            # The owner's account, the one person this milestone admits (ADR-0394 §1:2).
+            return PeopleSet.owner()
+        case ResultClass.BUILT_FROM_RECORDS | None:
+            # Shown raw only where its records were not: never wider than none of them.
+            return PeopleSet.no_one()
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,6 +395,8 @@ def people_of(source: BlockSource) -> PeopleSet:  # noqa: PLR0911 — one return
             return source.request.mark
         case BuiltFrom():
             return _meet(source.people)
+        case RawResult():
+            return _raw_result_people(source.capability)
 
 
 def below(people: PeopleSet, bound: PeopleSet) -> bool:
@@ -305,8 +409,17 @@ def below(people: PeopleSet, bound: PeopleSet) -> bool:
 
 
 def kept_back(block: Block, bound: PeopleSet) -> bool:
-    """Whether ``bound`` would keep ``block`` back: below it, and not the work's own input."""
-    return block.kind is not BlockKind.INPUT and below(block.people, bound)
+    """Whether the cut ``bound`` would keep ``block`` back.
+
+    Below it, and neither the work's own input (§2:3) nor what a fetch returned, which
+    nothing leaves out for being below the cut (§2:4).
+    """
+    return block.kind is not BlockKind.INPUT and not block.fetched and below(block.people, bound)
+
+
+def fetch_kept_back(block: Block, floor: PeopleSet) -> bool:
+    """Whether a work with no sender's ``floor`` would keep back what a fetch returned (§2:4)."""
+    return block.fetched and below(block.people, floor)
 
 
 def people_kind(people: PeopleSet | None) -> str:
@@ -337,16 +450,19 @@ class BlockList:
         """Hold no block yet."""
         self._held: dict[object, Block] = {}
 
-    def add(self, key: object, kind: BlockKind, source: BlockSource) -> None:
+    def add(
+        self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool = False
+    ) -> None:
         """Hold the block ``source`` is rendered from under ``key``, unless one is held.
 
         Args:
             key: What names the record, the same wherever it is shown.
             kind: Its kind of record.
             source: What it is rendered from.
+            fetched: Whether a fetch returned it (§2:4).
         """
         if key not in self._held:
-            self._held[key] = Block(kind=kind, people=people_of(source))
+            self._held[key] = Block(kind=kind, people=people_of(source), fetched=fetched)
 
     @property
     def blocks(self) -> tuple[Block, ...]:
@@ -561,14 +677,18 @@ async def _episode_scores(
 # --- the count ----------------------------------------------------------------------
 
 
-def _by_kind(blocks: Iterable[Block], bound: PeopleSet) -> tuple[tuple[str, int], ...]:
+def _by_kind(
+    blocks: Iterable[Block], bound: PeopleSet, *, fetches: bool = False
+) -> tuple[tuple[str, int], ...]:
     """How many of ``blocks`` ``bound`` would keep back, by kind, every kind named.
 
-    Pairs of a kind's code and its count, never a mapping keyed by kind: the hub log's
-    redaction masks every value under a key naming a message or a memory, a count
-    included, so a kind is carried as a value.
+    The cut's, or with ``fetches`` a floor's of what a fetch returned. Pairs of a kind's
+    code and its count, never a mapping keyed by kind: the hub log's redaction masks every
+    value under a key naming a message or a memory, a count included, so a kind is
+    carried as a value.
     """
-    kept = Counter(one.kind.value for one in blocks if kept_back(one, bound))
+    keeps = fetch_kept_back if fetches else kept_back
+    kept = Counter(one.kind.value for one in blocks if keeps(one, bound))
     return tuple((kind.value, kept.get(kind.value, 0)) for kind in BlockKind)
 
 
@@ -600,8 +720,14 @@ def cut_counted(
     )
 
 
-def run_counted(
-    blocks: Sequence[Block], *, bound: PeopleSet, against: str, sight: Sight, stage: str
+def run_counted(  # noqa: PLR0913 — the run's blocks, its bound and which, the sight, the stage and the fetches
+    blocks: Sequence[Block],
+    *,
+    bound: PeopleSet,
+    against: str,
+    sight: Sight,
+    stage: str,
+    fetches: bool = False,
 ) -> None:
     """Write §6:3's event at a run, while the mode counts.
 
@@ -614,6 +740,8 @@ def run_counted(
         against: ``cut`` or ``floor``: which ``bound`` is.
         sight: The work's sight, whose kind and bounds the event codes.
         stage: The stage of the run.
+        fetches: Whether it counts what fetches returned against a work with no sender's
+            floor (§2:4), rather than the run's blocks against ``bound`` as its cut.
     """
     _log.info(
         RUN_COUNTED,
@@ -621,7 +749,7 @@ def run_counted(
         against=against,
         bound=people_kind(bound),
         blocks=len(blocks),
-        kept=_by_kind(blocks, bound),
+        kept=_by_kind(blocks, bound, fetches=fetches),
         reader=sight.reader.value,
         bounds=list(sight.codes),
     )
@@ -739,3 +867,43 @@ def counted_round(
             state.briefing = (held, cut)
     if counting:
         run_counted(counted, bound=cut, against="cut", sight=sight, stage=_PLANNING)
+        _fetches_counted(state, blocks, stage=_PLANNING)
+
+
+def counted_digest(
+    state: ActivationState, run: str, blocks: Sequence[Block], *, counting: bool
+) -> None:
+    """Keep a digest's blocks, and count them against the cut (§3:1, §6:3).
+
+    A digest is a run of its own: what it read is kept as its blocks, and counted as a
+    planning round's are, once the cut is taken. A result's digest reads what a fetch
+    returned, which the cut never keeps back (§2:4), and a work with no sender's floor
+    does; recall's digest reads what recall kept, which the cut would.
+
+    Args:
+        state: The work's activation state.
+        run: Which digest: the result's id, or ``recall``.
+        blocks: What it put in front of its model.
+        counting: Whether the mode counts (§6:2).
+    """
+    state.ran(RunBlocks(stage=_DIGESTING, run=run, blocks=tuple(blocks)))
+    sight = state.sight
+    cut = state.cut
+    if not counting or sight is None or cut is None:
+        return
+    run_counted(blocks, bound=cut, against="cut", sight=sight, stage=_DIGESTING)
+    _fetches_counted(state, blocks, stage=_DIGESTING)
+
+
+def _fetches_counted(state: ActivationState, blocks: Sequence[Block], *, stage: str) -> None:
+    """For a work with no sender, what its floor would keep back of what fetches returned.
+
+    §2:4: such a work fetches only what is not below its floor. Written where the run
+    holds anything a fetch returned, and nothing for a work with a sender.
+    """
+    sight = state.sight
+    floor = state.floor
+    fetched = [one for one in blocks if one.fetched]
+    if sight is None or floor is None or not fetched or state.held_senders:
+        return
+    run_counted(fetched, bound=floor, against="floor", sight=sight, stage=stage, fetches=True)

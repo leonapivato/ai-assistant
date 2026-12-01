@@ -100,8 +100,9 @@ async def test_a_story_read_for_planning_carries_its_summary_s_score_and_standin
     assert people_of(story.standing_from) == OWNER
 
 
-async def test_a_story_view_for_a_look_up_reads_no_score() -> None:
-    """A look-up's view is a later build's: it reads no version log."""
+async def test_a_story_view_for_a_look_up_carries_its_scores_too() -> None:
+    """A story read's view is a fetch's, counted as one (ADR-0394 §2:4): its summary's
+    score and its standing's are read as a briefing's are."""
     world = _World(FakeMemoryStore(now=lambda: AT))
     trip = await world.story("a-1")
     await world.tidied(trip, "A camping trip.")
@@ -109,8 +110,8 @@ async def test_a_story_view_for_a_look_up_reads_no_score() -> None:
     view = await world.reads.view(trip, sight=OWNERS_SIGHT, audience=_BOUNDED, owner_records=True)
 
     assert view is not None
-    assert view.summary_score is None
-    assert view.standing_from is None
+    assert view.summary_score == OWNER
+    assert view.standing_from is not None
 
 
 async def test_a_peer_read_carries_what_its_view_is_built_from() -> None:

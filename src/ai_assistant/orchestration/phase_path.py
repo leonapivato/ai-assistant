@@ -389,7 +389,7 @@ from ai_assistant.orchestration.could_use import (
     connections_it_could_use,
     records_it_needs,
 )
-from ai_assistant.orchestration.cut import BuiltFrom, CutMode, counted_round
+from ai_assistant.orchestration.cut import BuiltFrom, CutMode, counted_digest, counted_round
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -494,6 +494,7 @@ from ai_assistant.orchestration.task_scheduler import (
     TASK_SCHEDULER_DESCRIPTION,
     TASK_SCHEDULER_LABEL_ARGUMENTS,
     Spawner,
+    StartingEntry,
     decode_listing,
     spawning,
 )
@@ -1651,6 +1652,10 @@ class StoryReads:
             audience,
             SummaryVisibility(owner_records=owner_records),
             older_page=older_page,
+            # ADR-0394 §2:1, §6:2: what a story read shows is counted as a fetch's, its
+            # scores read within one allowance; a look-up holds no pass deadline.
+            scored=True,
+            until=reads_until(None),
         )
 
     async def _story(  # noqa: PLR0913 — the story, the sight, the audience, the visibility, the page, and the count's read and its deadline
@@ -1669,8 +1674,7 @@ class StoryReads:
         With ``older_page``, a full view: it also carries that page of the older notes.
         With ``scored``, the people of what it shows are read for the count (ADR-0394
         §2:1): its summary version's score, its reads stopping at ``until``, and those of
-        what its standing is built from; a look-up's view is a later build's, and reads
-        neither.
+        what its standing is built from.
 
         Raises:
             StoryStoreError: If the story store cannot be read, or, for a full view, the
@@ -2798,6 +2802,18 @@ class PhaseWorking:
             latest.step = _Step(deadline=at + wait)
         return latest.step
 
+    def result_capability(self, result_id: str) -> str:
+        """The capability of the call that first brought ``result_id``, or none.
+
+        A follow-up re-reads a result under its own call, which names that result: the
+        result is still what the first call's tool returned (ADR-0308 §6:7).
+        """
+        for acted in self.acted_rounds():
+            for one in acted.calls:
+                if one.result_id == result_id:
+                    return str(one.call.call.request.tool.capability)
+        return ""
+
     def attribution(self, held: HeldResult) -> str | None:
         """The hub's attribution of ``held``, where a pull brought it (ADR-0324 §2:4)."""
         return self._attributed.get(held.result_id)
@@ -3176,6 +3192,97 @@ class PhaseWorking:
 # --- the conversions ---------------------------------------------------------------------
 
 
+async def listings_scored(
+    outcomes: tuple[CallOutcome, ...],
+    *,
+    plans: Bound[PlanStore],
+    memory: Bound[MemoryStore],
+    until: float | None,
+) -> tuple[CallOutcome, ...]:
+    """Each listing of tasks and works ``outcomes`` hold, carrying their people (§2:1).
+
+    ADR-0394 §2:1: a listing is built by code from the tasks and the works it lists, so
+    its people are the meet of each task's score and mark, the mark its instruction is
+    shown under, and each work's episode's score as it stands. Read for the count, once
+    for every listing, its reads stopping at ``until`` (§6:2): a task the store does not
+    give back, a read that fails, or one not begun for want of time counts as no one's;
+    a work with no episode yet adds nothing it shows of a record.
+
+    Args:
+        outcomes: A round's call outcomes.
+        plans: The plan store, bound to the work's sight.
+        memory: The memory store, bound to the work's sight.
+        until: When the reads stop, as :func:`reads_until` gave it; ``None`` reads none.
+
+    Returns:
+        ``outcomes``, each listing with ``tasks_from`` set.
+    """
+    listed = [one for one in outcomes if _listing_ids(one) != ((), ())]
+    if not listed:
+        return outcomes
+    task_ids = list(dict.fromkeys(i for one in listed for i in _listing_ids(one)[0]))
+    activation_ids = list(dict.fromkeys(i for one in listed for i in _listing_ids(one)[1]))
+    tasks: dict[str, tuple[PeopleSet, ...]] = {}
+    episodes: dict[str, PeopleSet] = {}
+    try:
+        if until is None or until <= asyncio.get_running_loop().time():
+            raise TimeoutError
+        async with asyncio.timeout_at(until):
+            if task_ids:
+                tasks = {
+                    one.id: (one.placement.reach, one.mark)
+                    for one in await plans.scheduled_tasks(task_ids)
+                }
+            if activation_ids:
+                found = await memory.get_many([episode_address(one) for one in activation_ids])
+                episodes = {
+                    one: record.placement.reach
+                    for one in activation_ids
+                    if isinstance(record := found.get(episode_address(one)), EpisodicMemory)
+                }
+    except TimeoutError, PlanningError, MemoryStoreError:
+        _log.warning("planning_listing_people_unread", stage="planning")
+        unread = BuiltFrom((PeopleSet.no_one(),))
+        return tuple(replace(one, tasks_from=unread) if one in listed else one for one in outcomes)
+    scored: list[CallOutcome] = []
+    for one in outcomes:
+        listed_tasks, listed_works = _listing_ids(one)
+        if not listed_tasks and not listed_works:
+            scored.append(one)
+            continue
+        people = [
+            person
+            for task_id in listed_tasks
+            for person in tasks.get(task_id, (PeopleSet.no_one(),))
+        ]
+        people.extend(episodes[one_id] for one_id in listed_works if one_id in episodes)
+        scored.append(replace(one, tasks_from=BuiltFrom(tuple(people))))
+    return tuple(scored)
+
+
+def _listing_ids(outcome: CallOutcome) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The tasks and the works a call's listing shows, by id.
+
+    A list pull's, a spawn's, a cancel's, or what a stopped work set up still live.
+    """
+    tasks: list[str] = []
+    works: list[str] = []
+    listing = outcome.tasks
+    if listing is not None:
+        tasks.extend(one.task_id for one in listing.scheduled)
+        tasks.extend(one.task_id for one in (listing.spawned, listing.cancelled) if one is not None)
+        works.extend(one.activation_id for one in (*listing.running, *listing.recent))
+    set_up = None if outcome.peer is None else outcome.peer.set_up
+    if set_up is not None:
+        tasks.extend(one.task_id for one in set_up.tasks)
+        for one in set_up.activations:
+            if isinstance(one, StartingEntry):
+                tasks.append(one.task_id)
+            else:
+                works.append(one.activation_id)
+    return tuple(dict.fromkeys(tasks)), tuple(dict.fromkeys(works))
+
+
 def _entry_built_from(entry: InProgressEntry) -> BuiltFrom:
     """What another work's entry is built from: its inputs' labels and its episode's score."""
     return BuiltFrom((*entry.labels, *(() if entry.score is None else (entry.score,))))
@@ -3458,6 +3565,8 @@ def digested_evidence(digested: Digested, labels: Sequence[PlanningLabel]) -> Di
         answered=digested.digest.outcome is DigestOutcome.ANSWERED,
         items=tuple(items),
         question=None if digested.result_id is None else digested.digest.question,
+        # Reading 1: what the digest read, each record's people, whose meet is its own.
+        built_from=BuiltFrom(tuple(one.people for one in digested.blocks)),
     )
 
 
@@ -5043,7 +5152,7 @@ class PhasePath:
                 await self._searched(given, working)
                 pending = await self._pending(given, working)
                 person = await self._person(working)
-                outcomes = working.outcomes()
+                outcomes = await self._listings_scored(working.outcomes(), given.deadline)
                 # ADR-0350 §5:8, §9:1: the place list built as it is shown, and the
                 # scheduled task each linked activation ran.
                 await self._scheduled(working)
@@ -5340,6 +5449,22 @@ class PhasePath:
         except StoryStoreError:
             _log.warning("planning_stories_unreadable", stage="planning")
             return {}
+
+    async def _listings_scored(
+        self, outcomes: tuple[CallOutcome, ...], deadline: float
+    ) -> tuple[CallOutcome, ...]:
+        """Each listing of tasks and works a call came back with, carrying their people.
+
+        :func:`listings_scored`'s, through the stores bound to the running work's sight.
+        """
+        if not any(_listing_ids(one) != ((), ()) for one in outcomes):
+            return outcomes
+        return await listings_scored(
+            outcomes,
+            plans=self._stores.plans(work_sight()),
+            memory=self._work_memory(),
+            until=reads_until(deadline),
+        )
 
     async def _summary_scores(
         self, states: Mapping[str, StorySummaryState | None], *, deadline: float
@@ -6096,6 +6221,7 @@ class PhasePath:
             working.recall_digest_decided = True
         if digested is None:
             return StageResult(StageOutcome.DONE)
+        self._counted_digest("recall", digested)
         working.digests.append(digested.digest)
         working.evidence.append(digested_evidence(digested, working.labels.labels))
         if digested.failure is None:
@@ -6964,6 +7090,8 @@ class PhasePath:
                 labels=working.labels,
                 deadline=deadline,
                 attribution=working.attribution(held),
+                # Reading 5: what the result's tool is places its people.
+                capability=working.result_capability(held.result_id),
             )
         else:
 
@@ -6996,8 +7124,15 @@ class PhasePath:
                 DigestedEvidence(result_id=held.result_id, answered=False, question=question)
             )
             return
+        self._counted_digest(held.result_id, digested)
         working.digests.append(digested.digest)
         working.evidence.append(digested_evidence(digested, working.labels.labels))
+
+    def _counted_digest(self, run: str, digested: Digested) -> None:
+        """A digest's blocks kept on the running work's state, and counted (ADR-0394 §6:3)."""
+        state = active_state()
+        if state is not None:
+            counted_digest(state, run, digested.blocks, counting=self._cut_mode is CutMode.COUNT)
 
     @staticmethod
     def _fitted(target: PlaceTarget, text: str) -> Fitted:
