@@ -1,6 +1,6 @@
 # 403. An expired card starts no work, and its card alone says it expired
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800), its authority half;
   it closes #3888.
