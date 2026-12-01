@@ -1342,13 +1342,24 @@ def _marked(snapshot: RoundToAuthorize) -> PeopleSet:
 
 
 def _replies_into(snapshot: RoundToAuthorize) -> frozenset[str]:
-    """Every place a message is a reply into (ADR-0397 §6:3, §6:6).
+    """Every place a message is a reply into, as the count reads it (ADR-0397 §6:3, §6:6).
 
     A place one of the work's own inputs came from, and, in an approval's work, one an
     input of the asking activation came from.
     """
     asked = () if snapshot.asked_from is None else snapshot.asked_from.places
     return frozenset((*snapshot.input_places, *asked))
+
+
+def _replies_deciding(snapshot: RoundToAuthorize) -> frozenset[str]:
+    """Every place a message is a reply into, where ADR-0397's check decides (§6:3, §6:6).
+
+    Each place the built exemption it replaces kept a ``text`` outside the check for
+    (:func:`_outside_the_check`): :func:`_replies_into`'s, and the place the work's input
+    came from and each a taken input came from, as each is handed apart.
+    """
+    handed = () if snapshot.input_place is None else (snapshot.input_place,)
+    return _replies_into(snapshot) | frozenset((*handed, *snapshot.taken_places))
 
 
 def _say_count(snapshot: RoundToAuthorize, sight: Sight) -> _SayCount | None:
@@ -1805,7 +1816,7 @@ class AuthorizingStage:
         )
         # ADR-0397 §7:6: the mode, read once for the round; deciding, nothing is counted.
         deciding = (
-            _Deciding(facts=snapshot.say_check, replies_into=_replies_into(snapshot))
+            _Deciding(facts=snapshot.say_check, replies_into=_replies_deciding(snapshot))
             if self._say_check is SayCheckMode.DECIDE
             else None
         )
@@ -2741,9 +2752,10 @@ class AuthorizingStage:
 
         Returns:
             What the check made of the call; ``None`` where no line store is wired, and
-            then nothing is checked.
+            then nothing is checked, save where ADR-0397's check decides: there a ticket's
+            call, the one call this still checks, is recorded as the check not having run.
         """
-        if self._lines is None:
+        if self._lines is None and state.deciding is None:
             return None
         capability = str(tool.capability)
         lines = await self._standing_lines(state)
