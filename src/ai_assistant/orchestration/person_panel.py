@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.errors import PersonModelOffError, PersonModelStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     KeptMemoryView,
     LeftOutMemory,
@@ -68,6 +69,7 @@ from ai_assistant.core.types import (
     PersonModelWrite,
     PersonModelWriteKind,
     RecordHome,
+    Say,
     StalePinView,
     StyleMarkView,
     SuggestionKind,
@@ -82,6 +84,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from ai_assistant.core.types import (
+        LevelField,
         MemoryRecord,
         PersonModel,
         PersonSuggestion,
@@ -89,12 +92,14 @@ if TYPE_CHECKING:
         Placement,
         ProfileChange,
         ProfileField,
+        SayField,
         StyleMark,
     )
     from ai_assistant.orchestration.person_block import PersonBlocks, Pinned
 
 __all__ = [
     "PANEL_ACT",
+    "PANEL_SAID",
     "accept_suggestion",
     "dismiss_suggestion",
     "panel_score",
@@ -129,6 +134,13 @@ def panel_score(at: datetime) -> Placement:
         The score.
     """
     return home_score(RecordHome.owners(), at=at)
+
+
+#: The say and level a panel write's rule gives the change it logs (ADR-0395 §3): a record
+#: the owner's own act writes outside any work carries the owner's say and lowers nothing.
+#: The panel's writes run on the owner's own surface, where no level enters (ADR-0385
+#: §3:4).
+PANEL_SAID: Final[tuple[SayField, LevelField]] = (Say.owner(), LOWERS_NOTHING)
 
 
 _OFF: Final = (
@@ -376,7 +388,13 @@ async def set_profile_field(
     """
     return PersonModelEdit(
         write=await blocks.store.set_field(
-            person_id, field, value, act=PANEL_ACT, placement=panel_score(at)
+            person_id,
+            field,
+            value,
+            act=PANEL_ACT,
+            placement=panel_score(at),
+            say=PANEL_SAID[0],
+            level=PANEL_SAID[1],
         )
     )
 

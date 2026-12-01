@@ -17,6 +17,7 @@ from test_gateway_streams import _harness
 
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -28,6 +29,7 @@ from ai_assistant.interfaces.gateway.http import Request
 from ai_assistant.interfaces.gateway.records import RequestClass
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS
 from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -144,9 +146,15 @@ async def test_the_read_carries_every_list_each_entry_worded_beside_its_controls
         OWNER_PERSON_ID,
         field_suggestion(ProfileField.LANGUAGE, "Português"),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     pin = await people.record_suggestion(
-        OWNER_PERSON_ID, pin_suggestion("m:brief"), placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        pin_suggestion("m:brief"),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     async with _harness(engine) as one:
@@ -276,7 +284,13 @@ async def test_a_change_made_by_a_yes_on_a_card_names_its_request() -> None:
         episode_id="episode:approval",
     )
     await people.set_field(
-        OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=card, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.ADDRESS,
+        "Test19",
+        act=card,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     async with _harness(engine) as one:
@@ -449,9 +463,15 @@ async def test_a_suggestion_is_accepted_or_dismissed_by_its_id() -> None:
         OWNER_PERSON_ID,
         field_suggestion(ProfileField.LANGUAGE, "Português"),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     declined = await people.record_suggestion(
-        OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        field_suggestion(ProfileField.ADDRESS, "Rob"),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     async with _harness(engine) as one:

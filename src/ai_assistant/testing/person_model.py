@@ -19,6 +19,16 @@ an accepted field suggestion makes takes the suggestion's as the acceptance leav
 :func:`~ai_assistant.core.types.checked_score` refuses is a ``ValueError`` before anything
 is read.
 
+**The profile, each change and each suggestion carry their say and level** (ADR-0395
+§4:1), as the contract says: :meth:`FakePersonModelStore.set_field` and
+:meth:`FakePersonModelStore.record_suggestion` record the say and level they are handed, the
+change an accepted field suggestion makes carries the suggestion's (§3:6), and each change's
+set the profile's as its fields stand (ADR-0400 §2, §3:1): each field holding a value at its
+latest change's, taken together and the lowest of them. A new profile adds no one and
+lowers nothing. A say or
+a level :func:`~ai_assistant.core.types.checked_said` refuses, judged as handed, is a
+``ValueError`` before anything is read.
+
 **It checks a field's value exactly as the contract says every store does** (ADR-0338
 §3:2), in :func:`profile_value_fault`: the bound on a text field is the composition
 root's, so the check is each store's own and the shared suite holds them to one answer,
@@ -57,7 +67,10 @@ from pydantic import ValidationError
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    LevelField,
     Person,
     PersonActHow,
     PersonModel,
@@ -74,18 +87,22 @@ from ai_assistant.core.types import (
     ProfileChange,
     ProfileField,
     RecordHome,
+    SayField,
     SightMode,
     StyleMark,
     SuggestionKind,
     SuggestionState,
+    checked_said,
     checked_score,
     encodable_text,
     home_score,
+    level_field_of,
+    say_field_of,
 )
 from ai_assistant.testing._home_count import count_homes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
     from ai_assistant.core.types import ProposedSuggestion, Sight
 
@@ -174,6 +191,26 @@ def _met(held: Placement, score: Placement | None) -> Placement:
     return held if score is None else Placement.narrowest_of((held, score))
 
 
+def _fields_said(
+    profile: Profile, changes: Sequence[ProfileChange], *, held: Profile
+) -> tuple[SayField, LevelField]:
+    """The profile's say and level from its fields as they stand (ADR-0400 §2).
+
+    Each field holding a value counts at its latest change's say and level; one holding
+    none adds no one and lowers nothing. A field a test planted on the fake's own record,
+    with no change logged, counts at the say and level the profile held before the write.
+    """
+    says: list[SayField] = []
+    levels: list[LevelField] = []
+    for one_field in ProfileField:
+        if profile.value(one_field) is None:
+            continue
+        latest = next((one for one in reversed(changes) if one.field is one_field), None)
+        says.append(held.say if latest is None else latest.say)
+        levels.append(held.level if latest is None else latest.level)
+    return say_field_of(says), level_field_of(levels)
+
+
 def _checked(value: object, *, name: str) -> str:
     """A non-blank ``str`` argument, or a ``ValueError`` before anything is read."""
     if not isinstance(value, str) or not value.strip():
@@ -232,7 +269,12 @@ class FakePersonModelStore:
         self._new_id = new_id or (lambda kind: f"{kind}:{next(numbers)}")
         owner = Person(id=OWNER_PERSON_ID, role=PersonRole.OWNER, created_at=self._now())
         # Brought in outside any work: their home's people (ADR-0393 §4:3).
-        first = Profile(placement=home_score(RecordHome.owners(), at=owner.created_at))
+        # It holds no text, so it adds no one and lowers nothing (ADR-0395 §3).
+        first = Profile(
+            placement=home_score(RecordHome.owners(), at=owner.created_at),
+            say=ADDS_NO_ONE,
+            level=LOWERS_NOTHING,
+        )
         self._people: dict[str, _Held] = {owner.id: _Held(person=owner, profile=first)}
         #: Whether the next member fails, held in a list so a bound copy shares it.
         self._fail = [False]
@@ -394,7 +436,7 @@ class FakePersonModelStore:
 
     # --- the profile (§3) -------------------------------------------------------------
 
-    async def set_field(
+    async def set_field(  # noqa: PLR0913 — ADR-0395 §4:1 adds the say and the level
         self,
         person_id: str,
         field: ProfileField,
@@ -402,8 +444,11 @@ class FakePersonModelStore:
         *,
         act: PersonModelAct,
         placement: Placement,
+        say: SayField,
+        level: LevelField,
     ) -> PersonModelWrite:
         """Set or clear one field, logging the change in the same step (§3:2-§3:5)."""
+        said = checked_said(say, level)
         _checked(person_id, name="person_id")
         score = checked_score(placement)
         self._fault()
@@ -414,7 +459,9 @@ class FakePersonModelStore:
             return _refused(PersonModelRefusal.INVALID_ACT)
         if (fault := profile_value_fault(field, value, chars=self._chars)) is not None:
             return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault)
-        return self._write_field(held, field, value, act, suggestion_id=None, score=score)
+        return self._write_field(
+            held, field, value, act, suggestion_id=None, score=score, said=said
+        )
 
     def _write_field(  # noqa: PLR0913 — one write's every part, as the store's
         self,
@@ -425,29 +472,39 @@ class FakePersonModelStore:
         *,
         suggestion_id: str | None,
         score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> PersonModelWrite:
         old = held.profile.value(field)
+        profile = held.profile
         at = self._now()
         # Everything the write records is built before anything held changes (§10:2).
-        written = (
-            None
-            if old == value
-            else (
-                held.profile.with_value(field, value).model_copy(
-                    update={"placement": _met(held.profile.placement, score)}
-                ),
-                ProfileChange(
-                    person_id=held.person.id,
-                    field=field,
-                    old=old,
-                    new=value,
-                    at=at,
-                    act=act,
-                    suggestion_id=suggestion_id,
-                    placement=score,
-                ),
+        written: tuple[Profile, ProfileChange] | None = None
+        if old != value:
+            change = ProfileChange(
+                person_id=held.person.id,
+                field=field,
+                old=old,
+                new=value,
+                at=at,
+                act=act,
+                suggestion_id=suggestion_id,
+                placement=score,
+                say=said[0],
+                level=said[1],
             )
-        )
+            changed = profile.with_value(field, value)
+            say, level = _fields_said(changed, (*held.changes, change), held=profile)
+            written = (
+                changed.model_copy(
+                    update={
+                        "placement": _met(profile.placement, score),
+                        # ADR-0400 §2, §3:1: its fields' as they stand.
+                        "say": say,
+                        "level": level,
+                    }
+                ),
+                change,
+            )
         if value is not None:
             self._accept_equal(
                 held, lambda one: one.field is field and one.value == value, at=at, score=score
@@ -597,9 +654,16 @@ class FakePersonModelStore:
     # --- suggestions (§9:2, §9:5) -----------------------------------------------------
 
     async def record_suggestion(
-        self, person_id: str, suggestion: ProposedSuggestion, *, placement: Placement
+        self,
+        person_id: str,
+        suggestion: ProposedSuggestion,
+        *,
+        placement: Placement,
+        say: SayField,
+        level: LevelField,
     ) -> PersonModelWrite:
         """Record a pending suggestion, unless held, pending or dismissed (§9:2, §9:5)."""
+        said = checked_said(say, level)
         _checked(person_id, name="person_id")
         score = checked_score(placement)
         self._fault()
@@ -633,6 +697,8 @@ class FakePersonModelStore:
             proposed=suggestion,
             recorded_at=self._now(),
             placement=score,
+            say=said[0],
+            level=said[1],
         )
         held.suggestions.append(recorded)
         return PersonModelWrite(kind=_WRITTEN, record_id=recorded.id)
@@ -673,8 +739,15 @@ class FakePersonModelStore:
             if fault is not None:
                 return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault, record_id=found.id)
             act = PersonModelAct(how=PersonActHow.SUGGESTION, by=by, episode_id=proposed.episode_id)
+            # ADR-0395 §3:6: the change carries the suggestion's say and level.
             self._write_field(
-                held, proposed.field, proposed.value, act, suggestion_id=found.id, score=named
+                held,
+                proposed.field,
+                proposed.value,
+                act,
+                suggestion_id=found.id,
+                score=named,
+                said=(found.say, found.level),
             )
         else:
             assert proposed.memory_id is not None  # noqa: S101 — the type requires it

@@ -138,7 +138,13 @@ class _World:
         await self.memory.add(_FACT)
         await self.memory.add(episode(_EARLIER, text=_TEXT))
         await self.people.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Leo",
+            act=_PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await self.people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, placement=OWNERS_SCORE)
         chat = await self.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
@@ -279,7 +285,13 @@ async def test_the_owners_work_is_given_its_block_and_writes_as_today(
     assert [one.id for one in block.pinned] == [_FACT.id]
     assert await world.blocks.still_held(block, sight=sight) == block
     written = await world.blocks.people(sight).set_field(
-        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=_PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.ADDRESS,
+        "Robin",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert written.kind is PersonModelWriteKind.WRITTEN
     unpinned = await world.blocks.unpin(OWNER_PERSON_ID, _FACT.id, sight=sight)
@@ -327,7 +339,13 @@ async def test_an_unidentified_senders_person_model_calls_answer_as_for_none_wri
 
     async def calls(blocks: PersonBlocks, at: Sight) -> tuple[object, ...]:
         written = await blocks.people(at).set_field(
-            OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=_PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.ADDRESS,
+            "Robin",
+            act=_PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         pinned = await blocks.pin(
             OWNER_PERSON_ID, _FACT.id, act=_PANEL, sight=at, placement=OWNERS_SCORE

@@ -86,6 +86,8 @@ async def _people(zone: str | None = "America/New_York") -> FakePersonModelStore
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return people
 

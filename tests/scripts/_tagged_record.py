@@ -92,7 +92,13 @@ def _person() -> PersonBlock:
     pinned = memory("mem-ana", PINNED, said_support(when=ARRIVED, added_at=ARRIVED))
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Maren", time_zone="America/New_York", placement=OWNERS_SCORE),
+        profile=Profile(
+            name="Maren",
+            time_zone="America/New_York",
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
 

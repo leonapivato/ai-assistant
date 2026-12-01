@@ -123,7 +123,7 @@ async def test_the_person_block_s_profile_pins_and_suggestions_are_blocks() -> N
     pinned = memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE)
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=OWNERS_SCORE),
+        profile=Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(KeptInMind(memory=pinned, pinned=True),),
         suggestions=(
             ShownSuggestion(
@@ -142,7 +142,7 @@ async def test_the_person_block_s_profile_pins_and_suggestions_are_blocks() -> N
 
 
 async def test_the_place_s_person_s_profile_is_a_block_where_their_name_is_read() -> None:
-    profile = Profile(name="Robin", placement=OWNERS_SCORE)
+    profile = Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING)
     kinds = _kinds(
         await _blocks(_inputs(person_id=None, place_name="Robin", place_profile=profile))
     )
@@ -339,7 +339,7 @@ async def test_two_suggestions_noticed_at_one_instant_are_two_blocks() -> None:
     other = memory("m-other", "Has a sister.", placement=OWNERS_SCORE)
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE),
+        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         suggestions=(
             ShownSuggestion(
                 kind=SuggestionKind.PIN, recorded_at=AT, memory=pin, score=ANYONE, id="s-1"

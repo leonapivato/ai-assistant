@@ -15817,6 +15817,27 @@ class PersonModelStore(Protocol):
     (§2:3), is a ``ValueError`` raised before anything is read. **Nothing reads a score
     to decide anything**: no read, refusal or sight here consults one.
 
+    **The profile, each change and each suggestion carry their say and their level**
+    (ADR-0395 §4:1); a pin and a style mark carry neither. The two members that mint a
+    record whose say and level the writer's rule gives, :meth:`set_field` and
+    :meth:`record_suggestion`, take both as ``say`` and ``level``, required with no default:
+    the writer's own, by ADR-0395 §3's table (a work's when it writes, the owner's for
+    the owner's own act, every record it was written from taken together for the
+    observer's). A field's change carries them, and the profile's are its fields' as they
+    stand (ADR-0400 §2, §3:1): each field holding a value counts at its latest change's say
+    and level, one holding none adds no one and lowers nothing, and the profile's say is
+    theirs taken together and its level the lowest of theirs, set in the same step as each
+    write that changes a field, so such a write may raise the profile's level or take
+    someone out of its say, the owner's own act setting a field anew among them. The change
+    an accepted field suggestion makes carries that suggestion's say and level (§3:6), so
+    :meth:`accept_suggestion` takes neither. Every other write sets a state, an instant or
+    a removal, values code sets that add no one and lower nothing (§3's table), so no other
+    member takes either and no other write moves one. A store's first profile, which holds no
+    text, adds no one and lowers nothing, and so does the hub's seed's change, a value
+    code sets. A say or a level :func:`~ai_assistant.core.types.checked_said` refuses is a
+    ``ValueError`` raised before anything is read, judged as handed (ADR-0395 §2:5).
+    **Nothing reads a say or a level to decide anything** (§6:1).
+
     **Every read returns a detached snapshot**: the exchanged types are frozen pydantic
     models.
 
@@ -15851,7 +15872,7 @@ class PersonModelStore(Protocol):
         """
         ...
 
-    async def set_field(
+    async def set_field(  # noqa: PLR0913 — ADR-0395 §4:1 adds the say and the level
         self,
         person_id: str,
         field: ProfileField,
@@ -15859,6 +15880,8 @@ class PersonModelStore(Protocol):
         *,
         act: PersonModelAct,
         placement: Placement,
+        say: SayField,
+        level: LevelField,
     ) -> PersonModelWrite:
         """Set one field to ``value``, or clear it with ``None`` (ADR-0338 §3:2-§3:5).
 
@@ -15870,6 +15893,8 @@ class PersonModelStore(Protocol):
         instant and ``placement``; the profile takes the meet of its score and that
         one (ADR-0393 §4:5); and every pending field suggestion of that field and value
         is marked accepted (§8:9), each taking the meet of its score and ``placement``.
+        The change carries ``say`` and ``level``, and the profile's are set from its fields
+        as they then stand (ADR-0400 §2, §3:1), this field at ``say`` and ``level``.
         A value equal to the one held changes and logs nothing (§3:3), and still marks
         such a suggestion accepted.
 
@@ -15882,6 +15907,9 @@ class PersonModelStore(Protocol):
                 it spent or the request whose ticket ran the call (ADR-0362 §2:1).
             placement: The change's score, the score the writer's rule gives (ADR-0393
                 §4:3, §4:4). Required with no default.
+            say: The change's say, the writer's own (ADR-0395 §3): a work's when it
+                writes, the owner's for the owner's own act. Required with no default.
+            level: The change's level, set as its say is. Required with no default.
 
         Returns:
             ``written``; ``unchanged``; or ``refused`` with ``unknown_person``,
@@ -15889,7 +15917,8 @@ class PersonModelStore(Protocol):
 
         Raises:
             ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+                :func:`~ai_assistant.core.types.checked_score` refuses, or ``say`` or
+                ``level`` one :func:`~ai_assistant.core.types.checked_said` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
@@ -15998,7 +16027,13 @@ class PersonModelStore(Protocol):
         ...
 
     async def record_suggestion(
-        self, person_id: str, suggestion: ProposedSuggestion, *, placement: Placement
+        self,
+        person_id: str,
+        suggestion: ProposedSuggestion,
+        *,
+        placement: Placement,
+        say: SayField,
+        level: LevelField,
     ) -> PersonModelWrite:
         """Record a suggestion as pending (ADR-0338 §9:2, §9:5).
 
@@ -16012,6 +16047,9 @@ class PersonModelStore(Protocol):
             suggestion: What it proposes, and what it rests on.
             placement: Its score: the observer's, the meet of what it was written from
                 (ADR-0393 §4:3). Required with no default.
+            say: Its say: the observer's, every record it was written from taken
+                together (ADR-0395 §3, a producer's row). Required with no default.
+            level: Its level: the lowest of theirs. Required with no default.
 
         Returns:
             ``written`` with its id; ``unchanged`` with the equal suggestion's id where
@@ -16019,7 +16057,8 @@ class PersonModelStore(Protocol):
 
         Raises:
             ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+                :func:`~ai_assistant.core.types.checked_score` refuses, or ``say`` or
+                ``level`` one :func:`~ai_assistant.core.types.checked_said` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
@@ -16035,7 +16074,10 @@ class PersonModelStore(Protocol):
         every pending one equal to it, accepted (§8:9), each taking the meet of its
         score and ``placement`` (ADR-0393 §4:5); the change a field suggestion makes
         names it and so takes its score as it then stands (ADR-0390 §5:5), and the pin a
-        pin suggestion makes takes ``placement``. The caller has checked a pin's
+        pin suggestion makes takes ``placement``. That change carries the suggestion's
+        say and level, which the acceptance leaves as they are (ADR-0395 §3:6), and the
+        profile's are set from its fields as they then stand (ADR-0400 §2). The caller has
+        checked a pin's
         memory as :meth:`add_pin` requires. A field suggestion's value is validated
         again, as every field write is (§3:2), against the bound the store holds now,
         which may be tighter than the one it was recorded under: a value that fails is

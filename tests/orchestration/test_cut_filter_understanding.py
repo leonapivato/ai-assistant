@@ -479,7 +479,9 @@ async def test_the_person_block_is_shown_only_where_its_profile_is_kept() -> Non
     pinned = memory("m-pin", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin Vale", placement=OWNERS_SCORE),
+        profile=Profile(
+            name="Robin Vale", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
     shown = Shown(CUT)
@@ -496,7 +498,9 @@ async def test_a_pinned_memory_below_the_cut_is_left_out_and_the_next_takes_its_
     plain = memory("m-2", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin Vale", placement=Placement()),
+        profile=Profile(
+            name="Robin Vale", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         kept=(KeptInMind(memory=secret, pinned=True), KeptInMind(memory=plain, pinned=True)),
     )
     shown = Shown(CUT)
@@ -515,8 +519,19 @@ def test_the_place_s_person_is_not_named_from_a_profile_kept_back() -> None:
     """ADR-0375 §6:3's name, read from a profile: kept back, the place is named in
     ADR-0353 §4:1's words."""
     shown = Shown(CUT)
-    assert shown.place_named(("Robin", Profile(name="Robin", placement=OWNERS_SCORE))) is None
-    named = ("Robin", Profile(name="Robin", placement=Placement()))
+    assert (
+        shown.place_named(
+            (
+                "Robin",
+                Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+            )
+        )
+        is None
+    )
+    named = (
+        "Robin",
+        Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
+    )
     assert shown.place_named(named) is named
 
 
@@ -574,7 +589,7 @@ async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
     )
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=Placement()),
+        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(KeptInMind(memory=memory("m-3", "z", placement=OWNERS_SCORE), pinned=True),),
     )
     shown = Shown(CUT)
@@ -615,8 +630,14 @@ async def test_with_no_keeping_every_record_is_handed_as_it_was() -> None:
         views=(ShortView(story_id="s-1", lines=(), notes=(), episodes=(), summary_score=NO_ONE),)
     )
     running = (_entry("a-8", OWNER),)
-    person = PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(placement=OWNERS_SCORE))
-    named = ("Robin", Profile(name="Robin", placement=OWNERS_SCORE))
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+    )
+    named = (
+        "Robin",
+        Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+    )
     shown = Shown(None)
 
     assert shown.window(window) is window

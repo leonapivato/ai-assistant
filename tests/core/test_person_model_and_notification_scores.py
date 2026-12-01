@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.protocols import NotificationStore, PersonModelStore
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DataTier,
     HeldNotification,
@@ -40,6 +41,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory.notification_store import SqliteNotificationStore
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
 from ai_assistant.testing import OWNERS_SCORE, FakeNotificationStore, FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 _PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
@@ -136,7 +138,10 @@ def test_each_record_is_refused_without_its_score(name: str) -> None:
     assert kind.model_fields["placement"].is_required()
     with pytest.raises(ValidationError, match="placement"):
         kind.model_validate(fields)
-    assert kind.model_validate({**fields, "placement": OWNERS_SCORE}).model_dump()["placement"]
+    # ADR-0395 §4:1: the profile, a change and a suggestion carry their say and level too.
+    said = {"say": OWNERS_SAY, "level": LOWERS_NOTHING} if "say" in kind.model_fields else {}
+    held = kind.model_validate({**fields, "placement": OWNERS_SCORE, **said})
+    assert held.model_dump()["placement"]
 
 
 def _parameter(owner: type, member: str) -> inspect.Parameter:

@@ -24,6 +24,7 @@ import pytest
 from exchange_support import section, tag, tags
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     LabelKind,
     PlanningRound,
@@ -41,6 +42,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt, prompt_from
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.prompts import PromptTemplate
@@ -61,7 +63,13 @@ NEW: Final = memory("m:new", "Walks to work.", said_support(when=AT, added_at=AT
 
 BLOCK: Final = PersonBlock(
     person_id=OWNER_PERSON_ID,
-    profile=Profile(name="Robin Vale", address="Robin", placement=OWNERS_SCORE),
+    profile=Profile(
+        name="Robin Vale",
+        address="Robin",
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    ),
     kept=(KeptInMind(memory=DIET, pinned=True), KeptInMind(memory=BRIEF, pinned=False)),
     left_out=1,
     suggestions=(
@@ -265,7 +273,14 @@ async def test_labels_recorded_in_an_earlier_round_are_kept() -> None:
 
 @pytest.mark.parametrize(
     "person",
-    [None, PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(placement=OWNERS_SCORE)), BLOCK],
+    [
+        None,
+        PersonBlock(
+            person_id=OWNER_PERSON_ID,
+            profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        ),
+        BLOCK,
+    ],
     ids=["no-block", "block", "block-with-suggestions"],
 )
 async def test_the_instruction_renders_under_no_flag_whatever_the_block(
@@ -286,7 +301,7 @@ async def test_a_kept_memory_is_shown_whole_however_long_beside_the_excerpt_boun
     long = memory("m:long", "x" * 250 + " Must avoid all nuts.", said_support(when=AT, added_at=AT))
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE),
+        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(KeptInMind(memory=long, pinned=True),),
     )
 

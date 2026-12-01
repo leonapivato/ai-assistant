@@ -25,6 +25,7 @@ from playwright.async_api import expect
 from test_browser_session_loss import _ends_the_session
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -33,6 +34,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory, pinned_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -109,12 +111,22 @@ async def _seed(drive: Drive) -> tuple[FakePersonModelStore, dict[str, str]]:
         OWNER_PERSON_ID,
         field_suggestion(ProfileField.LANGUAGE, "Português"),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     address = await people.record_suggestion(
-        OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        field_suggestion(ProfileField.ADDRESS, "Rob"),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     ada = await people.record_suggestion(
-        OWNER_PERSON_ID, pin_suggestion("m:ada"), placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        pin_suggestion("m:ada"),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     ids = {
         "mark": mark.record_id,
@@ -274,10 +286,22 @@ async def test_a_yes_on_a_card_is_logged_by_its_request_and_a_yes_to_a_question_
             episode_id="episode:approval",
         )
         await people.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Rob", act=asked, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Rob",
+            act=asked,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await people.set_field(
-            OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=tapped, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.ADDRESS,
+            "Test19",
+            act=tapped,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         await _open(drive)

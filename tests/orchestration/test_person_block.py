@@ -23,6 +23,7 @@ from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     InputPart,
     MemoryOperation,
@@ -54,6 +55,7 @@ from ai_assistant.testing.memories import (
     remembered_support,
     said_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -210,7 +212,13 @@ async def test_a_person_the_store_does_not_hold_is_given_no_block() -> None:
 async def test_the_block_carries_the_profile_as_set() -> None:
     world = _World()
     await world.people.set_field(
-        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.ADDRESS,
+        "Robin",
+        act=PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -545,14 +553,26 @@ async def test_suggestions_resting_on_outside_content_never_reach_planning() -> 
         OWNER_PERSON_ID,
         _field(ProfileField.ADDRESS, "Robin", SupportOrigin.USER_MESSAGE),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await world.people.record_suggestion(
         OWNER_PERSON_ID,
         _field(ProfileField.NAME, "Rob", SupportOrigin.OUTSIDE_INPUT),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
-    await world.people.record_suggestion(OWNER_PERSON_ID, _pin("m:out"), placement=OWNERS_SCORE)
-    await world.people.record_suggestion(OWNER_PERSON_ID, _pin("m:diet"), placement=OWNERS_SCORE)
+    await world.people.record_suggestion(
+        OWNER_PERSON_ID, _pin("m:out"), placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+    )
+    await world.people.record_suggestion(
+        OWNER_PERSON_ID,
+        _pin("m:diet"),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
 
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
 
@@ -573,7 +593,9 @@ async def test_a_pin_suggestions_memory_must_be_current_and_pass_the_record_rule
         _fact("m:about-ada", "Ada is allergic to nuts.", subjects=("Ada",)),
     )
     for one in ("m:old", "m:about-ada", "m:gone"):
-        await world.people.record_suggestion(OWNER_PERSON_ID, _pin(one), placement=OWNERS_SCORE)
+        await world.people.record_suggestion(
+            OWNER_PERSON_ID, _pin(one), placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+        )
 
     unbounded = await world.blocks.assemble(OWNER_PERSON_ID, supply=UNBOUNDED, sight=OWNERS_SIGHT)
     bounded = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -593,6 +615,8 @@ async def test_suggestions_are_newest_first_up_to_the_count() -> None:
             OWNER_PERSON_ID,
             _field(ProfileField.ADDRESS, value, SupportOrigin.USER_MESSAGE),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -626,6 +650,8 @@ async def test_equal_instants_keep_the_order_the_store_made_them_in() -> None:
             OWNER_PERSON_ID,
             _field(ProfileField.ADDRESS, value, SupportOrigin.USER_MESSAGE),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
     block = await blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -672,7 +698,13 @@ async def test_a_memory_forgotten_while_the_activation_runs_is_dropped_before_a_
     )
     await world.pin("m:diet")
     await world.mark("m:brief")
-    await world.people.record_suggestion(OWNER_PERSON_ID, _pin("m:sister"), placement=OWNERS_SCORE)
+    await world.people.record_suggestion(
+        OWNER_PERSON_ID,
+        _pin("m:sister"),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
     assert block is not None
     assert block.memory_ids == {"m:diet", "m:brief", "m:sister"}
@@ -742,7 +774,13 @@ async def test_a_memory_store_that_cannot_be_read_before_a_round_leaves_no_memor
 async def test_a_person_model_store_fault_gives_no_block_and_says_so_without_values() -> None:
     world = _World()
     await world.people.set_field(
-        OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.NAME,
+        "Robin Vale",
+        act=PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     world.people.fail_next()
 

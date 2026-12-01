@@ -29,6 +29,7 @@ from understanding_support import (
 )
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DiagnosticKind,
     DiagnosticSource,
@@ -50,6 +51,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -92,7 +94,13 @@ async def _wired(pinned: Memory = DIET) -> tuple[FakeMemoryStore, _Counting, Per
     await memory_store.add(pinned)
     people = FakePersonModelStore()
     await people.set_field(
-        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.ADDRESS,
+        "Robin",
+        act=PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await people.add_pin(OWNER_PERSON_ID, pinned.id, act=PANEL, placement=OWNERS_SCORE)
     counting = _Counting(people)

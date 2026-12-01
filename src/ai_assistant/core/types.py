@@ -28266,8 +28266,21 @@ class Profile(BaseModel):
     default, so no write can leave it out. It is no field: nothing reads it to decide what
     a model is told or a page shows, and :meth:`value` reads the five fields alone.
 
+    **The profile carries one say and one level** (ADR-0395 §4:1, its table's person-model
+    row): whose say its fields were written under and how sure the hub is of who they come
+    from. They hold its fields' as they stand (ADR-0400 §2, §3:1): each field holding a
+    value counts at the say and level its latest logged change carries, one holding none
+    adds no one and lowers nothing, and the profile's say is theirs taken together and its
+    level the lowest of theirs, set at each write that changes a field. So a new profile adds
+    no one and lowers nothing, and the owner setting a field anew by their own act clears
+    what an earlier write of it left: the profile is the one record whose level may rise.
+    Required with no default. Like the score, neither is a field: nothing reads either to
+    decide what a model is told or a page shows (ADR-0395 §6:1).
+
     Attributes:
         placement: The profile's score (ADR-0393 §4:1).
+        say: Its say (ADR-0395 §2:1, §4:1).
+        level: Its level (ADR-0395 §2:3, §4:1).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28277,6 +28290,8 @@ class Profile(BaseModel):
     time_zone: EncodableText | None = None
     language: EncodableText | None = None
     placement: Placement
+    say: SayField
+    level: LevelField
 
     def value(self, field: ProfileField) -> str | None:
         """The value ``field`` holds, or ``None`` where it is not set.
@@ -28395,6 +28410,11 @@ class ProfileChange(BaseModel):
             it, and never changed after: the log is append-only. Where a suggestion's
             acceptance made it, it lies inside that suggestion's score, the name it
             carries (ADR-0390 §5:5). Required with no default.
+        say: Its say (ADR-0395 §3, §4:1), set by code at the write that logs it and never
+            changed after: the say of whoever wrote the field, a work's when written, the
+            owner's for the owner's own act; where a suggestion's acceptance made it, that
+            suggestion's (§3:6). Required with no default.
+        level: Its level, set as its say is. Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28406,6 +28426,8 @@ class ProfileChange(BaseModel):
     act: PersonModelAct
     suggestion_id: NonBlankEncodableText | None = None
     placement: Placement
+    say: SayField
+    level: LevelField
 
     @model_validator(mode="after")
     def _a_change_changes(self) -> Self:
@@ -28575,6 +28597,12 @@ class PersonSuggestion(BaseModel):
             observer's being the meet of what it was written from (§4:3), and met with
             the score the rule of the write that decides it gives (§4:5). Required with
             no default.
+        say: Its say (ADR-0395 §3, §4:1): the observer's, every record it was written
+            from taken together, as its recorder hands it. Deciding it writes a state and
+            an instant, values code sets that add no one and lower nothing, so neither
+            changes after (§3:5). Required with no default.
+        level: Its level: the lowest of theirs, set as its say is. Required with no
+            default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28585,6 +28613,8 @@ class PersonSuggestion(BaseModel):
     state: SuggestionState = SuggestionState.PENDING
     decided_at: UtcInstant | None = None
     placement: Placement
+    say: SayField
+    level: LevelField
 
     @model_validator(mode="after")
     def _decided_when_not_pending(self) -> Self:

@@ -873,7 +873,13 @@ async def _fake_person_model_store(now: Clock) -> None:
     """A field's write stamps its change from the store's own clock (ADR-0338 §3:5)."""
     act = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
     await FakePersonModelStore(now=now).set_field(
-        OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=act, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.NAME,
+        "Robin",
+        act=act,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -886,7 +892,13 @@ async def _sqlite_person_model_store(now: Clock) -> None:
         try:
             act = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
             await store.set_field(
-                OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=act, placement=OWNERS_SCORE
+                OWNER_PERSON_ID,
+                ProfileField.NAME,
+                "Robin",
+                act=act,
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         finally:
             store.close()

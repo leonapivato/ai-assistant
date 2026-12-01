@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 import pytest
+from sight_support import in_a_work
 from test_activation_state import _admitted
 from test_person_block import NOW, _ended, _fact, _World
 
@@ -33,6 +34,7 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     InputPart,
+    InputSender,
     PeopleSet,
     PermissionDecision,
     PermissionOutcome,
@@ -46,8 +48,10 @@ from ai_assistant.core.types import (
     ProposedSuggestion,
     QuestionPart,
     RequestedCall,
+    Say,
     SuggestionKind,
     SupportOrigin,
+    Sureness,
     TapOnCard,
     TicketState,
     ToolCall,
@@ -218,7 +222,13 @@ async def test_a_field_is_cleared_with_null_and_set_again_to_its_value_changes_n
 ) -> None:
     world = _World()
     await world.people.set_field(
-        OWNER_PERSON_ID, ProfileField.LANGUAGE, "English", act=_PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.LANGUAGE,
+        "English",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     again = await _run(world, SET_PROFILE, field="language", value="English")
@@ -259,6 +269,8 @@ async def test_a_field_suggestion_is_accepted_in_the_same_write(owners: None) ->
             origin=SupportOrigin.USER_MESSAGE,
         ),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     answer = await _run(world, SET_PROFILE, field="time_zone", value="Europe/Lisbon")
@@ -385,6 +397,8 @@ async def test_a_pin_suggestion_is_accepted_in_the_same_write(owners: None) -> N
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id="m:diet", episode_id="activation:a1"),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     await _run(world, PIN, memory="m:diet")
@@ -782,3 +796,23 @@ async def test_what_a_work_s_call_writes_is_scored_for_its_home_s_people(owners:
     scores = [model.changes[0].placement, pinned.placement, unpinned.placement]
     assert {one.reach for one in scores} == {PeopleSet.owner()}
     assert {one.set_by for one in scores} == {PlacementSetter.DERIVED}
+
+
+# --- ADR-0395 §3, §5:6: what a work's set_profile writes carries its say and level ---------
+
+
+async def test_a_work_s_set_profile_logs_the_say_and_level_its_state_holds_when_it_runs() -> None:
+    """§3's row for what a work writes: a field's change carries the work's say and level
+    as acting runs the call, and the profile takes them folded in (§3:5)."""
+    world = _World()
+    weakly = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    with in_a_work(weakly, at=NOW) as state:
+        said = state.said_now()
+        await _run(world, SET_PROFILE, field="address", value="Robin")
+
+    model = await world.people.read(OWNER_PERSON_ID)
+    assert model is not None
+    (change,) = model.changes
+    assert said == (Say.owner(), Sureness.WEAK)
+    assert (change.say, change.level) == said
+    assert (model.profile.say, model.profile.level) == said

@@ -36,6 +36,7 @@ import pytest
 from person_model_scores import unscored
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -50,6 +51,7 @@ from ai_assistant.memory.person_model_store import (
     SqlitePersonModelStore,
 )
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
@@ -154,7 +156,7 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it(legacy: 
         store.close()
 
     assert model is not None
-    assert model.profile.model_dump(exclude={"placement"}) == {
+    assert model.profile.model_dump(exclude={"placement", "say", "level"}) == {
         "name": "Robin Vale",
         "address": "Robin",
         "assistant_name": None,
@@ -211,6 +213,8 @@ async def test_the_opened_file_holds_an_act_of_the_request_form_across_a_reopen(
             "Iris",
             act=_BY_A_TICKET,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         pinned = await store.add_pin(
             OWNER_PERSON_ID, "memory:after-tea", act=_BY_A_TICKET, placement=OWNERS_SCORE

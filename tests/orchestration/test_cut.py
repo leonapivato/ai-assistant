@@ -205,7 +205,7 @@ def test_a_stored_record_s_people_are_its_score(placement: Placement, people: Pe
     assert people_of(memory("m-1", "Eats no meat.", placement=placement)) == people
     assert people_of(_transcript(1, placement)) == people
     assert people_of(_note(placement)) == people
-    assert people_of(Profile(placement=placement)) == people
+    assert people_of(Profile(placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING)) == people
 
 
 def test_a_minted_record_and_a_deleted_message_s_marker_are_anyone_s() -> None:

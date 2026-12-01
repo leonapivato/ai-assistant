@@ -157,7 +157,6 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.reply_shapes import reply_shape_version
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     RETIRING_OPERATIONS,
     EpisodicMemory,
     FindingOutcome,
@@ -178,7 +177,6 @@ from ai_assistant.core.types import (
     ProposedSuggestion,
     RecordHome,
     ReplyFailure,
-    Say,
     SayField,
     Sight,
     SightMode,
@@ -1020,11 +1018,10 @@ class Observer:
         # person's fields, the profile they are read from.
         supplied = (*reading.supplied, *(() if person is None else (person.profile.placement,)))
         attempt.supplied.extend(supplied)
-        # ADR-0395 §3: and the say and level of each, the profile's at §3's last row
-        # until the person model carries its own (:func:`_profile_said`).
+        # ADR-0395 §3: and the say and level of each, the profile's its own (§4:1).
         attempt.said.extend(reading.said)
         if person is not None:
-            attempt.said.append(_profile_said())
+            attempt.said.append((person.profile.say, person.profile.level))
         findings = attempt.record.findings
         unknown = any(one.outcome is None and one.supply is None for one in findings)
         if not findings or unknown:
@@ -1121,6 +1118,9 @@ class Observer:
                 home=attempt.record.home,
                 seen=attempt.seen,
                 score=_person_write_score(person, attempt.supplied, at=self._now()),
+                # ADR-0395 §3, a producer's row: every record the attempt read, the
+                # profile among them, taken together, at the lowest of their levels.
+                said=_said_of(*_attempt_read(attempt)),
             )
             not_kept = FindingOutcome(at=self._now(), unwritten=FindingUnwritten.NOT_KEPT)
             findings = tuple(
@@ -1142,7 +1142,7 @@ class Observer:
             if one.id in restating and one.outcome is not None:
                 await self._entries.outcome(attempt.diagnosed, one, one.outcome)
 
-    async def _suggested(
+    async def _suggested(  # noqa: PLR0913 — the person, what to record, where, and its labels
         self,
         person: PersonFields,
         suggestions: Sequence[ProposedSuggestion],
@@ -1150,6 +1150,7 @@ class Observer:
         home: RecordHome,
         seen: _Seen,
         score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> None:
         """Record each suggestion as pending, unless the store says it changes nothing.
 
@@ -1173,6 +1174,9 @@ class Observer:
                 here goes through (ADR-0383 §7:5, §7:7).
             score: Each suggestion's score: the observer's, the meet of what it was
                 written from (ADR-0393 §4:3, :func:`_person_write_score`).
+            said: Each suggestion's say and level: the observer's, every record it was
+                written from taken together, at the lowest of their levels (ADR-0395 §3,
+                a producer's row).
 
         Raises:
             PersonModelStoreError: If the store cannot be written: the attempt fails, and
@@ -1195,7 +1199,9 @@ class Observer:
             if one.memory_id in foreign:
                 _not_written(stage="suggestion", count=1)
                 continue
-            written = await people.record_suggestion(person.person_id, one, placement=score)
+            written = await people.record_suggestion(
+                person.person_id, one, placement=score, say=said[0], level=said[1]
+            )
             _refusal_logged(written, stage="suggestion")
 
     async def _committed(
@@ -1323,6 +1329,10 @@ class Observer:
             # score the record's findings carry, the person's profile, its home's people.
             framed_scores = (one.memory.placement for one in written.framed)
             from_ = (*attempt.supplied, *framed_scores, *_findings_scores(attempt.record.findings))
+            # ADR-0395 §3, a producer's row: a pin suggestion takes every record it was
+            # written from: what the attempt read, the profile among them, the record's
+            # own, each framed memory and what the record's findings framed.
+            framed_said = ((one.memory.say, one.memory.level) for one in written.framed)
             await self._marked(
                 person,
                 written.framed,
@@ -1330,6 +1340,11 @@ class Observer:
                 home=attempt.record.home,
                 seen=attempt.seen,
                 score=_person_write_score(person, from_, at=self._now()),
+                said=_said_of(
+                    *_attempt_read(attempt),
+                    *framed_said,
+                    *_findings_said(attempt.record.findings),
+                ),
             )
         outcome = outcome_of(written.framed, _joined(earlier, written.writes), at=self._now())
         return _Decided(outcome=outcome, decided=_decided(framing, written, set_aside))
@@ -1368,7 +1383,7 @@ class Observer:
             person=person is not None,
         )
 
-    async def _marked(  # noqa: PLR0913 — the person, the memories, where, and their score
+    async def _marked(  # noqa: PLR0913 — the person, the memories, where, and their labels
         self,
         person: PersonFields,
         framed_memories: Sequence[FramedMemory],
@@ -1377,6 +1392,7 @@ class Observer:
         home: RecordHome,
         seen: _Seen,
         score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> None:
         """The style marks and pin suggestions framing asked for (ADR-0338 §9:4-§9:5).
 
@@ -1399,6 +1415,8 @@ class Observer:
             seen: The stores bound to the episode's sight (ADR-0383 §7:5, §7:7).
             score: Each mark's and pin suggestion's score: the observer's, the meet of
                 what it was written from (ADR-0393 §4:3, :func:`_person_write_score`).
+            said: Each pin suggestion's say and level, as :meth:`_suggested` takes them;
+                a style mark carries neither (ADR-0395 §4:1).
 
         Raises:
             PersonModelStoreError: If the store cannot be written: the attempt fails, and
@@ -1426,7 +1444,9 @@ class Observer:
                     suggestion = ProposedSuggestion(
                         kind=SuggestionKind.PIN, memory_id=memory_id, episode_id=episode
                     )
-                    await self._suggested(person, [suggestion], home=home, seen=seen, score=score)
+                    await self._suggested(
+                        person, [suggestion], home=home, seen=seen, score=score, said=said
+                    )
 
     async def _call[T: BaseModel](  # noqa: PLR0913 — step, route, request, shape, finding, flag
         self,
@@ -1763,17 +1783,6 @@ def _person_write_score(
     return Placement.narrowest_of(
         (home_score(_domain(person), at=at), person.profile.placement, *written_from)
     )
-
-
-def _profile_said() -> tuple[SayField, LevelField]:
-    """The say and level the person's profile counts at, as a record the observer read.
-
-    ADR-0395 §3's last row: the profile carries none yet, so it is read as a record from
-    before its say and level could be recorded, the owner's say, lowering nothing, as no
-    mark says it rests on outside content. The lane that gives the person model's records
-    their say and level replaces this with a read of the profile's own.
-    """
-    return Say.owner(), LOWERS_NOTHING
 
 
 def _domain(person: PersonFields) -> RecordHome:

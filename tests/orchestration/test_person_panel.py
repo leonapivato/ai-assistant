@@ -18,6 +18,7 @@ from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.errors import PersonModelOffError, PersonModelStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     InputPart,
     LeftOutReason,
@@ -33,8 +34,10 @@ from ai_assistant.core.types import (
     PlacementSetter,
     ProfileField,
     ProposedSuggestion,
+    Say,
     SuggestionKind,
     SupportOrigin,
+    Sureness,
     Validity,
 )
 from ai_assistant.orchestration import person_panel
@@ -42,6 +45,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -287,6 +291,8 @@ class _RecordingAfterTheRead:
                     kind=SuggestionKind.PIN, memory_id="m:more", episode_id="activation:a1"
                 ),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             self.landed = written.record_id
         return model
@@ -348,6 +354,8 @@ async def test_each_panel_act_is_scored_for_the_owner_s_people_at_the_engine_s_i
                 origin=SupportOrigin.USER_MESSAGE,
             ),
             placement=Placement(),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     model = await people.read(OWNER_PERSON_ID)
     assert model is not None
@@ -369,3 +377,29 @@ async def test_each_panel_act_is_scored_for_the_owner_s_people_at_the_engine_s_i
     assert [one.placement for one in exported.pins] == [owners]
     assert [one.placement for one in exported.style_marks] == [owners]
     assert [one.placement for one in exported.suggestions] == [owners, owners]
+
+
+async def test_a_panel_field_logs_the_owners_say_and_lowers_nothing() -> None:
+    """ADR-0395 §3's row for the owner's own act outside any work: the change carries the
+    owner's say and lowers nothing; and the field set anew counts at that write alone, so
+    the profile no longer holds what a work at weak left in it (ADR-0400 §2)."""
+    world = _World()
+    await world.people.set_field(
+        OWNER_PERSON_ID,
+        ProfileField.NAME,
+        "Bob",
+        act=person_panel.PANEL_ACT,
+        placement=OWNERS_SCORE,
+        say=Say.owner_with_a_stranger(),
+        level=Sureness.WEAK,
+    )
+
+    await person_panel.set_profile_field(
+        world.blocks, OWNER_PERSON_ID, ProfileField.NAME, "Robin", at=_AT
+    )
+
+    model = await world.people.read(OWNER_PERSON_ID)
+    assert model is not None
+    assert (Say.owner(), LOWERS_NOTHING) == person_panel.PANEL_SAID
+    assert (model.changes[-1].say, model.changes[-1].level) == (Say.owner(), LOWERS_NOTHING)
+    assert (model.profile.say, model.profile.level) == (Say.owner(), LOWERS_NOTHING)

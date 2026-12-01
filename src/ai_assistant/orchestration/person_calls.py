@@ -104,9 +104,11 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import (
         FrozenJson,
+        LevelField,
         PersonModelWrite,
         Placement,
         RequestedCall,
+        SayField,
         Sight,
         ToolCall,
     )
@@ -510,8 +512,11 @@ class PersonModelCalls:
         if value is not None and not isinstance(value, str):
             msg = "a field's value is text, or null to clear it"
             raise ValueError(msg)
+        # ADR-0395 §3, §5:6: what a work writes takes the say and level its state holds
+        # when it writes, here when acting runs the call.
+        say, level = _work_said()
         written = await self._blocks.people(sight).set_field(
-            person, field, value, act=act, placement=score
+            person, field, value, act=act, placement=score, say=say, level=level
         )
         if written.kind is PersonModelWriteKind.REFUSED:
             return _refused(written)
@@ -572,6 +577,23 @@ def _partly(removed: int, showing: int) -> NotDone:
             "not be, so it is still pinned; unpinning it again finishes it"
         )
     )
+
+
+def _work_said() -> tuple[SayField, LevelField]:
+    """The say and level the calling work's state holds now (ADR-0395 §3, §5:6).
+
+    What a work writes takes them when written: a field a ``set_profile`` call sets, read
+    as acting runs the call.
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which has no say to write
+            a field under.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a field has no say to be written with"
+        raise RuntimeError(msg)
+    return state.said_now()
 
 
 def _memory_id(parameters: Mapping[str, FrozenJson]) -> str:
