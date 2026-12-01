@@ -59,6 +59,7 @@ __all__ = [
     "SaidKind",
     "SaidStep",
     "folded",
+    "level_kind",
     "said_counted",
     "said_together",
     "say_kind",
@@ -276,7 +277,7 @@ def say_kind(say: SayField) -> str:
     return "named"
 
 
-def _level_kind(level: LevelField | None) -> str:
+def level_kind(level: LevelField | None) -> str:
     """A level's code, ``lowers_nothing`` for the form that holds none, ``unset`` for none."""
     if level is None:
         return "unset"
@@ -307,8 +308,8 @@ def said_counted(
         reader="unset" if sight is None else sight.reader.value,
         bounds=[] if sight is None else list(sight.codes),
         say=say_kind(fold.say),
-        sureness=_level_kind(sureness),
-        level=_level_kind(fold.level),
+        sureness=level_kind(sureness),
+        level=level_kind(fold.level),
         say_lowered=tuple((kind, fold.say_lowered.get(kind, 0)) for kind in named),
         level_lowered=tuple((kind, fold.level_lowered.get(kind, 0)) for kind in named),
     )

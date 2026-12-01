@@ -932,6 +932,36 @@ class ActivationState:
             self._runs_at_cut = len(self.run_blocks)
 
     @property
+    def cut_said(self) -> Said | None:
+        """The cut's say and level as they stand (ADR-0398 §4:2, §4:3, §4:5): ``None`` untaken.
+
+        The work's own inputs' says taken together, and the lowest of its sureness when it
+        started and its inputs' levels, as :meth:`said_steps` takes them, each taken with
+        what its first pass's links gave (:attr:`TakenCut.linked`). Each input that joined,
+        before the cut was taken or after it, counts with its say, its level and the
+        sureness its facts recorded when it joined (§4:5), so a join only widens the say
+        and lowers the level, and makes nothing re-run. A relay mark (ADR-0395 §5:4) is
+        no input's say or level as recorded on it (ADR-0391 §8:2), nor the level its state
+        held at its start, so it is not taken. Derived each time from what was kept, as
+        :attr:`cut` is, so nothing drifts; nothing reads it to decide anything (§6:2).
+        """
+        taken = self.taken_cut
+        if taken is None:
+            return None
+        own = folded(self._own_input_steps(), sureness=self.sureness)
+        return Said(say=own.say, level=own.level).taken_with(taken.linked)
+
+    def _own_input_steps(self) -> Iterator[SaidStep]:
+        """The steps of the work's own inputs: its trigger's, then each joined one's.
+
+        As :meth:`said_steps` takes them, save each relay mark (ADR-0395 §5:4), which is
+        no input's say or level as recorded.
+        """
+        yield from _input_steps(self.trigger.messages, Said.of(self.trigger))
+        for one in self.joined:
+            yield from _joined_steps(one, relay=False)
+
+    @property
     def cut(self) -> PeopleSet | None:
         """The work's cut as it stands (ADR-0394 §4:1): ``None`` until it is taken.
 
@@ -1553,16 +1583,17 @@ def _input_steps(messages: Sequence[RecordedInputMessage], whole: Said) -> Itera
     yield SaidStep(kind=SaidKind.INPUT.value, said=whole)
 
 
-def _joined_steps(joined: JoinedInput) -> Iterator[SaidStep]:
+def _joined_steps(joined: JoinedInput, *, relay: bool = True) -> Iterator[SaidStep]:
     """A joined input's steps: its words, the sureness its facts record, its own relay mark.
 
     ADR-0368 §2:5's sureness at the join, and §5:4's mark where an absorption or a take
-    appended it relayed (ADR-0351 §5:14), each input by its own mark.
+    appended it relayed (ADR-0351 §5:14), each input by its own mark; without ``relay``,
+    its mark is left out, as the cut's say and level take it (ADR-0398 §4:2, §4:3).
     """
     yield from _input_steps(joined.messages, Said.of(joined))
     if joined.facts is not None:
         yield SaidStep(
             kind=SaidKind.INPUT.value, said=Said(say=ADDS_NO_ONE, level=joined.facts.level)
         )
-    if joined.relayed:
+    if relay and joined.relayed:
         yield _RELAY
