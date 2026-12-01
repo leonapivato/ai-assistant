@@ -123,7 +123,7 @@ from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_privacy import activation_of
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
     from datetime import timedelta
 
     from ai_assistant.core.protocols import DiagnosticSink, MemoryStore, StoryStore
@@ -283,7 +283,7 @@ class RecallStage:
 
         async def kept() -> tuple[_Kept, ...]:
             found = await self._search(memory, text, audience, shown, finds)
-            return tuple(_Kept(record, _CUES, score) for record, _, score in found)
+            return finds.kept(_Kept(record, _CUES, score) for record, _, score in found)
 
         return await self._decided(
             kept, self._stores.stories(sight), cues=_CUES, deadline=deadline, finds=finds
@@ -350,7 +350,7 @@ class RecallStage:
                 (tuple(kinds), await self._search(memory, text, audience, passed_over, finds))
                 for text, kinds in cues.items()
             ]
-            return _capped(found, cap)
+            return finds.kept(_capped(found, cap))
 
         return await self._decided(
             kept, self._stores.stories(sight), cues=searched, deadline=deadline, finds=finds
@@ -484,8 +484,10 @@ class RecallStage:
         slot, and each search asks for as many more as it may pass over (ADR-0282 §4).
         Each kept record comes with the band whose search kept it and its score. Every
         record a search returns is noted in ``finds`` for the diagnostic record. A record a
-        bounded run keeps back (ADR-0394 §4:5) takes its slot and is not kept, so the
-        searches stop where they would have and none is searched for in its place.
+        bounded run keeps back (ADR-0394 §4:5) is returned in its place, noted in ``finds``
+        as kept back, so it takes its slot here and in any cap applied after, and the
+        searches stop where they would have; the caller leaves it out once every slot is
+        decided (:meth:`_Finds.kept`).
         """
         limit = self._limit + len(shown)
         kinds = (
@@ -494,7 +496,6 @@ class RecallStage:
             else (MemoryKind.EPISODIC, MemoryKind.MEMORY)
         )
         kept: dict[str, tuple[RecalledRecord, BeliefBand, float]] = {}
-        held_back: set[str] = set()
         for band in _BANDS:
             found = await memory.search(text, limit=limit, kinds=kinds, bands=(band,))
             admitted = admitted_to_understanding(audience, found.records)
@@ -508,13 +509,11 @@ class RecallStage:
                     continue
                 # A record rewritten into a later band between the searches is kept
                 # once, where it was first admitted.
-                if record.id in kept or record.id in held_back:
+                if record.id in kept:
                     continue
-                if finds.keeps(record):
-                    kept[record.id] = (record, band, score)
-                else:
-                    held_back.add(record.id)
-                if len(kept) + len(held_back) == self._limit:
+                finds.decide(record)
+                kept[record.id] = (record, band, score)
+                if len(kept) == self._limit:
                     return tuple(kept.values())
         return tuple(kept.values())
 
@@ -552,14 +551,20 @@ class _Finds:
         self._held_back: dict[str, BlockKind] = {}
         self.found: list[dict[str, object]] = []
 
-    def keeps(self, record: RecalledRecord) -> bool:
-        """Whether a find that would be kept is not kept back (ADR-0394 §2:2, §4:5)."""
+    def decide(self, record: RecalledRecord) -> None:
+        """Decide a find that would be kept, noting it where it is kept back (§2:2, §4:5)."""
         keeping = self._keeping
         kind = BlockKind.EPISODE if isinstance(record, EpisodicMemory) else BlockKind.MEMORY
-        if keeping is None or keeping.keeps_source(kind, record):
-            return True
-        self._held_back.setdefault(record.id, kind)
-        return False
+        if keeping is not None and not keeping.keeps_source(kind, record):
+            self._held_back.setdefault(record.id, kind)
+
+    def kept(self, chosen: Iterable[_Kept]) -> tuple[_Kept, ...]:
+        """What the run keeps of ``chosen``: each not kept back, once every slot is decided.
+
+        A record kept back took its slot in each search and in the cap, so nothing takes
+        its place; only here is it left out.
+        """
+        return tuple(one for one in chosen if one.record.id not in self._held_back)
 
     def counted(self, decided: Recalled) -> None:
         """Write the deciding mode's event for a bounded run, once it has decided."""
