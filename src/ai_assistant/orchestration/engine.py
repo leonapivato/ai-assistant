@@ -10119,9 +10119,11 @@ class Engine:
             )
         elif state.person_block is not None:
             # §7:10, for an understanding run again on joined input as for a planning
-            # round: a memory forgotten since the block was assembled reaches no request.
+            # round: a memory forgotten since the block was assembled reaches no request;
+            # ADR-0397 §4:3: and none is taken out because the work's sight narrowed.
+            held_by = state.shown_sight
             state.person_block = await self._person_blocks.still_held(
-                state.person_block, sight=working.sight
+                state.person_block, sight=working.sight if held_by is None else held_by
             )
         person = state.person_block if shown is None else shown.person(state.person_block)
         if person is not None:

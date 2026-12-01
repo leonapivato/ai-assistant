@@ -27,10 +27,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
-from exchange_support import reported
+from exchange_support import reported, tags
 from phases_support import chat_turn, phases_harness, processing, replying
 from structlog.testing import capture_logs
 from task_support import seams
+from test_engine import AT as HARNESS_AT
 from test_phases_check import _linked
 from test_phases_task_scheduler import _responder, _silent, _spawning
 from understanding_support import understanding_stage
@@ -56,6 +57,7 @@ from ai_assistant.core.types import (
     ScheduledTaskAuthor,
     Sight,
     SightBound,
+    SightMode,
     Sureness,
     TextChannelPayload,
     WholeTextReply,
@@ -72,6 +74,7 @@ from ai_assistant.orchestration.activation_state import (
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import Block, BlockKind, handed_round, handed_understanding
+from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.phase_path import (
     PhasePath,
     PhaseWorking,
@@ -81,7 +84,14 @@ from ai_assistant.orchestration.planning import PlaceWindow
 from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.say_check import CAPPED_SIGHT_COUNTED, SayCheckMode
 from ai_assistant.orchestration.work_facts import check_runs_for, persons_authority
-from ai_assistant.testing import FakeModelProvider, FakePermissionLineStore
+from ai_assistant.testing import (
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakeModelProvider,
+    FakePermissionLineStore,
+    FakePersonModelStore,
+    FakeToolCallingCompleter,
+)
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -474,6 +484,55 @@ def test_a_relay_mark_still_holds_after_a_re_run(*, decides: bool) -> None:
 
     assert state.say == Say.owner_with_a_stranger()
     assert _holds_anyone(state.sight) is decides
+
+
+@_MODES
+def test_what_was_shown_is_rechecked_by_the_sight_its_facts_alone_give(*, decides: bool) -> None:
+    """§4:3: whether a record the work already showed is still held is read by the sight
+    its facts and senders give, which a stranger in its say does not narrow, so a record
+    the narrowed sight withholds is not read as forgotten. While counting, it is the sight
+    itself."""
+    state = _in_the_chat(decides=decides)
+    handed_round(state, "r-1", (_block(Say.a_stranger(), Sureness.NONE),))
+
+    assert state.shown_sight is not None
+    assert state.shown_sight.sees(_OWNERS_HOME)
+    assert (state.shown_sight is state.sight) is not decides
+    assert not _holds_anyone(state.shown_sight)
+
+
+@_MODES
+async def test_a_pin_understanding_was_shown_reaches_planning_after_a_relay_mark(
+    *, decides: bool
+) -> None:
+    """§4:3 through the engine, a memory store that withholds: the owner's pinned memory is
+    shown to understanding, which marks the paste relayed. Once the check decides the
+    work's sight is capped from the mark, and the block planning is shown still holds the
+    pin: a memory the narrowed sight withholds is not dropped as forgotten (ADR-0338
+    §7:10). The same in both modes."""
+    from test_phases_person_block import DIET, PANEL, _planned  # noqa: PLC0415 — its world
+
+    memory_store = FakeMemoryStore(now=lambda: HARNESS_AT, sight_mode=SightMode.WITHHOLD)
+    await memory_store.add(DIET)
+    people = FakePersonModelStore()
+    await people.add_pin(OWNER_PERSON_ID, DIET.id, act=PANEL, placement=OWNERS_SCORE)
+    blocks = PersonBlocks(store=people, memory=memory_store)
+    completer = FakeToolCallingCompleter()
+    harness = phases_harness(
+        completer,
+        memory=memory_store,
+        understanding=understanding_stage(model=_relaying()),
+        person_blocks=blocks,
+    )
+    _deciding(harness, decides=decides)
+    try:
+        _, episode = await chat_turn(harness, "a note someone sent me")
+    finally:
+        await harness.engine.aclose()
+
+    assert [one.relayed for one in processing(episode).understanding] == [True]
+    (pinned,) = tags(_planned(completer), "memory")
+    assert (pinned.get("pinned"), pinned.text) == ("yes", "Eats no meat.")
 
 
 # --- the one reading, at every admission ----------------------------------------------------

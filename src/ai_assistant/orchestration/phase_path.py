@@ -341,6 +341,7 @@ from ai_assistant.orchestration.activation_state import (
     CaptureFacts,
     Commitment,
     active_state,
+    shown_sight,
     work_sight,
 )
 from ai_assistant.orchestration.approval_calls import ApprovalAsker, ApprovalCalls, asking
@@ -5615,10 +5616,12 @@ class PhasePath:
         ids = sorted(work.shown.memories)
         if ids:
             try:
-                held = frozenset(await self._work_memory().get_history(ids))
+                # ADR-0397 §4:3: whether a memory already shown is still held is read by the
+                # sight that does not take it out because the work's sight narrowed.
+                held = frozenset(await self._stores.memory(shown_sight()).get_history(ids))
             except MemoryStoreError:
                 _log.warning("planning_memories_unread", stage="planning")
-        matters = await self._matter_states(sorted(work.shown.matters))
+        matters = await self._still_shown(await self._matter_states(sorted(work.shown.matters)))
         meanings, ended = await self._works_now(work.shown.running, state, given)
         person = await self._person_now(state, given)
         # ADR-0309 §5:10: a record the news shows is held among what the activation was
@@ -5696,6 +5699,34 @@ class PhasePath:
         except StoryStoreError:
             _log.warning("planning_stories_unreadable", stage="planning")
             return {}
+
+    async def _still_shown(
+        self, states: dict[str, StorySummaryState | None]
+    ) -> dict[str, StorySummaryState | None]:
+        """``states`` less each matter the work's narrowed sight alone withholds (ADR-0397 §4:3).
+
+        A matter the exchange showed that the work's sight no longer reads is gone only where
+        the sight its facts alone give does not read it either (:func:`~ai_assistant.
+        orchestration.activation_state.shown_sight`): one withheld by a sight that narrowed
+        is no news, so it is not named gone and what was seen of it stays, as for a matter
+        below the cut. That read asks only whether each is still held: what is said of a
+        matter still comes from ``states``, read by the work's sight. Where the second read
+        fails, none is named gone. While the check's mode counts, ``states`` as read.
+        """
+        state = active_state()
+        missing = sorted(story_id for story_id, one in states.items() if one is None)
+        if state is None or not state.check_decides or not missing or self._story_reads is None:
+            return states
+        try:
+            held = await self._story_reads.states(missing, sight=shown_sight())
+        except StoryStoreError:
+            _log.warning("planning_stories_unreadable", stage="planning")
+            return {story_id: one for story_id, one in states.items() if one is not None}
+        return {
+            story_id: one
+            for story_id, one in states.items()
+            if one is not None or held.get(story_id) is None
+        }
 
     async def _summary_scores(
         self, states: Mapping[str, StorySummaryState | None], *, deadline: float
@@ -5913,8 +5944,9 @@ class PhasePath:
         blocks = self._person_blocks
         if state is None or state.person_block is None or blocks is None:
             return None
-        # ADR-0383 §7:7: through the memory store bound to the work's sight.
-        state.person_block = await blocks.still_held(state.person_block, sight=work_sight())
+        # ADR-0383 §7:7: through the memory store bound to the work's sight; ADR-0397 §4:3:
+        # the sight a narrowing does not take what it was already shown out by.
+        state.person_block = await blocks.still_held(state.person_block, sight=shown_sight())
         state.gave_person_memories(state.person_block.memories)
         working.supplied.obtained(state.person_given)
         return state.person_block
