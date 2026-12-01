@@ -31,8 +31,9 @@ owner's, or left unlinked where the test passes no person:
   account, as ``Settings.telegram_user_id`` names it.
 
 :meth:`Household.lower` and :meth:`Household.withdraw` lower a link and withdraw the
-lowering (ADR-0366 §5:5), and :meth:`Household.fault_next_read` makes the store's next
-read fail, so the links cannot be read for one message (ADR-0374 §2:1). The hub's own
+lowering (ADR-0366 §5:5), and :meth:`Household.unreadable` makes every read of one
+account's link fail while it is held, so the links cannot be read for its messages
+(ADR-0374 §2:1). The hub's own
 machine is the device ``hub`` (:data:`~ai_assistant.core.types.HUB_DEVICE_ID`), declared
 like any other. Linking an account to someone other than the owner departs
 from ADR-0366 §3:3, which lets the owner link only their own accounts until a later
@@ -80,6 +81,7 @@ join here only by sharing a start wait.
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import count
@@ -144,7 +146,7 @@ from ai_assistant.testing import (
 from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping, Sequence
+    from collections.abc import Callable, Iterator, MutableMapping, Sequence
     from types import TracebackType
 
     from test_engine import Harness
@@ -466,15 +468,22 @@ class Household:
         maker = by or self.owner
         _written(await self.identities.withdraw_lowering(lowering_id, by=maker.id))
 
-    def fault_next_read(self) -> None:
-        """Make the identity store's next read fail, as a store fault does (ADR-0374 §2:1).
+    @contextmanager
+    def unreadable(self, account: HouseholdAccount) -> Iterator[None]:
+        """Make every read of ``account``'s link fail while held, as a store fault does.
 
-        Through the fake's own one-shot seam
-        (:meth:`~ai_assistant.testing.FakeIdentityStore.fail_next`): the next member called
-        raises, touching nothing. A message's reader reads each account once, so call it
-        right before the one message whose read is to fail.
+        ADR-0374 §2:1, through the fake's seam
+        (:meth:`~ai_assistant.testing.FakeIdentityStore.fail_reads_of`): each read of that
+        account raises, touching nothing, and every other account reads as before. A hub
+        chat message's links are read at its transcript write, for its say and level
+        (ADR-0395 §3:1), and again when its reader takes it in, so hold it over the whole
+        message, its work included.
         """
-        self.identities.fail_next()
+        self.identities.fail_reads_of(account.account)
+        try:
+            yield
+        finally:
+            self.identities.fail_reads_of(None)
 
     # --- writing ----------------------------------------------------------------------
 

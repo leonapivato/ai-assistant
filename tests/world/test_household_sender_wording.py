@@ -166,8 +166,8 @@ async def test_the_systems_own_machine_names_no_link_where_the_links_could_not_b
     """§4:1, §5's row: ADR-0374 §3:2's sender, its words from the system's own machine."""
     async with Household(people=await _people()) as home:
         machine = await home.device(home.owner, HUB_DEVICE_ID)
-        home.fault_next_read()
-        work = await home.say(machine, "Lights off.")
+        with home.unreadable(machine):
+            work = await home.say(machine, "Lights off.")
 
     heard = _heard(work)
     (words,) = heard.tags("The stimulus")
@@ -289,11 +289,11 @@ async def test_one_persons_messages_by_two_accounts_keep_each_ones_evidence() ->
 
         async def written() -> None:
             with home._start_wait_held():
-                home.fault_next_read()
                 await home.post(machine, "Lights off.")
                 await home.post(phone, "And lock up.")
 
-        work = await home._one_work(written)
+        with home.unreadable(machine):
+            work = await home._one_work(written)
 
     heard = _heard(work)
     assert [(one.name, one.get("from")) for one in heard.tags("The stimulus")] == [

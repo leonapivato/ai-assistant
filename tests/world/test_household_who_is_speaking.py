@@ -390,12 +390,12 @@ async def test_a_store_fault_is_no_ones_save_on_the_hubs_own_machine() -> None:
         line = await home.telegram(home.owner)
         await home.lower(hub, Sureness.WEAK)
 
-        home.fault_next_read()
-        from_phone = await home.say(phone, "first, from the phone")
-        home.fault_next_read()
-        on_the_line = await home.say(line, "second, on the line")
-        home.fault_next_read()
-        on_the_hub = await home.say(hub, "third, on the hub's own machine")
+        with home.unreadable(phone):
+            from_phone = await home.say(phone, "first, from the phone")
+        with home.unreadable(line):
+            on_the_line = await home.say(line, "second, on the line")
+        with home.unreadable(hub):
+            on_the_hub = await home.say(hub, "third, on the hub's own machine")
         read_again = await home.say(hub, "fourth, once the store reads")
 
     unread = InputSender(person=None, level=Sureness.NONE, links_unread=True)

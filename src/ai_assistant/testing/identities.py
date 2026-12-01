@@ -146,6 +146,7 @@ class FakeIdentityStore:
         self._identities: dict[str, datetime] = {OWNER_PERSON_ID: self._now()}
         self._links: dict[str, Link] = {}
         self._fail = False
+        self._unreadable: Account | None = None
         self._follow(accounts)
 
     def _now(self) -> datetime:
@@ -163,6 +164,18 @@ class FakeIdentityStore:
     def fail_next(self) -> None:
         """Make the next member called raise ``IdentityStoreError``, touching nothing."""
         self._fail = True
+
+    def fail_reads_of(self, account: Account | None) -> None:
+        """Make every ``find_link`` of ``account`` raise ``IdentityStoreError`` until cleared.
+
+        A message's links may be read more than once, as a hub chat message's are, at its
+        transcript write for its say and level (ADR-0395 §3:1) and again when its reader
+        takes it in: this fails each of them, and only them. ``None`` clears it.
+
+        Args:
+            account: The account whose reads fail; ``None`` for none.
+        """
+        self._unreadable = account
 
     def hold_identity(self, person_id: str) -> None:
         """Hold a second identity, for a test of a rule naming someone but the owner.
@@ -270,6 +283,9 @@ class FakeIdentityStore:
         """Find the standing link ``account`` is tied to (ADR-0366 §4:1)."""
         checked = _validated(account, Account, name="account")
         self._fault()
+        if self._unreadable is not None and checked == self._unreadable:
+            msg = "the fake identity store was told to fail this account's reads"
+            raise IdentityStoreError(msg)
         return self._standing_link(checked)
 
     async def export(self) -> IdentityExport:
