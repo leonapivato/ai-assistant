@@ -1,23 +1,29 @@
-"""A task listing carries its entries' say and level beside what a model is shown (§5:7).
+"""What planning is shown, and the say and level its blocks carry (ADR-0395 §5:3, §5:7).
 
 ADR-0395 §5:7: no model is shown a say or a level. A call on the Task Scheduler carries
 each entry's records through its result, which planning reads back into the listing and
 renders without them; so the listing planning is shown is the same, byte for byte, whatever
-the say and level its entries carry.
+the say and level its entries carry. A digest's findings carry weak (§3's row); a digest
+that failed shows only code's notice, which lowers nothing.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from test_planning import _call, _inputs, _stage
 
 from ai_assistant.core.types import PeopleSet, RoundResponse, Say, Sureness
-from ai_assistant.orchestration.cut import BuiltFrom
-from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind
-from ai_assistant.orchestration.said import NOTHING, Recorded, Said
+from ai_assistant.orchestration.cut import BlockKind, BuiltFrom
+from ai_assistant.orchestration.planning import (
+    CallOutcome,
+    CallOutcomeKind,
+    DigestedEvidence,
+    DigestItem,
+)
+from ai_assistant.orchestration.said import FINDINGS, NOTHING, Recorded, Said
 from ai_assistant.orchestration.task_scheduler import (
     ActivationEntry,
     TaskEntry,
@@ -98,3 +104,54 @@ async def test_the_listing_a_model_is_shown_is_the_same_whatever_its_entries_say
     assert lowered == shown
     for word in ("stranger", "adds_no_one", "lowers_nothing", "person:owner"):
         assert word not in shown
+
+
+async def _evidence_block(evidence: DigestedEvidence) -> tuple[Said, str]:
+    """The say and level of the block a round shown ``evidence`` holds for it."""
+    stage, _, _ = _stage(
+        RoundResponse(calls=(_call("c1", "search_web"),)), RoundResponse(text="done")
+    )
+    given: PlanningInputs = _inputs()
+    planned = await stage.plan(given)
+    outcome = CallOutcome(
+        round_id=planned.round.id,
+        call_id="c1",
+        kind=CallOutcomeKind.DONE,
+        result_id="result:1",
+        digested=True,
+        ran="search_web",
+    )
+    later = replace(
+        given,
+        work=planned.work,
+        rounds=(planned.round,),
+        labels=planned.labels,
+        outcomes=(outcome,),
+        evidence=(evidence,),
+    )
+    second = await stage.plan(later)
+    (block,) = [one for one in second.blocks if one.kind is BlockKind.EVIDENCE]
+    return block.said, block.said_as
+
+
+async def test_a_digest_s_findings_carry_weak_and_a_failed_digest_lowers_nothing() -> None:
+    read = BuiltFrom((Recorded(people=OWNER, said=NOTHING),))
+    answered = DigestedEvidence(
+        result_id="result:1",
+        answered=True,
+        items=(DigestItem(text="Riverside has space.", source_kind=_kind(), source_id="r"),),
+        question="space?",
+        built_from=read,
+    )
+    failed = DigestedEvidence(
+        result_id="result:1", answered=False, question="space?", built_from=read
+    )
+
+    assert await _evidence_block(answered) == (FINDINGS, "findings")
+    assert await _evidence_block(failed) == (NOTHING, "evidence")
+
+
+def _kind() -> Any:
+    from ai_assistant.core.types import LabelKind  # noqa: PLC0415 — one case's kind
+
+    return LabelKind.RESULT

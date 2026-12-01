@@ -381,15 +381,18 @@ class ActivationState:
     #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
     #: run of recall ends and then set once (:meth:`rerun_recalled`).
     rerun: ActivationRerun | None = field(default=None, init=False)
-    #: ADR-0395 §5:1's moment for each input that joined: how many of :attr:`run_blocks`
-    #: were kept when it joined, one entry for each of :attr:`joined`, in order, so the fold
-    #: takes each in where it came (:meth:`said_steps`). Added by :meth:`take_inputs` alone.
-    _joined_at: tuple[int, ...] = field(default=(), init=False, repr=False)
-    #: ADR-0395 §5:4: how many of :attr:`run_blocks` were kept when the first understanding
-    #: version that marks the trigger's input relayed was recorded; ``None`` until one is.
-    #: A relay mark holds for the rest of the work (ADR-0351 §5:9), a re-run's second pass
-    #: included, so it is set once and never cleared. Set by :meth:`understood` alone.
-    _relayed_at: int | None = field(default=None, init=False, repr=False)
+    #: ADR-0395 §5:1, §5:4: what came to the work beside its runs, in the order it came,
+    #: each with how many of :attr:`run_blocks` were kept by then, so the fold takes each
+    #: in where it came (:meth:`said_steps`): an input that joined, and ``None`` for the
+    #: first understanding version that marks the trigger's input relayed. A relay mark
+    #: holds for the rest of the work (ADR-0351 §5:9), a re-run's second pass included, so
+    #: it is added once and never taken out. Added by :meth:`take_inputs` and
+    #: :meth:`understood` alone.
+    _arrivals: tuple[tuple[int, JoinedInput | None], ...] = field(
+        default=(), init=False, repr=False
+    )
+    #: Whether :attr:`_arrivals` holds the trigger's relay mark.
+    _relayed: bool = field(default=False, init=False, repr=False)
     #: ADR-0395 §5:6: the say and level the work's episode carries as its last write
     #: took them, each write's met with the one before; ``None`` before its first write.
     #: Set by :meth:`episode_said` alone.
@@ -593,7 +596,7 @@ class ActivationState:
         )
         self.joined = (*self.joined, *inputs)
         # ADR-0395 §5:1: each joins the fold where it came, after every run kept by now.
-        self._joined_at = (*self._joined_at, *(len(self.run_blocks) for _ in inputs))
+        self._arrivals = (*self._arrivals, *((len(self.run_blocks), one) for one in inputs))
         self.merge_covered += len(inputs)
         self.merged = (*self.merged, *(one for one in merged if one not in self.merged))
         # ADR-0383 §6:6: the facts are recorded again, so the sight is made again, as the
@@ -720,10 +723,11 @@ class ActivationState:
             raise ValueError(msg)
         self._last_understanding_version = understanding.version
         self._covered[understanding.version] = inputs
-        if understanding.relayed and self._relayed_at is None:
+        if understanding.relayed and not self._relayed:
             # ADR-0395 §5:4: from the version that marks the input relayed, it counts with a
             # stranger and at none; the run that recorded it is kept by now.
-            self._relayed_at = len(self.run_blocks)
+            self._relayed = True
+            self._arrivals = (*self._arrivals, (len(self.run_blocks), None))
         if self.records_mark:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
@@ -844,14 +848,11 @@ class ActivationState:
         level as recorded (§3:3).
         """
         yield from _input_steps(self.trigger.messages, Said.of(self.trigger))
-        joins = list(zip(self._joined_at, self.joined, strict=True))
         discounted = self._runs_discounted
         for index in range(len(self.run_blocks) + 1):
-            for at, one in joins:
+            for at, one in self._arrivals:
                 if at == index:
-                    yield from _joined_steps(one)
-            if self._relayed_at == index:
-                yield _RELAY
+                    yield from (_RELAY,) if one is None else _joined_steps(one)
             if index < len(self.run_blocks) and index >= discounted:
                 run = self.run_blocks[index]
                 if run.counts_for_said:
