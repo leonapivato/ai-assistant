@@ -180,6 +180,8 @@ class ShownSuggestion:
         recorded_at: When it was recorded.
         score: The suggestion record's score (ADR-0393 §4:1), the people of the block
             showing it (ADR-0394 §2:1); ``None`` for one built without it.
+        id: The suggestion record's id, which names its block; ``None`` for one built
+            without it.
     """
 
     kind: SuggestionKind
@@ -188,6 +190,7 @@ class ShownSuggestion:
     value: str | None = None
     memory: Memory | None = None
     score: PeopleSet | None = None
+    id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -676,6 +679,7 @@ class PersonBlocks:
                         field=proposed.field,
                         value=proposed.value,
                         score=one.placement.reach,
+                        id=one.id,
                     )
                 )
                 continue
@@ -693,6 +697,7 @@ class PersonBlocks:
                     recorded_at=one.recorded_at,
                     memory=record,
                     score=one.placement.reach,
+                    id=one.id,
                 )
             )
         return tuple(shown)

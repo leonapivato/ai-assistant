@@ -533,7 +533,9 @@ async def summary_score(
     wider, and the view is read as before.
     """
     try:
-        if until is None:
+        # A read is begun only within the allowance: an expired timeout cancels at the next
+        # suspension, after a store that absorbs cancellation has run the read whole.
+        if until is None or until <= asyncio.get_running_loop().time():
             raise TimeoutError
         async with asyncio.timeout_at(until):
             page = await stories.summary_versions(story_id, cursor=version - 1, limit=1)

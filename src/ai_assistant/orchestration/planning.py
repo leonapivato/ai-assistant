@@ -3936,7 +3936,16 @@ class _Request:
     def _suggestion(self, one: ShownSuggestion) -> str:
         """A pending suggestion, marked as one and never as the person's profile (§7:3)."""
         self._hold(
-            ("suggestion", one.recorded_at, one.kind, one.field, one.value),
+            ("suggestion", one.id)
+            if one.id is not None
+            else (
+                "suggestion",
+                one.recorded_at,
+                one.kind,
+                one.field,
+                one.value,
+                None if one.memory is None else one.memory.id,
+            ),
             BlockKind.SUGGESTION,
             PeopleSet.no_one() if one.score is None else one.score,
         )
@@ -4088,10 +4097,7 @@ class _Request:
             tags.append("\n".join(self._short(view, inherited=True)))
         lines = _container("matter", attributes, tags)
         if one.standing is not None:
-            if one.standing.story.merged_into is None:
-                self._hold(
-                    ("standing", one.story_id), BlockKind.STANDING, _built(one.standing_from)
-                )
+            self._hold(("standing", one.story_id), BlockKind.STANDING, _built(one.standing_from))
             lines.extend(self._standing(label, one.standing))
         self._seen(
             one.story_id,
