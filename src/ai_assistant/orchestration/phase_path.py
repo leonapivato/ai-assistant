@@ -1535,11 +1535,37 @@ class _Reread:
 
     still_held: frozenset[str] | None = None
     matters: dict[str, StorySummaryState | None] = field(default_factory=dict)
-    meanings: dict[str, str] = field(default_factory=dict)
+    meanings: Mapping[str, str] = field(default_factory=dict)
     ended: dict[str, EpisodicMemory | None] = field(default_factory=dict)
     person: PersonNow | None = None
     members: dict[str, int] = field(default_factory=dict)
     summary_scores: dict[str, Recorded] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _RunningMeanings(Mapping[str, str]):
+    """Each running work's latest meaning, read as it is looked up (ADR-0360 §3:1).
+
+    Held on the round's inputs and read when its request is rendered, after every read
+    the report awaits, so a work whose re-run is found owed meanwhile shows none: from
+    then until its second pass records a version, its latest is one its re-run replaces
+    (ADR-0404 §3:2, :attr:`~ai_assistant.orchestration.activation_state.ActivationState.
+    meaning_replaced`). A work with no version shows none.
+    """
+
+    states: Mapping[str, ActivationState]
+
+    def __getitem__(self, activation_id: str) -> str:
+        state = self.states[activation_id]
+        if not state.understanding or state.meaning_replaced:
+            raise KeyError(activation_id)
+        return state.understanding[-1].meaning
+
+    def __iter__(self) -> Iterator[str]:
+        return (one for one in self.states if one in self)
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
 
 def people_keeps(
@@ -5782,26 +5808,26 @@ class PhasePath:
 
     async def _works_now(
         self, shown: frozenset[str], state: ActivationState | None, given: PhasePass
-    ) -> tuple[dict[str, str], dict[str, EpisodicMemory | None]]:
+    ) -> tuple[Mapping[str, str], dict[str, EpisodicMemory | None]]:
         """Each running work's meaning, and each work shown running that has ended (ADR-0360).
 
         By the concurrent stimuli section's own selection (ADR-0349 §5): a work the
         section shows now is read for its latest meaning, and one the exchange showed that
         the engine no longer runs is read as its frozen episode, under the pass's audience,
         as short-term memory's episodes are (ADR-0282 §2:8), or ``None`` where its episode
-        is not yet frozen or the audience does not admit it. A running work whose re-run was
-        found owed shows no meaning until its second pass records a version: its latest
-        until then is one its re-run replaces (ADR-0404 §3:2).
+        is not yet frozen or the audience does not admit it. Each meaning is read as the
+        round's request is rendered (:class:`_RunningMeanings`), so a running work whose
+        re-run is found owed before then shows none (ADR-0404 §3:2).
         """
         matters = self._matters
         if matters is None or state is None:
             return {}, {}
         running, _ = matters.in_progress(state, supply=given.supply)
-        meanings: dict[str, str] = {}
+        held: dict[str, ActivationState] = {}
         for entry in running:
-            held = matters.state_of(entry.activation_id)
-            if held is not None and held.understanding and not held.meaning_replaced:
-                meanings[entry.activation_id] = held.understanding[-1].meaning
+            if (running_state := matters.state_of(entry.activation_id)) is not None:
+                held[entry.activation_id] = running_state
+        meanings = _RunningMeanings(held)
         gone = sorted(one for one in shown if matters.state_of(one) is None)
         if not gone:
             return meanings, {}

@@ -1197,11 +1197,17 @@ class ActivationState:
 
     @property
     def meaning_replaced(self) -> bool:
-        """Its latest version is one its re-run replaces (ADR-0404 §3:2).
+        """Its latest version is one its re-run replaces, or may yet (ADR-0404 §3:2).
 
         From the moment the cut found its re-run owed until its second pass records a
-        version (:attr:`rerun_versioned`): no model is shown its meaning meanwhile.
+        version (:attr:`rerun_versioned`): no model is shown its meaning meanwhile. And,
+        where the mode decides, while its first pass's version is recorded and the cut that
+        finds whether its re-run is owed is still being taken (:attr:`rerun_pending`, the
+        cut's reads awaited): what may be replaced the moment they return is not shown
+        either.
         """
+        if self.rerun_pending and self.rerun_replaced is None:
+            return True
         return self._first_pass is not None and not self.rerun_versioned
 
     def take_cut(self, taken: TakenCut) -> None:

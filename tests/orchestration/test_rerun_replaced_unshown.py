@@ -9,9 +9,10 @@ own inspection still lists every version (§3:3).
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -34,12 +35,16 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
 )
 from ai_assistant.interfaces import episode_inspection
+from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
+from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.cut import Block, BlockKind, TakenCut, handed_understanding
 from ai_assistant.orchestration.disclosure import UnboundedAudienceSupply
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.planning import full_view_parts
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
     from ai_assistant.orchestration.activation_state import ActivationState
 
 pytestmark = pytest.mark.anyio
@@ -196,29 +201,97 @@ class _Running:
         return self.state if activation_id == "other" else None
 
 
-async def _meanings(other: ActivationState) -> dict[str, str]:
+class _Reading:
+    """The memory store a report reads an ended work's episode from, as it reads it.
+
+    ``during`` runs while the read is out: what the engine does meanwhile.
+    """
+
+    def __init__(self, during: Callable[[], None] = lambda: None) -> None:
+        self.during = during
+
+    async def get_many(self, ids: Sequence[str]) -> dict[str, EpisodicMemory]:
+        del ids
+        await asyncio.sleep(0)
+        self.during()
+        return {}
+
+    def bound(self, sight: object) -> _Reading:
+        del sight
+        return self
+
+
+async def _works_now(other: ActivationState, memory: _Reading | None = None) -> Mapping[str, str]:
+    """The running works' meanings a report holds, as its request will read them."""
     path = PhasePath.__new__(PhasePath)
     path._matters = cast("Any", _Running(other))
+    path._stores = BoundStores(memory=cast("Any", memory or _Reading()))
     given = SimpleNamespace(supply=UnboundedAudienceSupply(speakable_attested_sources=frozenset()))
-    meanings, _ = await path._works_now(frozenset(), _admitted(), cast("Any", given))
+    token = CURRENT_ACTIVATION.set(ActivationScope(_admitted()))
+    try:
+        meanings, _ = await path._works_now(frozenset({"ended"}), _admitted(), cast("Any", given))
+    finally:
+        CURRENT_ACTIVATION.reset(token)
     return meanings
+
+
+def _first_pass_below(other: ActivationState) -> TakenCut:
+    """The other work's first pass shown a record below its cut, its version recorded."""
+    handed_understanding(other, 1, (BELOW,))
+    other.understood(_version(1, FIRST), limit=8)
+    return TakenCut(people=PeopleSet.anyone(), links=0, unread=0, first_pass=(BELOW,))
+
+
+#: A record scored for no one: below a cut of anyone on the audience's ground.
+BELOW: Final = Block(kind=BlockKind.MEMORY, people=PeopleSet.no_one())
 
 
 async def test_the_news_shows_no_meaning_of_a_running_work_its_re_run_replaces() -> None:
     """§3:2: from the moment the cut finds the other work's re-run owed until its second
     pass records a version, the news shows no meaning of it; then the second pass's."""
     other = _admitted()
-    below = Block(kind=BlockKind.MEMORY, people=PeopleSet.no_one())
-    handed_understanding(other, 1, (below,))
-    other.understood(_version(1, FIRST), limit=8)
-    seen = [await _meanings(other)]
-    other.take_cut(TakenCut(people=PeopleSet.anyone(), links=0, unread=0, first_pass=(below,)))
+    cut = _first_pass_below(other)
+    seen = [dict(await _works_now(other))]
+    other.take_cut(cut)
     other.rerun_found()
-    seen.append(await _meanings(other))
+    seen.append(dict(await _works_now(other)))
     other.rerun_begins()
     other.rerun_recalled(FOUND_NOTHING)
-    seen.append(await _meanings(other))
+    seen.append(dict(await _works_now(other)))
     other.understood(_version(2, SECOND), limit=8)
-    seen.append(await _meanings(other))
+    seen.append(dict(await _works_now(other)))
 
     assert seen == [{"other": FIRST}, {}, {}, {"other": SECOND}]
+
+
+async def test_a_re_run_found_while_the_report_is_read_shows_no_meaning_of_it() -> None:
+    """Review round 1: the meanings are read as the request is rendered, after every read
+    the report awaits, so a re-run found owed while one is out leaves the first pass's
+    meaning out of the request."""
+    other = _admitted()
+    cut = _first_pass_below(other)
+
+    def found() -> None:
+        other.take_cut(cut)
+        other.rerun_found()
+
+    meanings = await _works_now(other, _Reading(during=found))
+
+    assert other.meaning_replaced
+    assert meanings.get("other") is None
+    assert dict(meanings) == {}
+
+
+async def test_no_meaning_is_shown_while_the_cut_that_may_find_a_re_run_is_taken() -> None:
+    """Where the mode decides, a first pass's version is recorded before the cut's reads
+    are awaited (``Engine._recorded_and_cut``): until they settle whether its re-run is
+    owed, its meaning is not shown; once none is found, it is."""
+    other = _admitted()
+    other.rerun_pending = True
+    cut = _first_pass_below(other)
+    pending = dict(await _works_now(other))
+    other.take_cut(replace(cut, first_pass=()))
+    other.rerun_pending = other.rerun_owed
+
+    assert pending == {}
+    assert dict(await _works_now(other)) == {"other": FIRST}
