@@ -125,6 +125,25 @@ whose recorded ruling the lineage floor confirms (its binding carrying the fact)
 which ``_say_counted`` hands back for it. It changes no verdict, ruling or record, and a fault
 in it is logged and passed over.
 
+**Where ADR-0397's mode decides** (§7:6), read once for each round, its check takes the
+built check's place outside a ticket. Every call, ``request_approval``'s own and the call
+it asks about included, is checked once for each one §2:2 names, at the level of the
+work's context the round is handed once (§2:1), and decided in §2:5's order: not done,
+asking no one, for a limit or no grant for one whose authority the work carries; the first
+card, needing the person, where one of them falls short or another in the say may not make
+it; the second card, the holder's yes as built; allowed otherwise, naming a made grant only
+where it ran for one alone (§2:6). A card in a work that is no person's, or one asked of
+``request_approval`` or a message, is not done, saying why (§3:1, §3:6, §5:4); a
+``send_text`` that needs a yes stays not sent as built until it can be asked on a card. No
+message stays outside the check: each ``text`` call and the round's own message is checked
+as a ``send_text`` into its place, a reply under its kind's reply line (§6:3, §6:4, §6:6),
+then by its place and the check of a send as built. A ticket's call is checked for its
+tapper as built (§2:1). A round handed nothing it reads, or a stage handed no line store,
+fails closed: each call and message it checks is not done. The stand-in's hold is gone,
+and no rule here reads whether the activation read outside content for a call (ADR-0398
+§2:3, §2:4), every call that leaves the hub being checked at the level of its work's
+context or not done (§2:1, §2:2). Neither count is written (ADR-0397 §7:3, ADR-0398 §6:4).
+
 **It logs stage and code-owned reason only**, never arguments or rulings' text (ADR-0275
 §8).
 
@@ -783,7 +802,10 @@ class RoundToAuthorize:
             say, the level of context and the sureness the activation's state holds when
             authorizing takes it, and whose authority the work would carry (§2:3, §2:7).
             Handed in, decided nowhere here, and read by no built check; ``None`` where it
-            was not handed in, and then nothing is worked out or counted.
+            was not handed in, and then nothing is worked out or counted. Where ADR-0397's
+            mode decides, it is what the check reads in place of ``check_for``'s runs,
+            ``check_for`` still naming the connection a condition is met for; ``None``
+            there leaves every call and message the check reaches not done.
 
     Raises:
         ValueError: If two calls or message calls share a call id, a message call names
@@ -1319,16 +1341,21 @@ def _marked(snapshot: RoundToAuthorize) -> PeopleSet:
     return PeopleSet.no_one()
 
 
+def _replies_into(snapshot: RoundToAuthorize) -> frozenset[str]:
+    """Every place a message is a reply into (ADR-0397 §6:3, §6:6).
+
+    A place one of the work's own inputs came from, and, in an approval's work, one an
+    input of the asking activation came from.
+    """
+    asked = () if snapshot.asked_from is None else snapshot.asked_from.places
+    return frozenset((*snapshot.input_places, *asked))
+
+
 def _say_count(snapshot: RoundToAuthorize, sight: Sight) -> _SayCount | None:
     """The round's worked-out check, where it is handed what it reads (ADR-0397 §2:1)."""
     if snapshot.say_check is None:
         return None
-    asked = () if snapshot.asked_from is None else snapshot.asked_from.places
-    return _SayCount(
-        facts=snapshot.say_check,
-        sight=sight,
-        replies_into=frozenset((*snapshot.input_places, *asked)),
-    )
+    return _SayCount(facts=snapshot.say_check, sight=sight, replies_into=_replies_into(snapshot))
 
 
 def _ran(made: CallCheck | None) -> bool:
@@ -1420,6 +1447,19 @@ class _SayCount:
     replies_into: frozenset[str]
 
 
+@dataclass(frozen=True, slots=True)
+class _Deciding:
+    """One round's check, where ADR-0397's mode decides (§7:6).
+
+    ``facts`` are what it reads once for the round (§2:1), ``None`` where the round was
+    handed none, and then every call and message it checks is not done, failing closed;
+    ``replies_into`` every place a message is a reply into (§6:3, §6:6).
+    """
+
+    facts: SayCheckFacts | None
+    replies_into: frozenset[str]
+
+
 @dataclass
 class _Round:
     """The facts every call of one round is checked against.
@@ -1447,6 +1487,9 @@ class _Round:
     whose each thing it read is, by thing, both of which the worked-out check reads beside
     it; ``say`` is the round's worked-out check, ``None`` where nothing is worked out
     (ADR-0397 §7:2). No built check reads ``lines``, ``holders`` or ``say``.
+
+    ``deciding`` is the round's check where ADR-0397's mode decides (§7:6), ``None`` where
+    it counts; while it is set, ``say`` is ``None`` and nothing is counted.
     """
 
     activation_id: str
@@ -1470,6 +1513,7 @@ class _Round:
     lines: tuple[PermissionLine, ...] | None = None
     say: _SayCount | None = None
     holders: dict[str, str | None] = field(default_factory=dict)
+    deciding: _Deciding | None = None
 
     def checked(self, call_id: str, capability: str, made: CallCheck) -> None:
         """Keep what the check made of a call, and write it to the sink where there is one."""
@@ -1759,6 +1803,13 @@ class AuthorizingStage:
             working=replace(held, rounds=(*held.rounds, snapshot.round)),
             grounds=grounds,
         )
+        # ADR-0397 §7:6: the mode, read once for the round; deciding, nothing is counted.
+        deciding = (
+            _Deciding(facts=snapshot.say_check, replies_into=_replies_into(snapshot))
+            if self._say_check is SayCheckMode.DECIDE
+            else None
+        )
+        counts = deciding is None and self._lines is not None
         state = _Round(
             activation_id=snapshot.activation_id,
             read_outside=read_outside,
@@ -1773,7 +1824,8 @@ class AuthorizingStage:
             mark=_marked(snapshot),
             reaching_named=snapshot.reaching_named,
             card_line=snapshot.card_line,
-            say=_say_count(snapshot, sight) if self._lines is not None else None,
+            say=_say_count(snapshot, sight) if counts else None,
+            deciding=deciding,
         )
         progress.append(state)
         for one in snapshot.calls:
@@ -1782,14 +1834,20 @@ class AuthorizingStage:
         stories: tuple[str, ...] = ()
         if any(not one.call.request.tool.safe_to_repeat for one in state.allowed):
             stories = await self._stories_of(state)
-        message = (
-            None
-            if snapshot.message is None
-            else self._message_sent(
-                self._message(snapshot, snapshot.message), snapshot.message, state
+        if snapshot.message is not None and deciding is not None:
+            # ADR-0397 §6:4, §3:6: checked as a ``send_text`` into its place, never asked.
+            message: MessageVerdict | None = await self._own_message(
+                snapshot, snapshot.message, state
             )
-        )
-        if snapshot.message is not None:
+        else:
+            message = (
+                None
+                if snapshot.message is None
+                else self._message_sent(
+                    self._message(snapshot, snapshot.message), snapshot.message, state
+                )
+            )
+        if snapshot.message is not None and deciding is None:
             # ADR-0397 §6:4, §7:2: the round's own message, which the built check does not
             # reach, worked out as a ``send_text`` into its place, never asked (§3:6).
             self._say_counted(
@@ -2037,7 +2095,8 @@ class AuthorizingStage:
         needs a yes is ruled on as any call, and needs the person unless the policy denies
         it. ``keep`` is off for the call a ``request_approval`` asks about, whose check
         decides whether it is asked about while the episode keeps ``request_approval``'s
-        own.
+        own. Where ADR-0397's mode decides, :meth:`_worked` runs the check for everyone in
+        the work's say at the level of its context and :meth:`_decided_by` decides by it.
 
         **The kind's carried fact is written here, as the old path writes it**
         (ADR-0247 §4, ADR-0260 §6): ``closed_loop`` exactly for a call to this
@@ -2071,13 +2130,22 @@ class AuthorizingStage:
             request = ActionRequest(tool=tool, parameters=parameters, egress_binding=binding)
         except ValidationError, ValueError:
             return _not_done(call, _MALFORMED)
-        made = await self._check_lines(
-            call.call_id, request.tool, state, binding=request.egress_binding, keep=keep
-        )
         thing = call_thing(str(request.tool.capability), binding=request.egress_binding)
-        decided = await self._decided(made, state, thing=thing)
         worked: WorkedOut | None = None
-        if keep and _ran(made):
+        made: CallCheck | None
+        if state.deciding is not None:
+            # ADR-0397 §7:6: the check for everyone in the work's say decides, at the level
+            # of its context, the call a ``request_approval`` asks about included (§2:1).
+            made, worked = await self._worked(
+                call.call_id, request.tool, state, thing=thing, keep=keep
+            )
+            decided = await self._decided_by(made, worked, state, thing=thing)
+        else:
+            made = await self._check_lines(
+                call.call_id, request.tool, state, binding=request.egress_binding, keep=keep
+            )
+            decided = await self._decided(made, state, thing=thing)
+        if keep and state.deciding is None and _ran(made):
             # ADR-0397 §7:2: worked out beside the built check, which it changes nothing of.
             worked = self._say_counted(
                 state,
@@ -2168,9 +2236,12 @@ class AuthorizingStage:
         if outcome is PermissionOutcome.DENY:
             return verdict(Verdict.NOT_DONE, _DENIED)
         tool = ruled.request.tool
+        # ADR-0398 §2:3, §2:4: where ADR-0397's check decides, the stand-in's hold is gone,
+        # and no rule here reads for a call whether the activation read outside content.
+        standing = state.deciding is None
         binding = ruled.request.egress_binding
         carried = isinstance(binding, EgressBinding) and binding.planned_with_external_content
-        if carried and outcome is PermissionOutcome.CONFIRM:
+        if standing and carried and outcome is PermissionOutcome.CONFIRM:
             # ADR-0398 §6:4: the lineage floor holds it (ADR-0181 §5:2), counted.
             self._hold_counted(HeldBy.LINEAGE_FLOOR, ruled, state)
         if ruled.yes is not None:
@@ -2178,12 +2249,12 @@ class AuthorizingStage:
             return verdict(Verdict.NEEDS_YOU, ruled.yes)
         if outcome is PermissionOutcome.CONFIRM:
             return verdict(Verdict.NEEDS_YOU, _CONFIRM)
-        if tool.leaves_hub and state.read_outside and not carried:
+        if standing and tool.leaves_hub and state.read_outside and not carried:
             state.note(call, "stand_in", Verdict.NEEDS_YOU.value, _STAND_IN)
             # ADR-0398 §6:4: the stand-in's hold, counted.
             self._hold_counted(HeldBy.STAND_IN, ruled, state)
             return verdict(Verdict.NEEDS_YOU, _STAND_IN)
-        if tool.leaves_hub:
+        if standing and tool.leaves_hub:
             state.note(call, "stand_in", "passed", None)
         yours = _needs_you_by_rule(ruled.request)
         if yours is not None:
@@ -2349,8 +2420,15 @@ class AuthorizingStage:
         """``request_approval``'s own check, and what it decides (ADR-0379 §3:2).
 
         Worked out beside it as any call is, while ADR-0397's check counts (§7:2); since it
-        is never asked about (§5:4), a card is not done, as a need of a yes is here.
+        is never asked about (§5:4), a card is not done, as a need of a yes is here. Where
+        the check decides, it runs at the level of the work's context as every call's does
+        (§2:1, §2:2), and a card it would need is not done, saying it is not askable: its
+        declared bar is not changed here.
         """
+        if state.deciding is not None:
+            thing = call_thing(str(tool.capability))
+            ran, worked = await self._worked(call_id, tool, state, thing=thing, askable=False)
+            return await self._decided_by(ran, worked, state, thing=thing)
         made = await self._check_lines(call_id, tool, state)
         asking = await self._decided(made, state, thing=None)
         if _ran(made):
@@ -2824,8 +2902,16 @@ class AuthorizingStage:
 
         A text the check reaches is sent only where the check allows it (ADR-0367 §4:5,
         §4:7). One that needs a yes is not sent, since a message is never asked about, and
-        in a work that is no person's no one is asked either way (ADR-0368 §7:4).
+        in a work that is no person's no one is asked either way (ADR-0368 §7:4). Where
+        ADR-0397's check decides, every text is checked, none kept outside it (§6:4), by
+        :meth:`_message_decided`.
         """
+        if state.deciding is not None:
+            ran, why = await self._message_decided(snapshot, message, state)
+            if why is not None:
+                return self._not_sent(message, why, ran, state)
+            checked = replace(self._message(snapshot, message), check=ran)
+            return self._message_sent(checked, message, state)
         made = await self._message_checked(snapshot, message, state)
         refused: str | None = None
         if made is not None and made.kind is not CallCheckKind.OUTSIDE:
@@ -2866,6 +2952,178 @@ class AuthorizingStage:
         # ADR-0396 §4:1, §4:6: the check of a send, last, whether or not the text stayed
         # outside the check.
         return self._message_sent(replace(verdict, check=made), message, state)
+
+    # --- the check for everyone in a work's say, deciding (ADR-0397 §7:6) ----------------
+
+    async def _worked(  # noqa: PLR0913 — the call, its declaration, the round, and how it is checked
+        self,
+        call_id: str | None,
+        tool: ToolDefinition,
+        state: _Round,
+        *,
+        thing: str | None,
+        place: str | None = None,
+        reply: bool = False,
+        askable: bool = True,
+        keep: bool = True,
+    ) -> tuple[CallCheck, WorkedOut | None]:
+        """Run ADR-0397's check for one call where it decides, and keep it for its verdict.
+
+        Once for each one §2:2 names, at the level of the work's context the round read once
+        (§2:1), a reply's kind's reply line weighed beside the lines (§6:3); its runs are
+        the call's check, recorded whole (ADR-0379 §3:2). It fails closed as the built
+        check does: where the round was handed nothing it reads, or the check raises, it is
+        recorded as failed, and where the lines cannot be read, or no line store is wired,
+        as not having run; :meth:`_decided_by` turns either into the call not done.
+        ``keep`` off notes it for the diagnostic record alone, as the built check does;
+        a message with no call id, the round's own, is neither kept nor noted.
+
+        Returns:
+            What the check made of the call, and what §2 to §6 make of it, ``None`` where
+            the check did not run.
+        """
+        deciding = state.deciding
+        facts = None if deciding is None else deciding.facts
+        worked: WorkedOut | None = None
+        if facts is None:
+            # Point 5 of the lane: a round that holds no say and level decides nothing.
+            _log.warning("permission_check_unrun", stage="authorizing", reason="no_say")
+            made = CallCheck(kind=CallCheckKind.FAILED)
+        else:
+            lines = await self._standing_lines(state)
+            if lines is None:
+                made = CallCheck(kind=CallCheckKind.LINES_UNREAD)
+            else:
+                try:
+                    worked = worked_out(
+                        lines,
+                        tool,
+                        facts=facts,
+                        thing=thing,
+                        met=state.subject.met,
+                        reply=reply,
+                        place=place,
+                        person=state.person,
+                        askable=askable,
+                    )
+                    made = CallCheck(kind=CallCheckKind.CHECKED, runs=worked.runs)
+                except Exception:  # a check that raises is recorded as such, and fails closed
+                    _log.warning("permission_check_failed", stage="authorizing", reason="defect")
+                    worked = None
+                    made = CallCheck(kind=CallCheckKind.FAILED)
+        if call_id is not None:
+            if keep:
+                state.checked(call_id, str(tool.capability), made)
+            state.note_call(call_id, "check" if keep else "asked_check", _check_word(made), None)
+        return made, worked
+
+    async def _decided_by(  # noqa: PLR0911 — each of §2:5's limbs, and each refusal, is a return of its own
+        self,
+        made: CallCheck,
+        worked: WorkedOut | None,
+        state: _Round,
+        *,
+        thing: str | None,
+        unasked: str = _NOT_ASKABLE,
+    ) -> _Decided:
+        """What ADR-0397's worked-out outcome decides of a call (§2:5, §2:6, §3).
+
+        In §2:5's order: not done, asking no one, for a limit or no grant for one whose
+        authority the work carries (ADR-0367 §4:2); the first card, needing the person, on
+        the level, on another in the say or on both (§3:1); the second card, the yes of
+        whoever the call's thing belongs to, as :meth:`_yes_needed` builds it (§3:7); and
+        allowed, naming a made grant only where the check ran for one alone (§2:6). A card
+        in a work that is no person's, or that carries no one's authority but theirs, is
+        not done, no one asked (§3:1, ADR-0368 §7:4); one no card can carry is not done
+        with ``unasked`` (§3:6, §5:4). A check that did not run is not done, as built.
+
+        Args:
+            made: What the check made of the call.
+            worked: What §2 to §6 make of it, ``None`` where the check did not run.
+            state: The round.
+            thing: The call's thing, whose record names whose yes a grant that asks needs.
+            unasked: Why a card no card can carry leaves it not done.
+
+        Returns:
+            The decision.
+        """
+        if worked is None:
+            return _Decided(Verdict.NOT_DONE, _refused_by(made) or _CHECK_FAILED)
+        outcome = worked.outcome
+        if outcome is WorkedOutcome.ALLOWED:
+            return _Decided(Verdict.ALLOWED, rests_on=worked.rests_on)
+        if outcome is WorkedOutcome.NOT_DONE:
+            if worked.refused is CheckOutcomeKind.NOT_DONE_LIMIT:
+                return _Decided(Verdict.NOT_DONE, _LIMITED)
+            if worked.refused is CheckOutcomeKind.NOT_DONE_NO_GRANT:
+                return _Decided(Verdict.NOT_DONE, _NOT_GRANTED)
+            return _Decided(Verdict.NOT_DONE, unasked)
+        if outcome is WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK:
+            return _Decided(Verdict.NOT_DONE, _NO_ONE_ASKED)
+        if outcome is WorkedOutcome.SECOND_CARD:
+            asks = frozenset({CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL})
+            return await self._yes_needed(asks, state, thing=thing, tap=None)
+        # The first card (§3:1): the built reason of a shortfall, the nearest one built for
+        # another in the say, which names no one (§3:3).
+        return _Decided(Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)
+
+    async def _message_decided(
+        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
+    ) -> tuple[CallCheck, str | None]:
+        """ADR-0397's check of a message where it decides (§6:3, §6:4, §6:6, §3:6).
+
+        A ``text`` call or the round's own message, checked as a ``send_text`` into its
+        place, none kept outside the check: a reply where its place is one an input of the
+        work, or in an approval's work of the asking activation, came from, under its
+        kind's reply line. No card asks about a message (§3:6; a ``send_text`` asked on a
+        card is not built), so one that needs a yes is not sent, saying so; ADR-0382 §4:4's
+        reason stands where the asking activation could not be read.
+
+        Returns:
+            What the check made of it, and why it is not sent, ``None`` where it allows it.
+        """
+        deciding = state.deciding
+        place = message.place
+        reply = deciding is not None and place is not None and place in deciding.replies_into
+        thing = call_thing(TEXT_CAPABILITY, place=place)
+        made, worked = await self._worked(
+            message.call_id, TEXT_CALL, state, thing=thing, place=place, reply=reply, askable=False
+        )
+        decided = await self._decided_by(
+            made, worked, state, thing=thing, unasked=_MESSAGE_NOT_ASKED
+        )
+        if decided.verdict is Verdict.ALLOWED:
+            return made, None
+        refused = decided.reason or _CHECK_FAILED
+        if refused == _NOT_GRANTED and _for_no_one(made) and _asked_unread(snapshot, place):
+            refused = _ASKED_UNREAD
+        return made, refused
+
+    async def _own_message(
+        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
+    ) -> MessageVerdict:
+        """The round's own message, where ADR-0397's check decides (§6:4, §3:6).
+
+        Checked as a ``send_text`` into the place it names (:meth:`_message_decided`), then
+        by its place and the check of a send, as built. It is no call, so its verdict
+        carries no check (ADR-0306 §4:7).
+        """
+        _, refused = await self._message_decided(snapshot, message, state)
+        if refused is not None:
+            return self._not_sent(message, refused, None, state)
+        return self._message_sent(self._message(snapshot, message), message, state)
+
+    @staticmethod
+    def _not_sent(
+        message: RoundMessage, reason: str, made: CallCheck | None, state: _Round
+    ) -> MessageVerdict:
+        """A message the check does not send, saying why, its call's check carried."""
+        _log.info("authorizing_message_not_allowed", stage="authorizing")
+        if message.call_id is not None:
+            state.note_call(message.call_id, "check", Verdict.NOT_DONE.value, reason)
+        return MessageVerdict(
+            place=message.place, allowed=False, reason=reason, call_id=message.call_id, check=made
+        )
 
     # --- the check of a send (ADR-0396 §4, §5:3, §9) -------------------------------------
 
