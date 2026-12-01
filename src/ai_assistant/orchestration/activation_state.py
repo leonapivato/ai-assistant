@@ -73,7 +73,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from datetime import datetime
 
     from ai_assistant.core.clock import Clock
@@ -112,6 +112,41 @@ _log = structlog.get_logger(__name__)
 #: written by digesting from its own calls, as two digests of one result may run at once.
 _UNDERSTANDING_RUN: Final = "understanding"
 _PLANNING_RUN: Final = "planning"
+
+
+class SaidCame(StrEnum):
+    """Where a step of a work's say and level came (ADR-0397 §7:4's step).
+
+    Closed, **added to and never renamed**: a code the freezing count names.
+    """
+
+    START = "start"
+    """Its inputs as it started: its trigger's."""
+    RUN = "run"
+    """A block a run put in front of its model."""
+    JOIN = "join"
+    """An input that joined it."""
+    RELAY = "relay"
+    """A relay mark: the trigger's, or a joined input's own."""
+
+
+@dataclass(frozen=True, slots=True)
+class PlacedSaidStep:
+    """One step of :meth:`ActivationState.said_steps`, with where it came.
+
+    Attributes:
+        came: Where it came.
+        reads_from: How many of the work's kept runs (:attr:`ActivationState.run_blocks`)
+            hold what was put in front of a model before it, so every run from this one
+            on holds only what was read after it: none for the start, the runs kept by
+            then for a join or a relay mark, and the run's own and every earlier one for
+            a block of a run.
+        step: The step.
+    """
+
+    came: SaidCame
+    reads_from: int
+    step: SaidStep
 
 
 class Commitment(StrEnum):
@@ -847,16 +882,30 @@ class ActivationState:
         words are told from its writer's own (§6:2), and then whole, which is its say and
         level as recorded (§3:3).
         """
-        yield from _input_steps(self.trigger.messages, Said.of(self.trigger))
+        for placed in self.placed_said_steps():
+            yield placed.step
+
+    def placed_said_steps(self) -> Iterator[PlacedSaidStep]:
+        """:meth:`said_steps`, each step with where it came (ADR-0397 §7:4).
+
+        The same steps in the same order, the one walk both read, each with whether it
+        came at the start, a run, a join or a relay mark, and from which kept run on
+        every run holds only what was read after it. Derived each time from what was
+        kept; nothing here changes it.
+        """
+        start = _input_steps(self.trigger.messages, Said.of(self.trigger))
+        yield from _placed(start, came=SaidCame.START, reads_from=0)
         discounted = self._runs_discounted
         for index in range(len(self.run_blocks) + 1):
             for at, one in self._arrivals:
                 if at == index:
-                    yield from (_RELAY,) if one is None else _joined_steps(one)
+                    steps = (_RELAY,) if one is None else _joined_steps(one)
+                    yield from _placed(steps, came=SaidCame.JOIN, reads_from=index)
             if index < len(self.run_blocks) and index >= discounted:
                 run = self.run_blocks[index]
                 if run.counts_for_said:
-                    yield from (SaidStep(kind=one.said_as, said=one.said) for one in run.blocks)
+                    blocks = (SaidStep(kind=one.said_as, said=one.said) for one in run.blocks)
+                    yield from _placed(blocks, came=SaidCame.RUN, reads_from=index + 1)
 
     @property
     def said_fold(self) -> SaidFold:
@@ -1566,6 +1615,15 @@ def terminal_status(  # noqa: PLR0911 — ADR-0275's ordered terminal branches, 
 _RELAY: Final = SaidStep(
     kind=SaidKind.RELAY.value, said=Said(say=Say.a_stranger(), level=Sureness.NONE)
 )
+
+
+def _placed(
+    steps: Iterable[SaidStep], *, came: SaidCame, reads_from: int
+) -> Iterator[PlacedSaidStep]:
+    """``steps``, each placed where it came: a relay mark as one, wherever it is held."""
+    for step in steps:
+        at = SaidCame.RELAY if step is _RELAY else came
+        yield PlacedSaidStep(came=at, reads_from=reads_from, step=step)
 
 
 def _input_steps(messages: Sequence[RecordedInputMessage], whole: Said) -> Iterator[SaidStep]:

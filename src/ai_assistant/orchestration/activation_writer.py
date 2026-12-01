@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
 from ai_assistant.orchestration.cut import said_frozen
+from ai_assistant.orchestration.say_check import capped_sight_counted
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -452,6 +453,8 @@ class ActivationWriter:
         progress.frozen = True
         # ADR-0395 §6:2: one event when the work's episode freezes, once it is confirmed.
         said_frozen(state)
+        # ADR-0397 §7:4: and one where a stranger in its say would have capped its sight.
+        capped_sight_counted(state)
         return await self._recorded(state, progress, episode, writes)
 
     async def _recorded(
