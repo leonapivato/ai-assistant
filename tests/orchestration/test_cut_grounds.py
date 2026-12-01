@@ -392,7 +392,7 @@ async def test_a_story_store_that_cannot_be_read_adds_no_one_and_lowers_nothing(
     taken = await _taken((story(trip), activation("a-1")), memory, failing(stories, "view"))
 
     assert taken.linked == NOTHING
-    assert taken.unread == 2
+    assert (taken.unread, taken.unread_said) == (2, 2)
 
 
 async def test_a_memory_store_that_cannot_be_read_adds_no_one_and_lowers_nothing() -> None:
@@ -407,7 +407,7 @@ async def test_a_memory_store_that_cannot_be_read_adds_no_one_and_lowers_nothing
 
     taken = await take_cut(OWNER, (activation("a-1"),), first_pass=(), stories=None, memory=bound)
 
-    assert (taken.linked, taken.unread) == (NOTHING, 1)
+    assert (taken.linked, taken.unread, taken.unread_said) == (NOTHING, 1, 1)
 
 
 async def test_a_deadline_that_passes_adds_no_one_and_lowers_nothing() -> None:
@@ -442,14 +442,54 @@ async def test_a_story_walk_past_its_limit_adds_nothing_of_what_it_reached(
     taken = await _taken((story(outer), activation("a-3")), memory, stories)
 
     assert taken.linked == Said(say=OWNERS, level=Sureness.WEAK)
-    assert (taken.people, taken.unread) == (PeopleSet.no_one(), 1)
+    assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 1, 1)
+
+
+async def test_a_story_read_whole_keeps_its_say_and_level_beside_one_past_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each story link counts by itself: one read whole within the shared limit adds its
+    own, though another link's walk could not be read whole; the audience is no one."""
+    stories = _stories()
+    read_whole = await _story(stories, activation("a-1"))
+    inner = await _story(stories, activation("a-3"))
+    too_far = await _story(stories, activation("a-2"), story(inner))
+    memory = await memory_of(
+        _said("a-1", STRANGER, Sureness.WEAK),
+        _said("a-2", OWNERS, Sureness.NONE),
+        _said("a-3", OWNERS, Sureness.NONE),
+    )
+    monkeypatch.setattr(cut, "STORY_WALK_LIMIT", 2)
+
+    taken = await _taken((story(read_whole), story(too_far)), memory, stories)
+
+    assert taken.linked == Said(say=STRANGER, level=Sureness.WEAK)
+    assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 2, 1)
+
+
+async def test_a_later_link_read_from_stories_already_read_is_read_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The walks share their reads: a story already read costs nothing more."""
+    stories = _stories()
+    inner = await _story(stories, activation("a-1"))
+    outer = await _story(stories, story(inner), activation("a-2"))
+    memory = await memory_of(
+        _said("a-1", STRANGER, LOWERS_NOTHING), _said("a-2", OWNERS, Sureness.WEAK)
+    )
+    monkeypatch.setattr(cut, "STORY_WALK_LIMIT", 2)
+
+    taken = await _taken((story(outer), story(inner)), memory, stories)
+
+    assert taken.linked == Said(say=BOTH, level=Sureness.WEAK)
+    assert (taken.people, taken.unread, taken.unread_said) == (OWNER, 0, 0)
 
 
 async def test_a_story_link_where_no_story_store_is_wired_adds_nothing() -> None:
     memory = await memory_of(_said("a-1", OWNERS, Sureness.WEAK))
     taken = await _taken((story("s-1"), activation("a-1")), memory, None)
     assert taken.linked == Said(say=OWNERS, level=Sureness.WEAK)
-    assert taken.unread == 1
+    assert (taken.unread, taken.unread_said) == (1, 1)
 
 
 async def test_an_unread_link_counts_as_unread_and_leaves_the_cut_at_the_inputs() -> None:
