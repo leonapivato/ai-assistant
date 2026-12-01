@@ -295,6 +295,13 @@ class FindingWriter:
             records[index] = record
             await progress(tuple(records), ledger.writes())
 
+        # #3838, ADR-0395 §3: what this attempt read reaches every memory not yet done, and
+        # the record, before any step of it can fail, so a retry after a failure anywhere,
+        # a retrieval's included, keeps this attempt's reading as well as its own.
+        folded = [_with_read(one, said) for one in records]
+        if folded != records:
+            records[:] = folded
+            await progress(tuple(records), ledger.writes())
         for index in range(len(records)):
             record = records[index]
             if record.state is FramedState.PROPOSING:
@@ -753,6 +760,22 @@ def _pin_pass(operation: MemoryOperation) -> bool:
         operation.kind is MemoryOperationKind.ADD_SUPPORT
         and isinstance(operation.cites, PinPart)
         and operation.note == PIN_NOTE
+    )
+
+
+def _with_read(record: FramedMemory, said: Sequence[tuple[SayField, LevelField]]) -> FramedMemory:
+    """``record`` with ``said`` folded into what it carries, unless its write is done.
+
+    Taken together with the say it carries and at the lower of the levels, so it never
+    takes anyone out or rises (ADR-0395 §3:5).
+    """
+    if record.state is FramedState.DONE:
+        return record
+    say, level = _said((*said, _carried_said(record)), ())
+    if (say, level) == _carried_said(record):
+        return record
+    return record.model_copy(
+        update={"memory": record.memory.model_copy(update={"say": say, "level": level})}
     )
 
 

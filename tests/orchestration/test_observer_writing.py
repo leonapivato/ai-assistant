@@ -1788,3 +1788,37 @@ async def test_a_resend_that_fails_keeps_what_its_attempt_read_for_the_next() ->
     stored = await harness.memory.get(kept)
     assert isinstance(stored, Memory)
     assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
+
+async def test_a_retrieval_that_fails_keeps_what_its_attempt_read_for_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#3838: an attempt reading a stranger's at none fails at its first retrieval, before
+    any placement; the framed memory it leaves on the record already carries that reading,
+    so the next attempt, which reads only the owner's at normal, still writes the stranger
+    at none."""
+    from ai_assistant.orchestration.observer import writing  # noqa: PLC0415 — the seam patched
+
+    harness = Harness()
+    await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
+    (framed,) = _framed(_SEAT)
+    assert (framed.memory.say, framed.memory.level) == (OWNERS_SAY, LOWERS_NOTHING)
+
+    async def failing(*_args: object, **_kwargs: object) -> NoReturn:
+        msg = "the memory store failed at retrieval"
+        raise MemoryStoreError(msg)
+
+    monkeypatch.setattr(writing, "retrieved", failing)
+    record = _Record()
+    with pytest.raises(MemoryStoreError):
+        await _write(harness, (framed,), said=((Say.a_stranger(), Sureness.NONE),), record=record)
+    (left,), _ = record.steps[-1]
+    assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    monkeypatch.undo()
+
+    written = await _write(harness, (left,), said=((OWNERS_SAY, Sureness.NORMAL),))
+
+    (write,) = written.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
