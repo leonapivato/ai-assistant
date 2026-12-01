@@ -604,3 +604,30 @@ class _DownPlans(FakePlanStore):
         del activation_ids
         msg = "the plan store is down"
         raise PlanningError(msg)
+
+
+async def test_story_standing_with_keeps_is_built_from_the_records_kept_alone() -> None:
+    """ADR-0394 §2:3: decided record by record, and its counts made over those kept."""
+    from ai_assistant.orchestration.story_standing import (  # noqa: PLC0415
+        story_standing_scored,
+    )
+
+    world = _World()
+    await world.episodes(
+        _episode("kept", at=_AT, meanings=("booking a campsite",)),
+        _episode("hidden", at=_AT + timedelta(days=1), meanings=("a surprise",), owner_only=True),
+    )
+    story = await world.story(_activation("kept"), _activation("hidden"))
+
+    read = await story_standing_scored(
+        world.stories,
+        world.memory,
+        story,
+        reader=OWNER_READER,
+        keeps=lambda people: people != PeopleSet.owner(),
+    )
+
+    assert read is not None
+    standing, scores = read
+    assert [moment.activation_id for moment in standing.recent] == ["kept"]
+    assert PeopleSet.owner() not in scores[1:], "built from the kept records alone"

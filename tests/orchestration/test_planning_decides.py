@@ -499,3 +499,114 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
     )
     assert "hotels in rome" not in briefing
     assert _labels(planned, LabelKind.APPROVED_ACTION) == []
+
+
+# --- review round 1 -----------------------------------------------------------------------
+
+
+def _person(profile_placement: Placement) -> Any:
+    from ai_assistant.core.types import OWNER_PERSON_ID, Profile  # noqa: PLC0415
+    from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock  # noqa: PLC0415
+
+    return PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(name="Robin", time_zone="Asia/Tokyo", placement=profile_placement),
+        kept=(
+            KeptInMind(
+                memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True
+            ),
+        ),
+    )
+
+
+async def test_a_profile_below_the_cut_lends_the_round_no_time_zone() -> None:
+    _, kept, _ = await _planned(_deciding(person=_person(OWNERS_SCORE)))
+    planned, hidden, _ = await _planned(_deciding(person=_person(NO_ONES)))
+
+    assert "Asia/Tokyo" in kept
+    assert "Asia/Tokyo" not in hidden
+    assert "Eats no meat." in hidden, "a pinned memory is decided by its own score"
+    assert _shown(planned).kept == frozenset({"m-pin"})
+    assert _shown(planned).profile == ()
+
+
+async def test_an_offer_below_the_cut_is_never_seen_nor_said_to_close() -> None:
+    from ai_assistant.core.types import ChannelIdentity  # noqa: PLC0415
+    from ai_assistant.orchestration.cut import BuiltFrom  # noqa: PLC0415
+    from ai_assistant.orchestration.matters import InProgressEntry  # noqa: PLC0415
+    from ai_assistant.orchestration.planning import OfferShown  # noqa: PLC0415
+
+    running = InProgressEntry(
+        activation_id="a-run",
+        channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
+        input="book Riverside",
+        acted=False,
+        parties=None,
+        labels=(ANYONE,),
+        score=OWNER,
+    )
+    offer = OfferShown(
+        activation_id="a-run", input="and Saturday", meaning="m", built_from=BuiltFrom((NO_ONE,))
+    )
+    given = _deciding(running=(running,), offers=(offer,))
+    stage, completer, _ = _stage(
+        RoundResponse(calls=(_call("c1", "list_tasks"),)), RoundResponse(text="done")
+    )
+    planned = await stage.plan(given)
+    assert "and Saturday" not in completer.last_call.exchange.briefing
+    assert _shown(planned).offers == frozenset()
+
+    await stage.plan(
+        replace(
+            given,
+            work=planned.work,
+            rounds=(planned.round,),
+            labels=planned.labels,
+            offers=(),
+            outcomes=(
+                CallOutcome(round_id=planned.round.id, call_id="c1", kind=CallOutcomeKind.DONE),
+            ),
+        )
+    )
+    assert "no longer open" not in completer.last_call.exchange.steps[-1].report.news
+
+
+async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
+    from ai_assistant.orchestration.story_links import ShortView  # noqa: PLC0415
+
+    view = ShortView(
+        story_id="story:2",
+        lines=(StorySummaryLine(text="A dinner."),),
+        notes=(_note(1, OWNERS_SCORE, "book a table"),),
+        episodes=(),
+        written=True,
+        summary_version=1,
+        summary_score=OWNER,
+        header_score=OWNER,
+    )
+    now = StorySummaryState(
+        story=StoryHeader(
+            home=RecordHome.owners(),
+            story_id="story:2",
+            created_at=AT,
+            merged_into=None,
+            placement=OWNERS_SCORE,
+        ),
+        summary=None,
+        pending_notes=(_note(1, OWNERS_SCORE, "book a table"), _note(2, NO_ONES, "a gift")),
+        pending_episodes=(),
+        as_of=3,
+    )
+    planned, briefing, _ = await _planned(
+        _deciding(stories=PlanningStories(cited=(view,)), matters_now={"story:2": now})
+    )
+    assert "book a table" in briefing
+    assert _shown(planned).matters["story:2"].notes == frozenset({1})
+
+
+async def test_a_recalled_episode_kept_back_is_counted() -> None:
+    hidden = _episode("activation:a-7").model_copy(update={"placement": NO_ONES})
+    with capture_logs() as logs:
+        await _planned(_deciding(recalled=(hidden,)))
+    (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    assert dict(event["kept_back"])["episode"] == 1

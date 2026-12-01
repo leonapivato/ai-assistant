@@ -759,6 +759,8 @@ class PlanningStory:
         header_score: The score of the story's own record (ADR-0393 §4:1), which decides
             whether the matter is shown at all where the mode decides (ADR-0394 §2:3);
             ``None`` where it was not carried, decided as no one's.
+        standing_whole: Whether ``standing`` was built from every record it read, none
+            left out by the cut where the mode decides (ADR-0394 §2:3).
     """
 
     story_id: str
@@ -781,6 +783,7 @@ class PlanningStory:
     summary_score: PeopleSet | None = None
     standing_from: BuiltFrom | None = None
     header_score: PeopleSet | None = None
+    standing_whole: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -2758,6 +2761,8 @@ class _Request:
         self.blocks = BlockList()
         self._fetching = False
         self.kept_back: dict[object, BlockKind] = {}
+        # The offers this request rendered, which what it showed records (ADR-0394 §2:3).
+        self._offers_shown: set[str] = set()
         self._reads_stories = False
         # Each earlier work's view as rendered, by its activation, which the news compares
         # to what the exchange showed (ADR-0356 §5:5).
@@ -2833,16 +2838,21 @@ class _Request:
         """Whether this request decides its blocks against the work's cut (§2:3)."""
         return self._deciding is not None
 
-    def _keeps(self, kind: BlockKind, source: BlockSource) -> bool:
-        """Whether a block of ``source`` would be kept, deciding it and recording nothing.
+    def _keeps(self, kind: BlockKind, source: BlockSource, *, key: object = None) -> bool:
+        """Whether a block of ``source`` would be kept, deciding it and recording no block.
 
         For a record whose rendering is decided before the section that holds it, as the
-        place window's items are (ADR-0394 §2:3).
+        place window's items are (ADR-0394 §2:3). With ``key``, a block kept back is
+        counted as one, as :meth:`_hold` counts it.
         """
         cut = self._deciding
-        return cut is None or not kept_back(
+        if cut is None or not kept_back(
             Block(kind=kind, people=people_of(source), fetched=self._fetching), cut
-        )
+        ):
+            return True
+        if key is not None:
+            self.kept_back[(key, self._fetching)] = kind
+        return False
 
     # --- times ---
 
@@ -2936,7 +2946,7 @@ class _Request:
             else None
         )
         return NewsShown(
-            offers=frozenset(one.activation_id for one in inputs.offers) & running,
+            offers=frozenset(self._offers_shown),
             earlier_work=dict(self._peers_rendered),
             understanding=None if inputs.understanding is None else inputs.understanding.version,
             items=frozenset(item for item in inputs.place.items if self._item_kept(item)),
@@ -3970,6 +3980,7 @@ class _Request:
         """
         if not self._hold_offer(one):
             return []
+        self._offers_shown.add(one.activation_id)
         who = self._naming.speaker
         tag = (
             _withheld_tag("said", who)
@@ -3996,8 +4007,11 @@ class _Request:
         """
         if not self._hold_running(entry):
             return []
-        if offered is not None and not self._hold_offer(offered):
-            offered = None
+        if offered is not None:
+            if self._hold_offer(offered):
+                self._offers_shown.add(offered.activation_id)
+            else:
+                offered = None
         tags = [self._entry_input(one) for one in _entry_inputs(entry)]
         return self._running_container(
             entry.activation_id,
@@ -4038,10 +4052,33 @@ class _Request:
                     "this stimulus."
                 ]
             return [f"{_NOT_HELD}: no profile or kept memory is read for this stimulus."]
+        who = _line(self._naming.who)
+        lines = self._profile_lines(person)
+        lines.extend(self._kept_in_mind(person))
+        if not person.kept:
+            lines.append(f"- {_upper(who)} keeps nothing in mind for the system yet.")
+        if person.left_out:
+            memories = "memory" if person.left_out == 1 else "memories"
+            lines.append(
+                f"- {person.left_out} more {memories} {who} keeps in mind, left out to keep "
+                "this short."
+            )
+        lines.extend(
+            f"- {said}"
+            for suggestion in person.suggestions
+            if (said := self._suggestion(suggestion)) is not None
+        )
+        return lines
+
+    def _profile_lines(self, person: PersonBlock) -> list[str]:
+        """Who the person is to the system and their fields, from their profile.
+
+        None where the profile's block is below the cut (ADR-0394 §2:3): its fields are
+        not read, and nothing is said of them.
+        """
         profile = person.profile
         if not self._hold(("profile", person.person_id), BlockKind.PROFILE, profile):
-            # ADR-0394 §2:3: a profile below the cut is not read for the work, as none is.
-            return [f"{_NOT_HELD}: no profile or kept memory is read for this stimulus."]
+            return []
         name = profile.value(ProfileField.NAME)
         assistant = profile.value(ProfileField.ASSISTANT_NAME)
         who = _line(self._naming.who)
@@ -4067,7 +4104,7 @@ class _Request:
             )
         address = profile.value(ProfileField.ADDRESS)
         language = profile.value(ProfileField.LANGUAGE)
-        lines = [
+        return [
             serves,
             f"- How {who} likes to be addressed: {_line(address)}."
             if address
@@ -4079,21 +4116,6 @@ class _Request:
             f"- These fields are {who}'s current choice, and outweigh any memory stating "
             "another value for them.",
         ]
-        lines.extend(self._kept_in_mind(person))
-        if not person.kept:
-            lines.append(f"- {_upper(who)} keeps nothing in mind for the system yet.")
-        if person.left_out:
-            memories = "memory" if person.left_out == 1 else "memories"
-            lines.append(
-                f"- {person.left_out} more {memories} {who} keeps in mind, left out to keep "
-                "this short."
-            )
-        lines.extend(
-            f"- {said}"
-            for suggestion in person.suggestions
-            if (said := self._suggestion(suggestion)) is not None
-        )
-        return lines
 
     def _kept_in_mind(self, person: PersonBlock) -> list[str]:
         """The memories the person keeps in mind, each kept one (ADR-0394 §2:3)."""
@@ -4224,8 +4246,8 @@ class _Request:
             processing = record.processing_record
             if processing is not None and processing.is_open:
                 return []
-            if not self._keeps(BlockKind.EPISODE, record):
-                # Left out before any of its matters takes a label.
+            if not self._hold(record.id, BlockKind.EPISODE, record):
+                # Left out, and counted so, before any of its matters takes a label.
                 return None
             stories = [
                 label
@@ -4276,12 +4298,14 @@ class _Request:
             return self._book.label(LabelKind.STORY, story_id)
         return None
 
-    def _header_kept(self, score: PeopleSet | None) -> bool:
+    def _header_kept(self, score: PeopleSet | None, story_id: str | None = None) -> bool:
         """Whether a matter's own record is kept, decided and not recorded (ADR-0394 §2:3).
 
-        ``None``, a header whose score was not carried, is decided as no one's.
+        ``None``, a header whose score was not carried, is decided as no one's. With
+        ``story_id``, where it renders, a header kept back is counted.
         """
-        return self._keeps(BlockKind.MATTER, _scored(score))
+        key = None if story_id is None else ("matter", story_id)
+        return self._keeps(BlockKind.MATTER, _scored(score), key=key)
 
     def _shown_note(self, note: StoryNote) -> bool:
         """Whether ``note`` is one a matter shows, which what is seen of it records."""
@@ -4307,8 +4331,8 @@ class _Request:
             for record in (*one.newer, *one.latest)
         )
         inherited = all(self._short_whole(view) for view in one.inherited)
-        standing = one.standing is None or self._keeps(
-            BlockKind.STANDING, _built(one.standing_from)
+        standing = one.standing is None or (
+            one.standing_whole and self._keeps(BlockKind.STANDING, _built(one.standing_from))
         )
         return summary and notes and episodes and inherited and standing
 
@@ -4339,7 +4363,7 @@ class _Request:
         pass (§6:3-§6:4). On a pass that may not be shown a note, nothing about the notes
         renders (ADR-0305 §4).
         """
-        if not self._header_kept(one.header_score):
+        if not self._header_kept(one.header_score, one.story_id):
             # ADR-0394 §2:3: a matter whose own record is below the cut is not shown.
             return []
         # Where the mode decides, the store's count of changes is shown only where nothing
@@ -4468,7 +4492,7 @@ class _Request:
         summary below it is withheld, as ADR-0304 §4:2 renders one, and each note and
         episode below it is left out (ADR-0394 §2:3).
         """
-        if not self._header_kept(view.header_score):
+        if not self._header_kept(view.header_score, view.story_id):
             return []
         if (
             view.written
@@ -4503,7 +4527,10 @@ class _Request:
                 written=view.written,
                 notes=shown
                 if state is None
-                else shown | frozenset(int(note.note_id) for note in state.pending_notes),
+                else shown
+                | frozenset(
+                    int(note.note_id) for note in state.pending_notes if self._shown_note(note)
+                ),
                 version=view.summary_version,
                 members=self._inputs.matter_members.get(view.story_id),
                 notes_as="newest" if state is None else "all",
@@ -4938,14 +4965,20 @@ class _Request:
                 ),
             ),
             NewsShown(
-                offers=frozenset(one.activation_id for one in inputs.offers),
+                # ADR-0394 §2:3: what the exchange has shown, each record kept.
+                offers=frozenset(
+                    one.activation_id
+                    for one in inputs.offers
+                    if one.activation_id in shown.offers or one.activation_id in self._offers_shown
+                ),
                 earlier_work={**shown.earlier_work, **self._peers_rendered},
                 understanding=(
                     shown.understanding
                     if inputs.understanding is None
                     else inputs.understanding.version
                 ),
-                items=shown.items | frozenset(inputs.place.items),
+                items=shown.items
+                | frozenset(item for item in inputs.place.items if self._item_kept(item)),
                 evidence=len(inputs.evidence),
                 stories=shown.stories | started,
                 memories=frozenset(self._memories),
@@ -4957,6 +4990,7 @@ class _Request:
                 profile=(
                     shown.profile
                     if inputs.person_now is None
+                    or not self._keeps(BlockKind.PROFILE, inputs.person_now.profile)
                     else _profile_of(inputs.person_now.profile)
                 ),
                 zone=shown.zone,
@@ -4974,7 +5008,9 @@ class _Request:
         person = self._inputs.person_now
         if person is None:
             return shown.kept
-        return (shown.kept & person.pins_reach) | {one.id for one in person.pinned}
+        return (shown.kept & person.pins_reach) | {
+            one.id for one in person.pinned if self._keeps(BlockKind.MEMORY, one)
+        }
 
     def _name_running(self) -> None:
         """Nothing is left to name: running work is cited by a label already held."""
@@ -5091,7 +5127,9 @@ class _Request:
         """Each finished work whose view is not what the exchange showed of it (§5:5)."""
         news: list[str] = []
         for peer in self._inputs.earlier_work:
-            if not self._keeps(BlockKind.WORK, _built(peer.built_from)):
+            if not self._keeps(
+                BlockKind.WORK, _built(peer.built_from), key=("work", peer.activation_id)
+            ):
                 # ADR-0394 §2:3: a finished work below the cut is not read, nor labelled.
                 continue
             lines = self._peer(peer)
@@ -6111,6 +6149,16 @@ class _Request:
 def _built(built: BuiltFrom | None) -> BuiltFrom:
     """What a shape is built from, or no one's where the phases did not read it."""
     return BuiltFrom((PeopleSet.no_one(),)) if built is None else built
+
+
+def _profile_kept(inputs: PlanningInputs) -> bool:
+    """Whether the person's profile block is kept where the mode decides (ADR-0394 §2:3)."""
+    person = inputs.person
+    if person is None or inputs.cut_mode is not CutMode.DECIDE or inputs.cut is None:
+        return True
+    return not kept_back(
+        Block(kind=BlockKind.PROFILE, people=people_of(person.profile)), inputs.cut
+    )
 
 
 def _scored(score: PeopleSet | None) -> PeopleSet:
@@ -7179,9 +7227,10 @@ class PlanningStage:
         else:
             # ADR-0356 §4:3, §5:2: every round of a work is offered what its first round was.
             offered_here = work.tools
-        own = person_zone(
-            None if inputs.person is None else inputs.person.profile, stage="planning"
-        )
+        # ADR-0394 §2:3: the person's zone is read from their profile, so only where its
+        # block is kept; otherwise the round's times are the hub's, as for no person.
+        person = inputs.person if _profile_kept(inputs) else None
+        own = person_zone(None if person is None else person.profile, stage="planning")
         request = _Request(
             inputs,
             book,
@@ -7191,7 +7240,7 @@ class PlanningStage:
             zone=(
                 ZoneInfo(work.shown.zone)
                 if work is not None and work.shown.zone is not None
-                else self._zone_for(inputs.person)
+                else self._zone_for(person)
             ),
             own_zone=own is not None,
             notes_bound=self._notes_bound,

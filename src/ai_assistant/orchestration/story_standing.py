@@ -80,7 +80,7 @@ from ai_assistant.orchestration.outside_content import holds_outside
 from ai_assistant.orchestration.stories import episode_address
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from ai_assistant.core.protocols import MemoryStore, PlanStore, StoryStore
     from ai_assistant.core.types import ActivationEffect, MemoryRecord, PeopleSet, StoryHeader
@@ -167,13 +167,14 @@ async def story_standing(
     return None if read is None else read[0]
 
 
-async def story_standing_scored(
+async def story_standing_scored(  # noqa: PLR0913 — the two stores, the story, the reader, the effects and what is kept
     stories: Bound[StoryStore],
     memory: Bound[MemoryStore],
     story_id: str,
     *,
     reader: StandingReader,
     plans: Bound[PlanStore] | None = None,
+    keeps: Callable[[PeopleSet], bool] | None = None,
 ) -> tuple[StoryStanding, tuple[PeopleSet, ...]] | None:
     """:func:`story_standing`'s read, with the people of what it is built from.
 
@@ -181,6 +182,11 @@ async def story_standing_scored(
     lists and of each related story's header, whose relation and member count it shows
     (ADR-0394 §2:1): a view code builds from records, whose people are their meet. A
     merged story's standing, naming where it went, is built from its header alone.
+
+    With ``keeps``, the view is built from the records it keeps alone, decided record
+    by record before anything is built from them (ADR-0394 §2:3): an episode, an effect
+    record or a related story whose score it refuses is left out, and the timeline's
+    counts are made over those kept.
 
     Raises:
         As :func:`story_standing`.
@@ -201,9 +207,11 @@ async def story_standing_scored(
         cursor = more.next_cursor
     members = list(entries.values())
     shown = await _shown(memory, members, reader)
+    if keeps is not None:
+        shown = [(record, entry) for record, entry in shown if keeps(record.placement.reach)]
     recent, earlier = _timeline(shown)
-    done, effects = await _done(plans, shown)
-    related, headers = await _related(stories, page.story, members)
+    done, effects = await _done(plans, shown, keeps)
+    related, headers = await _related(stories, page.story, members, keeps)
     standing = StoryStanding(
         story=page.story,
         done=done,
@@ -254,7 +262,9 @@ async def _shown(
 
 
 async def _done(
-    plans: Bound[PlanStore] | None, shown: Sequence[tuple[EpisodicMemory, StoryEntry]]
+    plans: Bound[PlanStore] | None,
+    shown: Sequence[tuple[EpisodicMemory, StoryEntry]],
+    keeps: Callable[[PeopleSet], bool] | None = None,
 ) -> tuple[tuple[StoryStandingEffect, ...], tuple[ActivationEffect, ...]]:
     """What was done, from the effect records of the episodes shown (ADR-0300 §8:1).
 
@@ -268,6 +278,8 @@ async def _done(
     recorded: Sequence[ActivationEffect] = await plans.activation_effects(
         [entry.member.id for _, entry in shown]
     )
+    if keeps is not None:
+        recorded = [one for one in recorded if keeps(one.placement.reach)]
     effects = [
         StoryStandingEffect(
             activation_id=one.activation_id,
@@ -331,7 +343,10 @@ def _moment(record: EpisodicMemory, activation_id: str) -> StoryStandingEpisode:
 
 
 async def _related(
-    stories: Bound[StoryStore], story: StoryHeader, entries: Sequence[StoryEntry]
+    stories: Bound[StoryStore],
+    story: StoryHeader,
+    entries: Sequence[StoryEntry],
+    keeps: Callable[[PeopleSet], bool] | None = None,
 ) -> tuple[tuple[StoryRelated, ...], tuple[StoryHeader, ...]]:
     """The stories ``story`` is part of, newest first, then those it contains, in link order.
 
@@ -346,6 +361,10 @@ async def _related(
     member = StoryMember(kind=StoryMemberKind.STORY, id=story.story_id)
     for parent in await stories.stories_of(member):
         count, header = await _member_count(stories, parent.story_id, story.story_id)
+        if keeps is not None and not (
+            keeps(parent.placement.reach) and keeps(header.placement.reach)
+        ):
+            continue
         headers.extend((parent, header))
         related.append(
             StoryRelated(
@@ -356,6 +375,8 @@ async def _related(
     for entry in entries:
         if entry.member.kind is StoryMemberKind.STORY and entry.member.id not in parents:
             count, header = await _member_count(stories, entry.member.id, story.story_id)
+            if keeps is not None and not keeps(header.placement.reach):
+                continue
             headers.append(header)
             related.append(
                 StoryRelated(
