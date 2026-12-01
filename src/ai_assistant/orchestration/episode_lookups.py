@@ -74,7 +74,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_links import summary_score
-from ai_assistant.orchestration.story_privacy import SummaryVisibility, activation_of
+from ai_assistant.orchestration.story_privacy import activation_of, story_visibility
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -93,6 +93,7 @@ if TYPE_CHECKING:
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.disclosure import TurnSupply
+    from ai_assistant.orchestration.story_privacy import StoryVisibility
 
 __all__ = ["EpisodeLookUpReads", "OlderSource"]
 
@@ -189,7 +190,7 @@ class EpisodeLookUpReads:
 
     # --- §7: a search of past episodes ---
 
-    async def search(  # noqa: PLR0913 — the query, its page, the sight, the audience, the notes' bar and what is kept
+    async def search(  # noqa: PLR0913 — the query, its page, the sight, the audience, the notes' bar, what is kept and the mode
         self,
         query: str,
         page: int,
@@ -198,12 +199,15 @@ class EpisodeLookUpReads:
         audience: TurnSupply,
         owner_records: bool,
         keeps: Callable[[PeopleSet], bool] | None = None,
+        deciding: bool = False,
     ) -> EpisodesFound:
         """One page of the past episodes found for ``query``, each with its matters.
 
         Every read is bound to ``sight``, the work's (ADR-0383 §7:7). With ``keeps``,
         an episode it refuses is left out before the pages are cut, so each page and
-        whether more follow are made over those kept (ADR-0394 §2:4).
+        whether more follow are made over those kept (ADR-0394 §2:4). Where ``deciding``,
+        each matter's summary is shown as the posture admits it, and not by
+        ``owner_records`` (ADR-0394 §5's row for ``SummaryVisibility``).
 
         Raises:
             MemoryStoreError: If the store cannot be searched.
@@ -234,7 +238,9 @@ class EpisodeLookUpReads:
         records = list(kept.values())
         start = (page - 1) * self._search_page
         shown = records[start : start + self._search_page]
-        visibility = SummaryVisibility(owner_records=owner_records)
+        visibility = story_visibility(
+            deciding=deciding, owner_records=owner_records, audience=audience
+        )
         # ADR-0394 §6:2: one allowance for every summary score this look-up reads.
         until = reads_until(None)
         episodes = [
@@ -431,7 +437,7 @@ class EpisodeLookUpReads:
 
     # --- §10: one episode's full record ---
 
-    async def full(
+    async def full(  # noqa: PLR0913 — the episode, its page, the sight, the audience, the notes' bar and the mode
         self,
         episode_id: str,
         page: int,
@@ -439,11 +445,15 @@ class EpisodeLookUpReads:
         sight: Sight,
         audience: TurnSupply,
         owner_records: bool,
+        deciding: bool = False,
     ) -> EpisodeRead:
         """One page of an episode's full record, each record it names read as held now.
 
         Every read is bound to ``sight``, the work's (ADR-0383 §7:7): an episode, and a
         record or matter it names, that the sight does not see is one not held (§8:2).
+        Where ``deciding``, each matter's summary is shown as the posture admits it, and
+        not by ``owner_records`` (ADR-0394 §5's row for ``SummaryVisibility``), which still
+        decides the projection (§5's row for ``owner_records``).
 
         Raises:
             MemoryStoreError: If the memory store cannot be read.
@@ -469,7 +479,9 @@ class EpisodeLookUpReads:
         records = await _again(
             memory, [one.id for one in named if one.kind is not ShownRecordKind.STORY], audience
         )
-        visibility = SummaryVisibility(owner_records=owner_records)
+        visibility = story_visibility(
+            deciding=deciding, owner_records=owner_records, audience=audience
+        )
         # ADR-0394 §6:2: one allowance for every summary score this look-up reads.
         until = reads_until(None)
         matters = await _matters(stories, record, visibility, until=until)
@@ -499,7 +511,7 @@ class EpisodeLookUpReads:
 async def _matters(
     stories: Bound[StoryStore],
     record: EpisodicMemory,
-    visibility: SummaryVisibility,
+    visibility: StoryVisibility,
     *,
     until: float | None,
 ) -> tuple[MatterShown, ...]:
@@ -562,7 +574,7 @@ def _named(projection: EpisodeProjection) -> tuple[ShownRecord, ...]:
 async def _matter(
     stories: Bound[StoryStore],
     state: StorySummaryState,
-    visibility: SummaryVisibility,
+    visibility: StoryVisibility,
     *,
     until: float | None,
 ) -> MatterShown:

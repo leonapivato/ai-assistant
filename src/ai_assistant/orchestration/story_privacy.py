@@ -19,6 +19,16 @@ owner alone; a model-facing reader may where its pass's audience admits one. The
 tidy-up and the matters pass are no readers here: they apply no reader's rule (§4:4).
 Nothing of ADR-0300's summary is live outside a test hub until the phases' cutover
 (ADR-0300 §13).
+
+**Where the cut decides, :class:`SummaryVisibility` is read by no work's path**
+(ADR-0394 §5's row for it). A note and a summary version each carry their own score
+(ADR-0393 §4:1), and one score places all of a record (ADR-0390 §2:2): after a work's
+first pass, each is shown where its score is not below the work's cut, which the stage
+that renders it decides record by record (ADR-0394 §2:3, the deciding filter); and
+otherwise, as the posture admits it, which :class:`PostureVisibility` answers. ADR-0304
+§4:2 stands: a summary the posture withholds is withheld whole, and the reader is told.
+:func:`story_visibility` chooses between the two by the mode. The owner's own summary
+view, which is no work's, reads :class:`SummaryVisibility` as before.
 """
 
 from __future__ import annotations
@@ -26,10 +36,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ai_assistant.orchestration.disclosure import admits_unclassed
+
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory, StoryNote
+    from ai_assistant.orchestration.disclosure import TurnSupply
 
-__all__ = ["SummaryVisibility", "activation_of"]
+__all__ = [
+    "PostureVisibility",
+    "StoryVisibility",
+    "SummaryVisibility",
+    "activation_of",
+    "story_visibility",
+]
 
 
 def activation_of(record: EpisodicMemory) -> str | None:
@@ -66,3 +85,66 @@ class SummaryVisibility:
         decides it.
         """
         return self.owner_records
+
+    @property
+    def notes_shown(self) -> bool:
+        """Whether any note may be shown to this reader, asked once (ADR-0305 §4)."""
+        return self.owner_records
+
+
+@dataclass(frozen=True, slots=True)
+class PostureVisibility:
+    """What the posture admits of a story's notes and summary, where the cut decides.
+
+    ADR-0394 §5's row for :class:`SummaryVisibility`: "a note and a summary version are
+    shown where their own score is not below the reader's cut, after the first pass, and
+    otherwise as the posture admits them". The cut's half is the deciding filter's, which
+    decides each note and summary version by its own score as the stage that renders it
+    renders (ADR-0394 §2:3); what a fetch returns is never left out for being below the
+    cut (§2:4). This is the posture's half alone, the two being conjuncts neither read for
+    the other (§5:2): :func:`~ai_assistant.orchestration.disclosure.admits_unclassed`.
+
+    Attributes:
+        audience: The reader's pass's audience posture.
+    """
+
+    audience: TurnSupply
+
+    def note(self, note: StoryNote) -> bool:  # noqa: ARG002 — the note's score is the filter's
+        """Whether the posture admits ``note``: its score is decided where it renders."""
+        return self.notes_shown
+
+    def summary(self) -> bool:
+        """Whether the posture admits the summary, withheld whole where it does not (§4:2)."""
+        return self.notes_shown
+
+    @property
+    def notes_shown(self) -> bool:
+        """Whether the posture admits a note at all, asked once (ADR-0305 §4)."""
+        return admits_unclassed(self.audience)
+
+
+#: What decides a reader's view of a story's notes and summary: today's minimum while the
+#: cut counts, the posture's half where it decides (ADR-0394 §5).
+type StoryVisibility = SummaryVisibility | PostureVisibility
+
+
+def story_visibility(
+    *, deciding: bool, owner_records: bool, audience: TurnSupply
+) -> StoryVisibility:
+    """A work's reader's view of a story's notes and summary, by the engine's cut mode.
+
+    Args:
+        deciding: Whether the engine's cut mode decides (ADR-0394 §6:5).
+        owner_records: The pass's flag, which decides them while the cut counts (§6:2).
+        audience: The pass's audience posture, which decides them where it decides.
+
+    Returns:
+        :class:`SummaryVisibility` of ``owner_records`` while the cut counts, and
+        :class:`PostureVisibility` of ``audience`` where it decides.
+    """
+    return (
+        PostureVisibility(audience=audience)
+        if deciding
+        else SummaryVisibility(owner_records=owner_records)
+    )
