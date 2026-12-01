@@ -1009,7 +1009,8 @@ def full_view_parts(projection: EpisodeProjection) -> tuple[FullViewPart, ...]:
     numbers them, then by the phases' order within that place (ADR-0309 §3), and a
     round's calls, recorded or not, by their index among its calls. Empty for a
     projection that is not the full view, or that holds none of its parts, as on a
-    pass that may not be shown a record placed for the owner alone (§10:5).
+    pass that may not be shown a record placed for the owner alone (§10:5). A re-run
+    episode's versions its re-run replaced are left out (ADR-0404 §3:1).
 
     Args:
         projection: The episode's full view.
@@ -1020,7 +1021,11 @@ def full_view_parts(projection: EpisodeProjection) -> tuple[FullViewPart, ...]:
     placed: list[tuple[tuple[int, int, int], FullViewPart]] = []
     for recall in projection.recalled:
         placed.append(((0, _AT_SECOND_RECALL if recall.second else _AT_FIRST_RECALL, 0), recall))
+    replaced = _replaced_versions(projection)
     for version in projection.understood:
+        if replaced and version.replaced:
+            # ADR-0404 §3:1: no version a re-run episode's re-run replaced is shown.
+            continue
         rank = _AT_FIRST_VERSION if version.version == 1 else _AT_LATER_VERSION
         placed.append(((version.position, rank, version.version), version))
     for at, item in enumerate(projection.evidence):
@@ -1036,6 +1041,22 @@ def full_view_parts(projection: EpisodeProjection) -> tuple[FullViewPart, ...]:
     # A stable sort, so parts placed alike keep the order the record holds them in.
     placed.sort(key=lambda one: one[0])
     return tuple(part for _, part in placed)
+
+
+def _replaced_versions(projection: EpisodeProjection) -> int:
+    """How many versions a re-run episode's full view leaves out as replaced (ADR-0404 §3:1).
+
+    Each version the record holds that the work's re-run replaced
+    (:attr:`~ai_assistant.core.types.ProjectedUnderstanding.replaced`), where the record
+    holds a version recorded after the re-run, which makes it a re-run episode (§2:1).
+    None for every other episode: one whose pass ended before its second pass recorded a
+    version carries its first pass's say and level (§2:2), and its versions are shown as
+    built.
+    """
+    understood = projection.understood
+    if all(one.replaced for one in understood):
+        return 0
+    return sum(1 for one in understood if one.replaced)
 
 
 def call_showed(
@@ -6186,6 +6207,9 @@ class _Request:
         shown["page"] = read.page
         if projection.understood_elided and read.page == 1:
             shown["earlier_understanding"] = _elided(projection.understood_elided)
+        if (replaced := _replaced_versions(projection)) and read.page == 1:
+            # ADR-0404 §3:1: how many were replaced, and nothing of any.
+            shown["replaced_understanding"] = _replaced(replaced)
         shown["parts"] = [self._full_part(part, read) for part in read.page_parts()] or (
             _NONE_FOUND if read.page == 1 else _NO_OLDER
         )
@@ -6943,6 +6967,11 @@ def _next_page(page: int) -> str:
 def _elided(count: int) -> str:
     """What the full view says of the understanding versions the record elided (§10:9)."""
     return f"{count} earlier version{'s' if count != 1 else ''} of understanding no longer kept"
+
+
+def _replaced(count: int) -> str:
+    """What the full view says of the versions a re-run replaced (ADR-0404 §3:1)."""
+    return f"{count} version{'s' if count != 1 else ''} of understanding replaced"
 
 
 def _more_older(count: int, page: int) -> str:

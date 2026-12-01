@@ -177,14 +177,15 @@ async def test_after_a_search_a_request_linking_no_story_re_runs_once_without_it
 ) -> None:
     """OUT-09: the cut is at the request's own level, normal for the owner's chat, so the
     search's episode, at weak, is below it; the work re-runs once without it, its level is
-    counted afresh from the second pass, and what it writes after carries normal: its reply.
-    Its episode keeps the first pass's weak, as ADR-0395 §5:6 has every episode carry every
-    retained write's and never rise. In every other build the work does not re-run and is
-    shown what it is shown today (§6:2)."""
+    counted afresh from the second pass, and what it writes after carries normal: its reply,
+    and its episode, which ADR-0404 §2:1 has carry its second pass's. In every other build
+    the work does not re-run, is shown what it is shown today, and its episode is weak
+    (§6:2)."""
     chat = await _Chat(mode, decides=decides).searched()
 
     with capture_logs() as logs:
-        record = processing(await chat.turn())
+        written = await chat.turn()
+    record = processing(written)
 
     deciding = mode is CutMode.DECIDE and decides
     assert "Riverside" in chat.understood(0)
@@ -194,6 +195,7 @@ async def test_after_a_search_a_request_linking_no_story_re_runs_once_without_it
         assert "Riverside" not in chat.understood(1)
         assert "Riverside" not in chat.briefing
         assert await chat.replied() == [(Say.owner(), Sureness.NORMAL)]
+        assert (written.say, written.level) == (Say.owner(), Sureness.NORMAL)
         (event,) = _events(logs, GROUNDS_RERAN)
         assert event["grounds"] == ["level"]
         assert not _events(logs, GROUNDS_CUT_COUNTED)
@@ -204,6 +206,7 @@ async def test_after_a_search_a_request_linking_no_story_re_runs_once_without_it
         assert len(chat.model.calls) == 1
         assert "Riverside" in chat.briefing
         assert await chat.replied() == [(Say.owner(), Sureness.WEAK)]
+        assert (written.say, written.level) == (Say.owner(), Sureness.WEAK)
         assert not _events(logs, GROUNDS_RERAN)
         (counted,) = _events(logs, GROUNDS_CUT_COUNTED)
         assert counted["rerun_beyond_audience"] is True
@@ -303,8 +306,8 @@ async def test_the_owner_s_own_words_in_their_own_chat_re_run_nothing_and_are_sh
 async def test_the_episode_of_a_work_that_re_ran_on_the_grounds_records_its_re_run_alone() -> None:
     """§4:7, ADR-0394 §4:6: the first pass's version is kept, replaced by the re-run's,
     ``rerun`` beside the first pass's recall; nothing of the grounds is recorded, and the
-    episode's say and level are ADR-0395 §5:6's: every retained write's, the first pass's
-    weak among them, never rising."""
+    episode's say and level are ADR-0404 §2:1's: its second pass's, counted afresh, met with
+    the writes before the cut, nothing its first pass's run was shown met in."""
     chat = await _Chat(CutMode.DECIDE, decides=True).searched()
 
     written = await chat.turn()
@@ -314,7 +317,7 @@ async def test_the_episode_of_a_work_that_re_ran_on_the_grounds_records_its_re_r
     assert record.rerun.replaced == 1
     first, second = record.understanding
     assert (first.version, second.version) == (1, 2)
-    assert (written.say, written.level) == (Say.owner(), Sureness.WEAK)
+    assert (written.say, written.level) == (Say.owner(), Sureness.NORMAL)
     assert "level" not in record.rerun.model_dump()
     assert "grounds" not in record.model_dump()
 
@@ -328,11 +331,12 @@ async def test_a_request_continuing_the_search_s_story_keeps_weak_and_re_runs_no
 ) -> None:
     """OUT-10: the request links the search's episode, at weak, so the cut's level is weak
     (§4:3): nothing is below it on the level's ground, nothing is shed, no re-run, and the
-    work keeps weak; alike in every build."""
+    work and its episode keep weak; alike in every build (ADR-0404 §5)."""
     chat = await _Chat(mode, decides=decides, reply=CONTINUES_THE_SEARCH).searched()
 
     with capture_logs() as logs:
-        record = processing(await chat.turn())
+        written = await chat.turn()
+    record = processing(written)
 
     (version,) = record.understanding
     assert [one.id for one in version.story_links] == [SEARCHED]
@@ -341,4 +345,5 @@ async def test_a_request_continuing_the_search_s_story_keeps_weak_and_re_runs_no
     assert "Riverside" in chat.understood(0)
     assert "Riverside" in chat.briefing
     assert await chat.replied() == [(Say.owner(), Sureness.WEAK)]
+    assert (written.say, written.level) == (Say.owner(), Sureness.WEAK)
     assert not _events(logs, GROUNDS_RERAN)

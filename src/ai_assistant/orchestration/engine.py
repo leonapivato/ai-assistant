@@ -10050,7 +10050,10 @@ class Engine:
         of that pass (ADR-0372 §6:7): carried here, never rendered. Where the mode decides,
         a work whose first pass is recorded may yet re-run and take over on its second
         (ADR-0394 §4:3), so it is not settled for the waits on it (ADR-0349 §7:15) until
-        code has taken its cut and found no re-run owed, or its re-run begins.
+        code has taken its cut and found no re-run owed, or its re-run begins. A re-run found
+        owed here keeps what the first pass held (:meth:`ActivationState.rerun_found`), before
+        the stage's end is appended: from here no open write of the episode is made until its
+        second pass records a version (ADR-0404 §2:3).
         """
         if state is not None and not understood.relayed and relayed_by(state.understanding):
             understood = understood.model_copy(update={"relayed": True})
@@ -10068,6 +10071,8 @@ class Engine:
         finally:
             if deciding and state is not None:
                 state.rerun_pending = state.rerun_owed
+                if state.rerun_pending:
+                    state.rerun_found()
                 self._matters.changed()
 
     async def _counted_run(

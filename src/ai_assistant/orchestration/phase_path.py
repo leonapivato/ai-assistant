@@ -5789,7 +5789,9 @@ class PhasePath:
         section shows now is read for its latest meaning, and one the exchange showed that
         the engine no longer runs is read as its frozen episode, under the pass's audience,
         as short-term memory's episodes are (ADR-0282 §2:8), or ``None`` where its episode
-        is not yet frozen or the audience does not admit it.
+        is not yet frozen or the audience does not admit it. A running work whose re-run was
+        found owed shows no meaning until its second pass records a version: its latest
+        until then is one its re-run replaces (ADR-0404 §3:2).
         """
         matters = self._matters
         if matters is None or state is None:
@@ -5798,7 +5800,7 @@ class PhasePath:
         meanings: dict[str, str] = {}
         for entry in running:
             held = matters.state_of(entry.activation_id)
-            if held is not None and held.understanding:
+            if held is not None and held.understanding and not held.meaning_replaced:
                 meanings[entry.activation_id] = held.understanding[-1].meaning
         gone = sorted(one for one in shown if matters.state_of(one) is None)
         if not gone:

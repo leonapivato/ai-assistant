@@ -445,6 +445,13 @@ class ActivationState:
     #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
     #: run of recall ends and then set once (:meth:`rerun_recalled`).
     rerun: ActivationRerun | None = field(default=None, init=False)
+    #: ADR-0404 §2:2, §4:2: the say, the level and the mark the work's first pass held when
+    #: the cut found its re-run owed, its run of understanding taken in; ``None`` until
+    #: then, and for every work whose re-run is never found owed. Set by
+    #: :meth:`rerun_found` alone, once.
+    _first_pass: tuple[SayField, LevelField, PeopleSet | None] | None = field(
+        default=None, init=False, repr=False
+    )
     #: ADR-0395 §5:1, §5:4: what came to the work beside its runs, in the order it came,
     #: each with how many of :attr:`run_blocks` were kept by then, so the fold takes each
     #: in where it came (:meth:`said_steps`): an input that joined, and ``None`` for the
@@ -1114,14 +1121,88 @@ class ActivationState:
         earlier writes carried, held here: taken together with the say, the lower of the
         two levels. So the episode carries every write's, its first included, and never
         rises, whatever the work's own does later.
+
+        A re-run episode's write (:attr:`rerun_episode`) takes the work's own as its
+        second pass counts it afresh, met with what the earlier writes carried; and no
+        write of it is made from the finding until then but the freezing write
+        (:attr:`episode_withheld`), so nothing its first pass's run was shown is met in
+        (ADR-0404 §2:1, §2:3). Every other write once the re-run was found owed meets the
+        first pass's in too (:meth:`rerun_found`): an episode whose pass ended before its
+        record held both carries its first pass's (§2:2).
         """
         say, level = self.said_now()
+        first = self._first_pass
+        if first is not None and not self.rerun_episode:
+            say = say_field_of((first[0], say))
+            level = level_field_of((first[1], level))
         held = self._episode_said
         if held is not None:
             say = say_field_of((held[0], say))
             level = level_field_of((held[1], level))
         self._episode_said = (say, level)
         return say, level
+
+    def rerun_found(self) -> None:
+        """Keep what the first pass held as the cut finds the work's re-run owed (ADR-0404 §2).
+
+        Its say and level, its run of understanding taken in (:meth:`said_now`), and its
+        mark (:attr:`mark`), as they stand at the finding: what an episode whose pass ends
+        before its record holds its re-run and a version after it carries (§2:2), and the
+        mark the write that ends §2:3's window meets in, as the withheld writes would have
+        (§4:2). Set once, where the re-run is owed; nothing else changes. Called by the
+        engine where the mode decides, as the cut is taken.
+        """
+        if self._first_pass is None and self.rerun_owed:
+            say, level = self.said_now()
+            self._first_pass = (say, level, self.mark)
+
+    @property
+    def first_pass_mark(self) -> PeopleSet | None:
+        """The mark the first pass held at the finding of its re-run (ADR-0404 §4:2): or ``None``.
+
+        ``None`` for a work whose re-run was never found owed, and for one with no floor.
+        """
+        return None if self._first_pass is None else self._first_pass[2]
+
+    @property
+    def rerun_versioned(self) -> bool:
+        """Its re-run has begun and its second pass has recorded a version (ADR-0404 §3:2).
+
+        A version recorded after the re-run began: one beyond the versions it replaced,
+        elided ones counted.
+        """
+        replaced = self.rerun_replaced
+        return (
+            replaced is not None and len(self.understanding) + self.understanding_elided > replaced
+        )
+
+    @property
+    def rerun_episode(self) -> bool:
+        """Its episode's record holds its re-run and a version recorded after it (ADR-0404 §2:1).
+
+        A **re-run episode**: :attr:`rerun`, set as the second pass's run of recall ends,
+        and a version its second pass recorded (:attr:`rerun_versioned`).
+        """
+        return self.rerun is not None and self.rerun_versioned
+
+    @property
+    def episode_withheld(self) -> bool:
+        """No open write of its episode is made now (ADR-0404 §2:3).
+
+        From the moment the cut found its re-run owed (:meth:`rerun_found`) until its
+        episode is a re-run episode (:attr:`rerun_episode`). The freezing write is made
+        whatever this says, and carries every stage end since.
+        """
+        return self._first_pass is not None and not self.rerun_episode
+
+    @property
+    def meaning_replaced(self) -> bool:
+        """Its latest version is one its re-run replaces (ADR-0404 §3:2).
+
+        From the moment the cut found its re-run owed until its second pass records a
+        version (:attr:`rerun_versioned`): no model is shown its meaning meanwhile.
+        """
+        return self._first_pass is not None and not self.rerun_versioned
 
     def take_cut(self, taken: TakenCut) -> None:
         """Keep the work's cut as code took it (ADR-0394 §4:1): once, and never again.
