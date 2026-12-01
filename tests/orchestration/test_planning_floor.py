@@ -142,24 +142,58 @@ async def test_a_listing_below_the_floor_is_left_out_whole_as_the_empty_listing(
     assert '"running": "none"' in left
 
 
-async def test_a_stop_s_set_up_below_the_floor_is_nothing_set_up() -> None:
+def _task(instruction: str) -> Any:
+    from ai_assistant.orchestration.task_scheduler import TaskEntry  # noqa: PLC0415
+
+    return TaskEntry(
+        task_id="task:left",
+        state="scheduled",
+        falls_due="soon",
+        instruction=instruction,
+        outside=False,
+        places=(),
+        parent="",
+        parent_text="",
+        author="",
+    )
+
+
+@pytest.mark.parametrize(("people", "shown"), [(OWNER, True), (NO_ONE, False)])
+async def test_a_stop_s_set_up_below_the_floor_is_nothing_set_up(
+    people: PeopleSet, shown: bool
+) -> None:
+    from ai_assistant.core.types import LabelKind  # noqa: PLC0415
+
     peer = PeerShown(
         activation_id="a-peer",
         ended=True,
         stopped=True,
         built_from=BuiltFrom((OWNER,)),
-        set_up=StillLive(tasks=()),
+        set_up=StillLive(tasks=(_task("feed the cat"),)),
     )
-    text, _ = await _report("stop_work", peer=peer, tasks_from=BuiltFrom((NO_ONE,)))
-    assert "nothing it set up is still live" in text
+    text, planned = await _report("stop_work", peer=peer, tasks_from=BuiltFrom((people,)))
+    assert ("feed the cat" in text) is shown
+    assert ("task:left" in _labels(planned, LabelKind.SCHEDULED_TASK)) is shown
+    assert ("nothing it set up is still live" in text) is not shown
 
 
-async def test_a_peer_below_the_floor_is_shown_unread_with_the_call_s_own_outcome() -> None:
+@pytest.mark.parametrize(("people", "shown"), [(OWNER, True), (NO_ONE, False)])
+async def test_a_peer_below_the_floor_is_shown_unread_with_the_call_s_own_outcome(
+    people: PeopleSet, shown: bool
+) -> None:
+    from test_planning_matters import _view  # noqa: PLC0415
+
     peer = PeerShown(
-        activation_id="a-peer", ended=True, stopped=True, built_from=BuiltFrom((NO_ONE,))
+        activation_id="a-peer",
+        ended=True,
+        stopped=True,
+        view=_view(meaning="the surprise party", notes=()),
+        built_from=BuiltFrom((people,)),
     )
     text, _ = await _report("stop_work", peer=peer)
-    assert "could not be read" in text
+    assert ("the surprise party" in text) is shown
+    assert ("search flats" in text) is shown
+    assert ("could not be read" in text) is not shown
     assert "stopped_by_this_call" in text
 
 
