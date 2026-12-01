@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -582,12 +583,14 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
     """§4:3 for the stories, stores that withhold: understanding was shown the owner's story
     the work belongs to as a candidate, then marked the paste relayed. Once the check
     decides, planning's read by the work's capped sight no longer brings it, and it is kept
-    as understanding was shown it, among the cited short views. Counting, the read brings
-    it whole, as built, and nothing is added."""
-    from story_support import activation  # noqa: PLC0415 — its world
+    as understanding was shown it, among the cited short views, with only the episodes still
+    held and admitted, one forgotten or expired since left out, and only the notes still
+    pending (ADR-0282 §2:6). Counting, the read brings it whole, as built, and nothing is
+    added."""
+    from story_support import activation, episode  # noqa: PLC0415 — its world
     from understanding_support import bound_stores  # noqa: PLC0415
 
-    from ai_assistant.core.types import StoryActor  # noqa: PLC0415
+    from ai_assistant.core.types import StoryActor, StoryNoteAuthor  # noqa: PLC0415
     from ai_assistant.orchestration.disclosure import BoundedAudienceSupply  # noqa: PLC0415
     from ai_assistant.orchestration.phase_path import StoryReads  # noqa: PLC0415
     from ai_assistant.orchestration.story_links import (  # noqa: PLC0415
@@ -597,8 +600,9 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
     )
 
     stories = FakeStoryStore(now=lambda: _AT, new_id=lambda: "1", sight_mode=SightMode.WITHHOLD)
+    memory_store = FakeMemoryStore(now=lambda: _AT, sight_mode=SightMode.WITHHOLD)
     stores = bound_stores(
-        FakeMemoryStore(now=lambda: _AT, sight_mode=SightMode.WITHHOLD),
+        memory_store,
         stories,
         plans=FakePlanStore(now=lambda: _AT),
     )
@@ -612,9 +616,37 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
         [activation(_ID)], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
     )
     assert created.story_id is not None
-    candidate = ShortView(story_id=created.story_id, lines=(), notes=(), episodes=())
+    # Its episodes as understanding was shown them: one still held, one forgotten since, one
+    # expired since; and a note still pending and one no longer.
+    held, forgotten, expired = (episode(one, at=_AT) for one in ("e-held", "e-gone", "e-old"))
+    await memory_store.add(held)
+    await memory_store.add(expired.model_copy(update={"expires_at": _AT}))
+    written = await stories.append_note(
+        created.story_id,
+        "Booked the site.",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="earlier",
+        outside=False,
+        placement=OWNERS_SCORE,
+        say=Say.owner(),
+        level=Sureness.NORMAL,
+    )
+    assert written.refusal is None
+    summary = await stories.current_summary(created.story_id)
+    assert summary is not None
+    (note,) = summary.pending_notes
+    taken = note.model_copy(update={"note_id": note.note_id + 100})
+    candidate = ShortView(
+        story_id=created.story_id,
+        lines=(),
+        notes=(note, taken),
+        episodes=(held, forgotten, expired),
+    )
     _version(state, relayed=True)
-    given = SimpleNamespace(story_candidates=Candidates(views=(candidate,)), understanding=None)
+    audience = BoundedAudienceSupply(speakable_attested_sources=frozenset())
+    given = SimpleNamespace(
+        story_candidates=Candidates(views=(candidate,)), understanding=None, supply=audience
+    )
     path = SimpleNamespace(_stores=stores, _story_reads=reads)
     working = _working(state, own_input=True, authored_input=True)
 
@@ -625,7 +657,7 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
             _ID,
             sight=state.sight,
             understanding=None,
-            audience=BoundedAudienceSupply(speakable_attested_sources=frozenset()),
+            audience=audience,
             owner_records=True,
         )
         planned = await PhasePath._kept_shown_stories(
@@ -636,7 +668,8 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
 
     belonged = [one.story_id for one in read.stories]
     assert belonged == ([] if decides else [created.story_id])
-    assert planned.cited == ((candidate,) if decides else ())
+    kept = replace(candidate, notes=(note,), episodes=(held,))
+    assert planned.cited == ((kept,) if decides else ())
     assert planned.stories == read.stories
 
 
