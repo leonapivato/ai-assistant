@@ -104,7 +104,7 @@ if TYPE_CHECKING:
         StageEntry,
         WorkFacts,
     )
-    from ai_assistant.orchestration.cut import Block, RunBlocks, TakenCut
+    from ai_assistant.orchestration.cut import Block, RerunGround, RunBlocks, TakenCut
     from ai_assistant.orchestration.matters import InputStanding, Named, Offer
     from ai_assistant.orchestration.person_block import PersonBlock
 
@@ -1148,7 +1148,10 @@ class ActivationState:
         and lowers the level, and makes nothing re-run. A relay mark (ADR-0395 §5:4) is
         no input's say or level as recorded on it (ADR-0391 §8:2), nor the level its state
         held at its start, so it is not taken. Derived each time from what was kept, as
-        :attr:`cut` is, so nothing drifts; nothing reads it to decide anything (§6:2).
+        :attr:`cut` is, so nothing drifts. Only where ADR-0398 §4's grounds decide for the
+        work (:attr:`TakenCut.grounds_decide`) is it read to decide: whether the re-run is
+        owed (:attr:`rerun_grounds`) and what each run after the cut keeps back (§4:6); in
+        every other build nothing decides on it (§6:2).
         """
         taken = self.taken_cut
         if taken is None:
@@ -1205,19 +1208,30 @@ class ActivationState:
         """Whether the work's re-run is owed (ADR-0394 §4:3), whatever the mode.
 
         Its cut is taken, it has not re-run, and its first pass was put in front of a block
-        below its cut as it stands (:attr:`cut`). A join only narrows the cut, and a block
-        that takes in everyone in a cut takes in everyone in any narrower one, so a join
-        never puts a block of the first pass below it: a later join makes nothing re-run
-        (ADR-0372 §6:6), whether or not the work re-ran.
+        below its cut as it stands on a ground that answers (:attr:`rerun_grounds`). A join
+        only narrows the cut, and a block that takes in everyone in a cut takes in everyone
+        in any narrower one, so a join never puts a block of the first pass below it: a
+        later join makes nothing re-run (ADR-0372 §6:6), whether or not the work re-ran.
+        """
+        return bool(self.rerun_grounds)
+
+    @property
+    def rerun_grounds(self) -> tuple[RerunGround, ...]:
+        """Each ground on which the work's re-run is owed: none where it is not.
+
+        Its cut is taken and it has not re-run; then the audience's (ADR-0394 §4:3), and,
+        where ADR-0398 §4's grounds decide for the work (:attr:`TakenCut.grounds_decide`),
+        the say's and the level's (ADR-0398 §4:6), each against the cut as it stands
+        (:attr:`cut`, :attr:`cut_said`). A join only widens the cut's say and lowers its
+        level, so, as for its audience, it never puts a block of the first pass below them
+        and makes nothing re-run (§4:5). Where the grounds do not decide, the audience's
+        alone answers, as built (§6:2).
         """
         taken = self.taken_cut
         cut = self.cut
-        return (
-            taken is not None
-            and cut is not None
-            and self.rerun_replaced is None
-            and taken.first_pass_below(cut)
-        )
+        if taken is None or cut is None or self.rerun_replaced is not None:
+            return ()
+        return taken.below_on(cut, self.cut_said if taken.grounds_decide else None)
 
     def rerun_begins(self) -> int:
         """Begin the work's re-run, its second pass (ADR-0394 §4:3, §4:4): once.
@@ -1228,7 +1242,8 @@ class ActivationState:
         Once the check's mode decides, the work's sight is made again from its inputs and
         the say its second pass counts, its first pass's runs counting for nothing, and not
         met with the sight its first pass held (ADR-0397 §4:6, ADR-0391 §8:4); while the
-        mode counts it is left as it was.
+        mode counts it is left as it was. Nothing of the grounds it re-runs on is recorded
+        (ADR-0398 §4:7).
 
         Returns:
             How many versions it replaced.
