@@ -6,13 +6,14 @@ the re-run begins once, replacing every version recorded by then and meeting the
 afresh from the floor (:meth:`~ai_assistant.orchestration.activation_state.ActivationState.
 rerun_begins`); and it is recorded once, when its run of recall ends, beside the first
 pass's recall, on the record the episode is written from. A join after the cut is taken
-narrows the cut and makes nothing re-run (ADR-0372 §6:6).
+narrows the cut and makes nothing re-run (ADR-0372 §6:6). A work that re-ran is settled
+for the waits on it by its second pass's first version (ADR-0349 §7:12, §7:15).
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from story_support import AT
@@ -21,10 +22,15 @@ from test_cut import ANYONE, NO_ONE, OWNER, _joined, _run, _version, _work
 from ai_assistant.core.types import (
     ActivationRecall,
     ActivationRerun,
+    ActivationUnderstanding,
     RecallCue,
     RecallOutcome,
 )
 from ai_assistant.orchestration.cut import Block, BlockKind, TakenCut, handed_understanding
+from ai_assistant.orchestration.matters import settled
+
+if TYPE_CHECKING:
+    from ai_assistant.orchestration.activation_state import ActivationState
 
 pytestmark = pytest.mark.anyio
 
@@ -32,6 +38,8 @@ ANYONES_INPUT: Final = Block(kind=BlockKind.INPUT, people=ANYONE)
 ANYONES_MESSAGE: Final = Block(kind=BlockKind.MESSAGE, people=ANYONE)
 OWNERS_MEMORY: Final = Block(kind=BlockKind.MEMORY, people=OWNER)
 OWNERS_INPUT: Final = Block(kind=BlockKind.INPUT, people=OWNER)
+#: An activation a version may say the input continues.
+OLDER: Final = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 FOUND_NOTHING: Final = ActivationRecall(
     outcome=RecallOutcome.NOTHING_FOUND, cues=(RecallCue.ACTIVATION_INPUT,)
 )
@@ -195,3 +203,54 @@ async def test_the_re_run_is_recorded_once_beside_the_first_pass_s_recall() -> N
     assert state.processing(AT + timedelta(seconds=1), None).rerun == rerun
     with pytest.raises(RuntimeError, match="recorded once"):
         state.rerun_recalled(FOUND_NOTHING)
+
+
+# --- the waits on a work that re-ran (ADR-0349 §7:12, §7:15) ------------------------------
+
+
+def _naming(version: int, *continues: str) -> ActivationUnderstanding:
+    return _version(version).model_copy(update={"continues": continues})
+
+
+async def _rerun_naming_an_activation() -> ActivationState:
+    """A work whose replaced first version named an activation, re-run."""
+    state = _work(ANYONE)
+    state.understood(_naming(1, OLDER), limit=8)
+    await _run(state, _naming(1, OLDER), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+    assert not settled(state), "version 1 names an activation, undecided"
+    state.rerun_begins()
+    return state
+
+
+async def test_a_work_that_re_ran_is_not_settled_before_its_second_pass_records() -> None:
+    """The replaced version takes no takeover decision; the second pass has none yet."""
+    state = await _rerun_naming_an_activation()
+
+    assert not settled(state)
+
+
+async def test_a_work_whose_second_pass_names_an_activation_settles_at_its_decision() -> None:
+    state = await _rerun_naming_an_activation()
+    state.understood(_naming(2, OLDER), limit=8)
+    assert not settled(state), "version 2 names an activation, undecided"
+
+    state.takeovers[2] = []  # the takeover stage's decision
+
+    assert settled(state)
+    assert 1 not in state.takeovers  # none for the replaced
+
+
+async def test_a_work_whose_second_pass_names_none_settles_as_it_records() -> None:
+    state = await _rerun_naming_an_activation()
+
+    state.understood(_naming(2), limit=8)
+
+    assert settled(state)
+
+
+async def test_a_work_that_did_not_re_run_settles_by_its_first_version_as_before() -> None:
+    state = _work(ANYONE)
+    state.understood(_naming(1, OLDER), limit=8)
+    assert not settled(state)
+    state.takeovers[1] = []
+    assert settled(state)
