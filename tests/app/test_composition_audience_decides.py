@@ -8,9 +8,10 @@ every record a work writes carries the work's mark as its score (ADR-0393 §4:3,
 model-facing seams alone substituted (:mod:`phases_composition_support`); where a case
 compares, the counting build is the same root with the switch's three values set back.
 
-The email account is configured but not connected on a test hub, so its binding is stood in
-for by none (:func:`unbound`): the binding's own refusal is not what these cases are about,
-and nothing is sent anywhere.
+The email account is configured but not connected on a test hub, so the binder's one read of
+its connection record is stood in for by an active account (:func:`connected`), and the call
+is bound as the hub binds it; the transport the account sends through opens nothing, so
+nothing is sent anywhere.
 
 **Nothing here opens a socket or contacts a hub.**
 """
@@ -41,6 +42,7 @@ from ai_assistant.core.types import (
     Account,
     ApprovalChoice,
     ApprovalRequestState,
+    BoundAccount,
     ControllerRule,
     ControllerStage,
     MessageAuthor,
@@ -50,22 +52,28 @@ from ai_assistant.core.types import (
     RoundResponse,
     Sureness,
 )
-from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED
+from ai_assistant.orchestration.authorizer import AuthorizingStage
+from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckOutcome
 from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.tools.egress import StreamOutboundTransport
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from ai_assistant.core.protocols import ByteChannel
     from ai_assistant.core.types import (
+        ActionRequest,
         ApprovalRequest,
         EpisodeProcessingRecord,
         EpisodicMemory,
         Message,
         OfferedTool,
         PlanningExchange,
+        TransportEndpoint,
     )
+    from ai_assistant.tools.egress_binder import EgressRegistration
 
 pytestmark = pytest.mark.anyio
 
@@ -194,16 +202,44 @@ def _linking(messages: Sequence[Message]) -> str:
 # --- driving the root -------------------------------------------------------------------------
 
 
-def unbound(monkeypatch: pytest.MonkeyPatch, phased: Phased) -> None:
-    """Stand in for the email account's binding with none: it is not connected here."""
+#: The address of the account the email is sent from.
+_ACCOUNT_IDENTITY: Final = "owner@example.com"
+
+
+def connected(monkeypatch: pytest.MonkeyPatch, phased: Phased) -> list[TransportEndpoint]:
+    """Stand in for the email account's connection record, read as active, and for the
+    transport, which opens nothing: every endpoint it was asked to open, refused."""
     binder = wired_binder(phased.engine)
     assert binder is not None
 
-    async def bind(_self: object, *_args: object, **_kwargs: object) -> None:
-        return None
+    async def account(_self: object, registration: EgressRegistration) -> BoundAccount:
+        return BoundAccount(identity=_ACCOUNT_IDENTITY, reference=registration.reference)
 
-    monkeypatch.setattr(type(binder), "bind", bind)
-    monkeypatch.setattr(type(binder), "rebind", bind)
+    opened: list[TransportEndpoint] = []
+
+    async def open_channel(_self: object, endpoint: TransportEndpoint) -> ByteChannel:
+        opened.append(endpoint)
+        msg = "no socket is opened in a test"
+        raise OSError(msg)
+
+    monkeypatch.setattr(type(binder), "_connectable_account", account)
+    monkeypatch.setattr(StreamOutboundTransport, "open_channel", open_channel)
+    return opened
+
+
+def checked_sends(monkeypatch: pytest.MonkeyPatch) -> list[SendCheckOutcome | None]:
+    """What the check of a send made of each call the authorizer weighed as one."""
+    made: list[SendCheckOutcome | None] = []
+    call_send = AuthorizingStage._call_send
+
+    def recording(request: ActionRequest, state: Any) -> SendCheckOutcome | None:
+        outcome = call_send(request, state)
+        if str(request.tool.capability) == "send_email":
+            made.append(outcome)
+        return outcome
+
+    monkeypatch.setattr(AuthorizingStage, "_call_send", staticmethod(recording))
+    return made
 
 
 def build(
@@ -215,7 +251,7 @@ def build(
     phased = build_phased(
         tmp_path, monkeypatch, completer=FakeToolCallingCompleter(Script()), **_MAIL
     )
-    unbound(monkeypatch, phased)
+    connected(monkeypatch, phased)
     if link:
         phased = understood_as(phased, monkeypatch, _linking)
     return phased
@@ -429,11 +465,24 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
 # --- sends --------------------------------------------------------------------------------------
 
 
+@dataclass
+class _Emailed:
+    """What one build left of the work asked for an email."""
+
+    activation: str
+    requests: list[ApprovalRequest]
+    cards: list[str]
+    logs: list[Mapping[str, Any]]
+    checked: list[SendCheckOutcome | None]
+
+
 async def _email_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool, anyone: bool
-) -> tuple[Phased, str, list[ApprovalRequest], list[str], list[Mapping[str, Any]]]:
+) -> _Emailed:
     """The owner asks for an email, in their chat at its own level or set to anyone: the
-    requests the work wrote, each card's text, and the logs. The engine is left closed."""
+    requests the work wrote, each card's text, the logs, and what the check of a send made
+    of the email each time it was weighed. The engine is left closed."""
+    checked = checked_sends(monkeypatch)
     phased = build(tmp_path, monkeypatch, deciding=deciding)
     try:
         await phased.engine.start()
@@ -446,7 +495,8 @@ async def _email_asked(
         )
     finally:
         await phased.engine.aclose()
-    return phased, turn.activation_id, requests, [one.text for one in panel.pending], list(logs)
+    cards = [one.text for one in panel.pending]
+    return _Emailed(turn.activation_id, requests, cards, list(logs), list(checked))
 
 
 @pytest.mark.parametrize("anyone", [False, True], ids=["own-level", "set-to-anyone"])
@@ -460,29 +510,42 @@ async def test_an_email_asks_on_the_one_card_it_already_takes(
     comes back once, under the policy's reason, and one request is written for the exact
     call, recording the work's mark, its card showing the exact words. From a chat set to
     anyone the mark is anyone and the email is inside it: the same one card, the policy's
-    alone. Either way the request, the card and the call's outcome are the counting
-    build's, and nothing is counted."""
-    _, activation, requests, cards, logs = await _email_asked(
-        tmp_path / "decide", monkeypatch, deciding=True, anyone=anyone
-    )
-    _, _, counted_requests, counted_cards, _ = await _email_asked(
-        tmp_path / "count", monkeypatch, deciding=False, anyone=anyone
-    )
+    alone. Either way the request and the card are the counting build's, which weighs the
+    email against the same mark, kept on the work's state in both builds, and counts one
+    beyond it, its other yes noted; deciding counts nothing."""
+    decided = await _email_asked(tmp_path / "decide", monkeypatch, deciding=True, anyone=anyone)
+    monkeypatch.undo()
+    counted = await _email_asked(tmp_path / "count", monkeypatch, deciding=False, anyone=anyone)
 
-    (request,) = requests
-    assert request.activation_id == activation
+    (request,) = decided.requests
+    assert request.activation_id == decided.activation
     assert request.call.tool.capability == "send_email"
     assert request.call.values["words"] == _EMAIL_WORDS
-    (card,) = cards
+    assert request.call.binding is not None, "the call was bound as the hub binds it"
+    (card,) = decided.cards
     assert _EMAIL_WORDS in card, "the card shows the exact text (ADR-0370 §5:3)"
     assert request.mark == (ANYONE if anyone else OWNER)
-    assert _counted(logs) == []
+    # The check of a send weighed the email each time it was ruled on: the call, and the
+    # call its request asks about.
+    expected = SendCheckOutcome.PASSES if anyone else SendCheckOutcome.BEYOND_THE_MARK
+    assert decided.checked
+    assert set(decided.checked) == {expected}
+    assert _counted(decided.logs) == []
 
-    (counted,) = counted_requests
-    assert counted.call == request.call
-    assert counted.why == request.why
-    assert counted_cards == cards
-    assert counted.mark == OWNER, "while ADR-0393 §4:4 held, the home's people"
+    (asked,) = counted.requests
+    assert asked.call == request.call
+    assert asked.why == request.why
+    assert counted.cards == decided.cards
+    assert asked.mark == OWNER, "while ADR-0393 §4:4 held, the home's people"
+    assert set(counted.checked) == {expected}
+    emails = [one for one in _counted(counted.logs) if one["send"] == "email"]
+    if anyone:
+        assert emails == []
+    else:
+        assert emails
+        assert {(one["outcome"], one["another_needs_yes"]) for one in emails} == {
+            ("beyond_the_mark", True)
+        }
 
 
 async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_mark(
@@ -490,8 +553,10 @@ async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_m
 ) -> None:
     """ADR-0396 §4:7, §6:1; AUD-17: the owner's yes to the email asked from their own chat
     lets the call past the mark under its ticket; the request keeps the mark it recorded,
-    the asking work's episode its score and its mark, and nothing is counted."""
+    the asking work's episode its score and its mark, the approval's work carries the
+    request's mark, and nothing is counted."""
     phased = build(tmp_path, monkeypatch)
+    opened = connected(monkeypatch, phased)
     try:
         await phased.engine.start()
         conversation = await phased.start_conversation()
@@ -500,6 +565,7 @@ async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_m
         before = await phased.stored(turn.address)
         panel = await phased.engine.approvals()
         (entry,) = panel.pending
+        checked = checked_sends(monkeypatch)
         with capture_logs() as logs:
             with serving_device(RequestingDevice(device_id=PHONE.device_id)):
                 tapped = await phased.engine.tap_approval(
@@ -513,7 +579,15 @@ async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_m
 
             await until(spent, what="the ticket to be spent")
             (request,) = await phased.engine._plans.approval_requests([entry.request_id])
-            await phased.idle(conversation)
+            approval_work = f"activation:{request.pushed_to}"
+
+            async def ended() -> bool:
+                held = await phased.stored(approval_work)
+                record = None if held is None else held.processing_record
+                return record is not None and not record.is_open
+
+            await until(ended, what="the approval's work to end")
+            ran = processing(await phased.stored(approval_work))
         after = await phased.stored(turn.address)
     finally:
         await phased.engine.aclose()
@@ -525,14 +599,19 @@ async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_m
     assert after.placement == before.placement
     assert processing(after).mark == OWNER
     assert _counted(logs) == []
-    # The ticket's call was authorized and handed to acting, where the account, not
-    # connected on a test hub, did not take it: no check held it, the mark's included.
+    # The ticket's call was authorized: under a ticket its own person answered, the check
+    # of a send passes the mark without weighing it (§4:7). Acting ran it: on a test hub the
+    # account holds no credential, so the call itself failed and nothing was opened.
     events = [one["event"] for one in logs]
     assert "authorizing_call_not_done" not in events
     assert "authorizing_call_not_allowed" not in events
-    assert ("acting_call_not_done", "not_taken") in [
-        (one["event"], one.get("reason")) for one in logs
-    ]
+    assert checked == []
+    (ran_call,) = ran.call_records
+    assert ran_call.capability == "send_email"
+    assert ran_call.delivered is not None, "acting ran it"
+    assert ran_call.delivered.words == _EMAIL_WORDS
+    assert opened == []
+    assert ran.mark == OWNER, "the approval's work takes the request's mark, and no wider"
 
 
 async def test_a_reply_no_wider_than_the_mark_goes_with_no_card(
