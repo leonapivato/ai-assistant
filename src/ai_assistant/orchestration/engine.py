@@ -228,6 +228,8 @@ from ai_assistant.orchestration.approvals import (
     Ticket,
     approval_input,
     asked_from,
+    tap_of,
+    tap_said,
     ticket_of,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -8481,11 +8483,23 @@ class Engine:
         """Admit the activation an outcome starts, in one synchronous step (ADR-0361 §6).
 
         Its input is the outcome, stated by the hub, on the approvals, carrying no one's
-        words and no authority (§6:1); it is meant for the asking activation by code's
-        link (§6:3), and runs side by side with every other activation. ``label`` is the
-        approvals' start level when it arrived, recorded on its trigger (ADR-0393 §5:2).
+        words (§6:1); it is meant for the asking activation by code's link (§6:3), and runs
+        side by side with every other activation. ``label`` is the approvals' start level
+        when it arrived, recorded on its trigger (ADR-0393 §5:2).
+
+        **A tap's outcome** (ADR-0402 §2), approved or denied, is an input from its tapper
+        at the level the tap came by: its say and level are its tapper's taken with its
+        request's, and so is what a take of it brings (§2:3, §3:1), from this build; its
+        work carries its tapper's authority only once the check's mode decides (§1:2,
+        ADR-0397 §7:6), and before that its facts are as built and the tap's are kept
+        beside them (:attr:`ActivationState.tapped_facts`). An expiry carries its
+        request's say and level and no authority, as built (ADR-0402 §4:1).
         """
         text = approval_input(request)
+        tap = tap_of(request)
+        # ADR-0395 §3's row for an approval's outcome as its own work's input: its request's
+        # say and level (§4:1, §4:3), taken, for a tap's, with its tapper's (ADR-0402 §2:3).
+        said = (request.say, request.level) if tap is None else tap_said(request, tap)
         state = admit_channel(
             ChannelInput(target=THE_APPROVALS, payload=TextChannelPayload(text=text)),
             None,
@@ -8495,21 +8509,21 @@ class Engine:
             # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
             records_mark=self._records_mark,
             labels=(label,),
-            # ADR-0395 §3's row for an approval's outcome as its own work's input: its
-            # request's say and level, as the request carries them (§4:1, §4:3).
-            said=(request.say, request.level),
+            said=said,
+            tap=tap,
+            tap_decides=self._say_check is SayCheckMode.DECIDE,
         )
         state.meant_for = str(request.activation_id)
         # ADR-0382 §2:2, ADR-0387 §2:2: where its request was asked, as code read it from the
         # asking activation, kept for the work: each place one of its own.
         state.asked_places = brings.asked.places
         # ADR-0349 §7:21: what a take of its offer brings, the input as the hub stated it.
-        # ADR-0395 §3:2: offered to the work that asked, the outcome adds no one and
-        # lowers nothing.
+        # ADR-0395 §3:2: offered to the work that asked, an expiry adds no one and lowers
+        # nothing; a tap's outcome counts there as its own work's input does (ADR-0402
+        # §3:1), so the asking work's say and level take it in.
+        offered = (ADDS_NO_ONE, LOWERS_NOTHING) if tap is None else said
         state.input_messages = (
-            RecordedInputMessage(
-                text=text, sent_at=self._now(), say=ADDS_NO_ONE, level=LOWERS_NOTHING
-            ),
+            RecordedInputMessage(text=text, sent_at=self._now(), say=offered[0], level=offered[1]),
         )
         self._approval_inputs[activation_id] = request
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()

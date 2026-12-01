@@ -173,6 +173,7 @@ from ai_assistant.core.types import (
     CapabilityResult,
     CarriedProvenance,
     CheckedFor,
+    CheckedForKind,
     CheckOutcomeKind,
     DiagnosticKind,
     DiagnosticSource,
@@ -581,12 +582,19 @@ def _asked_unread(snapshot: RoundToAuthorize, place: str | None) -> bool:
     """Whether a text no grant allows goes where §4:4 of ADR-0382 says why it is not done.
 
     An approval's work whose asking activation could not be read, writing into a place on
-    its place list.
+    its place list. Read only where the check ran for no one (:func:`_for_no_one`): a tap's
+    outcome's work whose facts carry its tapper's authority has its text checked as any
+    work's, and a refusal then says the check's own reason (ADR-0402 §2:5, §7's table).
     """
     asked = snapshot.asked_from
     if asked is None or asked.read or place is None:
         return False
     return snapshot.places is not None and place in snapshot.places
+
+
+def _for_no_one(made: CallCheck) -> bool:
+    """Whether the check ran for no one alone: a work that carries no one's authority."""
+    return all(one.checked_for.kind is CheckedForKind.NO_ONE for one in made.runs)
 
 
 def _needs_a_yes(made: CallCheck) -> frozenset[CheckOutcomeKind]:
@@ -2824,7 +2832,11 @@ class AuthorizingStage:
             refused = _refused_by(made)
             if refused is None and _needs_a_yes(made):
                 refused = _MESSAGE_NOT_ASKED if state.person is not None else _NO_ONE_ASKED
-            if refused == _NOT_GRANTED and _asked_unread(snapshot, message.place):
+            if (
+                refused == _NOT_GRANTED
+                and _for_no_one(made)
+                and _asked_unread(snapshot, message.place)
+            ):
                 refused = _ASKED_UNREAD
         if made is not None and (made.kind is CallCheckKind.OUTSIDE or _ran(made)):
             # ADR-0397 §6:4, §7:2: every ``send_text`` worked out as checked, one kept

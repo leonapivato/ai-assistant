@@ -5032,10 +5032,18 @@ class PhasePath:
         Its place is the approvals, which take no message; the context its input brings,
         the request as its card shows it, is its place window (§6:2); and its messages go
         into the places on its place list it names, each by its label (§6:7): the engine
-        attaches :class:`Scheduling` before the first round. Its input carries no
-        authority (§6:1), so no yes is read from it and no call needing the person runs
-        but under its ticket. A text into a place its request was asked from stays outside
-        the check, and it is shown those places (ADR-0382 §2:1, §2:5).
+        attaches :class:`Scheduling` before the first round. No yes is read from its
+        input, and no call needing the person runs but under its ticket or on a card. A
+        text into a place its request was asked from stays outside the check, and it is
+        shown those places (ADR-0382 §2:1, §2:5).
+
+        **Whose authority it carries** is its activation's facts', as they stand
+        (:attr:`PhaseWorking.authority`, :meth:`PhaseWorking.check_subject`): none, so the
+        check runs for no one (ADR-0361 §6:1, ADR-0382 §3:1), save a tap's outcome's once
+        the check's mode decides, whose facts carry its tapper's at the level the tap came
+        by, and whose input is read as its tapper's own act, no one's words forwarded
+        (ADR-0402 §1:2, §2:2, §2:5). Before the switch its facts are as built, so it carries
+        none, as it did.
 
         Args:
             activation_id: The activation.
@@ -5059,6 +5067,10 @@ class PhasePath:
             owner_records=owner_records,
             round_limit=self._round_limit,
             labels=labels,
+            # ADR-0402 §2:5: checked as any work whose facts give it authority is, read
+            # from the facts alone: an expiry's, and a tap's before the switch, carry none.
+            own_input=True,
+            activation=active_state(),
         )
         working.asked_from = asked_from
         return working

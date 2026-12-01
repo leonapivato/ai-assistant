@@ -363,6 +363,11 @@ def say_check_facts(
 ) -> SayCheckFacts:
     """What a round's worked-out check reads, from the activation's state as it stands.
 
+    Whose authority it would carry is read from the facts the switch would decide by
+    (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.worked_out_facts`):
+    a tap's outcome's work's from its tap's, its tapper's at the level the tap came by,
+    before they decide (ADR-0402 §1:2, §2:2).
+
     Args:
         state: The activation's state when authorizing takes the round.
         lines: The standing lines planning read for the round, or ``None``.
@@ -375,7 +380,7 @@ def say_check_facts(
         say=fold.say,
         level=fold.level,
         sureness=state.sureness,
-        carries=would_carry(state.work_facts, state.trigger, state.joined),
+        carries=would_carry(state.worked_out_facts, state.trigger, state.joined),
         lines=lines,
     )
 
@@ -965,7 +970,7 @@ def ceiling_offer_counted(
     try:
         if state is None or weigh is None:
             return
-        carries = would_carry(state.work_facts, state.trigger, state.joined)
+        carries = would_carry(state.worked_out_facts, state.trigger, state.joined)
         offer = ceiling_offer(
             weigh, built=built, subject=ceiling_subject(carries, state.sureness, met=met)
         )

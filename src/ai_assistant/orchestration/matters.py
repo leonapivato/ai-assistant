@@ -1260,7 +1260,8 @@ class Matters:
             other.committed = True
             other.absorbed_by = state.activation_id
             self._absorbed[other_id] = str(state.activation_id)
-            state.take_inputs(inputs, merged=(*other.merged, other_id))
+            # ADR-0402 §3:1: a tap's outcome whose facts decide lowers what takes it in.
+            state.take_inputs(inputs, merged=(*other.merged, other_id), tapped=other.tap_lowers)
             decision.became = Became.ABSORBED
             absorbed.append(other_id)
         return absorbed
@@ -1368,7 +1369,11 @@ class Matters:
         offering.handed_to = older.activation_id
         offering.offered_to = None
         self._handed[offering_id] = str(older.activation_id)
-        older.take_inputs(inputs, merged=(*offering.merged, offering_id))
+        # ADR-0402 §3:1: a tap's outcome whose facts decide lowers the asking work's level
+        # to its tap's, and changes no authority it carries.
+        older.take_inputs(
+            inputs, merged=(*offering.merged, offering_id), tapped=offering.tap_lowers
+        )
         older.offers_untaken -= 1
         offer.decision.became = Became.TAKEN
         older.took.append(Named(offering_id, None, Became.TAKEN))
@@ -1510,8 +1515,9 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
             # ADR-0393 §5:2: the trigger's input keeps the labels its intake fixed.
             labels=state.trigger.labels,
             # ADR-0395 §3:3, §4:2: its messages' says taken together and the lowest of
-            # their levels, each as it arrived; an approval's outcome's adds no one and
-            # lowers nothing (§3:2).
+            # their levels, each as it arrived; an expiry's adds no one and lowers nothing
+            # (§3:2), and a tap's carries its tapper's taken with its request's (ADR-0402
+            # §3:1).
             say=say_field_of(one.say for one in state.input_messages),
             level=level_field_of(one.level for one in state.input_messages),
         ),

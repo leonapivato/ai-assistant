@@ -47,10 +47,16 @@ rows today's inputs produce:
 - **An input no person sent** (no senders): an event a connected source pushes, a task's
   occurrence or an approval's outcome. For whoever its connection or its record names,
   carrying no authority, at none (§3:5, the fourth and fifth rows), save a task's
-  occurrence.
+  occurrence and, once its tap's facts decide, a tap's outcome.
 - **A task's occurrence** (its task handed in): its author's authority in advance, at the
   level the task records of the work that set it (§6:1, §6:3); none, at none, where the
   assistant set it, its task recording no person.
+- **A tap's outcome** (its request's answer handed in, ADR-0402 §2:1, §2:2): an approval
+  a person's tap approved or denied carries its tapper's authority now, at the level the
+  tap came by (:func:`tapper`), and is for the request's person, as before; a tapper at
+  none counts as an unidentified sender does. Its tapper is no sender: its trigger
+  records none, so every reader of its senders reads it as before (§2:4). An expiry, which
+  no person made, stays as the row above (§4:1).
 - **A kind with no row**: for no one, carrying no authority, at none (§3:7's row).
 
 **Every connection belongs to the owner** until milestone 2 records whose each is
@@ -62,9 +68,12 @@ place (:func:`_its_owner`).
 never adds to the authority and never raises the level (§2:5): the level becomes the
 lowest of the work's and the joining input's senders' (§4:1), and an input no person
 sent lowers nothing; the authority stays where the joining input's is the same, and
-becomes none where it differs. ADR-0368 §4:2 to §4:6's rules for several senders are not
-built: ADR-0349 §7:5 still joins only inputs of one author, established alike, with one
-authority, so whom the work is for does not move.
+becomes none where it differs. A tap's outcome taken in (ADR-0402 §3:1) lowers the level
+to the tap's where that is lower and leaves the authority as it is: it is compared with
+no one's, so a task's work taking its own tap's outcome keeps its author's. ADR-0368
+§4:2 to §4:6's rules for several senders are not built: ADR-0349 §7:5 still joins only
+inputs of one author, established alike, with one authority, so whom the work is for does
+not move.
 
 **What the readers read** (ADR-0368 §9). Whether a work is a person's, and whose
 (:func:`persons_work`, §9:5): it is for a person, has no unidentified sender among the
@@ -181,6 +190,8 @@ __all__ = [
     "source_home",
     "started",
     "tap_runs_for",
+    "tapped_started",
+    "tapper",
     "unread",
     "unrecorded",
 ]
@@ -502,19 +513,60 @@ def _in_advance(task: ScheduledTask) -> WorkFacts:
     )
 
 
-def started(trigger: RecordedChannelTrigger, *, task: ScheduledTask | None = None) -> WorkFacts:
+def tapper(tap: ApprovalTap) -> InputSender:
+    """Who tapped, at the level the tap came by, as a request's answer records it.
+
+    ADR-0402 §2:1: the person ADR-0377 §4:1 records, at the level the tap came by, each
+    read as ADR-0377 §4:2 to §4:4 read them: the level recorded, or none where none is
+    (:attr:`~ai_assistant.core.types.ApprovalTap.level_read`). A tapper at none, or one the
+    answer names no one, is unidentified, as a sender at none is (ADR-0368 §9:4). The
+    tapper is no sender: nothing records this as any input's sender (ADR-0402 §2:4).
+
+    Args:
+        tap: The request's answer.
+
+    Returns:
+        The tapper, read as a sender of their own act is.
+    """
+    return InputSender(person=tap.person, level=tap.level_read)
+
+
+def _tapped(tap: ApprovalTap) -> WorkFacts:
+    """A tap's outcome's work's facts (ADR-0402 §2:1, §2:2).
+
+    For the request's person, as before (ADR-0361 §6:1, :func:`_its_owner`); carrying its
+    tapper's authority now, read as its senders' would be had the tapper sent their own
+    words (:func:`_authority`), so a tapper at none carries an unidentified sender's; at the
+    level the tap came by, as its sureness.
+    """
+    who = tapper(tap)
+    return WorkFacts(for_whom=_its_owner(), authority=_authority((who,), own=True), level=who.level)
+
+
+def started(
+    trigger: RecordedChannelTrigger,
+    *,
+    task: ScheduledTask | None = None,
+    tap: ApprovalTap | None = None,
+) -> WorkFacts:
     """The three facts a work starts with, from its recorded trigger (ADR-0368 §2, §3).
 
     Args:
         trigger: The work's recorded trigger, with its senders.
         task: For a task's occurrence, the task its input names, whose recorded author and
             level its work carries (§6:1, §6:3); ``None`` for every other input.
+        tap: For a tap's outcome, its request's answer, whose tapper's authority its work
+            carries at the level the tap came by (ADR-0402 §2:1, §2:2); ``None`` for every
+            other input, an expiry's included, and for a tap's outcome before the check's
+            switch (ADR-0402 §1:2), whose facts are then as built.
 
     Returns:
         Whom it is for, whose authority it carries and its level.
     """
     if task is not None and _kind(trigger) == TASK_SCHEDULER and not trigger.senders:
         return _in_advance(task)
+    if tap is not None and _kind(trigger) == APPROVALS and not trigger.senders:
+        return _tapped(tap)
     senders = trigger.senders
     level = senders_level(senders)
     if level is not None:
@@ -537,7 +589,12 @@ def _parties(messages: Iterable[SupportHolder | None]) -> tuple[SupportHolder, .
     return canonical_parties(one for one in held if one is not None)
 
 
-def joined(facts: WorkFacts, input: JoinedInput) -> WorkFacts:  # noqa: A002 — the input that joins
+def joined(
+    facts: WorkFacts,
+    input: JoinedInput,  # noqa: A002 — the input that joins
+    *,
+    tapped: Sureness | None = None,
+) -> WorkFacts:
     """The three facts once ``input`` joined a work that held ``facts`` (ADR-0368 §2:4).
 
     Never more authority and never a higher level (§2:5): the level is the lowest of the
@@ -545,13 +602,24 @@ def joined(facts: WorkFacts, input: JoinedInput) -> WorkFacts:  # noqa: A002 —
     authority stays where the input's is the same, and is none where it differs. Whom the
     work is for does not move (ADR-0349 §7:5 joins one author's inputs alone).
 
+    **A tap's outcome taken in** (``tapped``, ADR-0402 §3:1) lowers the level to the level
+    the tap came by where that is lower, and changes no authority the work carries: its
+    tapper's is compared with nothing, so a task's work taking its own tap's outcome keeps
+    its author's in advance. Its tapper is no sender, so it records none.
+
     Args:
         facts: The work's facts before the input joined.
         input: The input that joined, its messages each recording its sender.
+        tapped: Where ``input`` is a tap's outcome whose facts decide (ADR-0402 §1:2), the
+            level the tap came by; ``None`` for every other input.
 
     Returns:
         The work's facts now.
     """
+    if tapped is not None:
+        return WorkFacts(
+            for_whom=facts.for_whom, authority=facts.authority, level=min(facts.level, tapped)
+        )
     senders = input.senders
     level = senders_level(senders)
     if level is None:
@@ -902,6 +970,7 @@ def record_started(
     *,
     activation_id: str | None,
     task: ScheduledTask | None = None,
+    tap: ApprovalTap | None = None,
 ) -> WorkFacts | None:
     """The facts a work starts with, logged; ``None`` on a defect.
 
@@ -914,17 +983,42 @@ def record_started(
         trigger: The work's recorded trigger.
         activation_id: The work's activation.
         task: For a task's occurrence, its task (:func:`started`).
+        tap: For a tap's outcome whose facts decide, its request's answer (:func:`started`).
 
     Returns:
         The facts, or ``None`` where they could not be decided.
     """
     try:
-        facts = started(trigger, task=task)
+        facts = started(trigger, task=task, tap=tap)
     except Exception:  # fails closed: no facts are no person's and carry no authority
         _log.warning("work_facts_unrecorded", at="start", reason="defect")
         return None
     _logged(facts, trigger.senders, activation_id=activation_id, at="start")
     return facts
+
+
+def tapped_started(trigger: RecordedChannelTrigger, tap: ApprovalTap) -> WorkFacts | None:
+    """The facts ADR-0402 gives a tap's outcome's work, before they decide (§1:2).
+
+    What :func:`started` gives it with its tap, kept beside the facts it records, which
+    are as built until the check's switch (ADR-0397 §7:6): its say and level and the
+    check's count read these from this build (ADR-0395 §5, ADR-0397 §7:2), and nothing
+    that allows, refuses, asks or shows reads them. Not logged: ``work_facts_recorded``
+    says what decides. A fault is logged under a fixed event name and gives ``None``, so
+    the work's say and level start from the facts it records, as built.
+
+    Args:
+        trigger: The work's recorded trigger.
+        tap: Its request's answer.
+
+    Returns:
+        The facts, or ``None`` where they could not be decided.
+    """
+    try:
+        return started(trigger, tap=tap)
+    except Exception:  # read beside the recorded facts, never in their place
+        _log.warning("work_facts_unrecorded", at="tap", reason="defect")
+        return None
 
 
 def unrecorded(inputs: Sequence[JoinedInput]) -> tuple[JoinedInput, ...]:
@@ -951,13 +1045,14 @@ def _closed(facts: WorkFacts) -> WorkFacts:
     return WorkFacts(for_whom=facts.for_whom, authority=WorkAuthority.none(), level=Sureness.NONE)
 
 
-def record_joined(
+def record_joined(  # noqa: PLR0913 — the facts, the inputs, the trigger, the activation, the earlier inputs and a tap's level
     facts: WorkFacts,
     inputs: Sequence[JoinedInput],
     trigger: RecordedChannelTrigger,
     *,
     activation_id: str | None,
     earlier: Sequence[JoinedInput] = (),
+    tapped: Sureness | None = None,
 ) -> tuple[JoinedInput, ...]:
     """``inputs``, each carrying the work's facts as they stand once it joined.
 
@@ -976,6 +1071,8 @@ def record_joined(
         activation_id: The work's activation.
         earlier: The inputs that joined the work before these, which the facts were
             recorded from too: read only for their senders, as the trigger is.
+        tapped: Where the first of ``inputs`` is a tap's outcome whose facts decide, the
+            level the tap came by (:func:`joined`, ADR-0402 §3:1); ``None`` otherwise.
 
     Returns:
         The inputs, each with this work's ``facts``.
@@ -983,8 +1080,8 @@ def record_joined(
     try:
         recorded: list[tuple[JoinedInput, WorkFacts, tuple[InputSender, ...]]] = []
         senders = held_senders(trigger, earlier)
-        for one in inputs:
-            facts = joined(facts, one)
+        for index, one in enumerate(inputs):
+            facts = joined(facts, one, tapped=tapped if index == 0 else None)
             senders = (*senders, *one.senders)
             recorded.append((one.model_copy(update={"facts": facts}), facts, senders))
     except Exception:  # fails closed: the work carries no one's authority from here

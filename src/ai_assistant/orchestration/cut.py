@@ -636,8 +636,9 @@ def said_of(source: HeldSource) -> Said:  # noqa: PLR0911 — one return per kin
             # holds and no rule of ADR-0371 §3 lets a model read directly.
             return UNRULED
         case DeletedMessage() | Ticket():
-            # A deleted message's marker is code's; an approval's outcome offered to the
-            # work that asked adds no one and lowers nothing (§3:2, ADR-0368 §4:1).
+            # A deleted message's marker is code's, and a ticket a value code sets (§3's
+            # row for them): neither adds anyone or lowers anything. A tap's outcome
+            # counts by the input that brings it, its tapper's (ADR-0402 §3:1).
             return NOTHING
         case Recorded():
             return source.said
