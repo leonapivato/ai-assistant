@@ -2286,9 +2286,9 @@ class Engine:
                 default, for an engine with no Approvals channel. Wired, its sensor is the
                 engine's long-running task, started with the hub and stopped with it
                 (§3:4); planning is offered ``request_approval`` and ``run_approved``
-                (§2, §5:2); and each request answered or expired starts an activation of
-                its own, offered to the work that asked where it still runs (§6). It is
-                refused without the phases.
+                (§2, §5:2); and each request answered starts an activation of its own,
+                offered to the work that asked where it still runs (§6), while an expiry
+                starts none (ADR-0403 §2:1). It is refused without the phases.
             account_connections: The account connections the composition root
                 registers, each with its kind (ADR-0364 §3:6), which every work's
                 Connections section shows with its state.

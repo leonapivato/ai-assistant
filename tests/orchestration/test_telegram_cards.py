@@ -66,6 +66,7 @@ from ai_assistant.orchestration.approval_calls import (
     asking,
     card_text,
 )
+from ai_assistant.orchestration.approval_sensor import ApprovalsSensor
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
 from ai_assistant.orchestration.telegram import (
     APPROVE_LABEL,
@@ -939,6 +940,64 @@ async def test_an_expiry_and_a_deny_on_the_panel_are_shown_on_their_cards() -> N
         "Expired: it was not answered in time."
     )
     assert rig.shown(await rig.request(str(denied.id))).endswith("Denied.")
+    assert rig.fake.buttons == {}
+
+
+def _sensor(rig: _Rig, pushed: list[str]) -> ApprovalsSensor:
+    """The Approvals channel's sensor over the rig's stores, its push recorded."""
+
+    async def push(request: ApprovalRequest, activation_id: str | None) -> None:
+        del activation_id
+        pushed.append(str(request.id))
+
+    return ApprovalsSensor(
+        plans=rig.plans,
+        memory=rig.memory,
+        push=push,
+        is_running=lambda _activation: False,
+        closing=lambda: False,
+        recheck=timedelta(seconds=30),
+        now=rig.clock,
+    )
+
+
+async def test_an_expiry_the_sensor_ends_at_a_look_is_shown_on_its_card_with_no_work() -> None:
+    """ADR-0403 §2:1-§2:2: the sensor's look ends it expired and pushes it nowhere; the
+    card is still edited to say so, waiting on no work."""
+    rig = _Rig()
+    _, request = await rig.ask()
+    pushed: list[str] = []
+    rig.clock.at = AT + DAY
+
+    await _sensor(rig, pushed).look()
+    await rig.cards.refresh()
+
+    held = await rig.request(str(request.id))
+    assert held.state is ApprovalRequestState.EXPIRED
+    assert held.pushed_to is None
+    assert pushed == [], "no work is admitted for it"
+    assert rig.shown(held).endswith("Expired: it was not answered in time.")
+    assert rig.fake.buttons == {}
+
+
+async def test_at_a_start_an_expiry_the_sensor_ends_is_shown_on_its_card_with_no_work() -> None:
+    """ADR-0403 §2:3: after days down, the first pass and look of a fresh sensor end it
+    expired and push it nowhere; a fresh line's cards still show it expired."""
+    rig = _Rig()
+    _, request = await rig.ask()
+    pushed: list[str] = []
+    rig.clock.at = AT + timedelta(days=3)
+    sensor = _sensor(rig, pushed)
+
+    assert await sensor.settle_restart()
+    await sensor.look()
+    await rig.over(rig.fake).refresh()
+
+    held = await rig.request(str(request.id))
+    assert held.state is ApprovalRequestState.EXPIRED
+    assert held.pushed_to is None
+    assert pushed == [], "no work is admitted for it"
+    assert rig.shown(held).endswith("Expired: it was not answered in time.")
     assert rig.fake.buttons == {}
 
 

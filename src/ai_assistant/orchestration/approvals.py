@@ -23,7 +23,8 @@ phase module, so every phase module may read it (ADR-0309 §2:3):
 - **A ticket** (:class:`Ticket`, §5:1), what an activation holding an approval's input is
   shown and may run once.
 - **The hub's renderings** of the approval's input (§6:1-§6:2): its outcome, stated by the
-  hub from the record and carrying no one's words.
+  hub from the record and carrying no one's words. Only an answered request has one: an
+  expiry makes no input (ADR-0403 §2:1).
 - **A tap's outcome** (ADR-0402 §2): which outcome a person's tap made, and the tap
   (:func:`tap_of`), and the say and level its input carries (:func:`tap_said`).
 """
@@ -115,10 +116,9 @@ THE_APPROVALS: Final = ChannelIdentity(channel_type=APPROVALS, instance_id="appr
 #: outcome started: no one is waiting on a reply here, and its messages go into the
 #: connections it may speak in (§6:7, ADR-0364 §3:9).
 APPROVALS_DESCRIPTION: Final = (
-    "Approvals: the person answered a request for their yes, or it expired, and that "
-    "started this work. No one is waiting on a reply here; a message you write goes into "
-    "the one connection it names by its L label, one marked suggested or the messaging "
-    "line's chat."
+    "Approvals: the person answered a request for their yes, and that started this work. "
+    "No one is waiting on a reply here; a message you write goes into the one connection "
+    "it names by its L label, one marked suggested or the messaging line's chat."
 )
 
 #: ADR-0361 §3:6: what the Approvals channel's kind declares, each row in the ADR-0292
@@ -128,7 +128,8 @@ APPROVALS_KIND: Final = ChannelKind(
     channels="exactly one, built in, Approvals",
     direction=Direction.IN,
     reach=Reach.PUSHES,
-    input="an approval request answered by a tap, or expired",
+    # ADR-0403 §2:1: an expiry makes no input.
+    input="an approval request answered by a tap",
     push_filter=None,
     authors=(
         "the request's person, stated by the hub from the record; no author is "
@@ -411,10 +412,6 @@ _OUTCOMES: Final = {
         "A request for the person's yes was denied: they tapped Deny on its card. No "
         "ticket was granted, and nothing runs."
     ),
-    ApprovalRequestState.EXPIRED: (
-        "A request for the person's yes expired before anyone answered it. No ticket was "
-        "granted, and nothing runs."
-    ),
 }
 
 
@@ -426,11 +423,12 @@ def approval_input(request: ApprovalRequest) -> str:
     ticket's ``A`` label is planning's, minted where the ticket is shown (§5:1).
 
     Raises:
-        ValueError: If the request is still pending, which starts no activation (§3:7).
+        ValueError: If the request is still pending, or ended expired: neither starts an
+            activation (§3:7, ADR-0403 §2:1).
     """
     outcome = _OUTCOMES.get(request.state)
     if outcome is None:
-        msg = "only a request answered or expired starts an activation (ADR-0361 §3:7)"
+        msg = "only a request answered starts an activation (ADR-0361 §3:7, ADR-0403 §2:1)"
         raise ValueError(msg)
     return f"{outcome} Request: {request.id}."
 

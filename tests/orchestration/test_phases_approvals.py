@@ -28,6 +28,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
+    ApprovalCardState,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
     from test_engine import Harness
 
     from ai_assistant.core.types import (
+        ApprovalPanel,
         FrozenJson,
         OfferedTool,
         PersonModel,
@@ -573,8 +575,10 @@ async def test_a_ticket_is_void_once_the_work_holding_it_ends_without_running_it
         await harness.engine.aclose()
 
 
-async def test_a_deny_and_an_expiry_each_grant_no_ticket() -> None:
-    """§3:5, §3:7, §5:9, §9:4: each starts an activation, which holds no ticket."""
+async def test_a_deny_starts_work_with_no_ticket_and_an_expiry_starts_none() -> None:
+    """§3:5, §5:9, §9:4, ADR-0403 §2:1-§2:2: a deny starts an activation, which holds no
+    ticket; an expiry ends its request expired at its time, grants no ticket, and starts
+    no activation, its outcome marked for no push."""
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
         if exchange.steps:
@@ -590,24 +594,45 @@ async def test_a_deny_and_an_expiry_each_grant_no_ticket() -> None:
         denied, lapsing = await _until_requests(harness, 2)
         await _frozen(harness, str(denied.activation_id))
         await _tap(harness, denied, ApprovalRequestState.DENIED)
+
+        async def told() -> bool:
+            return len(planner.approval) >= 1
+
+        await until(told, what="the deny's activation")
         clock.at = AT + _DAY + timedelta(minutes=1)
         harness.engine.approvals_changed()
 
-        async def both() -> bool:
-            return len(planner.approval) >= 2
+        async def ended() -> bool:
+            return (await _held(harness, str(lapsing.id))).state is ApprovalRequestState.EXPIRED
 
-        await until(both, what="an activation for each outcome")
-        assert all(_ticket(one) is None for one in planner.approval)
-        stimuli = [one.briefing for one in planner.approval]
-        assert any("denied" in one for one in stimuli)
-        assert any("expired" in one for one in stimuli)
+        await until(ended, what="the request to end expired")
+        await _looked_again(harness)
+        (stimulus,) = [one.briefing for one in planner.approval]
+        assert _ticket(planner.approval[0]) is None
+        assert "denied" in stimulus
         assert (await _held(harness, str(denied.id))).ticket is None
         expired = await _held(harness, str(lapsing.id))
-        assert expired.state is ApprovalRequestState.EXPIRED
         assert expired.ticket is None
+        assert expired.pushed_to is None, "no push is marked for an expiry"
         assert _books(harness) == []
+        assert _panel_state(await harness.engine.approvals(), str(lapsing.id)) is (
+            ApprovalCardState.EXPIRED
+        ), "the panel shows it expired"
     finally:
         await harness.engine.aclose()
+
+
+def _panel_state(panel: ApprovalPanel, request_id: str) -> ApprovalCardState:
+    (entry,) = [one for one in (*panel.pending, *panel.recent) if one.request_id == request_id]
+    return entry.state
+
+
+async def _looked_again(harness: Harness) -> None:
+    """Let the sensor look a few times more, each recheck short, so a push it would make
+    has been made."""
+    for _ in range(5):
+        harness.engine.approvals_changed()
+        await asyncio.sleep(0.05)
 
 
 # --- §3:7: a restart between the pushed mark and admission ----------------------------------
@@ -656,6 +681,87 @@ async def test_an_outcome_marked_pushed_and_never_admitted_is_pushed_again_at_st
         # §3's last row.
         assert request.level is not LOWERS_NOTHING
         assert (record.trigger.say, record.trigger.level) == (request.say, request.level)
+    finally:
+        await restarted.engine.aclose()
+
+
+async def _asked_then_stopped(planner: _Planner) -> tuple[Harness, ApprovalRequest]:
+    """The owner asks for a yes; the asking work ends; the hub stops, the card pending."""
+    harness = _harness(planner)
+    await harness.engine.start()
+    try:
+        await _start(harness)
+        (request,) = await _until_requests(harness, 1)
+        await _frozen(harness, str(request.activation_id))
+    finally:
+        await harness.engine.aclose()
+    return harness, request
+
+
+def _restarted(harness: Harness, planner: _Planner, clock: _Clock) -> Harness:
+    return _harness(
+        planner,
+        clock=clock,
+        plans=harness.plans,
+        memory=harness.memory,
+        conversation_store=harness.conversation_store,
+    )
+
+
+async def test_at_a_start_a_request_that_expired_while_down_starts_no_work() -> None:
+    """ADR-0403 §2:3: ended expired at the start, its outcome pushed nowhere."""
+
+    async def person(exchange: PlanningExchange) -> RoundResponse:
+        return RoundResponse(calls=(_ask(),)) if not exchange.steps else RoundResponse()
+
+    planner = _Planner(person)
+    harness, request = await _asked_then_stopped(planner)
+    clock = _Clock()
+    clock.at = AT + timedelta(days=3)
+    restarted = _restarted(harness, planner, clock)
+    await restarted.engine.start()
+    try:
+
+        async def ended() -> bool:
+            held = await _held(restarted, str(request.id))
+            return held.state is ApprovalRequestState.EXPIRED
+
+        await until(ended, what="the request to end expired")
+        await _looked_again(restarted)
+        held = await _held(restarted, str(request.id))
+        assert held.pushed_to is None, "no push is marked for an expiry"
+        assert planner.approval == [], "no work is admitted for it"
+        assert _panel_state(await restarted.engine.approvals(), str(request.id)) is (
+            ApprovalCardState.EXPIRED
+        ), "the panel shows it expired"
+    finally:
+        await restarted.engine.aclose()
+
+
+async def test_an_expiry_marked_pushed_and_never_admitted_is_left_so_at_start() -> None:
+    """ADR-0403 §2:3: an expiry an earlier build marked pushed, nothing admitted under the
+    mark, is not pushed again: no episode stands at the mark's address, which it keeps."""
+
+    async def person(exchange: PlanningExchange) -> RoundResponse:
+        return RoundResponse(calls=(_ask(),)) if not exchange.steps else RoundResponse()
+
+    planner = _Planner(person)
+    harness, request = await _asked_then_stopped(planner)
+    clock = _Clock()
+    clock.at = AT + _DAY + timedelta(minutes=1)
+    # An earlier build ended it expired and marked it pushed, and died before admitting.
+    await harness.plans.expire_approval_request(str(request.id), clock.at)
+    left = "6f1c5e2a-7c4b-4d8e-9a3f-2b1d0c9e8f7b"
+    await harness.plans.mark_approval_outcome_pushed(str(request.id), left)
+    restarted = _restarted(harness, planner, clock)
+    await restarted.engine.start()
+    try:
+        await _looked_again(restarted)
+        held = await _held(restarted, str(request.id))
+        assert held.state is ApprovalRequestState.EXPIRED
+        assert held.pushed_to == left, "left so"
+        assert await restarted.memory.get(f"activation:{left}") is None
+        assert planner.approval == [], "no work is admitted for it"
     finally:
         await restarted.engine.aclose()
 
