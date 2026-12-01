@@ -10,6 +10,7 @@ not re-run, and while the mode counts no work re-runs, what it is shown unchange
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
@@ -61,11 +62,18 @@ OWNERS_WORDS: Final = "camping trip with Ada"
 class _Chat:
     """One chat at a start level, over a memory recall searches, in ``mode``."""
 
-    def __init__(self, mode: CutMode, *, level: PeopleSet, secret: bool) -> None:
+    def __init__(
+        self,
+        mode: CutMode,
+        *,
+        level: PeopleSet,
+        secret: bool,
+        model: FakeModelProvider | None = None,
+    ) -> None:
         self.level = level
         self.secret = secret
         self.store = FakeMemoryStore(now=lambda: AT)
-        self.model = FakeModelProvider(reply=STATED_PROPOSAL)
+        self.model = model or FakeModelProvider(reply=STATED_PROPOSAL)
         self.planning: FakeToolCallingCompleter = replying()
         self.settings = FakePlaceSettingsStore()
         self.harness: Harness = phases_harness(
@@ -98,9 +106,13 @@ class _Chat:
 
 
 async def _chat(
-    mode: CutMode = CutMode.DECIDE, *, level: PeopleSet = ANYONE, secret: bool = True
+    mode: CutMode = CutMode.DECIDE,
+    *,
+    level: PeopleSet = ANYONE,
+    secret: bool = True,
+    model: FakeModelProvider | None = None,
 ) -> _Chat:
-    return await _Chat(mode, level=level, secret=secret).open()
+    return await _Chat(mode, level=level, secret=secret, model=model).open()
 
 
 def _ran(record: EpisodeProcessingRecord, stage: ControllerStage) -> list[ControllerRule]:
@@ -283,3 +295,23 @@ def test_an_engine_that_could_not_re_run_is_not_built_deciding() -> None:
         cut_mode=CutMode.DECIDE,
     )
     assert wired.engine._cut_mode is CutMode.DECIDE
+
+
+# --- a relay mark the first pass recorded (ADR-0351 §5:9) ----------------------------------
+
+
+async def test_a_relay_mark_the_first_pass_recorded_holds_on_the_second_pass_s_version() -> None:
+    """The second pass's model is shown no first-pass relay mark (ADR-0372 §6:7), and the
+    version it records carries it, so the episode is captured whole."""
+    model = FakeModelProvider.scripted(
+        json.dumps({"understanding": "A pasted note about a trip.", "relayed": True}),
+        json.dumps({"understanding": "A note about a trip.", "relayed": False}),
+    )
+    chat = await _chat(model=model)
+
+    record = processing(await chat.turn())
+
+    assert record.rerun is not None
+    assert [(one.version, one.relayed) for one in record.understanding] == [(1, True), (2, True)]
+    assert record.status is not None
+    assert not record.is_open

@@ -279,15 +279,12 @@ def test_a_second_pass_reads_no_relay_mark_its_first_pass_recorded() -> None:
     assert read(None, None) == ()
 
 
-@pytest.mark.parametrize(("second_pass", "relayed"), [(None, True), (1, False)])
-async def test_a_second_pass_does_not_carry_its_first_pass_s_relay_mark(
-    second_pass: int | None, relayed: bool
-) -> None:
-    """ADR-0351 §5:9 holds a relay mark for the rest of the activation; ADR-0372 §6:7 shows
-    a second pass nothing its first pass wrote, so the version it records carries none."""
-    harness, _ = await _deciding(*_episodes())
+async def _rendered_after(*, relayed: bool, second_pass: int | None) -> tuple[str, bool]:
+    """What understanding's model was shown for version 2, and whether that version is
+    relayed, after a version 1 that recorded ``relayed``."""
+    harness, model = await _deciding(*_episodes())
     state = _work(OWNER_SENDER)
-    state.understood(_version(1, relayed=True), limit=8)
+    state.understood(_version(1, relayed=relayed), limit=8)
     state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
     working = _pass(state)
 
@@ -295,4 +292,37 @@ async def test_a_second_pass_does_not_carry_its_first_pass_s_relay_mark(
         await harness.engine._understand(INPUT, working=working, second_pass=second_pass)
 
     assert state.understanding[-1].version == 2
-    assert state.understanding[-1].relayed is relayed
+    return _shown(model).content, state.understanding[-1].relayed
+
+
+async def test_a_second_pass_is_shown_no_relay_mark_its_first_pass_recorded() -> None:
+    """ADR-0372 §6:7: its model is rendered the input as a work with no mark would be; and
+    ADR-0351 §5:9 holds the mark for the activation, so the version it records carries
+    it, as every version after a marked one must (``EpisodeProcessingRecord``)."""
+    unmarked, unmarked_relayed = await _rendered_after(relayed=False, second_pass=None)
+    marked, marked_relayed = await _rendered_after(relayed=True, second_pass=None)
+    second, second_relayed = await _rendered_after(relayed=True, second_pass=1)
+
+    assert not unmarked_relayed
+    assert (marked_relayed, second_relayed) == (True, True)
+    assert second == unmarked
+    assert marked != unmarked, "the mark changes what a run that reads it is shown"
+
+
+@pytest.mark.parametrize(("shown", "pending"), [(True, True), (False, False)])
+async def test_a_deciding_first_pass_leaves_the_work_unsettled_while_a_re_run_is_owed(
+    shown: bool, pending: bool
+) -> None:
+    """ADR-0394 §4:3, ADR-0349 §7:15: once the first pass's version is recorded and the cut
+    taken, a work owed a re-run is not settled for the waits on it; one owed none is."""
+    from ai_assistant.orchestration.matters import settled  # noqa: PLC0415 — one case's reader
+
+    records = _episodes() if shown else _episodes()[1:]
+    harness, _ = await _deciding(*records)
+    state = _work(OWNER_SENDER)
+
+    await _understood(harness, state)
+
+    assert state.taken_cut is not None
+    assert (state.rerun_pending, state.rerun_owed) == (pending, pending)
+    assert settled(state) is not pending

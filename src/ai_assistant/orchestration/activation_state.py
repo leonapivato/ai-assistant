@@ -343,6 +343,11 @@ class ActivationState:
     #: re-ran, elided ones counted, each its first pass's; ``None`` until it re-runs. Set
     #: by :meth:`rerun_begins` alone, once.
     rerun_replaced: int | None = field(default=None, init=False)
+    #: ADR-0394 §4:3, ADR-0349 §7:15: where the mode decides, the work's first pass is
+    #: recorded and it may yet re-run: from the record of its first version until code has
+    #: taken its cut and found no re-run owed, or until its re-run begins. A work in this
+    #: state is not settled for the waits on it. Set by the engine; never while it counts.
+    rerun_pending: bool = field(default=False, init=False)
     #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
     #: run of recall ends and then set once (:meth:`rerun_recalled`).
     rerun: ActivationRerun | None = field(default=None, init=False)
@@ -779,6 +784,7 @@ class ActivationState:
             msg = "a work re-runs once, after its first pass's understanding (ADR-0394 §4:3)"
             raise RuntimeError(msg)
         self.rerun_replaced = replaced
+        self.rerun_pending = False
         self.rerun_mark()
         return replaced
 
