@@ -128,7 +128,7 @@ def _outcome(
         id_factory=lambda: activation_id,
         said=said,
         tap=tap,
-        tap_decides=decides,
+        check_decides=decides,
     )
     state.input_messages = (
         RecordedInputMessage(
@@ -249,7 +249,7 @@ def test_while_the_check_counts_the_recorded_facts_are_as_built() -> None:
     assert state.tapped_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL
     )
-    assert not state.tap_decides
+    assert not state.check_decides
     assert state.tap_lowers is None
     assert check_runs_for(state.work_facts, own_input=True, relayed=False) == (CheckedFor.no_one(),)
     assert persons_authority(state.work_facts, state.held_senders) is None

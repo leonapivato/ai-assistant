@@ -2493,6 +2493,7 @@ class PhaseWorking:
         round_limit: int,
         labels: Sequence[PlanningLabel] = (),
         own_input: bool = False,
+        authored_input: bool | None = None,
         activation: ActivationState | None = None,
         target: PlaceTarget | None = None,
     ) -> None:
@@ -2513,6 +2514,11 @@ class PhaseWorking:
                 written by a person and none a forward (ADR-0321 §3:3, ADR-0323 §4:6):
                 where it is not, the input carries no one's authority whatever its work's
                 facts say. ``False``, the default, for an input no person sent.
+            authored_input: Whether every message the input took in is a person's, a
+                forward among them: what is read in place of ``own_input`` once the check's
+                mode decides (ADR-0397 §2:3, §2:7), as a forward then carries its author's
+                authority (ADR-0392 §6:4). ``None``, the default, where it is ``own_input``,
+                as for an input that cannot hold a forward.
             activation: The activation's state, whose three facts, as they stand, say
                 whose authority the work carries (ADR-0368 §9:1, :attr:`authority`);
                 ``None`` where there is none, and then it carries no one's.
@@ -2536,6 +2542,7 @@ class PhaseWorking:
         self.trigger = trigger
         self.owner_records = owner_records
         self._own_input = own_input
+        self._authored_input = own_input if authored_input is None else authored_input
         self._activation = activation
         # ADR-0351 §5:9, §5:14: whether the latest understanding version marks the
         # trigger's input relayed, and whether an input an absorption or a take appended
@@ -2821,6 +2828,22 @@ class PhaseWorking:
         return self.trigger_relayed or self.joined_relayed
 
     @property
+    def _decides(self) -> bool:
+        """Whether the check's mode decides, as the work's state reads it (ADR-0397 §7:6)."""
+        state = self._activation
+        return state is not None and state.check_decides
+
+    @property
+    def _input_carries(self) -> bool:
+        """Whether the input's messages carry its senders' authority, as the mode reads it.
+
+        Every one its sender's own while the check's mode counts (``own_input``, ADR-0321
+        §3:3); every one a person's, a forward among them, once it decides (ADR-0397 §2:3,
+        ADR-0392 §6:4).
+        """
+        return self._authored_input if self._decides else self._own_input
+
+    @property
     def authority(self) -> str | None:
         """The person whose authority the work carries, where it carries one's.
 
@@ -2834,14 +2857,22 @@ class PhaseWorking:
         is its sender's own. Authority in advance, a task's work's, is not read from its
         input's words (ADR-0368 §6:1, :func:`~ai_assistant.orchestration.work_facts.
         carries_in_advance`). ``None`` where it carries no person's.
+
+        **Once the check's mode decides** (ADR-0397 §2:7), a forward's or a relayed input's
+        work carries the authority ADR-0392 §6:4 gives its author, as its facts record it:
+        no relay mark takes it away, and a forward among the messages it took in does not.
+        Every reader of it reads the same: the stop call offered and allowed, and a task
+        the work sets, which takes that author as its author (ADR-0368 §6:1).
         """
         state = self._activation
         if state is None:
             return None
         facts = state.work_facts
-        if not self._own_input and not carries_in_advance(facts):
+        if not self._input_carries and not carries_in_advance(facts):
             return None
-        return persons_authority(facts, state.held_senders, relayed=self.relayed)
+        return persons_authority(
+            facts, state.held_senders, relayed=self.relayed, decides=state.check_decides
+        )
 
     def check_subject(self, has: Collection[str] | None = None) -> CheckSubject:
         """Whom the check runs for in this work, at what level, and where a condition is met.
@@ -2874,8 +2905,9 @@ class PhaseWorking:
         return CheckSubject(
             runs=check_runs_for(
                 None if state is None else state.work_facts,
-                own_input=self._own_input,
+                own_input=self._input_carries,
                 relayed=self.relayed,
+                decides=self._decides,
             ),
             met=met,
         )
@@ -4916,6 +4948,8 @@ class PhasePath:
                 one.author is MessageAuthor.USER and one.position not in window.forwarded
                 for one in taken
             ),
+            # ADR-0397 §2:3: once the check decides, a forward carries its author's too.
+            authored_input=bool(taken) and all(one.author is MessageAuthor.USER for one in taken),
             activation=active_state(),
             target=target,
         )

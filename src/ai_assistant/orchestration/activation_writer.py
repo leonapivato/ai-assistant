@@ -460,8 +460,10 @@ class ActivationWriter:
         progress.frozen = True
         # ADR-0395 §6:2: one event when the work's episode freezes, once it is confirmed.
         said_frozen(state)
-        # ADR-0397 §7:4: and one where a stranger in its say would have capped its sight.
-        capped_sight_counted(state, kinds=SHOWN_KINDS)
+        # ADR-0397 §7:4: and one where a stranger in its say would have capped its sight,
+        # only while the check's mode counts: once it decides, the say caps the sight.
+        if not state.check_decides:
+            capped_sight_counted(state, kinds=SHOWN_KINDS)
         return await self._recorded(state, progress, episode, writes)
 
     async def _recorded(

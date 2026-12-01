@@ -98,6 +98,15 @@ and a relayed input carries no authority (§6:5); but no model sets or changes a
 which the episode keeps (ADR-0351 §5:9), is read beside them: :func:`persons_authority`
 takes it.
 
+**Once the check's mode decides** (``decides``, ADR-0397 §7:6, read once from the work's
+state, never from a setting): a forward's input, and one holding words no medium
+establishes, carries the authority ADR-0392 §6:4 gives its author, so :func:`started` and
+:func:`joined` record it so (ADR-0397 §2:3); and :func:`persons_authority` and
+:func:`check_runs_for`, and every reader built on them, read a relayed input's work as
+carrying it too (§2:7). The stranger such words add reaches the check through the work's
+say alone (ADR-0395 §5:1, §5:4), never through the facts: the authority is its senders',
+never its words' writers'. While the mode counts, every answer here is as built.
+
 **Where a condition naming a connection is met** (:func:`met_connection`, ADR-0368
 §4:2, §6:4): the one connection every one of a work's senders' inputs came by, and in a
 task's work the one its task records. A task records it of the work that set it (§6:3);
@@ -234,6 +243,14 @@ _LINE_CONNECTION: Final = TypeAdapter[str](LineConnection)
 #: The parties of a message its sender wrote: a person a link establishes, or unknown
 #: for a sender no link does (ADR-0351 §3:2). A forward's is an outside source, claimed.
 _SENDERS_WORDS: Final = frozenset({HolderKind.PERSON, HolderKind.UNKNOWN})
+
+#: The parties of an input that carries its author's authority once the check's mode
+#: decides (ADR-0392 §6:4, ADR-0397 §2:3): its author, the writers of forwarded, quoted or
+#: relayed words in it, or both. An input whose parties are the assistant's statement, or
+#: are unknown, carries none in either mode.
+_AUTHORS_WORDS: Final = frozenset(
+    {HolderKind.PERSON, HolderKind.UNKNOWN, HolderKind.OUTSIDE_SOURCE}
+)
 
 
 def chat_account(device_id: str | None) -> Account | None:
@@ -472,6 +489,27 @@ def _own_words(
     )
 
 
+def _carries_its_authors(
+    parties: Sequence[SupportHolder] | None,
+    messages: Iterable[RecordedInputMessage],
+    *,
+    decides: bool,
+) -> bool:
+    """Whether an input carries its senders' authority (ADR-0368 §3:2, §3:4).
+
+    While the check's mode counts, where it is its senders' own words (:func:`_own_words`),
+    as built. Once it decides (ADR-0397 §2:3), also where it holds words no medium
+    establishes, a forward among them: its parties are its author, the writers of such
+    words, or both (ADR-0392 §6:4), so a forward sent on its own counts. Parties unknown,
+    empty, or holding the assistant's statement carry none in either mode.
+    """
+    if not decides:
+        return _own_words(parties, messages)
+    return (
+        bool(parties) and parties is not None and all(one.kind in _AUTHORS_WORDS for one in parties)
+    )
+
+
 def _authority(senders: Sequence[InputSender], *, own: bool) -> WorkAuthority:
     """The authority an input from ``senders`` carries (ADR-0368 §3:2, §3:4).
 
@@ -548,6 +586,7 @@ def started(
     *,
     task: ScheduledTask | None = None,
     tap: ApprovalTap | None = None,
+    decides: bool = False,
 ) -> WorkFacts:
     """The three facts a work starts with, from its recorded trigger (ADR-0368 §2, §3).
 
@@ -559,6 +598,9 @@ def started(
             carries at the level the tap came by (ADR-0402 §2:1, §2:2); ``None`` for every
             other input, an expiry's included, and for a tap's outcome before the check's
             switch (ADR-0402 §1:2), whose facts are then as built.
+        decides: Whether the check's mode decides (ADR-0397 §7:6): then a forward's input,
+            and one holding words no medium establishes, carries its senders' authority
+            (§2:3, :func:`_carries_its_authors`); ``False``, the default, as built.
 
     Returns:
         Whom it is for, whose authority it carries and its level.
@@ -570,10 +612,9 @@ def started(
     senders = trigger.senders
     level = senders_level(senders)
     if level is not None:
+        own = _carries_its_authors(trigger.parties, trigger.messages, decides=decides)
         return WorkFacts(
-            for_whom=_whom(senders),
-            authority=_authority(senders, own=_own_words(trigger.parties, trigger.messages)),
-            level=level,
+            for_whom=_whom(senders), authority=_authority(senders, own=own), level=level
         )
     kind = _kind(trigger)
     has_a_row = kind in _SENT_BY_NO_PERSON or sent_by_a_person(kind)
@@ -594,6 +635,7 @@ def joined(
     input: JoinedInput,  # noqa: A002 — the input that joins
     *,
     tapped: Sureness | None = None,
+    decides: bool = False,
 ) -> WorkFacts:
     """The three facts once ``input`` joined a work that held ``facts`` (ADR-0368 §2:4).
 
@@ -612,6 +654,10 @@ def joined(
         input: The input that joined, its messages each recording its sender.
         tapped: Where ``input`` is a tap's outcome whose facts decide (ADR-0402 §1:2), the
             level the tap came by; ``None`` for every other input.
+        decides: Whether the check's mode decides (ADR-0397 §7:6): then a joining forward
+            carries its senders' authority as :func:`started` reads one (§2:3), so the
+            owner's forward joining the owner's work keeps their authority; ``False``, the
+            default, as built.
 
     Returns:
         The work's facts now.
@@ -624,7 +670,9 @@ def joined(
     level = senders_level(senders)
     if level is None:
         return facts
-    own = _own_words(_parties(one.party for one in input.messages), input.messages)
+    own = _carries_its_authors(
+        _parties(one.party for one in input.messages), input.messages, decides=decides
+    )
     incoming = _authority(senders, own=own)
     authority = facts.authority if incoming == facts.authority else WorkAuthority.none()
     return WorkFacts(for_whom=facts.for_whom, authority=authority, level=min(facts.level, level))
@@ -744,8 +792,10 @@ def carries_in_advance(facts: WorkFacts | None) -> bool:
 
     Such authority is the task's, not its input's words': whether those words are a
     sender's own is not read of it (ADR-0321 §3:3 reads a yes from words, and a task's input
-    states its task). A relayed input still takes it away, as it takes any authority away
-    from the activation holding it (ADR-0351 §6:5, which ADR-0368 §10 keeps).
+    states its task). While the check's mode counts, a relayed input still takes it away,
+    as it takes any authority away from the activation holding it (ADR-0351 §6:5, which
+    ADR-0368 §10 keeps); once it decides, no relay mark takes any away (ADR-0397 §2:7,
+    :func:`persons_authority`, :func:`check_runs_for`).
 
     Args:
         facts: The work's facts, or ``None`` where none were recorded.
@@ -757,28 +807,38 @@ def carries_in_advance(facts: WorkFacts | None) -> bool:
 
 
 def persons_authority(
-    facts: WorkFacts | None, senders: Iterable[InputSender], *, relayed: bool = False
+    facts: WorkFacts | None,
+    senders: Iterable[InputSender],
+    *,
+    relayed: bool = False,
+    decides: bool = False,
 ) -> str | None:
     """The person whose authority a work carries, where it carries one's (ADR-0368 §9:1).
 
     What every earlier decision's "the input carries the user's authority" reads: the
     work carries the authority of one identified person, now or in advance, and no
     unidentified sender's beside it (§2:2), no input it holds has an unidentified sender,
-    and no input it holds is relayed (ADR-0351 §6:5), which no fact records (§2:4) and the
-    caller hands in, authority in advance included. Where it names the user, it names this
-    person. A person the hub does not admit carries none here (:data:`_ADMITTED`).
+    and, while the check's mode counts, no input it holds is relayed (ADR-0351 §6:5), which
+    no fact records (§2:4) and the caller hands in, authority in advance included. Once the
+    mode decides, a relayed input's work carries the authority its facts record, as
+    ADR-0392 §6:4 gives its author (ADR-0397 §2:7), and the relay mark is read by nothing
+    here: the stranger it adds reaches the check through the work's say alone. Where it
+    names the user, it names this person. A person the hub does not admit carries none
+    here (:data:`_ADMITTED`).
 
     Args:
         facts: The work's facts as they stand, or ``None`` where none were recorded.
         senders: Every sender of every input the work holds, as recorded
             (:func:`held_senders`).
         relayed: Whether any input the work holds is relayed.
+        decides: Whether the check's mode decides (ADR-0397 §7:6); ``False``, the default,
+            as built.
 
     Returns:
         The person's id, or ``None`` where the work carries no person's authority.
     """
     persons = authority_persons(facts)
-    if relayed or _with_an_unidentified(senders):
+    if (relayed and not decides) or _with_an_unidentified(senders):
         return None
     if len(persons) != 1 or persons[0] not in _ADMITTED:
         return None
@@ -845,7 +905,7 @@ def _admitted(person: str | None, level: Sureness) -> CheckedFor:
 
 
 def check_runs_for(
-    facts: WorkFacts | None, *, own_input: bool, relayed: bool
+    facts: WorkFacts | None, *, own_input: bool, relayed: bool, decides: bool = False
 ) -> tuple[CheckedFor, ...]:
     """Whom the check runs for in a work, and at what level (ADR-0368 §7's table).
 
@@ -854,27 +914,35 @@ def check_runs_for(
     - **A work carrying authority in advance**, as a task's work does: its author, at the
       level its facts record, the level the task records of the work that set it (§6:1,
       §6:3, §7's fifth row), whatever its input's words are (:func:`carries_in_advance`),
-      and no one where it holds a relayed input (ADR-0351 §6:5). A task the assistant set
-      carries none.
+      and, while the check's mode counts, no one where it holds a relayed input (ADR-0351
+      §6:5). A task the assistant set carries none.
     - **A sender's work**: each identified person whose authority it carries, at the
       work's level, and a member of anyone alone, at none, where it carries an
       unidentified sender's (§7:1 to §7:3).
     - **A work that carries none** (§7:5): no one, at none. So is a work with no facts,
-      and a sender's work whose input is not its senders' own words (``own_input``,
-      ADR-0321 §3:3) or that holds a relayed input (ADR-0351 §6:5), whatever its facts
-      say (ADR-0368 §9:1), as :func:`persons_authority` reads it.
+      and a sender's work whose input does not carry its senders' authority (``own_input``,
+      ADR-0321 §3:3) or that, while the mode counts, holds a relayed input (ADR-0351 §6:5),
+      whatever its facts say (ADR-0368 §9:1), as :func:`persons_authority` reads it.
+
+    **Once the check's mode decides** (``decides``, ADR-0397 §2:7), no relay mark takes the
+    authority away, as :func:`persons_authority` reads it: the stranger a relayed input
+    adds reaches the check through the work's say alone (ADR-0395 §5:4).
 
     A person the hub does not admit is read as no one (:data:`_ADMITTED`).
 
     Args:
         facts: The work's facts as they stand, or ``None`` where none were recorded.
-        own_input: Whether every message the work's input took in is its sender's own.
+        own_input: Whether every message the work's input took in carries its sender's
+            authority: its sender's own while the mode counts, a forward among them once it
+            decides (ADR-0392 §6:4), as the caller reads it.
         relayed: Whether any input the work holds is relayed.
+        decides: Whether the check's mode decides (ADR-0397 §7:6); ``False``, the default,
+            as built.
 
     Returns:
         Each one the check runs for, in order, no one repeated; at least one.
     """
-    if facts is None or relayed:
+    if facts is None or (relayed and not decides):
         return (CheckedFor.no_one(),)
     authority = facts.authority
     if authority.kind is AuthorityKind.IN_ADVANCE:
@@ -971,6 +1039,7 @@ def record_started(
     activation_id: str | None,
     task: ScheduledTask | None = None,
     tap: ApprovalTap | None = None,
+    decides: bool = False,
 ) -> WorkFacts | None:
     """The facts a work starts with, logged; ``None`` on a defect.
 
@@ -984,12 +1053,13 @@ def record_started(
         activation_id: The work's activation.
         task: For a task's occurrence, its task (:func:`started`).
         tap: For a tap's outcome whose facts decide, its request's answer (:func:`started`).
+        decides: Whether the check's mode decides (:func:`started`).
 
     Returns:
         The facts, or ``None`` where they could not be decided.
     """
     try:
-        facts = started(trigger, task=task, tap=tap)
+        facts = started(trigger, task=task, tap=tap, decides=decides)
     except Exception:  # fails closed: no facts are no person's and carry no authority
         _log.warning("work_facts_unrecorded", at="start", reason="defect")
         return None
@@ -1053,6 +1123,7 @@ def record_joined(  # noqa: PLR0913 — the facts, the inputs, the trigger, the 
     activation_id: str | None,
     earlier: Sequence[JoinedInput] = (),
     tapped: Sureness | None = None,
+    decides: bool = False,
 ) -> tuple[JoinedInput, ...]:
     """``inputs``, each carrying the work's facts as they stand once it joined.
 
@@ -1073,6 +1144,7 @@ def record_joined(  # noqa: PLR0913 — the facts, the inputs, the trigger, the 
             recorded from too: read only for their senders, as the trigger is.
         tapped: Where the first of ``inputs`` is a tap's outcome whose facts decide, the
             level the tap came by (:func:`joined`, ADR-0402 §3:1); ``None`` otherwise.
+        decides: Whether the check's mode decides (:func:`joined`).
 
     Returns:
         The inputs, each with this work's ``facts``.
@@ -1081,7 +1153,7 @@ def record_joined(  # noqa: PLR0913 — the facts, the inputs, the trigger, the 
         recorded: list[tuple[JoinedInput, WorkFacts, tuple[InputSender, ...]]] = []
         senders = held_senders(trigger, earlier)
         for index, one in enumerate(inputs):
-            facts = joined(facts, one, tapped=tapped if index == 0 else None)
+            facts = joined(facts, one, tapped=tapped if index == 0 else None, decides=decides)
             senders = (*senders, *one.senders)
             recorded.append((one.model_copy(update={"facts": facts}), facts, senders))
     except Exception:  # fails closed: the work carries no one's authority from here
