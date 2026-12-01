@@ -42,6 +42,8 @@ from ai_assistant.core.types import (
     RecordHome,
     Say,
     Sureness,
+    ThingKey,
+    ThingRecord,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -131,7 +133,7 @@ _NO_AUTHORITY: Final = _read(level=Sureness.NONE, carries=WouldCarry(), sureness
 class _Hub:
     """The stage counting, with a line store, the owner's email account bound, over fakes."""
 
-    def __init__(self, lines: Any = None) -> None:
+    def __init__(self, lines: Any = None, things: Any = None) -> None:
         self.lines: Any = FakePermissionLineStore(now=_now) if lines is None else lines
         binder = FakeEgressBinder()
         binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
@@ -145,6 +147,7 @@ class _Hub:
             trail=self.trail,
             binder=binder,
             lines=self.lines,
+            things=things,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -548,3 +551,77 @@ async def test_a_round_handed_no_lines_works_out_no_message_its_check_did_not_re
         say_check=replace(_NO_AUTHORITY, lines=None),
     )
     assert await _as_built(given) == []
+
+
+class _Holders:
+    """A record store counting its reads, holding the owner's account, a store with no
+    record, or one that cannot be read."""
+
+    def __init__(self, held: str) -> None:
+        self.held = held
+        self.reads = 0
+
+    async def whose(self, key: ThingKey) -> ThingRecord | None:
+        self.reads += 1
+        if self.held == "unreadable":
+            msg = "the store is gone"
+            raise OSError(msg)
+        if self.held == "none":
+            return None
+        return ThingRecord.model_construct(key=key, person=OWNER_PERSON_ID, recorded_at=_AT)
+
+
+async def _asking_grant(hub: _Hub, bar: Sureness) -> None:
+    await hub.lines.record_making(
+        LineParts(
+            kind=PermissionLineKind.GRANT,
+            who=OWNER_PERSON_ID,
+            action="send_email",
+            how=GrantHow.WITH_APPROVAL,
+            bar=bar,
+            thing="account:conn-a",
+        ),
+        by=OWNER_PERSON_ID,
+    )
+
+
+@pytest.mark.parametrize("held", ["owner", "none", "unreadable"])
+async def test_a_second_card_is_settled_by_the_holder_the_built_check_read(held: str) -> None:
+    """§3:7, ADR-0381 §5:2: the count settles a second card by whose the call's thing is, as
+    the built check read it in the round, so the two agree and write nothing."""
+    hub = _Hub(things=_Holders(held))
+    await _asking_grant(hub, Sureness.WEAK)
+    given = _calls(
+        "send_email",
+        check_for=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),)),
+        say_check=_SEARCHED,
+    )
+    with capture_logs() as logs:
+        await hub.authorize(given)
+    assert _counted(logs) == []
+    assert hub.stage._things is not None
+    assert hub.stage._things.reads == 1  # type: ignore[attr-defined]  # the counting double
+
+
+async def test_a_holder_the_built_check_did_not_read_leaves_the_call_unworked() -> None:
+    """§7:2: the count reads no record of its own; where the built check read none, the
+    second card cannot be settled, and nothing is counted."""
+    things = _Holders("none")
+    hub = _Hub(things=things)
+    await _asking_grant(hub, Sureness.WEAK)
+    await hub.lines.record_making(
+        LineParts(
+            kind=PermissionLineKind.GRANT,
+            who=OWNER_PERSON_ID,
+            action="send_email",
+            how=GrantHow.ALLOWED,
+            bar=Sureness.NORMAL,
+        ),
+        by=OWNER_PERSON_ID,
+    )
+    given = _calls("send_email", check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    with capture_logs() as logs:
+        decided = await hub.authorize(given)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
+    assert things.reads == 0
+    assert _counted(logs) == []

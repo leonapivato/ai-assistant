@@ -1418,9 +1418,10 @@ class _Round:
     or no one where neither was handed in. ``reaching_named`` and ``card_line`` are the
     round's, as handed in.
 
-    ``lines`` are the standing lines the check last read in the round, which the worked-out
-    check reads beside it; ``say`` is the round's worked-out check, ``None`` where nothing is
-    worked out (ADR-0397 §7:2). Neither is read by any built check.
+    ``lines`` are the standing lines the check last read in the round, and ``holders``
+    whose each thing it read is, by thing, both of which the worked-out check reads beside
+    it; ``say`` is the round's worked-out check, ``None`` where nothing is worked out
+    (ADR-0397 §7:2). No built check reads ``lines``, ``holders`` or ``say``.
     """
 
     activation_id: str
@@ -1443,6 +1444,7 @@ class _Round:
     card_line: PeopleSet | None = None
     lines: tuple[PermissionLine, ...] | None = None
     say: _SayCount | None = None
+    holders: dict[str, str | None] = field(default_factory=dict)
 
     def checked(self, call_id: str, capability: str, made: CallCheck) -> None:
         """Keep what the check made of a call, and write it to the sink where there is one."""
@@ -2712,6 +2714,8 @@ class AuthorizingStage:
         if CheckOutcomeKind.NEEDS_YES_SHORTFALL in needs:
             return _Decided(Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)
         whose = state.person if thing is None else await self._whose(thing)
+        if thing is not None:
+            state.holders[thing] = whose
         if whose is None:
             return _Decided(Verdict.NOT_DONE, _NO_ONES_THING)
         if whose != state.person:
@@ -3024,10 +3028,14 @@ class AuthorizingStage:
                 person=state.person,
                 askable=askable,
             )
-            if worked.outcome is WorkedOutcome.SECOND_CARD and thing is None:
-                # ADR-0381 §6:2: a call with no thing asks the work's person; a thing's
-                # holder is not read for the count, which reads no record of its own.
-                worked = second_card_settled(worked, person=state.person, holder=state.person)
+            if worked.outcome is WorkedOutcome.SECOND_CARD:
+                # ADR-0381 §5:2, §6: a call with no thing asks the work's person; a thing's
+                # holder is the one the built check read in the round. The count reads no
+                # record of its own, so a holder no one read leaves the call unworked.
+                if thing is not None and thing not in state.holders:
+                    return
+                holder = state.person if thing is None else state.holders[thing]
+                worked = second_card_settled(worked, person=state.person, holder=holder)
             if worked.outcome.built_as is built:
                 return
             say_counted(
