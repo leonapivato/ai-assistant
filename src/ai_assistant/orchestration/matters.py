@@ -419,13 +419,19 @@ def settled(state: ActivationState) -> bool:
 
     It has ended or its stop mark is set; or it has recorded its first understanding
     version or its omission, and where that version names any activation in
-    ``continues``, the takeover stage's decision for it.
+    ``continues``, the takeover stage's decision for it. On a work that re-ran, its first
+    version is its second pass's, the first recorded after the re-run: the versions it
+    replaced take no takeover decision (ADR-0394 §4:3 to §4:5).
     """
     if state.ended or state.stopped or state.understanding_omitted is not None:
         return True
-    if not state.understanding:
+    replaced = state.rerun_replaced
+    first = next(
+        (one for one in state.understanding if replaced is None or one.version > replaced),
+        None,
+    )
+    if first is None:
         return False
-    first = state.understanding[0]
     return not first.continues or first.version in state.takeovers
 
 
