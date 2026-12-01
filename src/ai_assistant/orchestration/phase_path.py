@@ -496,6 +496,7 @@ from ai_assistant.orchestration.remembering import (
     is_candidate_result,
 )
 from ai_assistant.orchestration.said import Recorded
+from ai_assistant.orchestration.say_check import say_check_facts
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
     MEMBER_WRITTEN,
@@ -6502,6 +6503,8 @@ class PhasePath:
             if self._connections is None
             else frozenset(one.place for one in working.connections if one.kind.reaches_named),
             card_line=self._card_line,
+            # ADR-0397 §2:1, §7:2: what the worked-out check reads, once for the round.
+            say_check=None if state is None else say_check_facts(state),
         )
         try:
             async with asyncio.timeout_at(given.deadline):

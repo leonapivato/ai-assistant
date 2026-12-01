@@ -351,6 +351,12 @@ class ConnectionKind:
             as an email account does (§4:3).
         reaches_people: Whether it reaches the people it is for, the owner alone today
             (ADR-0361 §7:4).
+        reply_bar: The bar of the reply line it declares, or ``None`` where it declares
+            none (ADR-0397 §6:1, §6:2): a default line to anyone, allowing the ``text``
+            capability, covering a reply into a place of its kind alone (§6:3). The system's
+            own chat and the line's chat declare one at none; every other kind none. Until
+            §7's switch only the worked-out check reads it: nothing lists it, and the
+            built check does not weigh it.
     """
 
     is_a: str
@@ -359,6 +365,7 @@ class ConnectionKind:
     group: str | None = None
     reaches_named: bool = False
     reaches_people: bool = True
+    reply_bar: Sureness | None = None
 
 
 #: Each channel kind's connections, by channel type (ADR-0364 §3:3): the system's own
@@ -370,6 +377,7 @@ CONNECTION_KINDS: Final[dict[str, ConnectionKind]] = {
         can="sense it, and act in it: it takes text messages",
         takes_text=True,
         group="The system's own chat",
+        reply_bar=Sureness.NONE,
     ),
     "telegram": ConnectionKind(
         is_a="the messaging line's chat, on Telegram",
@@ -378,6 +386,7 @@ CONNECTION_KINDS: Final[dict[str, ConnectionKind]] = {
             " such as Markdown is not rendered"
         ),
         takes_text=True,
+        reply_bar=Sureness.NONE,
     ),
     TASK_SCHEDULER: ConnectionKind(
         is_a="the schedule, where scheduled tasks fall due and start work",

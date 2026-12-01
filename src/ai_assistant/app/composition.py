@@ -145,6 +145,7 @@ from ai_assistant.orchestration.remembering import (
     REMEMBER_CAPABILITY,
     CandidateCalls,
 )
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.selection import Preference
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.story_calls import (
@@ -319,6 +320,15 @@ SEND_CHECK_MODE: Final = SendCheckMode.COUNT
 #: ``reading_run_counted`` are written to the hub's log (§6:2 to §6:4). A later build
 #: switches it to :attr:`~CutMode.DECIDE`.
 CUT_MODE: Final = CutMode.COUNT
+
+#: **Whether ADR-0397's check for everyone in a work's say decides or only counts** (§7:1):
+#: one value of orchestration's, beside :data:`SIGHT_MODE`, ADR-0393 §7:1's mode,
+#: :data:`CUT_MODE` and :data:`SEND_CHECK_MODE` and apart from each, the one the authorizer is
+#: constructed with, read from no setting and no running act. This build **counts**: every
+#: call, message, read and offer runs as built, and each call or round's own message whose
+#: worked-out outcome differs from the built one writes one ``say_check_counted`` event to
+#: the hub's log (§7:2, §7:3). A later build switches it, with ADR-0398's (§7:6).
+SAY_CHECK_MODE: Final = SayCheckMode.COUNT
 
 #: The composition root's numbers for a memory's situation labels (ADR-0345 §7:3,
 #: §7:5): at most eight labels on one memory, each at most eighty characters, and a new
@@ -3235,6 +3245,8 @@ def _build_phase_path(
             diagnostics=seams.diagnostics,
             # ADR-0396 §9:1: the check of a send counts in this build.
             send_check=SEND_CHECK_MODE,
+            # ADR-0397 §7:1: the check for everyone in a work's say counts in this build.
+            say_check=SAY_CHECK_MODE,
         ),
         acting=ActingStage(
             # ADR-0383 §7:4, §7:5: effect records claimed through the one holder, bound

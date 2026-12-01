@@ -1,0 +1,527 @@
+"""ADR-0397's check, worked out beside the authorizer's and counted (§7:1 to §7:3, §7:5).
+
+Over the stage and the canonical fakes, as the composition root builds it, counting: for
+each work kind of §2's table, every call, ``text`` call and round's own message is decided
+exactly as it is with nothing worked out, the verdicts, the calls handed on, the messages
+and the rulings recorded all alike (§1:3, §7:2); and one ``say_check_counted`` event is
+written for each whose worked-out outcome differs from the built one, in codes and levels
+alone (§7:3, §7:5). A call under a ticket writes none, and a stage refuses to be built
+deciding, which only the switch builds (§7:1, §7:6).
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from sight_support import SIGHT, holder
+from structlog.testing import capture_logs
+from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
+from test_authorizer_send_check import _ASK_EMAIL, _Allowing, _asking, _email_values, _sends
+
+from ai_assistant.core.types import (
+    ANYONE_GROUP_ID,
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    ActivationEffect,
+    ApprovalGiver,
+    ApprovalRequest,
+    ApprovalRequestState,
+    ApprovalTap,
+    CallCheckKind,
+    CheckedFor,
+    DefaultGrant,
+    GrantHow,
+    LineParts,
+    PeopleSet,
+    PermissionLineKind,
+    PlanningRound,
+    ProposedCall,
+    RecordHome,
+    Say,
+    Sureness,
+)
+from ai_assistant.orchestration import authorizer
+from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
+from ai_assistant.orchestration.authorizer import (
+    AuthorizingStage,
+    CallToAuthorize,
+    RoundAuthorization,
+    RoundMessage,
+    RoundToAuthorize,
+    Verdict,
+    WorkingRecord,
+)
+from ai_assistant.orchestration.permission_check import CheckSubject
+from ai_assistant.orchestration.said import say_kind
+from ai_assistant.orchestration.say_check import (
+    SAY_CHECK_COUNTED,
+    SayCheckFacts,
+    SayCheckMode,
+    WouldCarry,
+)
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeAuditTrail,
+    FakeEgressBinder,
+    FakeMemoryStore,
+    FakePermissionLineStore,
+    FakePlanStore,
+    FakeStoryStore,
+    FakeToolRegistry,
+)
+from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.tools.send_email import EMAIL
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping, Sequence
+
+    from ai_assistant.core.types import PermissionLine, RequestedCall
+
+pytestmark = pytest.mark.anyio
+
+_CHAT: Final = "conversation:c1"
+_LINE: Final = "telegram:conn-1:424242"
+_APPROVALS: Final = "approvals:approvals"
+_SCHEDULE: Final = "task_scheduler:schedule"
+_WORDS: Final = "On my way."
+
+#: A look-up, its default grant to anyone at weak, as every look-up is declared.
+_LOOKUP: Final = _tool(
+    "lookup", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK)
+)
+#: A booking with no default line: only a grant the owner makes covers it.
+_BOOK: Final = _tool("book")
+
+_OWNER_AT_NORMAL: Final = CheckSubject(
+    runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)
+)
+_NO_ONE: Final = CheckSubject(runs=(CheckedFor.no_one(),))
+_ANYONE: Final = CheckSubject(runs=(CheckedFor.anyone(),))
+_OWNERS: Final = WouldCarry(persons=(OWNER_PERSON_ID,))
+
+
+def _read(
+    say: Say = OWNERS_SAY,
+    level: Sureness = Sureness.NORMAL,
+    carries: WouldCarry = _OWNERS,
+    sureness: Sureness = Sureness.NORMAL,
+) -> SayCheckFacts:
+    return SayCheckFacts(say=say, level=level, sureness=sureness, carries=carries)
+
+
+#: §2's table, row by row, as the round would be handed what it reads.
+_OWN_WORDS: Final = _read()
+_SEARCHED: Final = _read(level=Sureness.WEAK)
+_FORWARD: Final = _read(say=Say.owner_with_a_stranger(), level=Sureness.NONE)
+_UNIDENTIFIED: Final = _read(
+    say=Say.a_stranger(),
+    level=Sureness.NONE,
+    carries=WouldCarry(unidentified=True),
+    sureness=Sureness.NONE,
+)
+_TASK_WITH_A_STRANGER: Final = _read(say=Say.owner_with_a_stranger())
+_NO_AUTHORITY: Final = _read(level=Sureness.NONE, carries=WouldCarry(), sureness=Sureness.NONE)
+
+
+class _Hub:
+    """The stage counting, with a line store, the owner's email account bound, over fakes."""
+
+    def __init__(self, lines: Any = None) -> None:
+        self.lines = FakePermissionLineStore(now=_now) if lines is None else lines
+        binder = FakeEgressBinder()
+        binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
+        self.memory = FakeMemoryStore(now=_now)
+        self.plans = FakePlanStore()
+        self.trail = FakeAuditTrail(now=_now, lines=self.lines)
+        self.stage = AuthorizingStage(
+            stores=holder(stories=FakeStoryStore(now=_now), memory=self.memory, plans=self.plans),
+            registry=FakeToolRegistry((_LOOKUP, _BOOK, EMAIL, REQUEST_APPROVAL)),
+            policy=_Allowing(),
+            trail=self.trail,
+            binder=binder,
+            lines=self.lines,
+            now=_now,
+            new_decision_id=_Ids("decision"),
+            new_effect_id=_Ids("effect"),
+            say_check=SayCheckMode.COUNT,
+        )
+
+    async def authorize(self, given: RoundToAuthorize) -> RoundAuthorization:
+        episode = _episode()
+        if await self.memory.get(episode.id) is None:
+            await self.memory.add(episode)
+        return await self.stage.authorize(given, sight=SIGHT)
+
+
+async def _grant(lines: FakePermissionLineStore, action: str, bar: Sureness) -> None:
+    await lines.record_making(
+        LineParts(
+            kind=PermissionLineKind.GRANT,
+            who=OWNER_PERSON_ID,
+            action=action,
+            how=GrantHow.ALLOWED,
+            bar=bar,
+        ),
+        by=OWNER_PERSON_ID,
+    )
+
+
+def _counted(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
+    return [one for one in logs if one["event"] == SAY_CHECK_COUNTED]
+
+
+def _event(  # noqa: PLR0913 — §7:3's fields a case varies
+    tool: str | None,
+    read: SayCheckFacts,
+    *,
+    built: str,
+    worked: str,
+    reply: bool = False,
+    also: str = "neither",
+) -> dict[str, Any]:
+    return {
+        "event": SAY_CHECK_COUNTED,
+        "log_level": "info",
+        "stage": "authorizing",
+        "reader": SIGHT.reader.value,
+        "bounds": list(SIGHT.codes),
+        "tool": tool,
+        "into_input_place": reply,
+        "say": say_kind(read.say),
+        "sureness": read.sureness.value if read.sureness is not None else "unset",
+        "context_level": read.context_level.value,
+        "built": built,
+        "worked_out": worked,
+        "also_needs_yes": also,
+    }
+
+
+async def _as_built(
+    given: RoundToAuthorize, *, grants: Sequence[tuple[str, Sureness]] = ()
+) -> list[MutableMapping[str, Any]]:
+    """``given`` decided with what it reads handed in, and without: alike, every verdict,
+    call handed on, message and ruling (§1:3, §7:2). The events counting wrote."""
+    counting, plain = _Hub(), _Hub()
+    for hub in (counting, plain):
+        for action, bar in grants:
+            await _grant(hub.lines, action, bar)
+    with capture_logs() as logs:
+        decided = await counting.authorize(given)
+    before = await plain.authorize(replace(given, say_check=None))
+    assert decided == before
+    assert await counting.trail.export() == await plain.trail.export()
+    return _counted(logs)
+
+
+def _messages(
+    *, place: str, input_place: str = _CHAT, own: bool = True, text: bool = True, **facts: Any
+) -> RoundToAuthorize:
+    """A ``send_text`` into ``place`` and the round's own message into it too, the work's
+    input from ``input_place``."""
+    call = ProposedCall(call_id="t1", name="send_text", arguments={"words": _WORDS})
+    return _sends(
+        RoundToAuthorize(
+            activation_id="act-1",
+            round=PlanningRound(id="round:1", recorded_at=_AT, calls=(call,) if text else ()),
+            working=WorkingRecord(),
+            input_place=input_place,
+            input_places=(input_place,),
+            shown_places=(place,),
+            message=RoundMessage(_WORDS, place, audience=PeopleSet.owner()) if own else None,
+            call_messages=(RoundMessage(_WORDS, place, "t1", audience=PeopleSet.owner()),)
+            if text
+            else (),
+        ),
+        **facts,
+    )
+
+
+def _calls(*names: str, **facts: Any) -> RoundToAuthorize:
+    arguments = {"lookup": {"q": "trains to Lyon"}, "book": {"q": "a table"}}
+    proposed = [
+        _call(f"c{n}", name, **(_email_values() if name == "send_email" else arguments[name]))
+        for n, name in enumerate(names, 1)
+    ]
+    return _sends(_round(*proposed), **facts)
+
+
+# --- §2's table, row by row --------------------------------------------------------------
+
+
+async def test_the_owners_own_words_nothing_outside_write_no_event() -> None:
+    """Row 1, §7's evidence: the check runs for the owner at their sureness, as today."""
+    for given in (
+        _calls("lookup", "send_email", check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
+        _messages(place=_CHAT, check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
+    ):
+        assert await _as_built(given) == []
+
+
+async def test_after_a_search_an_email_writes_the_first_card_and_a_look_up_none() -> None:
+    """Row 2 (OUT-02, OUT-03): the look-up's bar is weak and it runs; the email's is normal,
+    so it writes "the first card, on the level", the mark's yes and the email rule's also
+    needed, as one card carries them (§3:5)."""
+    given = _calls("lookup", "send_email", check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    assert await _as_built(given) == [
+        _event(
+            "send_email", _SEARCHED, built="allowed", worked="first_card_on_the_level", also="both"
+        )
+    ]
+
+
+async def test_a_forwards_call_above_none_writes_the_first_card_on_both_grounds() -> None:
+    """Row 3 (OUT-06, as amended): built, the check runs for no one and it is not done;
+    worked out, the owner at none and a stranger both fall short."""
+    given = _calls("lookup", check_for=_NO_ONE, say_check=_FORWARD)
+    assert await _as_built(given) == [
+        _event("lookup", _FORWARD, built="not_done", worked="first_card_on_both")
+    ]
+
+
+async def test_a_forwards_reply_writes_none() -> None:
+    """§6's closing note: a reply into the owner's chat goes at any level and with any say,
+    a ``send_text`` and the round's own message alike."""
+    given = _messages(place=_CHAT, check_for=_NO_ONE, say_check=_FORWARD)
+    assert await _as_built(given) == []
+
+
+async def test_an_unidentified_senders_work_writes_none() -> None:
+    """Row 4: not done, no one asked, as today (ADR-0368 §7:4)."""
+    for given in (
+        _calls("lookup", "send_email", check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED),
+        _messages(place=_CHAT, check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED),
+    ):
+        assert await _as_built(given) == []
+
+
+async def test_a_task_whose_say_holds_a_stranger_writes_the_first_card_on_another() -> None:
+    """Row 5: its author, and anyone; a booking only the owner's grant covers is allowed for
+    its author and not for the stranger, so its author is asked on the first card."""
+    given = _calls("book", check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    assert await _as_built(given, grants=[("book", Sureness.WEAK)]) == [
+        _event("book", _TASK_WITH_A_STRANGER, built="allowed", worked="first_card_on_another")
+    ]
+
+
+async def test_a_work_with_no_authority_writes_not_done_for_a_message_that_is_no_reply() -> None:
+    """§2:4, §6:4: the round's own message of a task the assistant set, into the owner's
+    chat, is no reply: it is checked, for no one, and is not done; built, it is not checked."""
+    given = _messages(
+        place=_CHAT,
+        input_place=_SCHEDULE,
+        text=False,
+        check_for=_NO_ONE,
+        say_check=_NO_AUTHORITY,
+    )
+    assert await _as_built(given) == [
+        _event(None, _NO_AUTHORITY, built="allowed", worked="not_done")
+    ]
+
+
+async def test_an_approvals_reply_where_the_request_was_asked_writes_none() -> None:
+    """§6:6, §6:5: a reply, checked for a member of anyone at none, which the chat's reply
+    line covers."""
+    given = _messages(
+        place=_CHAT,
+        input_place=_APPROVALS,
+        check_for=_NO_ONE,
+        asked_from=AskedFrom(places=(_CHAT,), read=True),
+        say_check=_NO_AUTHORITY,
+    )
+    assert await _as_built(given) == []
+
+
+async def test_a_limit_on_text_for_anyone_still_covers_a_reply() -> None:
+    """§6:3, ADR-0379 §2:2: a reply built outside the check is counted not done."""
+    counting = _Hub()
+    await counting.lines.record_making(
+        LineParts(kind=PermissionLineKind.LIMIT, who=ANYONE_GROUP_ID, action="send_text"),
+        by=OWNER_PERSON_ID,
+    )
+    given = _messages(
+        place=_CHAT,
+        input_place=_APPROVALS,
+        own=False,
+        check_for=_NO_ONE,
+        asked_from=AskedFrom(places=(_CHAT,), read=True),
+        say_check=_NO_AUTHORITY,
+    )
+    with capture_logs() as logs:
+        decided = await counting.authorize(given)
+    (text,) = decided.call_messages
+    assert text.allowed
+    assert text.check is not None
+    assert text.check.kind is CallCheckKind.OUTSIDE
+    assert _counted(logs) == [
+        _event("send_text", _NO_AUTHORITY, built="allowed", worked="not_done", reply=True)
+    ]
+
+
+async def test_a_message_that_would_need_a_yes_a_round_s_not_sent_a_texts_carded() -> None:
+    """§3:6: in a forward's work, into the line's chat, which no input came from: the round's
+    own message would need a yes and is not sent; a ``send_text`` would be asked on its card,
+    where built it is not sent."""
+    given = _messages(place=_LINE, check_for=_NO_ONE, say_check=_FORWARD)
+    assert await _as_built(given) == [
+        _event(None, _FORWARD, built="allowed", worked="not_done"),
+        _event("send_text", _FORWARD, built="not_done", worked="first_card_on_both"),
+    ]
+
+
+async def test_request_approval_s_own_check_is_worked_out_and_never_carded() -> None:
+    """§5:4: in a forward's work it falls short, and is never asked about, as built."""
+    given = _asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_FORWARD)
+    assert await _as_built(given) == []
+
+
+async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None:
+    """§2:1, §7:5: checked for its tapper alone, as built."""
+    hub = _Hub()
+    asked = await hub.authorize(_asking(_ASK_EMAIL, check_for=_OWNER_AT_NORMAL))
+    (asking,) = asked.allowed
+    requested: RequestedCall | None = asking.requested
+    assert requested is not None
+    request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+        id="approval:1",
+        person=OWNER_PERSON_ID,
+        activation_id="act-asker",
+        round="round:ask",
+        call=requested,
+        why="You asked me to write to Anna.",
+        written_at=_AT,
+        expires_at=_AT.replace(year=_AT.year + 1),
+    )
+    effect = ActivationEffect(
+        placement=OWNERS_SCORE,
+        home=RecordHome.owners(),
+        id="effect:ask",
+        activation_id="act-asker",
+        round="round:ask",
+        capability="request_approval",
+        values_digest="0" * 64,
+        decision_id="decision:ask",
+        claimed_at=_AT,
+        request=request.id,
+    )
+    await hub.plans.write_approval_request(request, effect, match=None)
+    tap = ApprovalTap(
+        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+        at=_AT,
+        person=OWNER_PERSON_ID,
+        level=Sureness.NORMAL,
+    )
+    await hub.plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)
+    given = _sends(
+        RoundToAuthorize(
+            activation_id="act-1",
+            round=PlanningRound(
+                id="round:1",
+                recorded_at=_AT,
+                calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
+            ),
+            working=WorkingRecord(),
+            calls=(
+                CallToAuthorize(
+                    ProposedCall(call_id="run-1", name="send_email", arguments={}),
+                    ticket=str(request.id),
+                ),
+            ),
+            input_place=_APPROVALS,
+            tickets=frozenset({str(request.id)}),
+            check_for=_NO_ONE,
+            say_check=_FORWARD,
+        )
+    )
+    with capture_logs() as logs:
+        decided = await hub.authorize(given)
+    (verdict,) = decided.verdicts
+    assert verdict.verdict is Verdict.ALLOWED
+    assert _counted(logs) == []
+
+
+# --- the mode, and a count that never reaches a verdict ---------------------------------------
+
+
+def test_the_stage_refuses_to_be_built_deciding() -> None:
+    """§7:1, §7:6: only the switch builds the deciding value; none counts under it."""
+    with pytest.raises(ValueError, match="switch"):
+        AuthorizingStage(
+            stores=holder(),
+            registry=FakeToolRegistry(()),
+            policy=_Allowing(),
+            trail=FakeAuditTrail(now=_now),
+            say_check=SayCheckMode.DECIDE,
+        )
+    assert _Hub().stage.say_check is SayCheckMode.COUNT
+
+
+async def test_a_round_handed_nothing_to_read_works_nothing_out() -> None:
+    """§2:1: nothing is worked out where the round is not handed what it reads."""
+    hub = _Hub()
+    with capture_logs() as logs:
+        await hub.authorize(_calls("lookup", check_for=_NO_ONE, say_check=None))
+    assert _counted(logs) == []
+
+
+async def test_a_fault_in_working_it_out_is_logged_and_changes_no_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise RuntimeError
+
+    monkeypatch.setattr(authorizer, "worked_out", broken)
+    given = _calls("lookup", check_for=_NO_ONE, say_check=_FORWARD)
+    counting = _Hub()
+    with capture_logs() as logs:
+        decided = await counting.authorize(given)
+    assert decided == await _Hub().authorize(replace(given, say_check=None))
+    assert _counted(logs) == []
+    assert any(one["event"] == "say_check_unrun" and one["reason"] == "defect" for one in logs)
+
+
+class _FailsOnce:
+    """The canonical line store, whose first read of the standing lines fails."""
+
+    def __init__(self) -> None:
+        self._store = FakePermissionLineStore(now=_now)
+        self.failed = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+    async def standing(self) -> tuple[PermissionLine, ...]:
+        if not self.failed:
+            self.failed = True
+            msg = "the store is gone for a moment"
+            raise OSError(msg)
+        return await self._store.standing()
+
+
+async def test_the_counts_own_read_failing_leaves_the_built_check_reading_the_lines() -> None:
+    """§7:2: a round with no call reads the lines once for the count alone, before its
+    ``send_text`` is checked; that read failing leaves the round's own message unworked and
+    never marks the round's lines unread, so the ``send_text`` is checked as built, and
+    worked out from the lines the built check then read."""
+    hub = _Hub(_FailsOnce())
+    given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_FORWARD)
+    with capture_logs() as logs:
+        decided = await hub.authorize(given)
+    (text,) = decided.call_messages
+    assert text.check is not None
+    assert text.check.kind is CallCheckKind.CHECKED
+    assert any(
+        one["event"] == "say_check_unrun" and one["reason"] == "lines_unread" for one in logs
+    )
+    assert _counted(logs) == [
+        _event("send_text", _FORWARD, built="allowed", worked="first_card_on_both")
+    ]
+    plain = await _Hub().authorize(replace(given, say_check=None))
+    assert decided == plain
