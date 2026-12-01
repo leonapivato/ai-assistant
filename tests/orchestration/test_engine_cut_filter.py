@@ -57,7 +57,7 @@ from ai_assistant.testing.scores import OWNERS_SAY
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
 
-    from ai_assistant.core.types import InputSender, MemoryRecord, Sight
+    from ai_assistant.core.types import InputSender, Memory, MemoryRecord, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
 
 pytestmark = pytest.mark.anyio
@@ -237,6 +237,43 @@ async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
     assert state.person_block is block
     assert "Ada" not in _shown(model).content
     assert "Eats no meat." in _shown(model).content
+
+
+async def _always_in_mind(*pinned: Memory) -> str:
+    """Always in mind, as a run after the cut of anyone renders the owner's block."""
+    block = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
+        kept=tuple(KeptInMind(memory=one, pinned=True) for one in pinned),
+    )
+    harness, model = await _deciding(*pinned)
+
+    class _Blocks:
+        async def still_held(self, held: PersonBlock, *, sight: Sight) -> PersonBlock:
+            del sight
+            return held
+
+    harness.engine._person_blocks = _Blocks()  # type: ignore[assignment]  # the one read a run makes
+    state = _work(OWNER_SENDER)
+    state.person_block_assembled = True
+    state.person_block = block
+    state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
+    await _understood(harness, state)
+    return _shown(model).section("Always in mind")
+
+
+async def test_the_run_is_handed_where_its_filter_kept_records_back() -> None:
+    """ADR-0353 §8:2, wired: what :class:`Shown` kept back reaches the renderer, so a person
+    whose every pinned memory the cut kept back is not said to have pinned nothing; one
+    who truly pinned nothing still is."""
+    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+
+    emptied = await _always_in_mind(secret)
+    assert "has pinned nothing" not in emptied
+    assert "Ada" not in emptied
+
+    truly = await _always_in_mind()
+    assert "has pinned nothing for the system to keep in mind." in truly
 
 
 async def test_recall_s_first_run_for_a_work_with_no_sender_keeps_nothing_below_its_floor() -> None:

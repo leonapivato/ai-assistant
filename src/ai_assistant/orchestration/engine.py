@@ -9955,6 +9955,8 @@ class Engine:
                     # ADR-0375 §4:1, §4:2: each message the pass took in, by its own party
                     # and sender, where the trigger records none, as the hub chat's.
                     input_messages=() if state is None else state.input_messages,
+                    # ADR-0353 §8:2: where the cut kept back what a section would show.
+                    kept_from=shown.kept_from,
                 )
         except BaseException as exc:
             # A timer fires only when the loop gets control, so a stage can cross the

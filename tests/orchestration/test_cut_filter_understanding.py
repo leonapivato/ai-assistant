@@ -68,6 +68,7 @@ from ai_assistant.orchestration.story_links import Candidates, ShortView
 from ai_assistant.orchestration.understanding import (
     UNDERSTANDING_PROMPT,
     Fetched,
+    KeptFrom,
     LineMessage,
     Shown,
     SuppliedWindow,
@@ -360,8 +361,9 @@ async def test_episodes_and_recalled_records_below_the_cut_leave_no_gap_in_the_l
     assert "Ada" not in rendered.content
 
 
-async def test_recall_whose_every_find_was_kept_back_says_it_found_nothing() -> None:
-    """As a recall that kept nothing says: no note that anything was found and not shown."""
+async def test_recall_whose_every_find_was_kept_back_says_only_that_nothing_is_shown() -> None:
+    """Handed as a recall that kept nothing, it says only that nothing is shown (ADR-0353
+    §8:2): never that anything was found and not shown, nor that recall found nothing."""
     secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
     every = _fetched(recalled=(secret,))
     shown = Shown(CUT)
@@ -370,10 +372,9 @@ async def test_recall_whose_every_find_was_kept_back_says_it_found_nothing() -> 
     recall = shown.recall(_recall(secret), every, kept)
 
     assert recall == ActivationRecall(outcome=RecallOutcome.NOTHING_FOUND, cues=CUES)
-    rendered = await _render(recall=recall, recalled=kept.recalled)
-    assert rendered.section("Recalled memories") == (
-        "Nothing is shown: recall found no memory for this stimulus."
-    )
+    assert shown.kept_from == {KeptFrom.RECALLED}
+    rendered = await _render(recall=recall, recalled=kept.recalled, kept_from=shown.kept_from)
+    assert rendered.section("Recalled memories") == "Nothing is shown."
 
 
 async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withheld() -> None:
@@ -661,11 +662,13 @@ async def test_with_no_keeping_every_record_is_handed_as_it_was() -> None:
     assert shown.person(person) is person
     assert shown.place_named(named) is named
     assert shown.kept_back == []
+    assert shown.kept_from == frozenset(), "no note or clause is told of any part"
     before = await _render(channel=CHAT, window=window, recall=recall, recalled=every.recalled)
     after = await _render(
         channel=CHAT,
         window=shown.window(window),
         recall=shown.recall(recall, every, shown.fetched(every)),
         recalled=shown.fetched(every).recalled,
+        kept_from=shown.kept_from,
     )
     assert after.content == before.content
