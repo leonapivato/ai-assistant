@@ -120,6 +120,8 @@ def _message(position: int, text: str, *, owner: bool) -> TranscriptMessage:
         home=RecordHome.owners(),
         placement=OWNERS_SCORE if owner else Placement(),
         replies_to=None if position == 1 else 1,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -158,6 +160,8 @@ def _note(note_id: int, text: str, placement: Placement) -> StoryNote:
         outside=False,
         written_at=AT,
         placement=placement,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
