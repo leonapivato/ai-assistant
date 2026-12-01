@@ -18,15 +18,17 @@ floor ``carried``, and the policy's confirm returns before the hold is reached.
 - **Whether another check already needs a yes** (:class:`AlsoAsks`), as codes carried as
   values. For the floor, whether the policy still asks on another ground is asked of the
   policy once more, over a copy of the request with the fact cleared, recorded nowhere,
-  and given no time: it is stepped once without yielding to the loop, and a policy that
-  would wait, or fails, reads :attr:`AlsoAsks.POLICY_UNKNOWN`, never a guess.
+  and given no time: it starts eagerly as a task of its own, what it answers before it
+  first waits is read, and one that would wait is cancelled and left to unwind as a task,
+  never awaited by the round. One that would wait, or fails, reads
+  :attr:`AlsoAsks.POLICY_UNKNOWN`, never a guess.
 - **The event** (:func:`hold_counted`), in codes and levels alone, to the hub's log alone
   (§6:5, ADR-0383 §11:3). A fault in it is logged and changes nothing.
 """
 
 from __future__ import annotations
 
-import contextlib
+import asyncio
 import inspect
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
@@ -53,6 +55,10 @@ __all__ = [
 ]
 
 _log = structlog.get_logger(__name__)
+
+#: The second asks given up while they still ran, each held until it has unwound: the loop
+#: keeps only a weak reference to a task.
+_GIVEN_UP: set[asyncio.Task[PermissionRuling]] = set()
 
 #: §6:4's one event, for each call either rule of the stand-in holds.
 STAND_IN_COUNTED: Final = "stand_in_counted"
@@ -127,13 +133,21 @@ def _without_the_fact(request: ActionRequest) -> ActionRequest:
     return ActionRequest.model_validate(dumped)
 
 
+def _unwound(task: asyncio.Task[PermissionRuling]) -> None:
+    """Let go of a given-up ask once it has unwound, its fault read so none is reported."""
+    _GIVEN_UP.discard(task)
+    if not task.cancelled():
+        task.exception()
+
+
 def asks_without_the_floor(policy: ActionPolicy, request: ActionRequest) -> bool | None:
     """Whether ``policy`` asks of ``request`` on a ground other than the lineage floor.
 
     The policy is asked again over a copy of the request with the fact cleared, which no
-    trail, record or state sees. It is given no time: the ruling is stepped once without
-    yielding to the running loop, so it can neither stall nor delay the round, and an
-    ``ActionPolicy`` that awaits nothing (ADR-0065) answers within that step.
+    trail, record or state sees. It is given no time: the ask starts eagerly as a task of
+    its own, so an ``ActionPolicy`` that awaits nothing (ADR-0065) answers before this
+    returns; one that would wait is cancelled there and left to unwind as a task, through
+    its own cleanup and never awaited here, so it can neither stall nor delay the round.
 
     Args:
         policy: The policy the call was ruled by.
@@ -144,25 +158,25 @@ def asks_without_the_floor(policy: ActionPolicy, request: ActionRequest) -> bool
         ``None`` where it could not be told at once: the policy would wait, or raised.
     """
     try:
+        loop = asyncio.get_running_loop()
         pending = policy.decide(_without_the_fact(request))
     except Exception:  # a fault in the ask is no answer, never a guess
         return None
-    if not inspect.iscoroutine(pending):
-        return None
     try:
-        pending.send(None)
-    except StopIteration as done:
-        ruled = done.value
-    except Exception:  # a ruling that raises is no answer either
-        return None
-    else:
-        # It would wait: it is given up where it stands, and no answer is read.
-        with contextlib.suppress(Exception):
+        task = loop.create_task(pending, eager_start=True)
+    except Exception:  # an ask no task can run is no answer either
+        if inspect.iscoroutine(pending):
             pending.close()
         return None
-    if not isinstance(ruled, PermissionRuling):
+    if not task.done():
+        # It would wait: cancelled, and left to unwind on its own (ADR-0398 §6:2).
+        _GIVEN_UP.add(task)
+        task.add_done_callback(_unwound)
+        task.cancel()
         return None
-    return ruled.outcome is not PermissionOutcome.ALLOW
+    if task.cancelled() or task.exception() is not None:
+        return None
+    return task.result().outcome is not PermissionOutcome.ALLOW
 
 
 def _level_code(facts: SayCheckFacts | None) -> str:
