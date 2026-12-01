@@ -178,7 +178,7 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     try:
         stored_said(spawn)
     except ValueError as exc:
-        msg = f"the spawn of {spawn.id} carries a say or a level no write may carry"
+        msg = "the spawn to write carries a say or a level no write may carry"
         raise PlanningError(msg) from exc
     try:
         checked = TaskSpawn.model_validate(spawn.model_dump())

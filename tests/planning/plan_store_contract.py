@@ -5749,6 +5749,71 @@ class PlanStoreContract:
 
         assert await store.export() == before
 
+    @pytest.mark.parametrize(
+        "write",
+        [
+            "findings-none",
+            "a-finding-none",
+            "framed-none",
+            "a-framed-none",
+            "an-observation-with-no-episode",
+            "a-spawn-with-no-id",
+            "a-request-with-no-id",
+        ],
+    )
+    async def test_a_record_in_no_shape_a_record_has_is_refused_as_planning_error(
+        self, store: PlanStore, write: str
+    ) -> None:
+        """§2:5's judgment walks what its caller handed before revalidation, so a record
+        built round validation in no shape a record has is refused with ``PlanningError``,
+        writing nothing, never an error of another kind."""
+        before = await store.export()
+        base = _observation("activation:refused", state=ObservationState.WAITING)
+        first, pending = base.findings
+
+        def without(model: Any, name: str) -> Any:
+            fields = {key: value for key, value in model.__dict__.items() if key != name}
+            return type(model).model_construct(**fields)
+
+        writes: dict[str, Callable[[], Awaitable[object]]] = {
+            "findings-none": lambda: store.write_observation(
+                base.model_copy(update={"findings": None}), expected_revision=0
+            ),
+            "a-finding-none": lambda: store.write_observation(
+                base.model_copy(update={"findings": (None,)}), expected_revision=0
+            ),
+            "framed-none": lambda: store.write_observation(
+                base.model_copy(
+                    update={"findings": (first, pending.model_copy(update={"framed": None}))}
+                ),
+                expected_revision=0,
+            ),
+            "a-framed-none": lambda: store.write_observation(
+                base.model_copy(
+                    update={"findings": (first, pending.model_copy(update={"framed": (None,)}))}
+                ),
+                expected_revision=0,
+            ),
+            "an-observation-with-no-episode": lambda: store.write_observation(
+                without(base, "episode"), expected_revision=0
+            ),
+            "a-spawn-with-no-id": lambda: store.write_scheduled_task(
+                without(_spawn("t-refused"), "id"),
+                _spawn_effect("spawn-t-refused"),
+                match=None,
+                chain_limit=_CHAIN_LIMIT,
+                pending_limit=_PENDING_LIMIT,
+            ),
+            "a-request-with-no-id": lambda: store.write_approval_request(
+                without(_request("q-refused"), "id"), _asking(_request("q-refused")), match=None
+            ),
+        }
+
+        with pytest.raises(PlanningError):
+            await writes[write]()
+
+        assert await store.export() == before
+
     async def test_no_later_write_changes_a_tasks_or_a_requests_say_or_level(
         self, store: PlanStore
     ) -> None:

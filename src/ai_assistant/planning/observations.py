@@ -71,7 +71,7 @@ def checked_observation(record: object) -> ObservationRecord:
         raise PlanningError(msg)
     # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation could
     # read text spelling a level as the level it spells.
-    refuse_unwritable_said(record, what=f"the observation record of {record.episode!r}")
+    refuse_unwritable_said(record, what="the observation record to write")
     try:
         checked = ObservationRecord.model_validate(record.model_dump())
     except ValidationError as exc:
