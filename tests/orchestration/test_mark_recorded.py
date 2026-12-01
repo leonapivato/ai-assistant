@@ -104,9 +104,13 @@ def _round(round_id: str, *, follows: str | None = None) -> PlanningRound:
     return PlanningRound(id=round_id, follows=follows, recorded_at=AT)
 
 
-def _digest(result: str | None) -> ActivationDigest:
+def _digest(result: str | None, *, shown: PeopleSet | None = None) -> ActivationDigest:
     return ActivationDigest(
-        result=result, question="when?", outcome=DigestOutcome.ANSWERED, recorded_at=AT
+        result=result,
+        question="when?",
+        outcome=DigestOutcome.ANSWERED,
+        recorded_at=AT,
+        shown=shown,
     )
 
 
@@ -226,7 +230,7 @@ def test_while_section_4_4_holds_no_shown_is_written() -> None:
     handed_round(state, "round:1", (OWNERS_NOTE,))
     state.recorded_round(_round("round:1"), ())
     handed_digest(state, "recall", (OWNERS_MEMORY,))
-    state.recorded_digest(_digest(None), ())
+    state.recorded_digest(_digest(None, shown=OWNER), ())
 
     record = state.open_processing()
     assert [one.shown for one in record.understanding] == [None]
@@ -257,18 +261,15 @@ def test_a_round_s_shown_takes_in_the_exchange_its_model_is_handed() -> None:
     assert [one.shown for one in state.rounds] == [ANYONE, OWNER, OWNER]
 
 
-def test_a_digest_s_shown_is_what_its_calls_handed_its_model() -> None:
-    """By its result's id, which its R label names; a follow-up's of the same result is
-    shown only what it was handed itself; recall's is by its own run."""
+def test_a_digest_keeps_the_shown_digesting_wrote_from_its_own_calls() -> None:
+    """Digesting writes each digest's shown from what its own calls handed its model
+    (``test_digest_shown``); the state keeps it as written once §4:4 has ended."""
     state = _work(ANYONE, recorded=True)
     label = PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result-1")
-    handed_digest(state, "result-1", (OWNERS_MEMORY,))
-    state.recorded_digest(_digest("R1"), (label,))
-    handed_digest(state, "result-1", (ANYONES_MESSAGE,))
-    state.recorded_digest(_digest("R1"), ())
-    state.recorded_digest(_digest(None), ())
+    state.recorded_digest(_digest("R1", shown=OWNER), (label,))
+    state.recorded_digest(_digest("R1", shown=ANYONE), ())
 
-    assert [one.shown for one in state.digests] == [OWNER, ANYONE, ANYONE]
+    assert [one.shown for one in state.digests] == [OWNER, ANYONE]
 
 
 # --- the processing record's mark (ADR-0394 §3:3) -----------------------------------------
