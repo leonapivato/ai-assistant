@@ -422,3 +422,13 @@ async def test_an_older_history_page_the_floor_emptied_shows_nothing() -> None:
     text, _ = await _report("read_origin_history", history=history)
     assert f'"value": "{NOTHING_SHOWN}"' in text
     assert "already showed" not in text
+
+
+async def test_an_older_history_the_look_up_emptied_shows_nothing() -> None:
+    """ADR-0358 §9:4's "nothing older" is said only where nothing is: a page the floor
+    emptied before it was cut shows that nothing is shown (ADR-0353 §8:2)."""
+    text, _ = await _report(
+        "read_origin_history", history=OlderHistory(readable=True, left_out=True)
+    )
+    assert f'"value": "{NOTHING_SHOWN}"' in text
+    assert "already showed" not in text

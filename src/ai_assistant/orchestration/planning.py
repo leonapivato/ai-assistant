@@ -887,6 +887,9 @@ class OlderHistory:
         relayed: The episodes, among those its items link to, whose input their latest
             understanding marks relayed, where the mark counts: the user's items of one
             are outside, and withheld as a forward is (ADR-0351 §5:7, ADR-0358 §9:3).
+        left_out: Whether the look-up's keeping left an earlier episode out of the history
+            before its pages were cut (ADR-0394 §2:4), so an empty page is one the floor
+            emptied, never one with nothing older.
     """
 
     readable: bool
@@ -895,6 +898,7 @@ class OlderHistory:
     page: int = 1
     more: bool = False
     relayed: frozenset[str] = frozenset()
+    left_out: bool = False
 
     def withheld(self, item: PlaceItem) -> bool:
         """Whether ``item`` is shown withheld: someone else's, or of a relayed input."""
@@ -5997,7 +6001,11 @@ class _Request:
             for record in history.episodes
             if self._keeps(BlockKind.EPISODE, record, key=record.id)
         )
-        whole = len(items) == len(history.items) and len(episodes) == len(history.episodes)
+        whole = (
+            len(items) == len(history.items)
+            and len(episodes) == len(history.episodes)
+            and not history.left_out
+        )
         if not whole and not items and not episodes:
             # A page the floor emptied: as ADR-0353 §8:2 has a section withholding
             # emptied, "its note says only that nothing is shown, which stays true".

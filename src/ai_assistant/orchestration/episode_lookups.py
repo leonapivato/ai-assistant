@@ -223,12 +223,15 @@ class EpisodeLookUpReads:
             for record in admitted_to_understanding(audience, found.records):
                 if len(kept) >= self._limit:
                     break
-                if self._kept(record) and record.id not in kept:
+                if (
+                    self._kept(record)
+                    and record.id not in kept
+                    # ADR-0394 §2:4: refused before it counts toward the limit.
+                    and (keeps is None or keeps(record.placement.reach))
+                ):
                     assert isinstance(record, EpisodicMemory)  # noqa: S101 — `_kept` checks it
                     kept[record.id] = record
-        records = [
-            record for record in kept.values() if keeps is None or keeps(record.placement.reach)
-        ]
+        records = list(kept.values())
         start = (page - 1) * self._search_page
         shown = records[start : start + self._search_page]
         visibility = SummaryVisibility(owner_records=owner_records)
@@ -381,15 +384,18 @@ class EpisodeLookUpReads:
             # The whole channel: a short page, or one holding every live episode on it.
             whole = len(entries) < limit or len(entries) >= read.total
             older = entries if first is None else entries[:first]
-            records = [
+            admitted = [
                 record
                 for record in admitted_to_understanding(
                     audience, [one.record for one in reversed(older)]
                 )
                 if isinstance(record, EpisodicMemory)
-                # ADR-0394 §2:4: kept back before the pages are cut.
-                and (keeps is None or keeps(record.placement.reach))
             ]
+            # ADR-0394 §2:4: kept back before the pages are cut.
+            records = [
+                record for record in admitted if keeps is None or keeps(record.placement.reach)
+            ]
+            left_out = len(records) < len(admitted)
             # Enough is the requested page of admitted episodes and one more beyond the
             # oldest shown, however many the channel gained since the window was read and
             # however many the audience refuses.
@@ -420,6 +426,7 @@ class EpisodeLookUpReads:
             episodes=tuple(shown),
             page=page,
             more=len(records) > start + self._history_page or truncated,
+            left_out=left_out,
         )
 
     # --- §10: one episode's full record ---
