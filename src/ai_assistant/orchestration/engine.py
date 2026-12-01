@@ -279,6 +279,7 @@ from ai_assistant.orchestration.cut import (
     Block,
     CutMode,
     counted_run,
+    grounds_reran,
     handed_understanding,
     keeping,
 )
@@ -10295,6 +10296,8 @@ class Engine:
         assert windows is not None  # noqa: S101 — the windows row precedes recall's wherever it is wired
         rerun = working.rerun_due
         if rerun:
+            # ADR-0398 §4:7: where its grounds decide, which of them it re-runs on, logged.
+            grounds_reran(working.activation)
             working.rerun_begins()
         recalled = await self._recall.recall(
             working.text,
