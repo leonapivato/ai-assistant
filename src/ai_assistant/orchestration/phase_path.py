@@ -394,6 +394,7 @@ from ai_assistant.orchestration.cut import (
     Block,
     BuiltFrom,
     CutMode,
+    below,
     counted_digest,
     counted_round,
     handed_digest,
@@ -1510,6 +1511,7 @@ class StoryReads:
         audience: TurnSupply,
         owner_records: bool,
         deadline: float | None = None,
+        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> PlanningStories:
         """The views of the activation's stories, and of the stories understanding cited.
 
@@ -1523,6 +1525,9 @@ class StoryReads:
                 which decides the summaries and the notes (ADR-0304 §4).
             deadline: The pass's deadline on the running loop's clock, within which each
                 summary version's score is read for the count (ADR-0394 §2:1, §6:2).
+            keeps: Where the mode decides, whether a record of given people is kept,
+                by which each matter's standing is built from the records it keeps
+                (ADR-0394 §2:3); ``None`` keeps every one.
 
         Returns:
             The views, or none with ``unreadable`` set where the story store or the
@@ -1546,7 +1551,13 @@ class StoryReads:
                 for story_id in belongs
                 if (
                     view := await self._story(
-                        story_id, sight, audience, visibility, scored=True, until=until
+                        story_id,
+                        sight,
+                        audience,
+                        visibility,
+                        scored=True,
+                        until=until,
+                        keeps=keeps,
                     )
                 )
                 is not None
@@ -1676,6 +1687,7 @@ class StoryReads:
         older_page: int | None = None,
         scored: bool = False,
         until: float | None = None,
+        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> PlanningStory | None:
         """One story's view, or ``None`` where the store no longer holds it.
 
@@ -1699,9 +1711,24 @@ class StoryReads:
             if state is None:
                 return None
         standing_from: BuiltFrom | None = None
+        # Whether the standing left any record out (ADR-0394 §2:3), so its matter's
+        # count of changes is not shown.
+        left_out: list[PeopleSet] = []
+
+        def kept(people: PeopleSet) -> bool:
+            if keeps is None or keeps(people):
+                return True
+            left_out.append(people)
+            return False
+
         if scored:
             read = await story_standing_scored(
-                stories, memory, story_id, reader=audience, plans=self._stores.plans(sight)
+                stories,
+                memory,
+                story_id,
+                reader=audience,
+                plans=self._stores.plans(sight),
+                keeps=None if keeps is None else kept,
             )
             standing = None if read is None else read[0]
             standing_from = None if read is None else BuiltFrom(read[1])
@@ -1765,6 +1792,7 @@ class StoryReads:
             else await summary_score(stories, story_id, summary.version, until=until),
             standing_from=standing_from,
             header_score=state.story.placement.reach,
+            standing_whole=not left_out,
         )
 
     @staticmethod
@@ -6104,10 +6132,23 @@ class PhasePath:
             owner_records=working.owner_records,
             # ADR-0394 §6:2: each summary's score is read for the count within it.
             deadline=given.deadline,
+            keeps=self._standing_keeps(),
         )
         # Held as they are read, whatever becomes of the round (ADR-0309 §5:10).
         working.supplied.obtained(_story_records(read))
         return read
+
+    def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
+        """Where the mode decides, whether a record a matter's standing reads is kept.
+
+        Not below the work's cut (ADR-0394 §2:3), as planning decides each block; ``None``
+        where the mode counts or no cut is taken, which keeps every one.
+        """
+        state = active_state()
+        cut = None if state is None else state.cut
+        if self._cut_mode is not CutMode.DECIDE or cut is None:
+            return None
+        return lambda people: not below(people, cut)
 
     async def _recall_again(self, given: PhasePass, recall: RecallStage | None) -> StageResult:
         """Recall's second run, on what understanding found (ADR-0308 §2).
