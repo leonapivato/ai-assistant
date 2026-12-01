@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
 import anyio
+import anyio.lowlevel
 import pytest
 import structlog
 from sight_support import SIGHT, holder
@@ -449,6 +450,37 @@ async def test_a_second_ask_that_stalls_or_raises_changes_nothing(
         _, events = await _as_built(given, make, monkeypatch, plain=_bound())
     assert policies[0].asked == 1
     assert events == [
+        _event("send_email", "lineage_floor", "first_card", "policy_unknown", "mark", "rule")
+    ]
+
+
+class _Locking(ThresholdActionPolicy):
+    """The built policy, ruling under a lock it holds across a wait, every ask alike."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lock = anyio.Lock()
+
+    async def decide(self, request: ActionRequest) -> PermissionRuling:
+        async with self.lock:
+            await anyio.lowlevel.checkpoint()
+            return await super().decide(request)
+
+
+async def test_a_second_ask_given_up_lets_go_of_what_it_held(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second ask that waits holding the policy's lock is cancelled and unwinds as a task
+    of its own, through its own cleanup: the next round's asks take the lock as they would
+    with the count off, and every round is decided alike."""
+    counting, off = _bound(_Locking()), _off(_bound(_Locking()), monkeypatch)
+    given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    with anyio.fail_after(5), capture_logs() as logs:
+        for _ in range(3):
+            decided = await counting.authorize(given)
+            assert decided == await off.authorize(given)
+    assert await counting.trail.export() == await off.trail.export()
+    assert _counted(logs) == 3 * [
         _event("send_email", "lineage_floor", "first_card", "policy_unknown", "mark", "rule")
     ]
 
