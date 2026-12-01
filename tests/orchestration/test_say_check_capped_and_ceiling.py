@@ -38,7 +38,12 @@ from ai_assistant.core.types import (
     Sureness,
 )
 from ai_assistant.orchestration import activation_writer, phase_path, say_check
-from ai_assistant.orchestration.activation_state import SaidCame
+from ai_assistant.orchestration.activation_state import (
+    CURRENT_ACTIVATION,
+    ActivationScope,
+    SaidCame,
+)
+from ai_assistant.orchestration.bound_stores import READ_STORES, BoundStores
 from ai_assistant.orchestration.could_use import WorkAuthority, capabilities_it_could_use
 from ai_assistant.orchestration.cut import (
     BlockKind,
@@ -53,7 +58,7 @@ from ai_assistant.orchestration.said import UNRULED, Recorded, Said
 from ai_assistant.orchestration.say_check import (
     CAPPED_SIGHT_COUNTED,
     CEILING_OFFER_COUNTED,
-    READ_KINDS,
+    SHOWN_KINDS,
     CappedSight,
     CeilingOffer,
     WouldCarry,
@@ -91,9 +96,20 @@ def _note() -> Block:
     return _block(BlockKind.NOTE, _OWNERS_MEMORY)
 
 
+def _shown(**counts: int) -> tuple[tuple[str, int], ...]:
+    """The shown field's pairs, every kind in its order, ``counts`` set and the rest none."""
+    return tuple((kind, counts.get(kind, 0)) for kind in SHOWN_KINDS)
+
+
 def _reads(**counts: int) -> tuple[tuple[str, int], ...]:
-    """The event's pairs, every kind named in its order, ``counts`` set and the rest none."""
-    return tuple((kind, counts.get(kind, 0)) for kind in READ_KINDS)
+    """The reads field's pairs, every store in its order, ``counts`` set and the rest none."""
+    return tuple((store, counts.get(store, 0)) for store in READ_STORES)
+
+
+def _read(state: ActivationState, *stores: str) -> None:
+    """A stage's binds of ``stores`` to the work's sight, as the holder notes each."""
+    for store in stores:
+        state.read_bound(store)
 
 
 def _as_logged(event: Mapping[str, Any]) -> dict[str, Any]:
@@ -117,6 +133,7 @@ def _frozen(state: ActivationState) -> list[dict[str, Any]]:
 def test_the_owners_own_words_write_no_freezing_event() -> None:
     """A say that is the owner's alone, whatever was read: nothing would have been capped."""
     state = _work()
+    _read(state, "memory", "stories")
     handed_understanding(state, 1, (_memory(), _note()))
     handed_round(state, "r-1", (_memory(),))
     assert capped_sight(state) is None
@@ -124,14 +141,20 @@ def test_the_owners_own_words_write_no_freezing_event() -> None:
 
 
 def test_a_forwards_work_is_counted_from_its_start_every_read_after_it() -> None:
-    """The forward's words bring the stranger at its start, so every run's blocks count, a
-    digest's included; its own inputs are no read (ADR-0383 §7:9)."""
+    """The forward's words bring the stranger at its start, so every read counts, and every
+    run's blocks, a digest's included; its own inputs are no read (ADR-0383 §7:9)."""
     state = _on_the_line(_message(_OWNER, forwarded=True))
+    _read(state, "memory", "conversations")
     handed_understanding(state, 1, (_block(BlockKind.INPUT, state.trigger), _memory()))
+    _read(state, "memory", "stories")
     handed_digest(state, "recall", (_memory(), _note()))
+    _read(state, "person_model")
     handed_round(state, "r-1", (_note(),))
 
-    assert capped_sight(state) == CappedSight(came=SaidCame.START, reads=_reads(memory=2, note=2))
+    reads = _reads(memory=2, conversations=1, stories=1, person_model=1)
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.START, reads=reads, shown=_shown(memory=2, note=2)
+    )
     (event,) = _frozen(state)
     assert event == {
         "event": CAPPED_SIGHT_COUNTED,
@@ -141,7 +164,8 @@ def test_a_forwards_work_is_counted_from_its_start_every_read_after_it() -> None
         "bounds": ["person_owner"],
         "say": "both",
         "step": "start",
-        "reads_after": [list(one) for one in _reads(memory=2, note=2)],
+        "reads_after": [list(one) for one in reads],
+        "shown_after": [list(one) for one in _shown(memory=2, note=2)],
     }
 
 
@@ -149,15 +173,20 @@ def test_a_relay_mark_on_a_later_run_counts_only_the_reads_after_it() -> None:
     """The step is the relay mark, kept as the version marking it is recorded: the runs
     before it, the one that recorded it included, read before it."""
     state = _work()
+    _read(state, "memory")
     handed_understanding(state, 1, (_memory(),))
     state.understood(_version(1), limit=4)
+    _read(state, "stories")
     handed_round(state, "r-1", (_memory(), _note()))
     handed_understanding(state, 2, (_note(),))
     state.understood(_version(2, relayed=True), limit=4)
+    _read(state, "memory", "plans")
     handed_round(state, "r-2", (_memory(),))
 
     capped = capped_sight(state)
-    assert capped == CappedSight(came=SaidCame.RELAY, reads=_reads(memory=1))
+    assert capped == CappedSight(
+        came=SaidCame.RELAY, reads=_reads(memory=1, plans=1), shown=_shown(memory=1)
+    )
     (event,) = _frozen(state)
     assert event["step"] == "relay"
     assert event["say"] == "both"
@@ -165,11 +194,15 @@ def test_a_relay_mark_on_a_later_run_counts_only_the_reads_after_it() -> None:
 
 def test_a_join_that_brings_a_stranger_counts_from_the_join() -> None:
     state = _work()
+    _read(state, "memory")
     handed_understanding(state, 1, (_memory(),))
     state.take_inputs((_joined(Say.a_stranger(), Sureness.NONE),), merged=())
+    _read(state, "stories")
     handed_round(state, "r-1", (_note(), _note()))
 
-    assert capped_sight(state) == CappedSight(came=SaidCame.JOIN, reads=_reads(note=2))
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.JOIN, reads=_reads(stories=1), shown=_shown(note=2)
+    )
 
 
 def test_a_joined_inputs_own_relay_mark_is_the_relay_step() -> None:
@@ -178,7 +211,9 @@ def test_a_joined_inputs_own_relay_mark_is_the_relay_step() -> None:
     state.take_inputs((_joined(Say.owner(), Sureness.NORMAL, relayed=True),), merged=())
     handed_round(state, "r-1", (_note(),))
 
-    assert capped_sight(state) == CappedSight(came=SaidCame.RELAY, reads=_reads(note=1))
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.RELAY, reads=_reads(), shown=_shown(note=1)
+    )
 
 
 def test_a_run_that_shows_a_stranger_counts_only_the_runs_after_its_own() -> None:
@@ -186,15 +221,81 @@ def test_a_run_that_shows_a_stranger_counts_only_the_runs_after_its_own() -> Non
     state = _work()
     stranger = _block(BlockKind.RESULT, Recorded(people=PeopleSet.anyone(), said=UNRULED))
     handed_understanding(state, 1, (_memory(),))
+    _read(state, "memory")
     handed_round(state, "r-1", (_memory(), stranger))
+    _read(state, "stories", "stories")
     handed_round(state, "r-2", (_note(),))
 
-    assert capped_sight(state) == CappedSight(came=SaidCame.RUN, reads=_reads(note=1))
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.RUN, reads=_reads(stories=2), shown=_shown(note=1)
+    )
+
+
+_STRANGERS_MEMORY: Final = Recorded(people=PeopleSet.anyone(), said=UNRULED)
+
+
+def test_after_a_re_run_the_first_passs_step_still_counts_up_to_the_re_run() -> None:
+    """Round 1's second finding, and ADR-0397 §4:6: a stranger shown in the first pass is
+    looked for over every run kept, and its reads count up to the re-run; the second pass,
+    shown the owner's alone, counts from its own step, and here has none."""
+    state = _work()
+    handed_understanding(state, 1, (_block(BlockKind.MEMORY, _STRANGERS_MEMORY),))
+    state.understood(_version(1), limit=4)
+    _read(state, "stories")
+    state.rerun_begins()
+    _read(state, "memory")
+    handed_understanding(state, 2, (_memory(),))
+    state.understood(_version(2), limit=4)
+    handed_round(state, "r-1", (_note(),))
+
+    assert state.say == Say.owner(), "the second pass's say holds no stranger"
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.RUN, reads=_reads(stories=1), shown=_shown()
+    )
+
+
+def test_a_first_pass_relay_mark_after_its_stranger_is_not_the_step() -> None:
+    """The first transition is the run's, not the relay mark recorded after it; the mark
+    holds on the second pass, which then counts every read from the re-run."""
+    state = _work()
+    handed_understanding(state, 1, (_block(BlockKind.MEMORY, _STRANGERS_MEMORY),))
+    state.understood(_version(1, relayed=True), limit=4)
+    _read(state, "stories")
+    state.rerun_begins()
+    _read(state, "memory")
+    handed_understanding(state, 2, (_memory(),))
+    state.understood(_version(2), limit=4)
+    _read(state, "plans")
+    handed_round(state, "r-1", (_note(),))
+
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.RUN,
+        reads=_reads(stories=1, memory=1, plans=1),
+        shown=_shown(memory=1, note=1),
+    )
+
+
+def test_a_second_pass_that_shows_a_stranger_counts_from_its_own_step() -> None:
+    state = _work()
+    handed_understanding(state, 1, (_memory(),))
+    state.understood(_version(1), limit=4)
+    _read(state, "stories")
+    state.rerun_begins()
+    _read(state, "memory")
+    handed_understanding(state, 2, (_block(BlockKind.MEMORY, _STRANGERS_MEMORY),))
+    state.understood(_version(2), limit=4)
+    _read(state, "plans")
+    handed_round(state, "r-1", (_note(),))
+
+    assert capped_sight(state) == CappedSight(
+        came=SaidCame.RUN, reads=_reads(plans=1), shown=_shown(note=1)
+    )
 
 
 def test_an_unidentified_senders_work_writes_no_freezing_event() -> None:
     """Its sight already holds an anyone bound (ADR-0383 §6:4), so nothing would change."""
     state = _on_the_line(_message(_UNIDENTIFIED))
+    _read(state, "memory")
     handed_round(state, "r-1", (_memory(),))
     assert state.sight is not None
     assert "anyone" in state.sight.codes
@@ -203,13 +304,14 @@ def test_an_unidentified_senders_work_writes_no_freezing_event() -> None:
 
 
 def test_the_freezing_event_carries_no_text_and_every_value_survives_the_redaction() -> None:
-    """§7:5: codes and counts alone; a kind as a value in a pair, never a key."""
+    """§7:5: codes and counts alone; a store or a kind as a value in a pair, never a key."""
     state = _on_the_line(_message(_OWNER, forwarded=True))
+    _read(state, "memory")
     handed_round(state, "r-1", (_memory(),))
     (event,) = _frozen(state)
     assert "[redacted]" not in json.dumps(event)
     assert "see this" not in json.dumps(event)
-    assert not set(READ_KINDS) & set(event)
+    assert not (set(SHOWN_KINDS) | set(READ_STORES)) & set(event)
 
 
 def test_the_steps_placed_are_the_steps_the_fold_takes() -> None:
@@ -435,6 +537,9 @@ async def test_a_relayed_paste_writes_both_events_through_the_engine() -> None:
     assert offer["would_add"] >= 1
     (capped,) = _events(logs, CAPPED_SIGHT_COUNTED)
     assert capped["step"] == "relay"
+    # The engine's own stages' binds, noted by the holder, after the relay mark.
+    assert [store for store, _ in capped["reads_after"]] == list(READ_STORES)
+    assert sum(count for _, count in capped["reads_after"]) > 0
 
 
 async def test_with_the_counts_on_off_or_failing_the_offer_briefing_and_episode_are_equal(
@@ -460,3 +565,92 @@ async def test_with_the_counts_on_off_or_failing_the_offer_briefing_and_episode_
 
     assert on_requests == off_requests == faulty_requests
     assert on_record == off_record == faulty_record
+
+
+# --- each reading store's bind is noted on the running work (the ruling on #3874) ---------
+
+
+class _Binding:
+    """A store whose ``bound`` gives back one held value for each sight, so a test can tell
+    whether the holder handed back the store's own bound store."""
+
+    def __init__(self) -> None:
+        self.given: dict[object, object] = {}
+
+    def bound(self, sight: object) -> object:
+        return self.given.setdefault(sight, object())
+
+
+def _holder() -> tuple[BoundStores, dict[str, _Binding]]:
+    stores = {
+        name: _Binding()
+        for name in ("memory", "stories", "people", "conversations", "plans", "notifications")
+    }
+    stores["writer"] = _Binding()
+    holder = BoundStores(**stores)  # type: ignore[arg-type]  # the bind is all a holder uses
+    return holder, stores
+
+
+def _bind_each(holder: BoundStores, sight: Any) -> list[object]:
+    return [
+        holder.memory(sight),
+        holder.stories(sight),
+        holder.people(sight),
+        holder.conversations(sight),
+        holder.plans(sight),
+        holder.notifications(sight),
+        holder.writer(sight),
+    ]
+
+
+def test_each_reading_bind_for_the_running_works_sight_is_noted_and_the_writers_is_not() -> None:
+    state = _work()
+    holder, stores = _holder()
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        handed_understanding(state, 1, (_memory(),))
+        given = _bind_each(holder, state.sight)
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+    assert given == [
+        stores[name].given[state.sight]
+        for name in ("memory", "stories", "people", "conversations", "plans", "notifications")
+    ] + [stores["writer"].given[state.sight]], "each the store's own bound store"
+    assert state.bound_reads == tuple((1, store, False) for store in READ_STORES)
+
+
+def test_a_bind_outside_any_work_or_for_another_sight_notes_nothing() -> None:
+    state = _work()
+    other = _on_the_line(_message(_OWNER))
+    holder, _ = _holder()
+    _bind_each(holder, state.sight)
+    assert other.sight is not None
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        _bind_each(holder, other.sight.model_copy(update={"activation": "a-other"}))
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+    assert state.bound_reads == ()
+
+
+def test_a_bind_returns_the_same_store_with_the_note_on_off_and_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A count may never change a read: the note is beside the bind, never in its place."""
+    state = _work()
+    holder, _ = _holder()
+    off = _bind_each(holder, state.sight)
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        on = _bind_each(holder, state.sight)
+
+        def failing(_store: str) -> None:
+            raise RuntimeError
+
+        monkeypatch.setattr(state, "read_bound", failing)
+        with capture_logs() as logs:
+            faulty = _bind_each(holder, state.sight)
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+    assert on == off == faulty
+    assert [one["event"] for one in logs] == ["bound_read_unnoted"] * len(READ_STORES)

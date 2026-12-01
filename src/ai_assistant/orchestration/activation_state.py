@@ -428,6 +428,12 @@ class ActivationState:
     )
     #: Whether :attr:`_arrivals` holds the trigger's relay mark.
     _relayed: bool = field(default=False, init=False, repr=False)
+    #: ADR-0397 §7:4, as the coordinator's ruling on #3874 reads its reads: each store the
+    #: work's stages bound to its sight to read, as how many of :attr:`run_blocks` were
+    #: kept by then, the store's code, and whether the work's re-run had begun, in the
+    #: order bound. Kept in memory alone, a count's and no record; added by
+    #: :meth:`read_bound` alone.
+    bound_reads: tuple[tuple[int, str, bool], ...] = field(default=(), init=False, repr=False)
     #: ADR-0395 §5:6: the say and level the work's episode carries as its last write
     #: took them, each write's met with the one before; ``None`` before its first write.
     #: Set by :meth:`episode_said` alone.
@@ -852,6 +858,20 @@ class ActivationState:
             (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
         )
 
+    def read_bound(self, store: str) -> None:
+        """Note that a stage bound ``store`` to the work's sight to read it (ADR-0397 §7:4).
+
+        Kept with how many runs were kept by then, and whether the work's re-run had
+        begun, so a count can say which reads came after a step of the work's say, a
+        read between a first pass's last run and its re-run told from the second pass's
+        first. Nothing reads it to decide anything.
+
+        Args:
+            store: The store's code, as ADR-0383 §11:1's event names it.
+        """
+        rerun = self.rerun_replaced is not None
+        self.bound_reads = (*self.bound_reads, (len(self.run_blocks), store, rerun))
+
     def ran(self, blocks: RunBlocks) -> None:
         """Keep one run's blocks, after every earlier run's (ADR-0394 §3:1).
 
@@ -885,17 +905,22 @@ class ActivationState:
         for placed in self.placed_said_steps():
             yield placed.step
 
-    def placed_said_steps(self) -> Iterator[PlacedSaidStep]:
+    def placed_said_steps(self, *, every_run: bool = False) -> Iterator[PlacedSaidStep]:
         """:meth:`said_steps`, each step with where it came (ADR-0397 §7:4).
 
         The same steps in the same order, the one walk both read, each with whether it
         came at the start, a run, a join or a relay mark, and from which kept run on
         every run holds only what was read after it. Derived each time from what was
         kept; nothing here changes it.
+
+        Args:
+            every_run: Whether to walk every kept run's blocks, a re-run's first pass's
+                included, as they came, in place of only those that count for the say
+                now (:attr:`counted_runs`): the work's say as it stood before its re-run.
         """
         start = _input_steps(self.trigger.messages, Said.of(self.trigger))
         yield from _placed(start, came=SaidCame.START, reads_from=0)
-        discounted = self._runs_discounted
+        discounted = 0 if every_run else self._runs_discounted
         for index in range(len(self.run_blocks) + 1):
             for at, one in self._arrivals:
                 if at == index:
