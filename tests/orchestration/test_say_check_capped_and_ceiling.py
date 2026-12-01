@@ -275,6 +275,47 @@ def test_a_first_pass_relay_mark_after_its_stranger_is_not_the_step() -> None:
     )
 
 
+def test_a_relay_mark_after_the_first_passs_last_run_counts_its_reads_up_to_the_re_run() -> None:
+    """Round 2's finding: the mark is kept as many runs in as the re-run begins, before it,
+    so it is the first pass's step, and the reads between it and the re-run count; it holds
+    on the second pass, which counts every read from the re-run."""
+    state = _work()
+    _read(state, "memory")
+    handed_understanding(state, 1, (_memory(),))
+    state.understood(_version(1, relayed=True), limit=4)
+    _read(state, "stories", "memory")
+    state.rerun_begins()
+    _read(state, "plans")
+    handed_understanding(state, 2, (_note(),))
+    state.understood(_version(2), limit=4)
+
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
+        came=SaidCame.RELAY,
+        reads=_reads(stories=1, memory=1, plans=1),
+        shown=_shown(note=1),
+    )
+
+
+def test_a_join_after_the_re_run_began_is_the_second_passs() -> None:
+    """A join kept as many runs in as the re-run, but after it began, is no first-pass step:
+    the reads before it, in the first pass, do not count."""
+    state = _work()
+    handed_understanding(state, 1, (_memory(),))
+    state.understood(_version(1), limit=4)
+    _read(state, "stories")
+    state.rerun_begins()
+    state.take_inputs((_joined(Say.a_stranger(), Sureness.NONE),), merged=())
+    _read(state, "plans")
+    handed_understanding(state, 2, (_note(),))
+
+    placed = [one for one in state.placed_said_steps() if one.came is SaidCame.JOIN]
+    assert placed
+    assert all(one.rerun_began for one in placed)
+    assert capped_sight(state, kinds=SHOWN_KINDS) == CappedSight(
+        came=SaidCame.JOIN, reads=_reads(plans=1), shown=_shown(note=1)
+    )
+
+
 def test_a_second_pass_that_shows_a_stranger_counts_from_its_own_step() -> None:
     state = _work()
     handed_understanding(state, 1, (_memory(),))

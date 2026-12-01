@@ -51,7 +51,6 @@ from ai_assistant.core.types import (
     say_field_of,
     senders_level,
 )
-from ai_assistant.orchestration.activation_state import SaidCame
 from ai_assistant.orchestration.bound_stores import READ_STORES
 from ai_assistant.orchestration.channel_kinds import connection_kind
 from ai_assistant.orchestration.permission_check import CheckSubject, check_call
@@ -71,7 +70,11 @@ if TYPE_CHECKING:
         ToolDefinition,
         WorkFacts,
     )
-    from ai_assistant.orchestration.activation_state import ActivationState, PlacedSaidStep
+    from ai_assistant.orchestration.activation_state import (
+        ActivationState,
+        PlacedSaidStep,
+        SaidCame,
+    )
 
 __all__ = [
     "CAPPED_SIGHT_COUNTED",
@@ -718,18 +721,6 @@ def _first_stranger(steps: Iterable[PlacedSaidStep]) -> PlacedSaidStep | None:
     return None
 
 
-def _in_first_pass(placed: PlacedSaidStep, rerun: int) -> bool:
-    """Whether a step of the every-run walk came before a re-run that began at ``rerun``.
-
-    A run's step, where its run was kept before the re-run; any other, where it came
-    before the re-run's first run was kept. A join or a relay mark kept at the re-run is
-    the second pass's, whose say holds it too.
-    """
-    if placed.came is SaidCame.RUN:
-        return placed.reads_from <= rerun
-    return placed.reads_from < rerun
-
-
 @dataclass(frozen=True, slots=True)
 class _After:
     """The first step at which a work's say held a stranger, and from where reads followed it.
@@ -775,7 +766,7 @@ def _after(state: ActivationState) -> _After | None:
         return None if now is None else _After(now.came, now.reads_from, None, None)
     rerun = len(state.run_blocks) - len(state.counted_runs)
     first = _first_stranger(
-        takewhile(lambda one: _in_first_pass(one, rerun), state.placed_said_steps(every_run=True))
+        takewhile(lambda one: not one.rerun_began, state.placed_said_steps(every_run=True))
     )
     step = first if first is not None else now
     if step is None:
