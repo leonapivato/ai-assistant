@@ -6458,9 +6458,12 @@ class PhasePath:
         understanding cited, that this read no longer brings is kept among the cited short
         views as understanding was shown it, where the sight its facts alone give still
         reads it (:func:`~ai_assistant.orchestration.activation_state.shown_sight`), so a
-        story gone since is still left out. That second read asks only which stories are
-        still held and which the work belongs to, and brings nothing new into the work.
-        Where it fails, nothing is kept. While the check's mode counts, ``read`` as it is.
+        story gone since is still left out, and with it each of its episodes that sight no
+        longer fetches or the audience no longer admits, and each of its notes no longer
+        pending (ADR-0282 §2:6, §2:8). That second read asks only which stories, episodes
+        and notes are still held and which stories the work belongs to, and brings
+        nothing new into the work. Where it fails, nothing is kept. While the check's mode
+        counts, ``read`` as it is.
 
         Args:
             read: What the work's sight read.
@@ -6501,10 +6504,37 @@ class PhasePath:
             _log.warning("planning_stories_unreadable", stage="planning")
             return read
         wanted = belongs | set(_cited(given.understanding))
-        kept = tuple(
-            view for view in left if view.story_id in wanted and held.get(view.story_id) is not None
+        pending: dict[str, frozenset[int]] = {
+            story_id: frozenset(note.note_id for note in one.pending_notes)
+            for story_id, one in held.items()
+            if one is not None
+        }
+        kept = [view for view in left if view.story_id in wanted and view.story_id in pending]
+        episode_ids = tuple(dict.fromkeys(one.id for view in kept for one in view.episodes))
+        admitted: set[str] = set()
+        if episode_ids:
+            try:
+                again = await fetch_held(
+                    self._stores.memory(sight),
+                    episode_ids=None,
+                    recalled_ids=episode_ids,
+                    audience=given.supply,
+                )
+            except MemoryStoreError:
+                _log.warning("planning_stories_unreadable", stage="planning")
+                return read
+            admitted = {one.id for one in again.recalled}
+        # ADR-0282 §2:6, §2:8: each episode and note of a kept view only where it is still
+        # held, admitted and pending, as a short view read now would carry it.
+        carried = tuple(
+            replace(
+                view,
+                episodes=tuple(one for one in view.episodes if one.id in admitted),
+                notes=tuple(one for one in view.notes if one.note_id in pending[view.story_id]),
+            )
+            for view in kept
         )
-        return replace(read, cited=(*read.cited, *kept)) if kept else read
+        return replace(read, cited=(*read.cited, *carried)) if carried else read
 
     def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
         """Where the mode decides, whether a record a matter's briefing view reads is kept."""
