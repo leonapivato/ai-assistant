@@ -335,13 +335,18 @@ class _Piece:
     of: int
 
 
-def _blocks_of(records: Sequence[_Record], *, fetched: bool) -> tuple[Block, ...]:
-    """The blocks a digest's records put in front of its model, each record once."""
-    held = BlockList()
-    for one in records:
-        kind = BlockKind.RESULT if one.kind is LabelKind.RESULT else BlockKind.MEMORY
-        held.add((one.kind, one.thing), kind, one.source, fetched=fetched)
-    return held.blocks
+@dataclass(frozen=True, slots=True)
+class _Handed:
+    """Where a digest's records go as a call is made with them (ADR-0394 §3:1)."""
+
+    blocks: BlockList
+    fetched: bool
+
+    def add(self, records: Iterable[_Record]) -> None:
+        """Add each record a call is made with, each once, as its block."""
+        for one in records:
+            kind = BlockKind.RESULT if one.kind is LabelKind.RESULT else BlockKind.MEMORY
+            self.blocks.add((one.kind, one.thing), kind, one.source, fetched=self.fetched)
 
 
 def _pieces(record: _Record, part_chars: int) -> list[_Piece]:
@@ -563,6 +568,7 @@ class DigestingStage:
         deadline: datetime,
         attribution: str | None = None,
         capability: str = "",
+        shown: BlockList | None = None,
     ) -> Digested:
         """Digest ``held`` against ``question``, and record the digest with the episode.
 
@@ -582,6 +588,9 @@ class DigestingStage:
                 the record a result's attribution.
             capability: The capability of the call whose result it is, by which reading 5
                 places its people (ADR-0394 §2:1); none counts it as no one's.
+            shown: Where each record is added as a call is made with it, so a caller
+                holds what the model was shown whatever comes of the digest, its
+                cancellation included (ADR-0394 §3:1); a list of its own where none.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded.
@@ -599,10 +608,10 @@ class DigestingStage:
             attribution=attribution,
             source=RawResult(capability),
         )
-        handed: list[_Record] = []
+        handed = _Handed(BlockList() if shown is None else shown, fetched=True)
         kept = await self._read(question, [record], deadline, result_id=result_id, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result_id)
-        return replace(digested, blocks=_blocks_of(handed, fetched=True))
+        return replace(digested, blocks=handed.blocks.blocks)
 
     async def digest_recall(
         self,
@@ -611,6 +620,7 @@ class DigestingStage:
         question: str,
         labels: ActivationLabels,
         deadline: datetime,
+        shown: BlockList | None = None,
     ) -> Digested | None:
         """Digest recall's outside memory records against ``question``, and record it (§4:4).
 
@@ -626,6 +636,8 @@ class DigestingStage:
             question: The latest understanding's ``meaning``.
             labels: The activation's labels, which the digest takes its labels from.
             deadline: The instant bounding the digest, its fetch included.
+            shown: Where each record is added as a call is made with it, as
+                :meth:`digest_result` has it.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded; or ``None``
@@ -637,10 +649,15 @@ class DigestingStage:
                 understanding's meaning never is.
         """
         return await self.digest_records(
-            fetch, result_id=None, question=question, labels=labels, deadline=deadline
+            fetch,
+            result_id=None,
+            question=question,
+            labels=labels,
+            deadline=deadline,
+            shown=shown,
         )
 
-    async def digest_records(
+    async def digest_records(  # noqa: PLR0913 — the fetch, the result, its question, the labels, the deadline and where what it shows goes
         self,
         fetch: Callable[[], Awaitable[Sequence[Memory]]],
         *,
@@ -648,6 +665,7 @@ class DigestingStage:
         question: str,
         labels: ActivationLabels,
         deadline: datetime,
+        shown: BlockList | None = None,
     ) -> Digested | None:
         """Digest memory records held by id against ``question``, and record it.
 
@@ -668,6 +686,8 @@ class DigestingStage:
             question: What the digest answers.
             labels: The activation's labels, which the digest takes its labels from.
             deadline: The instant bounding the digest, its fetch included.
+            shown: Where each record is added as a call is made with it, as
+                :meth:`digest_result` has it.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded; or ``None``
@@ -691,11 +711,11 @@ class DigestingStage:
         if not records:
             _log.info("digest_skipped", stage="digesting", reason="nothing_fetched")
             return None
-        handed: list[_Record] = []
+        # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
+        handed = _Handed(BlockList() if shown is None else shown, fetched=result is not None)
         kept = await self._read(question, records, deadline, result_id=result, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result)
-        # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
-        return replace(digested, blocks=_blocks_of(handed, fetched=result is not None))
+        return replace(digested, blocks=handed.blocks.blocks)
 
     async def _fetched(
         self, fetch: Callable[[], Awaitable[Sequence[Memory]]], deadline: datetime
@@ -784,7 +804,7 @@ class DigestingStage:
         deadline: datetime,
         *,
         result_id: str | None,
-        handed: list[_Record],
+        handed: _Handed,
     ) -> list[_Kept] | DigestFailure:
         """Read ``records`` in parts, in parallel; their kept items in part order, or why not.
 
@@ -828,7 +848,7 @@ class DigestingStage:
         parts: Sequence[Sequence[_Piece]],
         deadline: datetime,
         result_id: str | None,
-        handed: list[_Record],
+        handed: _Handed,
     ) -> list[_Kept]:
         """Every part's call, in parallel; the first to fail cancels the rest (§4:9)."""
         async with asyncio.TaskGroup() as group:
@@ -857,7 +877,7 @@ class DigestingStage:
         deadline: datetime,
         *,
         about: Mapping[str, object],
-        handed: list[_Record],
+        handed: _Handed,
     ) -> list[_Kept]:
         """One part's call: its records under local labels, and the items it kept.
 
@@ -903,7 +923,7 @@ class DigestingStage:
             },
         )
         # ADR-0394 §3:1: its records are put in front of the model as the call is made.
-        handed.extend(one for one in names if one not in handed)
+        handed.add(names)
         try:
             reply = await self._provider.complete_structured(messages, DigestReply)
         except asyncio.CancelledError:

@@ -389,7 +389,13 @@ from ai_assistant.orchestration.could_use import (
     connections_it_could_use,
     records_it_needs,
 )
-from ai_assistant.orchestration.cut import BuiltFrom, CutMode, counted_digest, counted_round
+from ai_assistant.orchestration.cut import (
+    BlockList,
+    BuiltFrom,
+    CutMode,
+    counted_digest,
+    counted_round,
+)
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -3261,7 +3267,15 @@ async def listings_scored(
     except TimeoutError, PlanningError, MemoryStoreError:
         _log.warning("planning_listing_people_unread", stage="planning")
         unread = BuiltFrom((PeopleSet.no_one(),))
-        return tuple(replace(one, tasks_from=unread) if one in listed else one for one in outcomes)
+        # A listing of none is built from no record, whatever became of another's read.
+        return tuple(
+            replace(
+                one, tasks_from=BuiltFrom(() if _listing_ids(one) == ((), ()) else unread.people)
+            )
+            if one in listed
+            else one
+            for one in outcomes
+        )
     scored: list[CallOutcome] = []
     for one in outcomes:
         if not _lists(one):
@@ -6236,18 +6250,20 @@ class PhasePath:
                 if isinstance(one, Memory) and one.rests_on_outside_content
             )
 
+        shown = BlockList()
         try:
             digested = await self._digesting.digest_recall(
                 fetch,
                 question=understanding.meaning,
                 labels=working.labels,
                 deadline=self._now() + self._left(given, self._recall_digest_wait),
+                shown=shown,
             )
         finally:
             working.recall_digest_decided = True
+            self._counted_digest("recall", shown)
         if digested is None:
             return StageResult(StageOutcome.DONE)
-        self._counted_digest("recall", digested)
         working.digests.append(digested.digest)
         working.evidence.append(digested_evidence(digested, working.labels.labels))
         if digested.failure is None:
@@ -7108,9 +7124,34 @@ class PhasePath:
         comes back to read, nothing is recorded and planning is told it could not read
         the result.
         """
+        # ADR-0394 §3:1: what the digest's model is shown, held here as each call is made,
+        # so it is kept and counted whatever comes of the digest, cancelled included.
+        shown = BlockList()
+        try:
+            digested = await self._digest_held(working, held, question, deadline, audience, shown)
+        finally:
+            self._counted_digest(held.result_id, shown)
+        if digested is None:
+            working.evidence.append(
+                DigestedEvidence(result_id=held.result_id, answered=False, question=question)
+            )
+            return
+        working.digests.append(digested.digest)
+        working.evidence.append(digested_evidence(digested, working.labels.labels))
+
+    async def _digest_held(  # noqa: PLR0913 — the working set, the result, its question, the deadline, the audience and where what it shows goes
+        self,
+        working: PhaseWorking,
+        held: HeldResult,
+        question: str,
+        deadline: datetime,
+        audience: TurnSupply,
+        shown: BlockList,
+    ) -> Digested | None:
+        """The digest of ``held``: as it arrived, or its outside records fetched by id."""
         records = held.records
         if records is None:
-            digested: Digested | None = await self._digesting.digest_result(
+            return await self._digesting.digest_result(
                 held,
                 question=question,
                 labels=working.labels,
@@ -7118,47 +7159,43 @@ class PhasePath:
                 attribution=working.attribution(held),
                 # Reading 5: what the result's tool is places its people.
                 capability=working.result_capability(held.result_id),
+                shown=shown,
             )
-        else:
 
-            async def fetch() -> tuple[Memory, ...]:
-                fetched = await fetch_held(
-                    self._work_memory(),
-                    episode_ids=None,
-                    recalled_ids=records,
-                    audience=audience,
-                )
-                working.search_fetches.append(fetched)
-                working.supplied.obtained(fetched.recalled)
-                _log.info(
-                    "stage_fetch",
-                    stage="digesting",
-                    fetched=len(fetched.fetched),
-                    missing=len(fetched.missing),
-                )
-                return tuple(one for one in fetched.recalled if isinstance(one, Memory))
-
-            digested = await self._digesting.digest_records(
-                fetch,
-                result_id=held.result_id,
-                question=question,
-                labels=working.labels,
-                deadline=deadline,
+        async def fetch() -> tuple[Memory, ...]:
+            fetched = await fetch_held(
+                self._work_memory(),
+                episode_ids=None,
+                recalled_ids=records,
+                audience=audience,
             )
-        if digested is None:
-            working.evidence.append(
-                DigestedEvidence(result_id=held.result_id, answered=False, question=question)
+            working.search_fetches.append(fetched)
+            working.supplied.obtained(fetched.recalled)
+            _log.info(
+                "stage_fetch",
+                stage="digesting",
+                fetched=len(fetched.fetched),
+                missing=len(fetched.missing),
             )
-            return
-        self._counted_digest(held.result_id, digested)
-        working.digests.append(digested.digest)
-        working.evidence.append(digested_evidence(digested, working.labels.labels))
+            return tuple(one for one in fetched.recalled if isinstance(one, Memory))
 
-    def _counted_digest(self, run: str, digested: Digested) -> None:
-        """A digest's blocks kept on the running work's state, and counted (ADR-0394 §6:3)."""
+        return await self._digesting.digest_records(
+            fetch,
+            result_id=held.result_id,
+            question=question,
+            labels=working.labels,
+            deadline=deadline,
+            shown=shown,
+        )
+
+    def _counted_digest(self, run: str, shown: BlockList) -> None:
+        """What a digest's model was shown, kept on the work's state and counted (§6:3).
+
+        Nothing where no call was made with any record.
+        """
         state = active_state()
-        if state is not None:
-            counted_digest(state, run, digested.blocks, counting=self._cut_mode is CutMode.COUNT)
+        if state is not None and shown.blocks:
+            counted_digest(state, run, shown.blocks, counting=self._cut_mode is CutMode.COUNT)
 
     @staticmethod
     def _fitted(target: PlaceTarget, text: str) -> Fitted:
