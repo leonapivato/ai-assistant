@@ -1,6 +1,6 @@
 # 404. The episode of a work that re-ran carries its second pass's say and level, and no model is shown what its re-run replaced
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800); it closes #3905.
 - Authorization: the owner's words, verbatim, on 2026-11-29, "continue through m23 without me, im
