@@ -610,3 +610,105 @@ async def test_a_recalled_episode_kept_back_is_counted() -> None:
         await _planned(_deciding(recalled=(hidden,)))
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
     assert dict(event["kept_back"])["episode"] == 1
+
+
+# --- review round 2 -----------------------------------------------------------------------
+
+
+async def test_the_last_stimulus_is_read_from_the_records_kept_alone() -> None:
+    earlier = AT - timedelta(hours=3)
+    place = PlaceWindow(
+        takes_message=True,
+        items=(PlaceItem(author=PlaceAuthor.USER, text="a secret", at=earlier, people=OWNER),),
+    )
+    _, shown, _ = await _planned(_deciding(cut=OWNER, place=place))
+    _, hidden, _ = await _planned(_deciding(cut=ANYONE, place=place))
+
+    assert "last stimulus: the system holds none earlier" not in shown
+    assert "last stimulus: the system holds none earlier" in hidden
+
+
+async def _second_round(given: PlanningInputs, **changes: Any) -> tuple[PlannedRound, str]:
+    """The round after a first whose one call was done, the inputs changed as told."""
+    stage, completer, _ = _stage(
+        RoundResponse(calls=(_call("c1", "list_tasks"),)), RoundResponse(text="done")
+    )
+    planned = await stage.plan(given)
+    second = await stage.plan(
+        replace(
+            given,
+            work=planned.work,
+            rounds=(planned.round,),
+            labels=planned.labels,
+            outcomes=(
+                CallOutcome(round_id=planned.round.id, call_id="c1", kind=CallOutcomeKind.DONE),
+            ),
+            **changes,
+        )
+    )
+    return second, completer.last_call.exchange.steps[-1].report.news
+
+
+async def test_a_matter_whose_own_record_falls_below_the_cut_has_no_news() -> None:
+    now = StorySummaryState(
+        story=StoryHeader(
+            home=RecordHome.owners(),
+            story_id="story:1",
+            created_at=AT,
+            merged_into="story:9",
+            placement=NO_ONES,
+        ),
+        summary=None,
+        pending_notes=(),
+        pending_episodes=(),
+        as_of=3,
+    )
+    _, news = await _second_round(
+        _deciding(stories=PlanningStories(stories=(_story(),))), matters_now={"story:1": now}
+    )
+    assert "merged" not in news
+
+
+def _running(activation_id: str, score: PeopleSet) -> Any:
+    from ai_assistant.core.types import ChannelIdentity  # noqa: PLC0415
+    from ai_assistant.orchestration.matters import InProgressEntry  # noqa: PLC0415
+
+    return InProgressEntry(
+        activation_id=activation_id,
+        channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
+        input="book Riverside",
+        acted=False,
+        parties=None,
+        labels=(ANYONE,),
+        score=score,
+    )
+
+
+async def test_a_hidden_offer_does_not_hide_the_work_that_makes_it_in_the_news() -> None:
+    from ai_assistant.orchestration.cut import BuiltFrom  # noqa: PLC0415
+    from ai_assistant.orchestration.planning import OfferShown  # noqa: PLC0415
+
+    offer = OfferShown(
+        activation_id="a-run", input="and Saturday", meaning="m", built_from=BuiltFrom((NO_ONE,))
+    )
+    second, news = await _second_round(
+        _deciding(), running=(_running("a-run", OWNER),), offers=(offer,)
+    )
+    assert "book Riverside" in news
+    assert "and Saturday" not in news
+    assert _shown(second).running == frozenset({"a-run"})
+
+
+async def test_a_later_understanding_cites_a_work_its_report_shows() -> None:
+    from ai_assistant.core.types import StoryMember, StoryMemberKind  # noqa: PLC0415
+
+    understood = _understanding(
+        version=2,
+        story_links=(StoryMember(kind=StoryMemberKind.ACTIVATION, id="a-run"),),
+    )
+    _, news = await _second_round(
+        _deciding(understanding=_understanding()),
+        running=(_running("a-run", OWNER),),
+        understanding=understood,
+    )
+    assert "- Belongs to: E" in news

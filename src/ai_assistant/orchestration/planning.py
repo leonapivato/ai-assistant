@@ -3520,10 +3520,15 @@ class _Request:
             return None
         inputs = self._inputs
         before = inputs.received_at or self._now
-        found: list[tuple[datetime, str]] = [
-            (item.at, _origin_where(self._origin))
+        # ADR-0394 §2:3: read from the records kept alone, each with the block it is, which
+        # the round records where the mode decides once one is chosen.
+        found: list[tuple[datetime, str, tuple[object, BlockKind, BlockSource | None]]] = [
+            (item.at, _origin_where(self._origin), (("item", item), BlockKind.MESSAGE, item.people))
             for item in inputs.place.items
-            if item.at is not None and item.author is PlaceAuthor.USER and not item.is_input
+            if item.at is not None
+            and item.author is PlaceAuthor.USER
+            and not item.is_input
+            and self._item_kept(item)
         ]
         for record in (*inputs.episodes, *inputs.recalled):
             if not isinstance(record, EpisodicMemory) or record.processing_record is None:
@@ -3531,17 +3536,38 @@ class _Request:
             processing = record.processing_record
             trigger = processing.trigger
             # ADR-0368 §9:5: an episode is the person's where its facts make it theirs.
-            if persons_work(
-                processing.facts_now, held_senders(processing.trigger, processing.joined)
-            ) == person and _authored_by_them(trigger):
-                found.append((record.occurred_at, _origin_where(trigger.channel)))
+            if (
+                persons_work(
+                    processing.facts_now, held_senders(processing.trigger, processing.joined)
+                )
+                == person
+                and _authored_by_them(trigger)
+                and self._keeps(BlockKind.EPISODE, record)
+            ):
+                found.append(
+                    (
+                        record.occurred_at,
+                        _origin_where(trigger.channel),
+                        (record.id, BlockKind.EPISODE, record),
+                    )
+                )
         found.extend(
-            (entry.arrived_at, _origin_where(entry.channel))
+            (
+                entry.arrived_at,
+                _origin_where(entry.channel),
+                (("work", entry.activation_id), BlockKind.WORK, entry),
+            )
             for entry in inputs.running
-            if entry.arrived_at is not None
+            if entry.arrived_at is not None and self._keeps(BlockKind.WORK, entry)
         )
         earlier = [one for one in found if one[0] < before]
-        return max(earlier, key=lambda one: one[0]) if earlier else None
+        if not earlier:
+            return None
+        at, where, (key, kind, source) = max(earlier, key=lambda one: one[0])
+        if self._deciding is not None and source is not None:
+            # What the line is read from is put in front, so the mark meets it (§3:1).
+            self._hold(key, kind, source)
+        return at, where
 
     # --- connections (ADR-0364 §3) ---
 
@@ -5100,10 +5126,16 @@ class _Request:
             news.append(f"- The offer of {label} is no longer open.")
         news.extend(self._earlier_work_news(shown))
         understanding = inputs.understanding
+        understood_at: int | None = None
         if understanding is not None and understanding.version != shown.understanding:
             # A stimulus taken in, with its meaning (ADR-0332 §3:12).
             news.append("- A stimulus was taken in, and understood again:")
-            news.extend(self._understood_lines(understanding))
+            if self._deciding is None:
+                news.extend(self._understood_lines(understanding))
+            else:
+                # Where the mode decides, it cites only what is shown (ADR-0394 §2:3), so
+                # it is rendered once every other kind of news is, in this place.
+                understood_at = len(news)
         news.extend(self._joined_senders(shown))
         for item in inputs.place.items:
             if item not in shown.items:
@@ -5119,6 +5151,8 @@ class _Request:
             *self._works_changed(shown),
             *self._always_changed(shown, round_id),
         ]
+        if understood_at is not None and understanding is not None:
+            news[understood_at:understood_at] = self._understood_lines(understanding)
         news.extend(self._connections_joined(shown))
         news.extend(rest)
         return news
@@ -5153,8 +5187,16 @@ class _Request:
         named again (§3:4).
         """
         inputs = self._inputs
-        named = {one.activation_id for one in inputs.offers} | {
-            one.activation_id for one in inputs.earlier_work
+        # Named by another view the exchange shows: an offer or a finished work, each
+        # kept by the cut where the mode decides (ADR-0394 §2:3).
+        named = {
+            one.activation_id
+            for one in inputs.offers
+            if one.activation_id in shown.offers or one.activation_id in self._offers_shown
+        } | {
+            one.activation_id
+            for one in inputs.earlier_work
+            if one.activation_id in self._peers_rendered
         }
         named |= self._stopped_here()
         lines: list[str] = []
@@ -5369,8 +5411,12 @@ class _Request:
         for story_id, seen in sorted(self._matters.items()):
             if story_id not in now:
                 continue
-            label = self._book.label(LabelKind.STORY, story_id)
             state = now[story_id]
+            if state is not None and not self._header_kept(state.story.placement.reach, story_id):
+                # ADR-0394 §2:3: a matter whose own record is now below the cut has no news,
+                # and what was seen of it stays as it was.
+                continue
+            label = self._book.label(LabelKind.STORY, story_id)
             if state is None:
                 lines.append(f"- {label} is gone: the system no longer holds it.")
                 del self._matters[story_id]
