@@ -18,6 +18,7 @@ from test_digesting import _DEADLINE, _QUESTION, _held, _Provider, _reply, _stag
 from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MessageAuthor,
     PeopleSet,
     Placement,
@@ -30,7 +31,7 @@ from ai_assistant.orchestration.digesting import ActivationLabels
 from ai_assistant.orchestration.phase_path import digested_evidence, listings_scored
 from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind, PeerShown
 from ai_assistant.orchestration.task_scheduler import ActivationEntry, StillLive, TaskListing
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory
 
 pytestmark = pytest.mark.anyio
@@ -257,5 +258,7 @@ def test_an_older_item_carries_its_message_s_score() -> None:
         message_id="m-1",
         home=RecordHome.owners(),
         placement=NO_ONES,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert _item(message, {}).people == NO_ONE
