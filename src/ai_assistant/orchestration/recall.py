@@ -31,11 +31,11 @@ pass's :data:`~ai_assistant.orchestration.disclosure.TurnSupply` and nothing els
 **What a bounded run keeps back** (ADR-0394 §2:2, §4:5). Where the work's mode decides, a
 run is handed what it keeps back
 (:class:`~ai_assistant.orchestration.cut.Keeping`): a work with no sender's first run its
-floor, and a second pass's run its cut. The searches run as they would, asking for no
-more than they would; a find that would be kept is kept only where its block is not kept
-back, so a further match the same searches returned may take its slot, and none is
-searched for in its place. The run writes the deciding mode's count of what it kept back,
-by kind. While the mode counts, no run is handed one, and recall keeps what it keeps today.
+floor, and a second pass's run its cut. The searches run as they would and stop where
+they would: a find that would be kept is kept only where its block is not kept back, and
+one kept back takes its slot, so nothing further is searched for in its place. The run
+writes the deciding mode's count of what it kept back, by kind. While the mode counts, no
+run is handed one, and recall keeps what it keeps today.
 
 **Through the work's sight** (ADR-0383 §7:7). Each run reads the memory and story stores
 bound to the sight its pass carries, which it is handed and never makes (§9:2): what a
@@ -266,8 +266,8 @@ class RecallStage:
                 (ADR-0282 §4).
             keeping: Where the work's mode decides and the run is bounded, what it keeps
                 back (ADR-0394 §2:2, §4:5): the searches run as they would, and a find
-                whose block is kept back is not kept, as one under the threshold is not,
-                and nothing more is searched for. ``None`` bounds nothing.
+                whose block is kept back takes its slot and is not kept, so nothing more is
+                searched for in its place. ``None`` bounds nothing.
 
         Returns:
             The decision — ``found``, ``nothing_found``, ``failed`` or
@@ -483,7 +483,9 @@ class RecallStage:
         A record the windows hold is passed over before it is judged, so it takes no
         slot, and each search asks for as many more as it may pass over (ADR-0282 §4).
         Each kept record comes with the band whose search kept it and its score. Every
-        record a search returns is noted in ``finds`` for the diagnostic record.
+        record a search returns is noted in ``finds`` for the diagnostic record. A record a
+        bounded run keeps back (ADR-0394 §4:5) takes its slot and is not kept, so the
+        searches stop where they would have and none is searched for in its place.
         """
         limit = self._limit + len(shown)
         kinds = (
@@ -492,6 +494,7 @@ class RecallStage:
             else (MemoryKind.EPISODIC, MemoryKind.MEMORY)
         )
         kept: dict[str, tuple[RecalledRecord, BeliefBand, float]] = {}
+        held_back: set[str] = set()
         for band in _BANDS:
             found = await memory.search(text, limit=limit, kinds=kinds, bands=(band,))
             admitted = admitted_to_understanding(audience, found.records)
@@ -505,12 +508,13 @@ class RecallStage:
                     continue
                 # A record rewritten into a later band between the searches is kept
                 # once, where it was first admitted.
-                if record.id in kept:
+                if record.id in kept or record.id in held_back:
                     continue
-                if not finds.keeps(record):
-                    continue
-                kept[record.id] = (record, band, score)
-                if len(kept) == self._limit:
+                if finds.keeps(record):
+                    kept[record.id] = (record, band, score)
+                else:
+                    held_back.add(record.id)
+                if len(kept) + len(held_back) == self._limit:
                     return tuple(kept.values())
         return tuple(kept.values())
 

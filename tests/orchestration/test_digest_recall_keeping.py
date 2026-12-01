@@ -20,6 +20,7 @@ from structlog.testing import capture_logs
 from test_digesting import _DEADLINE, _QUESTION, _held, _Provider, _reply, _stage
 from understanding_support import OWNERS_SIGHT, bound_stores
 
+from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import PeopleSet, RecallOutcome
 from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
 from ai_assistant.orchestration.digesting import ActivationLabels
@@ -31,7 +32,7 @@ from ai_assistant.testing.memories import memory
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ai_assistant.core.types import Memory, Message
+    from ai_assistant.core.types import Memory, MemorySearchResult, Message
 
 pytestmark = pytest.mark.anyio
 
@@ -89,6 +90,47 @@ async def test_recall_keeps_no_find_a_bounded_run_keeps_back() -> None:
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
     assert (event["stage"], event["blocks"]) == ("recall", 1)
     assert ("memory", 1) in event["kept_back"]
+
+
+class _OneBand(FakeMemoryStore):
+    """A store whose first search answers and whose every later one fails.
+
+    Its searches are held in a list its bound copies share.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.searches: list[str] = []
+
+    async def search(self, query: str, **kwargs: Any) -> MemorySearchResult:
+        self.searches.append(query)
+        if len(self.searches) > 1:
+            msg = "the store could not be read"
+            raise MemoryStoreError(msg)
+        return await super().search(query, **kwargs)
+
+
+async def test_a_find_kept_back_takes_its_slot_so_recall_searches_no_further() -> None:
+    """§4:5: the searches stop where they would have: the band that filled the limit with a
+    kept-back find is the last searched, and nothing is searched for in its place."""
+    store = _OneBand()
+    for one in _records():
+        await store.add(one)
+    stage = RecallStage(
+        stores=bound_stores(store), threshold=0.5, limit=2, budget=timedelta(seconds=2)
+    )
+
+    recalled = await stage.recall(
+        "lower loop closes",
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        deadline=asyncio.get_running_loop().time() + 30,
+        keeping=CUT,
+    )
+
+    assert len(store.searches) == 1
+    assert recalled.result.outcome is RecallOutcome.FOUND
+    assert [item.id for item in recalled.result.items] == ["m-2"]
 
 
 async def test_recall_with_no_keeping_keeps_what_it_finds() -> None:
@@ -154,6 +196,31 @@ async def test_recall_s_digest_is_handed_only_records_not_below_the_cut() -> Non
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
     assert (event["stage"], event["against"], event["blocks"]) == ("digesting", "cut", 1)
     assert ("memory", 1) in event["kept_back"]
+
+
+async def test_the_deciding_event_counts_what_the_calls_handed_none_where_none_was_made() -> None:
+    """ADR-0394 §3:1: a record is shown as the call is made; a digest whose deadline had
+    passed before its call was shown nothing, and its event says so."""
+    from datetime import datetime  # noqa: PLC0415 — one case's instant
+
+    provider = _Provider(lambda _: _reply())
+    stage, _ = _stage(provider)
+    past = datetime(2000, 1, 1, tzinfo=_DEADLINE.tzinfo)
+
+    with capture_logs() as logs:
+        digested = await stage.digest_result(
+            _held(),
+            question=_QUESTION,
+            labels=ActivationLabels(),
+            deadline=past,
+            capability="search_web",
+            keeping=CUT,
+        )
+
+    assert digested is not None
+    assert provider.calls == []
+    (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    assert event["blocks"] == 0
 
 
 async def test_a_result_s_records_are_a_fetch_the_cut_never_keeps_back() -> None:
