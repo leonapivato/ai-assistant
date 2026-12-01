@@ -248,7 +248,9 @@ async def test_an_activation_pushed_and_not_admitted_is_shown_starting_under_its
     left = await _still_live(world, step)
 
     assert left.tasks == ()
-    assert left.activations == (StartingEntry(task_id=following.id),)
+    assert left.activations == (
+        StartingEntry(task_id=following.id, built_from=(following.placement.reach, following.mark)),
+    )
     assert left.running == ()
 
 

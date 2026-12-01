@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
     Idempotency,
     LabelKind,
     OccurrenceState,
+    PeopleSet,
     ProcessingReason,
     ProcessingStatus,
     Reversibility,
@@ -117,6 +118,7 @@ __all__ = [
     "TASK_SCHEDULER_DESCRIPTION",
     "TASK_SCHEDULER_KIND",
     "TASK_SCHEDULER_LABEL_ARGUMENTS",
+    "UNREAD",
     "ActivationEntry",
     "LineageStep",
     "ListedPlace",
@@ -647,6 +649,11 @@ def current_spawner() -> Spawner | None:
 # --- the listing (ADR-0350 §4:6-§4:8) ------------------------------------------------------
 
 
+#: What an entry built without the reads that would give its people is built from: no
+#: one's, failing closed (ADR-0394 §2:1). Each entry the Task Manager builds says its own.
+UNREAD: Final[tuple[PeopleSet, ...]] = (PeopleSet.no_one(),)
+
+
 @dataclass(frozen=True, slots=True)
 class TaskEntry:
     """One scheduled task, as the list pull, a spawn and a cancel answer it.
@@ -668,6 +675,10 @@ class TaskEntry:
             for any other.
         read_back: For the task a spawn wrote, the hub's read-back of it (ADR-0340
             §6:2); ``None`` in every other listing.
+        built_from: The people of each record it is built from, as the reads that built
+            it gave them (ADR-0394 §2:1): the task's score and its mark, and its parent's
+            episode's score where that episode describes it; no one's for a source that
+            could not be read. :data:`UNREAD`, the default, where nothing said.
     """
 
     task_id: str
@@ -682,6 +693,7 @@ class TaskEntry:
     waits_on: tuple[str, ...] = ()
     repeats: str | None = None
     read_back: str | None = None
+    built_from: tuple[PeopleSet, ...] = UNREAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -706,6 +718,12 @@ class ActivationEntry:
             read, so nothing is said of where it spoke.
         may_have_written_into: For an ended one, the places a message of its may have
             gone into, whose outcome is not known; empty where none.
+        built_from: The people of each record it is built from, as the reads that built
+            it gave them (ADR-0394 §2:1): for a running one, its inputs' labels and its
+            episode's score; for an ended one, its episode's score and each message
+            effect record whose place it shows, whatever that record's outcome, or no
+            one's where those records could not be read. :data:`UNREAD`, the default,
+            where nothing said.
     """
 
     activation_id: str
@@ -718,6 +736,7 @@ class ActivationEntry:
     assistants: bool = False
     wrote_into: tuple[str, ...] | None = None
     may_have_written_into: tuple[str, ...] = ()
+    built_from: tuple[PeopleSet, ...] = UNREAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -742,6 +761,21 @@ class TaskListing:
     cancelled: TaskEntry | None = None
     listed: bool = False
 
+    @property
+    def built_from(self) -> tuple[PeopleSet, ...]:
+        """The people of every record its entries are built from (ADR-0394 §2:1).
+
+        Each entry's, as the reads that built it gave them; none for a listing of none,
+        which is built from no record.
+        """
+        entries: tuple[ActivationEntry | TaskEntry, ...] = (
+            *self.running,
+            *self.scheduled,
+            *self.recent,
+            *(one for one in (self.spawned, self.cancelled) if one is not None),
+        )
+        return tuple(people for one in entries for people in one.built_from)
+
 
 @dataclass(frozen=True, slots=True)
 class StartingEntry:
@@ -751,9 +785,13 @@ class StartingEntry:
 
     Attributes:
         task_id: The task whose occurrence was pushed to it.
+        built_from: The people of the task it is shown under, its score and its mark, as
+            the read that built it gave them (ADR-0394 §2:1). :data:`UNREAD`, the
+            default, where nothing said.
     """
 
     task_id: str
+    built_from: tuple[PeopleSet, ...] = UNREAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -774,6 +812,8 @@ class StillLive:
         more_activations: How many more such activations there are than are shown.
         read: Whether what is below could be read; where it could not, nothing else
             here says anything, since the stop itself was made.
+        more_from: The people of each task and activation the counts count and no entry
+            shows, as the reads that counted them gave them (ADR-0394 §2:1).
     """
 
     tasks: tuple[TaskEntry, ...] = ()
@@ -781,6 +821,17 @@ class StillLive:
     activations: tuple[ActivationEntry | StartingEntry, ...] = ()
     more_activations: int = 0
     read: bool = True
+    more_from: tuple[PeopleSet, ...] = ()
+
+    @property
+    def built_from(self) -> tuple[PeopleSet, ...]:
+        """The people of every record it is built from (ADR-0394 §2:1).
+
+        Each entry's, and each record its counts count; none where nothing below is live,
+        or nothing could be read, which is built from no record.
+        """
+        entries = (*self.tasks, *self.activations)
+        return (*(people for one in entries for people in one.built_from), *self.more_from)
 
     @property
     def nothing(self) -> bool:
@@ -804,6 +855,34 @@ class StillLive:
 _LISTING_KIND: Final = "task_scheduler_listing"
 
 
+def _people_json(built_from: tuple[PeopleSet, ...]) -> list[FrozenJson]:
+    """An entry's people, carried through the call's result to planning, never shown.
+
+    The listing reaches planning only as its call's result, held in memory and never
+    stored; planning reads it back into the listing, whose rendering shows no people.
+    """
+    return [
+        {"kind": one.kind.value, "people": list(one.people), "groups": list(one.groups)}
+        for one in built_from
+    ]
+
+
+def _people_of(held: Mapping[str, object]) -> tuple[PeopleSet, ...]:
+    """An entry's people as :func:`_people_json` carried them; no one's where none were.
+
+    Raises:
+        TypeError: If they are not a list.
+        ValueError: If one is not a people set.
+    """
+    if "built_from" not in held:
+        return UNREAD
+    value = held["built_from"]
+    if not isinstance(value, list | tuple):
+        msg = "a listing entry's people are a list"
+        raise TypeError(msg)
+    return tuple(PeopleSet.model_validate(one) for one in value)
+
+
 def _task_json(entry: TaskEntry) -> dict[str, FrozenJson]:
     return {
         "task_id": entry.task_id,
@@ -818,6 +897,7 @@ def _task_json(entry: TaskEntry) -> dict[str, FrozenJson]:
         "author": entry.author,
         "repeats": entry.repeats,
         "read_back": entry.read_back,
+        "built_from": _people_json(entry.built_from),
     }
 
 
@@ -833,6 +913,7 @@ def _activation_json(entry: ActivationEntry) -> dict[str, FrozenJson]:
         "assistants": entry.assistants,
         "wrote_into": None if entry.wrote_into is None else list(entry.wrote_into),
         "may_have_written_into": list(entry.may_have_written_into),
+        "built_from": _people_json(entry.built_from),
     }
 
 
@@ -890,6 +971,7 @@ def _task_of(value: object) -> TaskEntry:
         author=_str(held, "author"),
         repeats=_later_str(held, "repeats"),
         read_back=_later_str(held, "read_back"),
+        built_from=_people_of(held),
     )
 
 
@@ -908,6 +990,7 @@ def _activation_of(value: object) -> ActivationEntry:
         may_have_written_into=(
             _strs(held, "may_have_written_into") if "may_have_written_into" in held else ()
         ),
+        built_from=_people_of(held),
     )
 
 

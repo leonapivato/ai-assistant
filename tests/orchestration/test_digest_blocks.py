@@ -8,6 +8,7 @@ listing what it is built from; a task's lineage item its task's mark.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any, Final
 
@@ -176,9 +177,9 @@ def _activation(activation_id: str) -> ActivationEntry:
     )
 
 
-def test_a_listing_that_shows_any_entry_is_no_one_s_and_an_empty_one_anyone_s() -> None:
-    """Fails closed, reading no store, until a listing hands back its reads' people
-    (#3839); a listing of none is built from no record."""
+def test_a_listing_carries_its_entries_people_and_an_empty_one_is_anyone_s() -> None:
+    """#3839: each entry's people, as the reads that built it gave them, are passed on and
+    met, reading no store; a listing of none is built from no record."""
     from ai_assistant.orchestration.task_scheduler import TaskEntry  # noqa: PLC0415
 
     task = TaskEntry(
@@ -191,23 +192,26 @@ def test_a_listing_that_shows_any_entry_is_no_one_s_and_an_empty_one_anyone_s() 
         parent="",
         parent_text="",
         author="",
+        built_from=(OWNER, OWNER),
     )
-    peer = PeerShown(
-        activation_id="a-peer", ended=True, set_up=StillLive(activations=(_activation("a-1"),))
-    )
+    work = replace(_activation("a-1"), built_from=(ANYONE,))
+    peer = PeerShown(activation_id="a-peer", ended=True, set_up=StillLive(activations=(work,)))
     plain = _listed()
-    empty, works, tasks, set_up, other = listings_scored(
+    empty, works, tasks, set_up, unsaid, other = listings_scored(
         (
             _listed(tasks=TaskListing(listed=True)),
-            _listed(tasks=TaskListing(listed=True, recent=(_activation("a-1"),))),
+            _listed(tasks=TaskListing(listed=True, recent=(work,))),
             _listed(tasks=TaskListing(listed=True, scheduled=(task,))),
             _listed(peer=peer),
+            _listed(tasks=TaskListing(listed=True, running=(_activation("a-2"),))),
             plain,
         )
     )
     assert empty.tasks_from == BuiltFrom(())
     assert people_of(empty.tasks_from) == ANYONE
-    assert works.tasks_from == tasks.tasks_from == set_up.tasks_from == BuiltFrom((NO_ONE,))
+    assert works.tasks_from == set_up.tasks_from == BuiltFrom((ANYONE,))
+    assert tasks.tasks_from == BuiltFrom((OWNER, OWNER))
+    assert unsaid.tasks_from == BuiltFrom((NO_ONE,)), "an entry that says nothing fails closed"
     assert other == plain
 
 

@@ -503,7 +503,6 @@ from ai_assistant.orchestration.task_scheduler import (
     TASK_SCHEDULER_DESCRIPTION,
     TASK_SCHEDULER_LABEL_ARGUMENTS,
     Spawner,
-    StartingEntry,
     decode_listing,
     spawning,
 )
@@ -3221,10 +3220,9 @@ def listings_scored(outcomes: tuple[CallOutcome, ...]) -> tuple[CallOutcome, ...
     """Each listing of tasks and works ``outcomes`` hold, carrying its people (§2:1).
 
     ADR-0394 §2:1: a listing is built by code from the tasks and the works it lists and
-    what their records say. Until the listing hands back the people of the reads that
-    built it (#3839), a listing that shows any task or work counts as no one's, failing
-    closed, with no store read again for it; a listing of none is built from no record,
-    so anyone's.
+    what their records say. The Task Manager hands back each entry with the people of
+    the records the reads that built it gave (#3839), and this passes them on: no store
+    is read again for a listing. A listing of none is built from no record, so anyone's.
 
     Args:
         outcomes: A round's call outcomes.
@@ -3233,13 +3231,21 @@ def listings_scored(outcomes: tuple[CallOutcome, ...]) -> tuple[CallOutcome, ...
         ``outcomes``, each listing with ``tasks_from`` set.
     """
     return tuple(
-        replace(
-            one,
-            tasks_from=BuiltFrom(() if _listing_ids(one) == ((), ()) else (PeopleSet.no_one(),)),
-        )
-        if _lists(one)
-        else one
+        replace(one, tasks_from=BuiltFrom(_listed_from(one))) if _lists(one) else one
         for one in outcomes
+    )
+
+
+def _listed_from(outcome: CallOutcome) -> tuple[PeopleSet, ...]:
+    """The people of each record a call's listing was built from, as its entries carry them.
+
+    A list pull's, a spawn's or a cancel's, and what a stopped work set up still live.
+    """
+    listing = outcome.tasks
+    set_up = None if outcome.peer is None else outcome.peer.set_up
+    return (
+        *(() if listing is None else listing.built_from),
+        *(() if set_up is None else set_up.built_from),
     )
 
 
@@ -3281,29 +3287,6 @@ class _DigestShown:
         """Count everything the digest's model was shown; nothing where it was shown none."""
         if self._state is not None and self._blocks:
             counted_digest(self._state, self._blocks, counting=counting)
-
-
-def _listing_ids(outcome: CallOutcome) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The tasks and the works a call's listing shows, by id.
-
-    A list pull's, a spawn's, a cancel's, or what a stopped work set up still live.
-    """
-    tasks: list[str] = []
-    works: list[str] = []
-    listing = outcome.tasks
-    if listing is not None:
-        tasks.extend(one.task_id for one in listing.scheduled)
-        tasks.extend(one.task_id for one in (listing.spawned, listing.cancelled) if one is not None)
-        works.extend(one.activation_id for one in (*listing.running, *listing.recent))
-    set_up = None if outcome.peer is None else outcome.peer.set_up
-    if set_up is not None:
-        tasks.extend(one.task_id for one in set_up.tasks)
-        for one in set_up.activations:
-            if isinstance(one, StartingEntry):
-                tasks.append(one.task_id)
-            else:
-                works.append(one.activation_id)
-    return tuple(dict.fromkeys(tasks)), tuple(dict.fromkeys(works))
 
 
 def _entry_built_from(entry: InProgressEntry) -> BuiltFrom:
