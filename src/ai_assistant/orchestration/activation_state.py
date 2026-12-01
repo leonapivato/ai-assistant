@@ -407,6 +407,9 @@ class ActivationState:
     #: recorded and made again each time they are recorded again, never wider. Read through
     #: :attr:`sight`; made by :meth:`_see` alone, and by no stage (§9:2).
     _sight: Sight | None = field(default=None, init=False, repr=False)
+    #: ADR-0397 §4:3: the sight a re-check of what the work was already shown reads by,
+    #: made by :meth:`_see` alone, beside :attr:`_sight`. Read through :attr:`shown_sight`.
+    _shown_sight: Sight | None = field(default=None, init=False, repr=False)
     #: Every memory of the person block the activation was given, to understanding or to
     #: a planning round, kept whatever is dropped from the block later (§7:10): what
     #: capture's placement inherits from (ADR-0309 §5:10, ADR-0217 §3), even where no
@@ -1390,6 +1393,21 @@ class ActivationState:
         """
         return self._sight
 
+    @property
+    def shown_sight(self) -> Sight | None:
+        """The sight a re-check of what the work was already shown reads by (ADR-0397 §4:3).
+
+        Whether a record the work already showed is still held, a memory of its person
+        block or one its rounds were shown, or a matter its exchange showed, is read by
+        this: the sight its facts and senders alone give, as :meth:`_see` makes it beside
+        :attr:`sight`, so a record a narrowed sight withholds is not read as forgotten, and
+        nothing shown before the narrowing is taken out of the work's context. Such a read
+        names only records already shown and brings no new one: every other read is bound
+        by :attr:`sight`. While the check's mode counts, it is :attr:`sight` itself.
+        ``None`` where :attr:`sight` is.
+        """
+        return self._shown_sight
+
     def _see(self, *, at: str, afresh: bool = False) -> None:
         """Make the work's sight from its facts as they now stand (ADR-0383 §6:4 to §6:6).
 
@@ -1422,9 +1440,14 @@ class ActivationState:
         (``run``, :meth:`ran`) and at a relay mark (``relay``, :meth:`understood`), each
         before any read the work makes after it (§4:2); and at its re-run (``rerun``,
         :meth:`rerun_begins`) it is made ``afresh``, from its inputs and the say its second
-        pass counts, not met with the sight its first pass held (§4:6). Nothing it was
-        shown before is taken out of its context (§4:3): only its later reads are bound.
-        While the mode counts no say is handed, and the sight is exactly as built.
+        pass counts, not met with the sight its first pass held (§4:6).
+
+        **What it was already shown** (§4:3, ADR-0391 §3:5): nothing a work was shown
+        before its sight narrowed is taken out of its context, so a stage that re-checks
+        whether a record it already showed is still held reads by :attr:`shown_sight`, the
+        sight its facts and senders alone give, made here beside it, never afresh: what a
+        narrowed sight withholds is then not read as forgotten. While the mode counts no
+        say is handed, and the sight is exactly as built, the shown sight the same value.
 
         Args:
             at: The step it is made at, as ``work_sight_degraded`` names it.
@@ -1433,35 +1456,51 @@ class ActivationState:
         """
         facts = self.work_facts
         had = None if afresh else self._sight
-        said = self.said_fold.say if self.check_decides else None
+        decides = self.check_decides
+        said = self.said_fold.say if decides else None
         say = said if isinstance(said, Say) else None
         if facts is None:
             _log.warning("work_sight_degraded", at=at, reason="facts")
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
+            senders = self.held_senders
             self._sight = Sight.of_work(
-                facts, self.held_senders, activation=self.activation_id, had=had, say=say
+                facts, senders, activation=self.activation_id, had=had, say=say
+            )
+            # ADR-0397 §4:3: the facts' sight alone, for what the work was already shown.
+            self._shown_sight = (
+                Sight.of_work(facts, senders, activation=self.activation_id, had=self._shown_sight)
+                if decides
+                else self._sight
             )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
-        made = Sight.of_producer(facts, () if facts is None else self.held_senders)
+        built = Sight.of_producer(facts, () if facts is None else self.held_senders)
+        made = built
         if facts is not None and say is not None:
             # ADR-0397 §4:1: the say's bounds, beside the facts', as ``of_work`` adds them.
             made = Sight(
-                reader=made.reader,
+                reader=built.reader,
                 bounds=(
-                    *made.bounds,
+                    *built.bounds,
                     *(SightBound.person(person) for person in say.people),
                     *((SightBound.anyone(),) if say.stranger else ()),
                 ),
             )
+        # Each is the meet of the one it had, where it had one of the same reader; otherwise
+        # the one it had stands: reading facts it no longer holds never widens it (§6:6).
         if had is None:
             self._sight = made
         elif had.reader is made.reader:
             self._sight = had.meet(made)
-        # Otherwise the work's sight it had stands: reading facts it no longer holds never
-        # widens it (§6:6).
+        shown = self._shown_sight
+        if not decides:
+            self._shown_sight = self._sight
+        elif shown is None:
+            self._shown_sight = built
+        elif shown.reader is built.reader:
+            self._shown_sight = shown.meet(built)
 
     @property
     def home(self) -> RecordHome:
@@ -1566,6 +1605,24 @@ def work_sight() -> Sight:
     """
     state = active_state()
     sight = None if state is None else state.sight
+    if sight is None:
+        msg = "a stage reads a store only by its work's sight (ADR-0383 §7:7)"
+        raise RuntimeError(msg)
+    return sight
+
+
+def shown_sight() -> Sight:
+    """The sight a re-check of what this worker's work was already shown reads by.
+
+    Read, never made (ADR-0383 §9:2): :attr:`ActivationState.shown_sight` of
+    :func:`active_state`, for a stage that asks whether a record the work already showed
+    is still held (ADR-0397 §4:3). Every other read is by :func:`work_sight`.
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which has no sight.
+    """
+    state = active_state()
+    sight = None if state is None else state.shown_sight
     if sight is None:
         msg = "a stage reads a store only by its work's sight (ADR-0383 §7:7)"
         raise RuntimeError(msg)
