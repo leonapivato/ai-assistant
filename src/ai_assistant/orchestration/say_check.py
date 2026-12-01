@@ -37,6 +37,7 @@ from ai_assistant.core.types import (
     CheckOutcomeKind,
     CheckRun,
     HolderKind,
+    PermissionLine,
     Say,
     Sureness,
     senders_level,
@@ -52,7 +53,6 @@ if TYPE_CHECKING:
         InputSender,
         JoinedInput,
         LevelField,
-        PermissionLine,
         RecordedChannelTrigger,
         SayField,
         Sight,
@@ -286,12 +286,16 @@ class SayCheckFacts:
         level: The work's level of context, as the state holds it.
         sureness: The work's sureness when it started, or ``None`` with no facts.
         carries: Whose authority the work would carry (:func:`would_carry`).
+        lines: The standing lines this round's offer was narrowed by, read by planning,
+            which the count reads where the round's own check reads none: it reads no
+            line of its own (§7:2). ``None`` where none were read.
     """
 
     say: SayField
     level: LevelField
     sureness: Sureness | None
     carries: WouldCarry
+    lines: tuple[PermissionLine, ...] | None = None
 
     @property
     def context_level(self) -> Sureness:
@@ -315,14 +319,20 @@ class SayCheckFacts:
                 persons=tuple(str(one) for one in self.carries.persons),
                 unidentified=bool(self.carries.unidentified),
             ),
+            lines=None
+            if self.lines is None
+            else tuple(PermissionLine.model_validate(one.model_dump()) for one in self.lines),
         )
 
 
-def say_check_facts(state: ActivationState) -> SayCheckFacts:
+def say_check_facts(
+    state: ActivationState, lines: tuple[PermissionLine, ...] | None = None
+) -> SayCheckFacts:
     """What a round's worked-out check reads, from the activation's state as it stands.
 
     Args:
         state: The activation's state when authorizing takes the round.
+        lines: The standing lines planning read for the round, or ``None``.
 
     Returns:
         Its say, level of context and sureness, and whose authority it would carry.
@@ -333,6 +343,7 @@ def say_check_facts(state: ActivationState) -> SayCheckFacts:
         level=fold.level,
         sureness=state.sureness,
         carries=would_carry(state.work_facts, state.trigger, state.joined),
+        lines=lines,
     )
 
 

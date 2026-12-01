@@ -1387,16 +1387,12 @@ class _SayCount:
 
     ``facts`` are what it reads once for the round (§2:1); ``sight`` the work's, whose kind
     and bounds its events code (§7:3); ``replies_into`` every place a message is a reply into
-    (§6:3, §6:6). ``lines`` are the standing lines it read itself, once, for a round whose
-    built check read none; ``unread`` is set where that read failed, after which nothing more
-    of the round is worked out. The built check never reads either.
+    (§6:3, §6:6). It reads nothing of its own from any store.
     """
 
     facts: SayCheckFacts
     sight: Sight
     replies_into: frozenset[str]
-    lines: tuple[PermissionLine, ...] | None = None
-    unread: bool = False
 
 
 @dataclass
@@ -1769,7 +1765,7 @@ class AuthorizingStage:
         if snapshot.message is not None:
             # ADR-0397 §6:4, §7:2: the round's own message, which the built check does not
             # reach, worked out as a ``send_text`` into its place, never asked (§3:6).
-            await self._say_counted(
+            self._say_counted(
                 state, TEXT_CALL, built=BuiltOutcome.ALLOWED, message=snapshot.message
             )
         call_messages: list[MessageVerdict] = []
@@ -2055,7 +2051,7 @@ class AuthorizingStage:
         decided = await self._decided(made, state, thing=thing)
         if keep and _ran(made):
             # ADR-0397 §7:2: worked out beside the built check, which it changes nothing of.
-            await self._say_counted(
+            self._say_counted(
                 state,
                 request.tool,
                 built=_built(decided.verdict),
@@ -2324,7 +2320,7 @@ class AuthorizingStage:
         asking = await self._decided(made, state, thing=None)
         if _ran(made):
             allowed = asking.verdict is Verdict.ALLOWED
-            await self._say_counted(
+            self._say_counted(
                 state,
                 tool,
                 built=BuiltOutcome.ALLOWED if allowed else BuiltOutcome.NOT_DONE,
@@ -2804,7 +2800,7 @@ class AuthorizingStage:
         if made is not None and (made.kind is CallCheckKind.OUTSIDE or _ran(made)):
             # ADR-0397 §6:4, §7:2: every ``send_text`` worked out as checked, one kept
             # outside the built check included; one needing a yes is not sent today.
-            await self._say_counted(
+            self._say_counted(
                 state,
                 TEXT_CALL,
                 built=BuiltOutcome.ALLOWED if refused is None else BuiltOutcome.NOT_DONE,
@@ -2970,7 +2966,7 @@ class AuthorizingStage:
 
     # --- the check for everyone in a work's say, counted (ADR-0397 §7) -------------------
 
-    async def _say_counted(  # noqa: PLR0913 — the round, the call, what the built check made of it, and what else it needs
+    def _say_counted(  # noqa: PLR0913 — the round, the call, what the built check made of it, and what else it needs
         self,
         state: _Round,
         tool: ToolDefinition,
@@ -3002,7 +2998,9 @@ class AuthorizingStage:
         if count is None:
             return
         try:
-            lines = await self._counting_lines(state, count)
+            # §7:2: the lines the built check last read in the round, or else those its
+            # offer was narrowed by; the count reads none of its own.
+            lines = count.facts.lines if state.lines is None else state.lines
             if lines is None:
                 return
             place = None if message is None else message.place
@@ -3026,9 +3024,10 @@ class AuthorizingStage:
                 person=state.person,
                 askable=askable,
             )
-            if worked.outcome is WorkedOutcome.SECOND_CARD:
-                holder = state.person if thing is None else await self._whose(thing)
-                worked = second_card_settled(worked, person=state.person, holder=holder)
+            if worked.outcome is WorkedOutcome.SECOND_CARD and thing is None:
+                # ADR-0381 §6:2: a call with no thing asks the work's person; a thing's
+                # holder is not read for the count, which reads no record of its own.
+                worked = second_card_settled(worked, person=state.person, holder=state.person)
             if worked.outcome.built_as is built:
                 return
             say_counted(
@@ -3042,28 +3041,6 @@ class AuthorizingStage:
             )
         except Exception:  # the count is read beside the check, never in its place
             _log.warning("say_check_unrun", stage="authorizing", reason="defect")
-
-    async def _counting_lines(
-        self, state: _Round, count: _SayCount
-    ) -> tuple[PermissionLine, ...] | None:
-        """The lines the worked-out check reads: the built check's last, or its own read.
-
-        A round whose built check read none, as one holding only a message does, is read
-        once for the count alone; that read never marks the round's lines unread, so it
-        changes nothing the built check does. ``None`` where no lines can be read.
-        """
-        if state.lines is not None:
-            return state.lines
-        if state.unread or count.unread or self._lines is None:
-            return None
-        if count.lines is None:
-            try:
-                count.lines = tuple(await self._lines.standing())
-            except Exception:  # the count's own read failing is no line, and no verdict
-                _log.warning("say_check_unrun", stage="authorizing", reason="lines_unread")
-                count.unread = True
-                return None
-        return count.lines
 
     def _message(self, snapshot: RoundToAuthorize, message: RoundMessage) -> MessageVerdict:
         """A message's place, and nothing else, checked (§4:7).

@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
+import anyio
 import pytest
 from sight_support import SIGHT, holder
 from structlog.testing import capture_logs
@@ -109,7 +110,8 @@ def _read(
     carries: WouldCarry = _OWNERS,
     sureness: Sureness = Sureness.NORMAL,
 ) -> SayCheckFacts:
-    return SayCheckFacts(say=say, level=level, sureness=sureness, carries=carries)
+    # The lines planning's offer read for the round: a store holding no made line.
+    return SayCheckFacts(say=say, level=level, sureness=sureness, carries=carries, lines=())
 
 
 #: §2's table, row by row, as the round would be handed what it reads.
@@ -130,7 +132,7 @@ class _Hub:
     """The stage counting, with a line store, the owner's email account bound, over fakes."""
 
     def __init__(self, lines: Any = None) -> None:
-        self.lines = FakePermissionLineStore(now=_now) if lines is None else lines
+        self.lines: Any = FakePermissionLineStore(now=_now) if lines is None else lines
         binder = FakeEgressBinder()
         binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
         self.memory = FakeMemoryStore(now=_now)
@@ -347,7 +349,7 @@ async def test_a_limit_on_text_for_anyone_still_covers_a_reply() -> None:
         own=False,
         check_for=_NO_ONE,
         asked_from=AskedFrom(places=(_CHAT,), read=True),
-        say_check=_NO_AUTHORITY,
+        say_check=replace(_NO_AUTHORITY, lines=tuple(await counting.lines.standing())),
     )
     with capture_logs() as logs:
         decided = await counting.authorize(given)
@@ -487,41 +489,62 @@ async def test_a_fault_in_working_it_out_is_logged_and_changes_no_verdict(
     assert any(one["event"] == "say_check_unrun" and one["reason"] == "defect" for one in logs)
 
 
-class _FailsOnce:
-    """The canonical line store, whose first read of the standing lines fails."""
+class _Reads:
+    """The canonical line store, counting its reads of the standing lines, which fail
+    from the ``failing``-th on, or never return where ``stalls``."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, failing: int | None = None, stalls: bool = False) -> None:
         self._store = FakePermissionLineStore(now=_now)
-        self.failed = False
+        self.reads = 0
+        self._failing = failing
+        self._stalls = stalls
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._store, name)
 
     async def standing(self) -> tuple[PermissionLine, ...]:
-        if not self.failed:
-            self.failed = True
-            msg = "the store is gone for a moment"
+        self.reads += 1
+        if self._stalls:
+            await anyio.sleep_forever()
+        if self._failing is not None and self.reads >= self._failing:
+            msg = "the store is gone"
             raise OSError(msg)
         return await self._store.standing()
 
 
-async def test_the_counts_own_read_failing_leaves_the_built_check_reading_the_lines() -> None:
-    """§7:2: a round with no call reads the lines once for the count alone, before its
-    ``send_text`` is checked; that read failing leaves the round's own message unworked and
-    never marks the round's lines unread, so the ``send_text`` is checked as built, and
-    worked out from the lines the built check then read."""
-    hub = _Hub(_FailsOnce())
+async def test_the_count_reads_no_line_of_its_own() -> None:
+    """§7:2: whatever the round, the store is read exactly as often with the count as
+    without it, and a store that fails fails the built check alike."""
     given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_FORWARD)
-    with capture_logs() as logs:
+    for failing in (None, 1):
+        counting, plain = _Hub(_Reads(failing=failing)), _Hub(_Reads(failing=failing))
+        decided = await counting.authorize(given)
+        assert decided == await plain.authorize(replace(given, say_check=None))
+        assert counting.lines.reads == plain.lines.reads == 1
+
+
+async def test_a_message_only_round_is_decided_with_the_store_stalled() -> None:
+    """§7:2: a reply into the input's chat, which the built check reads no line for, is
+    worked out from the lines planning read, and no read of the count's stalls it."""
+    hub = _Hub(_Reads(stalls=True))
+    given = _messages(place=_CHAT, check_for=_NO_ONE, say_check=_FORWARD)
+    with anyio.fail_after(5), capture_logs() as logs:
         decided = await hub.authorize(given)
-    (text,) = decided.call_messages
-    assert text.check is not None
-    assert text.check.kind is CallCheckKind.CHECKED
-    assert any(
-        one["event"] == "say_check_unrun" and one["reason"] == "lines_unread" for one in logs
+    assert decided.message is not None
+    assert decided.message.allowed
+    assert [one.allowed for one in decided.call_messages] == [True]
+    assert hub.lines.reads == 0
+    assert _counted(logs) == []
+
+
+async def test_a_round_handed_no_lines_works_out_no_message_its_check_did_not_read() -> None:
+    """§7:2: with no lines read for the round, nothing is worked out of what the built
+    check read none for: no event, where with the lines it is counted."""
+    given = _messages(
+        place=_CHAT,
+        input_place=_SCHEDULE,
+        text=False,
+        check_for=_NO_ONE,
+        say_check=replace(_NO_AUTHORITY, lines=None),
     )
-    assert _counted(logs) == [
-        _event("send_text", _FORWARD, built="allowed", worked="first_card_on_both")
-    ]
-    plain = await _Hub().authorize(replace(given, say_check=None))
-    assert decided == plain
+    assert await _as_built(given) == []
