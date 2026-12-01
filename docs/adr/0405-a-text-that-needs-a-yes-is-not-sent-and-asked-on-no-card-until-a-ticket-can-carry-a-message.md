@@ -1,6 +1,6 @@
 # 405. A text that needs a yes is not sent and asked on no card, until a ticket can carry a message
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800), its authority half:
   a `send_text` call that needs a yes at ADR-0397 §7:6's switch; #3907 asks the owner a question.
