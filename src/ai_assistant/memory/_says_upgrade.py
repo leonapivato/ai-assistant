@@ -329,14 +329,16 @@ def said_candidate(stored: object, say: SayField, level: LevelField) -> str | No
 
     Returns:
         The candidate's JSON text, or ``None`` where the stored text is not a candidate an
-        earlier build wrote (it is not a JSON object, already holds either member, or does
-        not read once given the two), left for the read to refuse as corrupt.
+        earlier build wrote: it is not JSON this parser reads (an integer past its digit
+        limit, or nesting past its depth, among them), not a JSON object, already holds
+        either member, or does not read once given the two. Each caller makes sure such a
+        record is one its read refuses as corrupt.
     """
     if not isinstance(stored, str):
         return None
     try:
         decoded = json.loads(stored)
-    except json.JSONDecodeError:
+    except ValueError, RecursionError:
         return None
     if not isinstance(decoded, dict) or "say" in decoded or "level" in decoded:
         return None

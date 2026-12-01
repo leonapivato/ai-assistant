@@ -283,6 +283,54 @@ async def test_a_record_whose_home_does_not_read_is_left_without_and_refused(
         store.close()
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [
+        (
+            "past-the-digit-limit",
+            lambda stored: stored.replace('"confidence":0.8', '"confidence":' + "9" * 5000),
+        ),
+        (
+            "already-said",
+            lambda stored: json.dumps(
+                {
+                    **json.loads(stored),
+                    "say": Say.owner().model_dump(mode="json"),
+                    "level": "strong",
+                }
+            ),
+        ),
+    ],
+    ids=lambda damage: damage[0],
+)
+async def test_a_candidate_no_earlier_build_wrote_is_left_without_and_refused(
+    legacy: Path, damage: tuple[str, Any]
+) -> None:
+    """A candidate past the JSON parser's digit limit, or already holding a say and a
+    level, is no candidate an earlier build wrote: opening is no fault, the record is given
+    neither, and the read refuses it as corrupt."""
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        (stored,) = conn.execute(
+            "SELECT candidate FROM notifications WHERE id = 'note-3'"
+        ).fetchone()
+        damaged = damage[1](stored)
+        assert damaged != stored
+        conn.execute("UPDATE notifications SET candidate = ? WHERE id = 'note-3'", (damaged,))
+        conn.commit()
+
+    store = _open(legacy)
+    try:
+        columns, rows = _tables(legacy)["notifications"]
+        row = {one[0]: one for one in rows}["note-3"]
+        assert row[-2:] == (None, None)
+        assert row[columns.index("candidate")] == damaged
+        with pytest.raises(NotificationStoreError):
+            await store.get("note-3")
+        assert await store.get("note-1") is not None
+    finally:
+        store.close()
+
+
 async def test_a_record_with_no_say_is_corrupt_never_anyone_s(legacy: Path) -> None:
     """ADR-0395 §4:1: a row whose say or level is missing is refused, never read as one."""
     _open(legacy).close()

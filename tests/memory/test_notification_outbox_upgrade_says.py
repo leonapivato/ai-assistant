@@ -228,6 +228,61 @@ async def test_an_entry_whose_candidate_does_not_read_is_left_as_it_was(legacy: 
         outbox.close()
 
 
+async def test_an_entry_past_the_parser_s_digit_limit_is_left_and_refused(
+    legacy: Path,
+) -> None:
+    """A candidate holding an integer past the JSON parser's digit limit is no candidate
+    an earlier build wrote: opening is no fault, and the read refuses it as corrupt."""
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        (stored,) = conn.execute(
+            "SELECT candidate FROM outbox WHERE candidate_key = 'train'"
+        ).fetchone()
+        damaged = stored.replace('"confidence":0.8', '"confidence":' + "9" * 5000)
+        assert damaged != stored
+        conn.execute("UPDATE outbox SET candidate = ? WHERE candidate_key = 'train'", (damaged,))
+        conn.commit()
+
+    outbox = _open(legacy)
+    try:
+        columns, rows = _tables(legacy)["outbox"]
+        assert {row[0]: row for row in rows}["train"][columns.index("candidate")] == damaged
+        with pytest.raises(NotificationOutboxError, match="no longer validates"):
+            await outbox.claim()
+    finally:
+        outbox.close()
+
+
+@pytest.mark.parametrize(
+    ("say", "level"),
+    [
+        ({"people": ["person:someone-else"], "stranger": False}, "strong"),
+        ({"people": ["person:owner"], "stranger": False}, "lowers_nothing"),
+    ],
+    ids=["another-person-s", "the-owner-s"],
+)
+def test_an_unlabelled_entry_already_carrying_a_say_and_a_level_is_refused(
+    legacy: Path, say: dict[str, Any], level: str
+) -> None:
+    """ADR-0326 §5:1: an unlabelled file whose entry already reads as this build's is no
+    file an earlier build wrote, and the outbox has no other column a read could refuse
+    the entry by; so the file is refused as damaged and left as it was, never read with a
+    say no step gave it."""
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        (stored,) = conn.execute(
+            "SELECT candidate FROM outbox WHERE candidate_key = 'train'"
+        ).fetchone()
+        planted = json.dumps({**json.loads(stored), "say": say, "level": level})
+        conn.execute("UPDATE outbox SET candidate = ? WHERE candidate_key = 'train'", (planted,))
+        conn.commit()
+    before = _tables(legacy)
+
+    with pytest.raises(NotificationOutboxError, match="damaged"):
+        _open(legacy)
+
+    assert _tables(legacy) == before
+    assert _label(legacy) == UNLABELLED_OUTBOX_SCHEMA_VERSION
+
+
 def test_an_upgrade_that_fails_leaves_the_file_as_it_was(legacy: Path) -> None:
     """ADR-0326 §4:3: the upgrade completes or leaves the file as it found it, unlabelled."""
     with contextlib.closing(sqlite3.connect(legacy)) as conn:

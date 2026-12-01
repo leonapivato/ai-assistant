@@ -532,9 +532,15 @@ class SqliteNotificationOutbox:
         or counter moves (ADR-0326 §4:4); an outbox the larger costs put over its byte
         bound is brought back under it by the next enqueue's eviction, as §3 has it.
 
-        An entry whose candidate does not read, or already holds either member, is left
-        as it was, for the read to refuse as the corrupt entry it is. One log event gives
-        the counts (ADR-0395 §6:3).
+        An entry whose candidate does not read is left as it was, for the read to refuse as
+        the corrupt entry it is. One that already reads as a candidate of this build's, a
+        say and a level among it, is no entry an earlier build wrote, and the outbox has no
+        other column a read could refuse it by: the file is damaged, and is refused
+        (ADR-0326 §5:1), the transaction leaving it as it was. One log event gives the
+        counts (ADR-0395 §6:3).
+
+        Raises:
+            NotificationOutboxError: If an entry already holds a say and a level.
         """
         say = home_say(RecordHome.owners())
         level = weak_where(outside=False)
@@ -543,6 +549,12 @@ class SqliteNotificationOutbox:
         for key, stored, record_id in rows:
             candidate = said_candidate(stored, say, level)
             if candidate is None:
+                if _reads_as_a_candidate(stored):
+                    msg = (
+                        "an unlabelled outbox holds an entry that already carries a say and a "
+                        "level, which no earlier build wrote: the file is damaged"
+                    )
+                    raise NotificationOutboxError(msg)
                 continue
             conn.execute(
                 "UPDATE outbox SET candidate = ?, cost = ? WHERE candidate_key = ?",
@@ -1541,6 +1553,17 @@ def _check_bounds(
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             msg = f"{name} must be a positive integer, got {value!r} (ADR-0131 §5a)"
             raise ValueError(msg)
+
+
+def _reads_as_a_candidate(stored: object) -> bool:
+    """Whether ``stored`` reads as a candidate of this build's, its say and level among it."""
+    if not isinstance(stored, str):
+        return False
+    try:
+        NotificationCandidate.model_validate_json(stored)
+    except ValueError, RecursionError:
+        return False
+    return True
 
 
 def _entry_from(row: Sequence[object]) -> _Entry:
