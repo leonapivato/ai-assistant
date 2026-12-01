@@ -247,6 +247,7 @@ from ai_assistant.orchestration.channel_kinds import (
     sender_unknown,
 )
 from ai_assistant.orchestration.cut import (
+    RAW_RESULT_CLASS,
     Block,
     BlockKind,
     BlockList,
@@ -256,6 +257,7 @@ from ai_assistant.orchestration.cut import (
     HeldSource,
     Keeping,
     RawResult,
+    ResultClass,
     people_of,
     run_decided,
 )
@@ -5021,21 +5023,39 @@ class _Request:
         return "\n".join(self._evidence_lines(one))
 
     def _floor_kept_back(self, one: DigestedEvidence) -> bool:
-        """Whether ``one`` may be a result a work with no sender's floor kept back whole.
+        """Whether ``one`` is a result a work with no sender's floor kept back whole.
 
-        Where the floor keeps a result back, no digest runs and planning is handed one
-        built from nothing that did not answer (ADR-0394 §2:4); one whose fetch brought
-        nothing back to read is handed alike, and is told so in the same words, which
-        stay true of it. Never so where the mode counts or the work has a sender.
+        A result digested as its tool returned it is read as the raw result of the
+        capability of the call that first brought it (ADR-0394 §2:1, reading 5): where the
+        floor keeps that back (§2:4), no digest call is made and planning is handed one
+        that did not answer, built from nothing. Decided here as the digest decided it, so
+        a digest that failed is never taken for one: a result whose call is not among the
+        outcomes, and one built from records, whose digest reads each record by its own
+        people, are not decided so, and keep the words a failed digest takes. Never so
+        where the mode counts or the work has a sender.
         """
         keeping = self._deciding
+        if (
+            keeping is None
+            or keeping.fetch_floor is None
+            or one.result_id is None
+            or one.answered
+            or one.built_from is None
+            or one.built_from.parts
+        ):
+            return False
+        ran = next(
+            (
+                outcome.ran
+                for outcome in self._inputs.outcomes
+                if outcome.result_id == one.result_id
+            ),
+            None,
+        )
         return (
-            keeping is not None
-            and keeping.fetch_floor is not None
-            and one.result_id is not None
-            and not one.answered
-            and one.built_from is not None
-            and not one.built_from.parts
+            ran is not None
+            and RAW_RESULT_CLASS.get(ran) is not ResultClass.BUILT_FROM_RECORDS
+            and not keeping.keeps_source(BlockKind.RESULT, RawResult(ran), fetched=True)
         )
 
     # --- the report (ADR-0356 §5:3-§5:6) ---
