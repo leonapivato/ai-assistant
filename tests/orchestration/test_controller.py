@@ -64,6 +64,8 @@ class _Facts:
     inputs_held: int = 1
     understanding_version: int | None = None
     takeover_undecided: bool = False
+    rerun_due: bool = False
+    reran: bool = False
 
 
 @dataclass
@@ -978,8 +980,9 @@ _ANY_PASS: Final = (
     "phases", [None, _Phases(), _Phases(recalled_again=True, rounds=1, latest_round="r1")]
 )
 def test_the_rerun_row_never_answers(facts: _Facts, phases: _Phases | None) -> None:
-    """ADR-0394 §6:2: while its mode counts, ``rerun_due`` never answers; no build yet
-    takes a cut, so on every pass the first rule that answers is the one it was before."""
+    """ADR-0394 §6:2: while its mode counts, the working set's ``rerun_due`` never holds,
+    so the row never answers and on every pass the first rule that answers is the one it
+    was before."""
     state = replace(facts, phases=phases)
     assert not _rerun_row().answers(state)
     without = tuple(rule for rule in ACTIVATION_RULES if rule.name is not ControllerRule.RERUN_DUE)
@@ -991,6 +994,138 @@ def test_the_rerun_row_never_answers(facts: _Facts, phases: _Phases | None) -> N
             next(rule for rule in ACTIVATION_RULES if rule.answers(state))
         return
     assert next(rule for rule in ACTIVATION_RULES if rule.answers(state)).name is before
+
+
+@pytest.mark.parametrize("understood", [True, False])
+def test_the_rerun_row_answers_where_the_re_run_is_due_before_understanding(
+    understood: bool,
+) -> None:
+    """ADR-0394 §4:3: it answers where the working set says the re-run is due, before
+    ``not_understood``, the story links and every phase row."""
+    facts = replace(
+        _PHASE_PASS,
+        recall_wired=True,
+        recall_decided=True,
+        story_links_wired=True,
+        understanding_decided=understood,
+        rerun_due=True,
+        phases=_Phases(),
+    )
+    rule = next(rule for rule in ACTIVATION_RULES if rule.answers(facts))
+    assert (rule.name, rule.makes_due) == (ControllerRule.RERUN_DUE, ControllerStage.RECALL)
+
+
+def test_understanding_s_scope_sets_the_second_pass_apart() -> None:
+    """ADR-0394 §4:4: on a work that re-ran, understanding's loop guard is scoped apart
+    from its first pass's, for the same count of inputs held."""
+    row = next(rule for rule in ACTIVATION_RULES if rule.name is ControllerRule.NOT_UNDERSTOOD)
+    assert row.per is not None
+    first = row.per(_PHASE_PASS)
+    second = row.per(replace(_PHASE_PASS, reran=True))
+    assert first == 1
+    assert second != first
+    assert row.per(replace(_PHASE_PASS, reran=True, inputs_held=2)) != second
+
+
+@dataclass
+class _Rerunning:
+    """Recall and understanding over a pass whose first pass owes a re-run (ADR-0394 §4:3).
+
+    Recall's first run, then understanding's first, after which the re-run is due; the
+    re-run's recall begins the second pass, and understanding runs once more. ``stuck``
+    leaves the re-run due once its recall has run, as a stage that decided nothing would.
+    """
+
+    name: ControllerStage
+    runs: int = 0
+    stuck: bool = False
+    holds_understanding: bool = True
+
+    async def run(self, state: _Facts) -> StageResult:
+        self.runs += 1
+        if self.name is ControllerStage.RECALL:
+            if not state.recall_decided:
+                state.recall_decided = True
+            elif state.rerun_due:
+                state.rerun_due = self.stuck
+                state.reran = True
+                state.understanding_decided = False
+                state.understanding_recorded = False
+            else:
+                assert state.phases is not None
+                state.phases.recalled_again = True
+        else:
+            state.understanding_decided = self.holds_understanding or not state.reran
+            state.understanding_recorded = True
+            state.rerun_due = not state.reran
+        return StageResult(StageOutcome.DONE)
+
+
+_RERUN_RULES: Final = (
+    *(
+        rule
+        for rule in ACTIVATION_RULES
+        if rule.name
+        in {
+            ControllerRule.NOT_RECALLED,
+            ControllerRule.RERUN_DUE,
+            ControllerRule.NOT_UNDERSTOOD,
+            ControllerRule.UNDERSTOOD_NOT_RECALLED,
+        }
+    ),
+    Rule(ControllerRule.NOTHING_DUE, lambda _: True, ControllerStage.END),
+)
+
+
+def _rerunning_pass() -> _Facts:
+    return _Facts(
+        informational_event=True,
+        recall_wired=True,
+        understanding_wired=True,
+        windows_decided=True,
+        phases=_Phases(),
+    )
+
+
+async def test_a_re_run_runs_recall_three_times_and_understanding_once_more() -> None:
+    """ADR-0394 §4:4: recall at most three times on the pass, each under its own row, and
+    understanding once more than the inputs the work holds."""
+    recall = _Rerunning(ControllerStage.RECALL)
+    understanding = _Rerunning(ControllerStage.UNDERSTANDING)
+
+    record = await _run(_rerunning_pass(), recall, understanding, rules=_RERUN_RULES)  # type: ignore[arg-type]  # fake stages over the fake facts
+
+    assert _shape(record) == [
+        (ControllerStage.RECALL, ControllerRule.NOT_RECALLED, StageOutcome.DONE),
+        (ControllerStage.UNDERSTANDING, ControllerRule.NOT_UNDERSTOOD, StageOutcome.DONE),
+        (ControllerStage.RECALL, ControllerRule.RERUN_DUE, StageOutcome.DONE),
+        (ControllerStage.UNDERSTANDING, ControllerRule.NOT_UNDERSTOOD, StageOutcome.DONE),
+        (ControllerStage.RECALL, ControllerRule.UNDERSTOOD_NOT_RECALLED, StageOutcome.DONE),
+        (ControllerStage.END, ControllerRule.NOTHING_DUE, StageOutcome.DONE),
+    ]
+    assert (recall.runs, understanding.runs) == (3, 2)
+
+
+async def test_the_loop_guard_ends_a_pass_that_would_re_run_twice() -> None:
+    """ADR-0280 §4:6's guard, scoped to the re-run's row: recall runs under it once."""
+    recall = _Rerunning(ControllerStage.RECALL, stuck=True)
+    understanding = _Rerunning(ControllerStage.UNDERSTANDING)
+
+    record = await _run(_rerunning_pass(), recall, understanding, rules=_RERUN_RULES)  # type: ignore[arg-type]  # fake stages over the fake facts
+
+    assert [due for _, due, _ in _shape(record)].count(ControllerRule.RERUN_DUE) == 1
+    assert record.entries[-1].due is ControllerRule.STAGE_REPEATED
+
+
+async def test_the_loop_guard_ends_a_second_pass_that_would_understand_twice() -> None:
+    """ADR-0280 §4:6's guard, scoped to the second pass: understanding runs once more."""
+    recall = _Rerunning(ControllerStage.RECALL)
+    understanding = _Rerunning(ControllerStage.UNDERSTANDING, holds_understanding=False)
+
+    record = await _run(_rerunning_pass(), recall, understanding, rules=_RERUN_RULES)  # type: ignore[arg-type]  # fake stages over the fake facts
+
+    assert understanding.runs == 2
+    assert record.entries[-1].due is ControllerRule.STAGE_REPEATED
 
 
 def test_recall_runs_again_once_understanding_has_recorded_and_before_the_first_round() -> None:

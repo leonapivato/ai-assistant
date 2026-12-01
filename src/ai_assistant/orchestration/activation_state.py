@@ -24,6 +24,7 @@ from ai_assistant.core.errors import (
     UnderstandingError,
 )
 from ai_assistant.core.types import (
+    ActivationRerun,
     ChannelIdentity,
     ControllerRule,
     EpisodeCaptureReport,
@@ -338,6 +339,13 @@ class ActivationState:
     #: The briefing's blocks and the cut they were last counted against (the
     #: coordinator's reading 6): counted again when a join narrows the cut.
     briefing: tuple[tuple[Block, ...], PeopleSet] | None = field(default=None, init=False)
+    #: ADR-0394 §4:3, §4:6: how many understanding versions the work had recorded when it
+    #: re-ran, elided ones counted, each its first pass's; ``None`` until it re-runs. Set
+    #: by :meth:`rerun_begins` alone, once.
+    rerun_replaced: int | None = field(default=None, init=False)
+    #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
+    #: run of recall ends and then set once (:meth:`rerun_recalled`).
+    rerun: ActivationRerun | None = field(default=None, init=False)
     #: ADR-0395 §5:6: the say and level the work's episode carries as its last write
     #: took them, each write's met with the one before; ``None`` before its first write.
     #: Set by :meth:`episode_said` alone.
@@ -612,6 +620,7 @@ class ActivationState:
             call_records=self.call_records,
             facts=self.started_facts,
             floor=self.floor,
+            rerun=self.rerun,
         )
 
     @property
@@ -733,6 +742,61 @@ class ActivationState:
         self._runs_discounted = len(self.run_blocks)
 
     @property
+    def rerun_owed(self) -> bool:
+        """Whether the work's re-run is owed (ADR-0394 §4:3), whatever the mode.
+
+        Its cut is taken, it has not re-run, and its first pass was put in front of a block
+        below its cut as it stands (:attr:`cut`). A join only narrows the cut, and a block
+        that takes in everyone in a cut takes in everyone in any narrower one, so a join
+        never puts a block of the first pass below it: a later join makes nothing re-run
+        (ADR-0372 §6:6), whether or not the work re-ran.
+        """
+        taken = self.taken_cut
+        cut = self.cut
+        return (
+            taken is not None
+            and cut is not None
+            and self.rerun_replaced is None
+            and taken.first_pass_below(cut)
+        )
+
+    def rerun_begins(self) -> int:
+        """Begin the work's re-run, its second pass (ADR-0394 §4:3, §4:4): once.
+
+        Every understanding version recorded by now, elided ones counted, is its first
+        pass's, replaced by the re-run; and the mark is met afresh from the floor, nothing
+        kept so far counting toward it (:meth:`rerun_mark`). No recorded version changes.
+
+        Returns:
+            How many versions it replaced.
+
+        Raises:
+            RuntimeError: If it already re-ran, or no version is recorded: a work re-runs
+                once, after its first pass's understanding.
+        """
+        replaced = len(self.understanding) + self.understanding_elided
+        if self.rerun_replaced is not None or replaced < 1:
+            msg = "a work re-runs once, after its first pass's understanding (ADR-0394 §4:3)"
+            raise RuntimeError(msg)
+        self.rerun_replaced = replaced
+        self.rerun_mark()
+        return replaced
+
+    def rerun_recalled(self, recall: ActivationRecall) -> None:
+        """Record the re-run once its run of recall ends (ADR-0394 §4:6): set once.
+
+        Beside :attr:`recall`, which keeps the first pass's, with how many versions the
+        re-run replaced.
+
+        Raises:
+            RuntimeError: If the work has not begun its re-run, or the re-run is recorded.
+        """
+        if self.rerun_replaced is None or self.rerun is not None:
+            msg = "a re-run is recorded once, when its run of recall ends (ADR-0394 §4:6)"
+            raise RuntimeError(msg)
+        self.rerun = ActivationRerun(recall=recall, replaced=self.rerun_replaced)
+
+    @property
     def mark(self) -> PeopleSet | None:
         """The work's mark as it stands (ADR-0394 §3:2, §3:3): ``None`` with no floor.
 
@@ -795,6 +859,7 @@ class ActivationState:
             call_records=self.call_records,
             facts=self.started_facts,
             floor=self.floor,
+            rerun=self.rerun,
         )
 
     @property

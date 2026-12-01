@@ -1,7 +1,7 @@
 """The engine hands understanding and recall only what a bounded run keeps (ADR-0394 §2).
 
-Driven where the mode decides, which no composed engine is built in yet (the engine refuses
-it at construction until the switch), so each case sets it on a harness's engine: a work
+Driven where the mode decides, which no composed engine is built in until the switch, so
+each case sets it on a harness's engine: a work
 with no sender's first pass is bounded by its floor and a work with a sender's is not
 (§2:2); every understanding run after the cut is taken is bounded by the cut (§2:3); the
 blocks kept for the mark are those the run is handed (§3:1); a pinned memory is recorded
@@ -95,7 +95,7 @@ async def _deciding(
         understanding=understanding_stage(model=model),
         recall=recall_stage(memory_store) if recall else None,
     )
-    # The engine refuses to be built deciding until the switch: set where it is read.
+    # Set where it is read, as this suite's cases always have.
     harness.engine._cut_mode = CutMode.DECIDE
     return harness, model
 

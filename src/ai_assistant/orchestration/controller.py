@@ -132,6 +132,24 @@ class PassFacts(Protocol):
         """
 
     @property
+    def rerun_due(self) -> bool:
+        """The work's re-run is due (ADR-0394 §4:3), where its mode decides.
+
+        Its cut is taken, it has not re-run, and its first pass was put in front of a block
+        below its cut; recall and understanding are both wired. Never while the mode counts
+        (§6:2).
+        """
+
+    @property
+    def reran(self) -> bool:
+        """The work re-ran (ADR-0394 §4:3, §4:4): its second pass has begun.
+
+        The scope of ADR-0280 §4:6's loop guard for understanding reads it: the second pass
+        runs understanding once more than its inputs (ADR-0332 §3:9, as ADR-0372 §7:2
+        admits).
+        """
+
+    @property
     def story_links_wired(self) -> bool:
         """The deployment wired the story-links stage (ADR-0300 §6:10)."""
 
@@ -303,8 +321,12 @@ def _inputs_held(facts: PassFacts) -> object:
     """The loop guard's scope for understanding: the inputs the activation holds.
 
     ADR-0332 §3:9: understanding runs at most once for each count, and ADR-0280 §4:6's
-    guard ends a pass that would run it twice for one count.
+    guard ends a pass that would run it twice for one count. On a work that re-ran, the
+    second pass's runs are scoped apart from the first's, so understanding runs once more
+    than its inputs and no more (ADR-0394 §4:4, ADR-0372 §7:2).
     """
+    if facts.reran:
+        return (ControllerRule.RERUN_DUE, facts.inputs_held)
     return facts.inputs_held
 
 
@@ -334,15 +356,14 @@ def recall_digest_due(phases: PhaseFacts) -> bool:
     return phases.recalled_again and phases.recall_kept_outside and not phases.recall_digested
 
 
-def _rerun_due(_: PassFacts) -> bool:
+def _rerun_due(facts: PassFacts) -> bool:
     """ADR-0394 §4:3: a work re-runs once without what is below its cut.
 
     It answers where the work's cut is taken, it has not re-run, and its first pass was
-    put in front of a block below its cut. While ADR-0394 §6:1's mode counts it never
-    answers (§6:2), and no build yet takes a cut or holds that mode, so it answers on no
-    pass and decides nothing any other row would.
+    put in front of a block below its cut (:attr:`PassFacts.rerun_due`). While ADR-0394
+    §6:1's mode counts it never answers (§6:2).
     """
-    return False
+    return facts.rerun_due
 
 
 def _rerun(_: PassFacts) -> object:
@@ -389,7 +410,7 @@ ACTIVATION_RULES: Final[tuple[Rule, ...]] = (
         ControllerStage.RECALL,
     ),
     # ADR-0394 §4:3: the re-run, decided before understanding runs again and so before
-    # the story-links decision. It answers on no pass yet (§6:2).
+    # the story-links decision. It never answers while the mode counts (§6:2).
     Rule(
         ControllerRule.RERUN_DUE,
         _rerun_due,
