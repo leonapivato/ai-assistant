@@ -1,6 +1,6 @@
 # 397. The check runs for everyone in a work's say at its level, a shortfall asks on one first card, a stranger in the say caps what a work reads, its tools stay at its ceiling, and a reply goes under its place's reply line
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0402 (§2:4's *an approval's outcome's* and §6:6's *and for ADR-0391 §6:4*, each for an outcome a tap made: its work carries its tapper's authority and its reply is checked as ADR-0391 §6:1 has every reply)
 - Date: 2026-11-29
 - Scope: decision D4 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -28,6 +28,7 @@
 - **Partially supersedes** ADR-0376 (§3:1, §3:2, §4:2 and §5:1, each in the addition alone),
   ADR-0382 (§2:1, in *stays outside the check*) and ADR-0368 (§7:5, in the exception ADR-0382 added
   to it), as §9 records.
+- Partially superseded: 2026-12-01 by [ADR-0402](0402-a-tap-is-an-input-from-the-person-who-tapped-at-the-level-the-tap-came-by.md) — for an approval's outcome a person's tap made, approving or denying, alone: §2:4, in "an approval's outcome's": its work's facts give it its tapper's authority (ADR-0402 §2:2). §6:6, in "and for ADR-0391 §6:4": its message there is a reply checked as ADR-0391 §6:1 has every reply (ADR-0402 §2:5). An expiry's work keeps both, and every other clause stands. This replacement takes effect on ratification of ADR-0402. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

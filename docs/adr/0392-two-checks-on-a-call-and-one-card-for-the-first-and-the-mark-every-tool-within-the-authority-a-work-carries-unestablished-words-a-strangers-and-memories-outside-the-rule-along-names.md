@@ -1,6 +1,6 @@
 # 392. Two checks on a call and one card for the first and the mark, every tool within the authority a work carries, unestablished words a stranger's, and memories outside the rule along names
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0402 (§6:5's *an approval's outcome's*, for an outcome a tap made: its work carries its tapper's authority)
 - Date: 2026-11-27
 - Scope: the amending decision from the owner's rulings of 2026-11-27: rows 2 and 3 of the third
   round of their review of ADR-0365 to ADR-0372, and their reading of ADR-0390, ADR-0391 and this
@@ -19,6 +19,7 @@
 - **Partially supersedes** ADR-0351 (§6:1, §6:5), ADR-0367 (§4:6's last sentence), ADR-0368 (§3:2,
   §7:1's table, §8's *could use*), ADR-0370 (§5:8), ADR-0390 (§5:4, §5:5) and ADR-0391 (§2:1, §2:6,
   §3:1, §3:2, §3:3, §5:2, §8:2), each in the scope §8 gives.
+- Partially superseded: 2026-12-01 by [ADR-0402](0402-a-tap-is-an-input-from-the-person-who-tapped-at-the-level-the-tap-came-by.md) — §6:5, in "an approval's outcome's", for an approval's outcome a person's tap made, approving or denying: its work carries its tapper's authority, so §6:5 reaches an expiry's work alone among approvals' (ADR-0402 §2:2, §4:1). Every other clause stands. This replacement takes effect on ratification of ADR-0402. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

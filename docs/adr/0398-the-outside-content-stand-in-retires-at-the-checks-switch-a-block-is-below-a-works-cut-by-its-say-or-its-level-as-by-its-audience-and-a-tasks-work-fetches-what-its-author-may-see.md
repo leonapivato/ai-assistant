@@ -1,6 +1,6 @@
 # 398. The outside-content stand-in retires at the check's switch, a block is below a work's cut by its say or its level as by its audience, and a task's work fetches what its author may see
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0402 (§5:3's last limb, for an outcome a tap made: its work's say and level are ADR-0402 §2:3's and its calls are checked as any work's)
 - Date: 2026-11-29
 - Scope: decision D5 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -26,6 +26,7 @@
   it takes the adversarial and the architecture review. Building it is a breaking change under
   golden rule 5.
 - **Supersedes nothing** (§8:1).
+- Partially superseded: 2026-12-01 by [ADR-0402](0402-a-tap-is-an-input-from-the-person-who-tapped-at-the-level-the-tap-came-by.md) — §5:3's last limb, "an approval's work's say and level are its request's (ADR-0395 §3), and its calls are checked as ADR-0382 and ADR-0392 §6:5 have them", for the work an approval's outcome a person's tap made, approving or denying, starts: its say and level are ADR-0402 §2:3's and its calls are checked as any work's whose facts give it authority (ADR-0402 §2:5). §5:3's first limb, that such a work stays one with no sender for ADR-0394 §2:2 and §2:4, and every other clause stand. This replacement takes effect on ratification of ADR-0402. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
