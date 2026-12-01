@@ -2542,7 +2542,9 @@ class Engine:
         )
         #: ADR-0397 §7:1's mode, its phases' authorizer's, read once as the engine is built,
         #: with which the cut's decides whether a task's work is one with a sender for its
-        #: first pass and its fetches (ADR-0398 §5:1, §6:1). No phases, no check: counting.
+        #: first pass and its fetches (ADR-0398 §5:1, §6:1), and which each work admitted
+        #: reads once, as it is admitted (:attr:`_check_decides`). No phases, no check:
+        #: counting.
         self._say_check = SayCheckMode.COUNT if phases is None else phases.say_check_mode
         self._matters = Matters(
             running=lambda: (one.state for one in self._running if one.state is not None),
@@ -2757,6 +2759,17 @@ class Engine:
         caller of an idempotent method whose contract is "everything is closed".
         """
         return self._drain_phase
+
+    @property
+    def _check_decides(self) -> bool:
+        """Whether the check's mode decides (ADR-0397 §7:6): the one reading every work takes.
+
+        Read from :attr:`_say_check` as each work is admitted, at every place the engine
+        admits one, and kept on the work's state, which every fact, sight and reader of
+        that work reads (:attr:`~ai_assistant.orchestration.activation_state.
+        ActivationState.check_decides`). ``False`` while the mode counts.
+        """
+        return self._say_check is SayCheckMode.DECIDE
 
     async def start(self) -> None:
         """Close what a dead process left open, then finish the sweeps (ADR-0286 §7, ADR-0076).
@@ -3379,6 +3392,8 @@ class Engine:
             stage_limit=self._stage_record_limit,
             # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
             records_mark=self._records_mark,
+            # ADR-0397 §7:6: the work's one reading of the check's mode.
+            check_decides=self._check_decides,
             labels=labels,
             # ADR-0395 §3: a source's report shown by no rule of ADR-0371 §3, a stranger's
             # say at none.
@@ -7510,6 +7525,8 @@ class Engine:
             stage_limit=self._stage_record_limit,
             # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
             records_mark=self._records_mark,
+            # ADR-0397 §7:6: the work's one reading of the check's mode.
+            check_decides=self._check_decides,
             # ADR-0393 §5:1, §5:2: each message's label, as its transcript write fixed it
             # and the conversation store keeps it, its score's reach; never the place's
             # start level as it stands now.
@@ -7672,6 +7689,8 @@ class Engine:
             stage_limit=self._stage_record_limit,
             # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
             records_mark=self._records_mark,
+            # ADR-0397 §7:6: the work's one reading of the check's mode.
+            check_decides=self._check_decides,
             messages=taken.recorded,
             # ADR-0393 §5:1: its messages' labels, each fixed once at the line's first
             # intake of it, as the line's chat's start level then.
@@ -8508,10 +8527,11 @@ class Engine:
             stage_limit=self._stage_record_limit,
             # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
             records_mark=self._records_mark,
+            # ADR-0397 §7:6: the work's one reading of the check's mode.
+            check_decides=self._check_decides,
             labels=(label,),
             said=said,
             tap=tap,
-            tap_decides=self._say_check is SayCheckMode.DECIDE,
         )
         state.meant_for = str(request.activation_id)
         # ADR-0382 §2:2, ADR-0387 §2:2: where its request was asked, as code read it from the
@@ -9120,6 +9140,8 @@ class Engine:
             stage_limit=self._stage_record_limit,
             # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
             records_mark=self._records_mark,
+            # ADR-0397 §7:6: the work's one reading of the check's mode.
+            check_decides=self._check_decides,
             carries_outside_mark=task.outside_content,
             # ADR-0368 §6:1, §6:3: its work carries its author's authority in advance, at
             # the level the task records of the work that set it.

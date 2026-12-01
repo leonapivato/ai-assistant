@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     Say,
     Sight,
+    SightBound,
     SpeechChannelPayload,
     Sureness,
     UnderstandingOmission,
@@ -324,15 +325,22 @@ class ActivationState:
     #: ADR-0402 §2:1, §2:2: for a tap's outcome's work, the facts its tap gives it, its
     #: tapper's authority at the level the tap came by; ``None`` for every other work, an
     #: expiry's included, and where deciding them failed. From the check's switch they are
-    #: its :attr:`started_facts` too (:attr:`tap_decides`); before it they are kept beside
+    #: its :attr:`started_facts` too (:attr:`check_decides`); before it they are kept beside
     #: them, read for its sureness (:attr:`sureness`), so its say and level and every record
     #: it writes take them from this build (ADR-0395 §5), and by the check's count
     #: (:attr:`worked_out_facts`), and by nothing that allows, refuses, asks or shows
     #: (ADR-0402 §1:2).
     tapped_facts: WorkFacts | None = None
-    #: ADR-0402 §1:2: whether :attr:`tapped_facts` decide, as its :attr:`started_facts`: set
-    #: at admission where the check's mode decides (ADR-0397 §7:6), and never changed.
-    tap_decides: bool = False
+    #: ADR-0397 §7:1, §7:6: whether the check's mode decides, the work's **one reading** of
+    #: it, handed in by :func:`admit_channel` from the engine's mode at every place the
+    #: engine admits a work, and never changed. ``False`` while the mode counts, and then
+    #: every fact, sight and reader of this work is as built. ``True`` from the switch, and
+    #: then: a tap's facts are its :attr:`started_facts` (ADR-0402 §1:2); a forward's input,
+    #: and one holding words no medium establishes, records its author's authority at its
+    #: start and at a join (ADR-0397 §2:3); a relay mark takes no authority away (§2:7); and
+    #: the work's sight takes its say, made again at each step that changes the say and
+    #: afresh at its re-run (§4:1, §4:2, §4:6, :meth:`_see`).
+    check_decides: bool = False
     #: The trigger's messages, each kept apart and dated, as the pass took them in: what
     #: an absorption or a take brings (ADR-0349 §7:7, §7:21). The line records the same
     #: on its trigger (ADR-0323 §5:4); the hub chat's trigger records none, so its
@@ -666,6 +674,7 @@ class ActivationState:
                 activation_id=self.activation_id,
                 earlier=self.joined,
                 tapped=tapped,
+                decides=self.check_decides,
             )
         )
         self.joined = (*self.joined, *inputs)
@@ -674,7 +683,8 @@ class ActivationState:
         self.merge_covered += len(inputs)
         self.merged = (*self.merged, *(one for one in merged if one not in self.merged))
         # ADR-0383 §6:6: the facts are recorded again, so the sight is made again, as the
-        # meet of the one it had, and its senders now include the inputs that joined.
+        # meet of the one it had, and its senders now include the inputs that joined; once
+        # the check decides, its say too, which the join took in (ADR-0397 §4:2).
         self._see(at="join")
 
     def commit(self) -> Commitment:
@@ -802,6 +812,10 @@ class ActivationState:
             # stranger and at none; the run that recorded it is kept by now.
             self._relayed = True
             self._arrivals = (*self._arrivals, (len(self.run_blocks), None))
+            if self.check_decides:
+                # ADR-0397 §4:2: the relay mark changed the say, so the sight is made again
+                # before any read the work makes after it.
+                self._see(at="relay")
         if self.records_mark:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
@@ -908,10 +922,18 @@ class ActivationState:
     def ran(self, blocks: RunBlocks) -> None:
         """Keep one run's blocks, after every earlier run's (ADR-0394 §3:1).
 
+        Once the check's mode decides, the work's sight is made again here (ADR-0397 §4:2):
+        the run has handed its model its rendering, so its blocks are in the work's say
+        (ADR-0395 §5:1), and no read the work makes after it is bound by the sight it had
+        before them. A run whose blocks change no say, a digest's among them (§5:2), makes
+        it again as it was.
+
         Args:
             blocks: The run's blocks.
         """
         self.run_blocks = (*self.run_blocks, blocks)
+        if self.check_decides:
+            self._see(at="run")
 
     @property
     def sureness(self) -> Sureness | None:
@@ -930,11 +952,11 @@ class ActivationState:
         """The level a take of this work's input lowers the taking work's to (ADR-0402 §3:1).
 
         The level its tap came by, where it is a tap's outcome's work and its tap's facts
-        decide (:attr:`tap_decides`); ``None`` otherwise, so before the check's switch a take
+        decide (:attr:`check_decides`); ``None`` otherwise, so before the check's switch a take
         of it lowers no fact, as built.
         """
         tapped = self.tapped_facts
-        return tapped.level if tapped is not None and self.tap_decides else None
+        return tapped.level if tapped is not None and self.check_decides else None
 
     @property
     def worked_out_facts(self) -> WorkFacts | None:
@@ -946,7 +968,7 @@ class ActivationState:
         switch would make of it. Nothing that decides reads it.
         """
         tapped = self.tapped_facts
-        if tapped is None or self.tap_decides:
+        if tapped is None or self.check_decides:
             return self.work_facts
         kept = [one for one in self._kept_join_facts() if one is not None]
         return kept[-1] if kept else tapped
@@ -962,7 +984,7 @@ class ActivationState:
         recorded none folds none.
         """
         tapped = self.tapped_facts
-        if tapped is None or self.tap_decides:
+        if tapped is None or self.check_decides:
             return tuple(one.facts for one in self.joined)
         facts = tapped
         kept: list[WorkFacts | None] = []
@@ -1200,6 +1222,10 @@ class ActivationState:
         Every understanding version recorded by now, elided ones counted, is its first
         pass's, replaced by the re-run; and the mark is met afresh from the floor, nothing
         kept so far counting toward it (:meth:`rerun_mark`). No recorded version changes.
+        Once the check's mode decides, the work's sight is made again from its inputs and
+        the say its second pass counts, its first pass's runs counting for nothing, and not
+        met with the sight its first pass held (ADR-0397 §4:6, ADR-0391 §8:4); while the
+        mode counts it is left as it was.
 
         Returns:
             How many versions it replaced.
@@ -1216,6 +1242,8 @@ class ActivationState:
         self.rerun_pending = False
         self._arrivals_at_rerun = len(self._arrivals)
         self.rerun_mark()
+        if self.check_decides:
+            self._see(at="rerun", afresh=True)
         return replaced
 
     def rerun_recalled(self, recall: ActivationRecall) -> None:
@@ -1362,7 +1390,7 @@ class ActivationState:
         """
         return self._sight
 
-    def _see(self, *, at: str) -> None:
+    def _see(self, *, at: str, afresh: bool = False) -> None:
         """Make the work's sight from its facts as they now stand (ADR-0383 §6:4 to §6:6).
 
         :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`work_facts`,
@@ -1385,20 +1413,49 @@ class ActivationState:
         nothing its own (§6:7, §6:3), and its count events carry ``producer``.
         ``work_sight_degraded`` says so, with the reason ``identifier``, or ``facts``
         where it has no facts either.
+
+        **Once the check's mode decides** (:attr:`check_decides`, ADR-0397 §4:1), the sight
+        has beside those bounds the ones the work's say gives (:attr:`say`): a person bound
+        for each person in it and an anyone bound where it holds a stranger; a degraded
+        work's producer's sight takes the same. It is then made again at each step that
+        changes the say: at its start (``start``), at a join (``join``), after each run
+        (``run``, :meth:`ran`) and at a relay mark (``relay``, :meth:`understood`), each
+        before any read the work makes after it (§4:2); and at its re-run (``rerun``,
+        :meth:`rerun_begins`) it is made ``afresh``, from its inputs and the say its second
+        pass counts, not met with the sight its first pass held (§4:6). Nothing it was
+        shown before is taken out of its context (§4:3): only its later reads are bound.
+        While the mode counts no say is handed, and the sight is exactly as built.
+
+        Args:
+            at: The step it is made at, as ``work_sight_degraded`` names it.
+            afresh: Whether it is made without the meet of the sight it had: at a re-run,
+                once the check's mode decides, alone.
         """
         facts = self.work_facts
-        had = self._sight
+        had = None if afresh else self._sight
+        said = self.said_fold.say if self.check_decides else None
+        say = said if isinstance(said, Say) else None
         if facts is None:
             _log.warning("work_sight_degraded", at=at, reason="facts")
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
             self._sight = Sight.of_work(
-                facts, self.held_senders, activation=self.activation_id, had=had
+                facts, self.held_senders, activation=self.activation_id, had=had, say=say
             )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
         made = Sight.of_producer(facts, () if facts is None else self.held_senders)
+        if facts is not None and say is not None:
+            # ADR-0397 §4:1: the say's bounds, beside the facts', as ``of_work`` adds them.
+            made = Sight(
+                reader=made.reader,
+                bounds=(
+                    *made.bounds,
+                    *(SightBound.person(person) for person in say.people),
+                    *((SightBound.anyone(),) if say.stranger else ()),
+                ),
+            )
         if had is None:
             self._sight = made
         elif had.reader is made.reader:
@@ -1515,7 +1572,7 @@ def work_sight() -> Sight:
     return sight
 
 
-def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, a tap's outcome's tap, and its messages' labels
+def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, a tap's outcome's tap, the check's mode, and its messages' labels
     input: ChannelInput,  # noqa: A002 — channel contract parameter
     reply: ReplyCapability | None,
     *,
@@ -1528,7 +1585,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     message_devices: Sequence[RecordedMessageDevices] = (),
     task: ScheduledTask | None = None,
     tap: ApprovalTap | None = None,
-    tap_decides: bool = False,
+    check_decides: bool = False,
     labels: Sequence[PeopleSet] = (),
     said: tuple[SayField, LevelField] | None = None,
     records_mark: bool = False,
@@ -1568,9 +1625,16 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     approved or denied, its request's answer, whose tapper's authority its work carries at
     the level the tap came by (:attr:`ActivationState.tapped_facts`); ``None`` for every
     other input, an expiry's included. Nothing it gives decides before the check's switch
-    (§1:2): only where ``tap_decides``, the check's mode deciding, are they the facts
+    (§1:2): only where ``check_decides``, the check's mode deciding, are they the facts
     recorded here; otherwise the facts recorded are as built, and the tap's are kept beside
     them for the work's say and level and the check's count alone.
+
+    **Whether the check's mode decides** (ADR-0397 §7:1, §7:6): ``check_decides``, the
+    engine's one reading of its mode, handed in at every place it admits a work and kept
+    on the state as the work's one reading of it (:attr:`ActivationState.check_decides`).
+    ``False``, the default, and everything here is as built. ``True``, and a tap's facts
+    are the ones recorded, a forward's input records its author's authority (§2:3), and
+    the work's sight takes its say (§4:1).
 
     **Through which devices** (ADR-0378 §7:1): ``message_devices`` are, for an input whose
     trigger records no messages, as the hub chat's, each message's device it came through
@@ -1641,19 +1705,20 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
         stage_limit=stage_limit,
         clock=clock,
         records_mark=records_mark,
+        check_decides=check_decides,
     )
     state.started_facts = record_started(
         state.trigger,
         activation_id=activation_id,
         task=task,
-        tap=tap if tap_decides else None,
+        tap=tap if check_decides else None,
+        decides=check_decides,
     )
     if tap is not None:
         # ADR-0402 §1:2: from the check's switch the tap's facts are the ones recorded;
         # before it they are kept beside the built ones, which alone decide.
-        state.tap_decides = tap_decides
         state.tapped_facts = (
-            state.started_facts if tap_decides else tapped_started(state.trigger, tap)
+            state.started_facts if check_decides else tapped_started(state.trigger, tap)
         )
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.
     state._see(at="start")
