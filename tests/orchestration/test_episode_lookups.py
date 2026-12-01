@@ -858,3 +858,34 @@ async def test_a_look_up_scope_s_keeping_reaches_the_search_it_runs() -> None:
     found = scope.found["d1"]
     assert isinstance(found, EpisodesFound)
     assert [one.record.id for one in found.episodes] == ["activation:1"]
+
+
+async def test_a_search_s_limit_counts_only_the_episodes_kept() -> None:
+    """Episodes refused do not use up the limit, so a later band is still asked."""
+    refused = [_scored(_owners_only(_episode(f"activation:owner-{at}")), 0.9) for at in range(6)]
+    allowed = _scored(_episode("activation:allowed"), 0.9)
+    store = _Memory(bands={BeliefBand.ASSERTED: refused, BeliefBand.ATTESTED: (allowed,)})
+
+    found = await _reads(store).search(
+        "x",
+        1,
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        owner_records=True,
+        keeps=lambda people: people.is_anyone,
+    )
+
+    assert [one.record.id for one in found.episodes] == ["activation:allowed"]
+
+
+async def test_an_older_history_whose_every_earlier_episode_is_kept_back_says_so() -> None:
+    channel = [_owners_only(_episode("activation:0")), _episode("activation:1")]
+    store = _Memory(channel=channel)
+    source = OlderSource(channel=LINE, episodes=frozenset({"activation:1"}))
+
+    older = await _reads(store).older(
+        source, 1, sight=OWNERS_SIGHT, audience=BOUNDED, keeps=lambda people: people.is_anyone
+    )
+
+    assert older.episodes == ()
+    assert older.left_out
