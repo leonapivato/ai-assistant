@@ -860,6 +860,9 @@ class TakenCut:
             together and the lowest of their levels, through its story members; a member
             not given back, and a link that could not be read, add no one and lower
             nothing.
+        unread_said: How many links added nothing to its say and level for not being
+            read: each story link whose own walk was not read whole, or every link where
+            the reads failed.
     """
 
     people: PeopleSet
@@ -867,6 +870,7 @@ class TakenCut:
     unread: int
     first_pass: tuple[Block, ...]
     linked: Said = NOTHING
+    unread_said: int = 0
 
     def first_pass_below(self, cut: PeopleSet) -> bool:
         """Whether its first pass was put in front of a block below ``cut`` (§4:3)."""
@@ -918,17 +922,33 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
         if until is None:
             raise TimeoutError
         async with asyncio.timeout_at(until):
-            people, unread, linked = await _linked_people(members, stories=stories, memory=memory)
+            read = await _linked_people(members, stories=stories, memory=memory)
     except StoryStoreError, MemoryStoreError, TimeoutError:
         _log.warning("reading_cut_unread", stage="understanding")
-        people, unread, linked = PeopleSet.no_one(), len(members), NOTHING
+        read = _Linked(
+            people=PeopleSet.no_one(), unread=len(members), said=NOTHING, unread_said=len(members)
+        )
     return TakenCut(
-        people=people_meet(floor, people),
+        people=people_meet(floor, read.people),
         links=len(members),
-        unread=unread,
+        unread=read.unread,
         first_pass=tuple(first_pass),
-        linked=linked,
+        linked=read.said,
+        unread_said=read.unread_said,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Linked:
+    """What a cut's links gave: the audience's meet, and the say's and level's.
+
+    Each with how many links added nothing to it for not being read.
+    """
+
+    people: PeopleSet
+    unread: int
+    said: Said
+    unread_said: int
 
 
 async def _linked_people(
@@ -936,18 +956,20 @@ async def _linked_people(
     *,
     stories: Bound[StoryStore] | None,
     memory: Bound[MemoryStore],
-) -> tuple[PeopleSet, int, Said]:
-    """The meet of each link's people, how many links could not be read, and their say.
+) -> _Linked:
+    """The meet of each link's people and their say and level, and what was not read.
 
     A story's audience is the meet of its activation members' episodes' scores and its
     story members' audiences (§4:2), so the meet of every link's is the meet of the score
     of every episode reached through them: the links' own activations and each activation
-    member of each story reached, following story members and a merge to its target.
+    member of each story reached, following story members and a merge to its target. A
+    walk not read whole narrows the audience to no one, every story link counted unread.
 
     A story's say and level are read the same way (ADR-0398 §4:4), in the same walk and
-    the same read of the episodes: every episode reached through the links, their says
-    taken together and the lowest of their levels. A story link whose walk could not be
-    read whole adds no one and lowers nothing: no episode its walk reached is taken.
+    the same read of the episodes: every episode reached through a link, their says taken
+    together and the lowest of their levels. Each story link counts by itself: one whose
+    own walk could not be read whole adds no one and lowers nothing, and is counted
+    unread for them, while every link read whole adds its own.
 
     Raises:
         StoryStoreError: If the story store cannot be read.
@@ -956,67 +978,120 @@ async def _linked_people(
     activations = [one.id for one in links if one.kind is StoryMemberKind.ACTIVATION]
     named = [one.id for one in links if one.kind is StoryMemberKind.STORY]
     unread = 0
+    unread_said = 0
     met = PeopleSet.anyone()
     saying = list(activations)
     if named:
         if stories is None:
-            unread = len(named)
+            unread = unread_said = len(named)
             met = PeopleSet.no_one()
         else:
-            reached, whole = await _story_activations(stories, named)
-            activations.extend(reached)
-            if whole:
-                saying.extend(reached)
-            else:
+            walked = await _story_activations(stories, named)
+            for reached in walked.values():
+                activations.extend(reached or ())
+                saying.extend(reached or ())
+            unread_said = sum(1 for one in named if walked[one] is None)
+            if unread_said:
                 unread = len(named)
                 met = PeopleSet.no_one()
     episodes = await _episode_scores(memory, activations)
-    linked = said_together(episodes[one].said for one in dict.fromkeys(saying) if one in episodes)
-    return _meet((met, *(one.people for one in episodes.values()))), unread, linked
+    said = said_together(episodes[one].said for one in dict.fromkeys(saying) if one in episodes)
+    return _Linked(
+        people=_meet((met, *(one.people for one in episodes.values()))),
+        unread=unread,
+        said=said,
+        unread_said=unread_said,
+    )
 
 
 async def _story_activations(
     stories: Bound[StoryStore], named: Sequence[str]
-) -> tuple[list[str], bool]:
-    """Every activation member of the stories ``named`` and of each story they reach.
+) -> Mapping[str, tuple[str, ...] | None]:
+    """Every activation member of each story ``named`` and of each story it reaches.
 
-    Each story read whole, page by page, once; a story the bound store does not give
-    back is left out, as one gone; a merged story is read as the story it was merged into.
+    For each story named, its own walk: every activation reached through it, or ``None``
+    where its walk could not be read whole within :data:`STORY_WALK_LIMIT`. The walks
+    share their reads: each story is read whole, page by page, once, and no more than the
+    limit's number of stories are read for them all; a walk that needs one more is not
+    read whole, and a later walk may still be, from the stories already read. A story the
+    bound store does not give back is left out, as one gone; a merged story is read as
+    the story it was merged into.
 
     Returns:
-        The activations, each once, and whether the walk stayed within
-        :data:`STORY_WALK_LIMIT`.
+        Each story named, and what its walk reached.
 
     Raises:
         StoryStoreError: If the store cannot be read.
     """
-    queue = list(dict.fromkeys(named))
+    held: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+    walked: dict[str, tuple[str, ...] | None] = {}
+    for root in dict.fromkeys(named):
+        walked[root] = await _story_walk(stories, root, held)
+    return walked
+
+
+async def _story_walk(
+    stories: Bound[StoryStore],
+    root: str,
+    held: dict[str, tuple[tuple[str, ...], tuple[str, ...]]],
+) -> tuple[str, ...] | None:
+    """The activations reached through ``root``, or ``None`` past the walk's limit.
+
+    ``held`` is every story read so far, by id: its activation members, and the stories
+    it leads to (its story members, or the story it was merged into).
+
+    Raises:
+        StoryStoreError: If the store cannot be read.
+    """
+    queue = [root]
     seen: set[str] = set()
     found: dict[str, None] = {}
     while queue:
         story_id = queue.pop(0)
         if story_id in seen:
             continue
-        if len(seen) >= STORY_WALK_LIMIT:
-            return list(found), False
         seen.add(story_id)
-        cursor: int | None = None
-        while True:
-            page = await stories.view(story_id, cursor=cursor, limit=MAX_STORY_PAGE)
-            if page is None:
-                break
-            if page.story.merged_into is not None:
-                queue.append(page.story.merged_into)
-                break
-            for entry in page.entries:
-                if entry.member.kind is StoryMemberKind.ACTIVATION:
-                    found.setdefault(entry.member.id)
-                else:
-                    queue.append(entry.member.id)
-            if page.next_cursor is None or page.next_cursor == cursor:
-                break
-            cursor = page.next_cursor
-    return list(found), True
+        if story_id not in held:
+            if len(held) >= STORY_WALK_LIMIT:
+                return None
+            held[story_id] = await _story_read(stories, story_id)
+        members, leads = held[story_id]
+        for one in members:
+            found.setdefault(one)
+        queue.extend(leads)
+    return tuple(found)
+
+
+async def _story_read(
+    stories: Bound[StoryStore], story_id: str
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """One story read whole: its activation members, and the stories it leads to.
+
+    Nothing for a story the bound store does not give back; for a merged story, only the
+    story it was merged into.
+
+    Raises:
+        StoryStoreError: If the store cannot be read.
+    """
+    members: list[str] = []
+    leads: list[str] = []
+    cursor: int | None = None
+    while True:
+        page = await stories.view(story_id, cursor=cursor, limit=MAX_STORY_PAGE)
+        if page is None:
+            break
+        if page.story.merged_into is not None:
+            leads.append(page.story.merged_into)
+            break
+        for entry in page.entries:
+            if entry.member.kind is StoryMemberKind.ACTIVATION:
+                members.append(entry.member.id)
+            else:
+                leads.append(entry.member.id)
+        if page.next_cursor is None or page.next_cursor == cursor:
+            break
+        cursor = page.next_cursor
+    return tuple(members), tuple(leads)
 
 
 async def _episode_scores(
@@ -1164,7 +1239,7 @@ def grounds_cut_counted(state: ActivationState, *, stage: str) -> None:
         say=say_kind(said.say),
         cut_level=level_kind(said.level),
         links=taken.links,
-        unread=taken.unread,
+        unread=taken.unread_said,
         blocks=len(first),
         say_below=_kinds_where(first, on_say),
         level_below=_kinds_where(first, on_level),
