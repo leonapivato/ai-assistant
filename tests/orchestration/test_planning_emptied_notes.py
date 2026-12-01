@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from identity_support import owners_trigger
 from said_support import scored
-from test_planning import _call, _inputs, _stage
+from test_planning import _call, _episode, _inputs, _stage
 from test_planning_decides import AT, _deciding, _planned, _story
 
 from ai_assistant.core.types import (
@@ -30,7 +30,7 @@ from ai_assistant.core.types import (
     Profile,
     RoundResponse,
 )
-from ai_assistant.orchestration.cut import BuiltFrom, Keeping
+from ai_assistant.orchestration.cut import BlockKind, BuiltFrom, Keeping
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
 from ai_assistant.orchestration.planning import (
     CallOutcome,
@@ -276,6 +276,49 @@ async def test_a_digest_that_failed_is_still_said_to_have_failed(ran: str) -> No
     is shown, where the floor did not keep the result back."""
     text, _ = await _round_two(NO_SENDER, ran=ran)
     assert FAILED in text
+
+
+# --- what recall's own keeping held back (M23-N2) -------------------------------------------
+
+
+async def test_recall_that_held_a_find_back_is_not_said_to_be_shown_above() -> None:
+    """Not everything recall found is shown above: its own keeping held one back, which
+    planning is never handed."""
+    seen = _episode("activation:a-1")
+    given = _deciding(cut=ANYONE, episodes=(seen,), recalled=(seen,))
+
+    emptied = await _briefed(replace(given, recall_held_back=frozenset({BlockKind.MEMORY})))
+    assert _section(emptied, "### Recalled memories") == [BARE]
+
+    truly = await _briefed(given)
+    assert _section(truly, "### Recalled memories") == [
+        "Nothing is shown: everything recall found is already shown above."
+    ]
+
+
+async def test_recall_that_held_back_its_only_find_says_what_it_says_today() -> None:
+    """'No memory … that can be shown here' stays true of a find held back."""
+    given = _deciding(cut=ANYONE, recall_held_back=frozenset({BlockKind.MEMORY}))
+    briefing = await _briefed(given)
+    assert _section(briefing, "### Recalled memories") == [
+        "Nothing is shown: no memory was recalled for this stimulus that can be shown here."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("held_back", "named"),
+    [(frozenset({BlockKind.EPISODE}), False), (frozenset({BlockKind.MEMORY}), True)],
+    ids=["an-episode", "a-memory"],
+)
+async def test_an_episode_recall_held_back_leaves_no_last_stimulus_said(
+    held_back: frozenset[BlockKind], named: bool
+) -> None:
+    """Ruling 2 on M23-N2: planning cannot compare a find it was never handed, so the line
+    is left out wherever recall held an episode back; a memory is no stimulus."""
+    place = _place(_said("an older word", hours=3, people=ANYONE))
+    briefing = await _briefed(_deciding(cut=ANYONE, place=place, recall_held_back=held_back))
+    said = any("'s last stimulus: " in line for line in _section(briefing, "## The situation"))
+    assert said is named
 
 
 # --- what stays as it is -------------------------------------------------------------------

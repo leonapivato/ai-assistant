@@ -305,6 +305,31 @@ async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_what_it_finds()
 
     assert working.recalled is not None
     assert [item.id for item in working.recalled.result.items] == ["m-1"]
+    assert working.recalled.held_back == frozenset()
+
+
+async def _recalled_section(*records: MemoryRecord) -> str:
+    """Recall's first run then understanding, as the engine runs them for a work with no
+    sender."""
+    harness, model = await _deciding(*records, recall=True)
+    state = _work()
+    working = _pass(state)
+    with _Active(state):
+        await harness.engine._recall_stage(working)
+        await harness.engine._understand(INPUT, working=working)
+    return _shown(model).section("Recalled memories")
+
+
+async def test_a_find_recall_held_back_below_a_floor_is_not_said_to_be_unfound() -> None:
+    """ADR-0353 §8:2, ADR-0394 §2:2's last limb: a work with no sender's first recall holds
+    the owner's find back below its floor, before the run is handed anything; the section
+    says only that nothing is shown, never that recall found no memory."""
+    secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
+
+    assert await _recalled_section(secret) == "Nothing is shown."
+    assert await _recalled_section() == (
+        "Nothing is shown: recall found no memory for this stimulus."
+    ), "a recall that truly found nothing says so"
 
 
 def test_a_second_pass_reads_no_relay_mark_its_first_pass_recorded() -> None:

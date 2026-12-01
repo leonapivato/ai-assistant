@@ -24,7 +24,7 @@ from phases_support import (
 )
 from structlog.testing import capture_logs
 from test_engine import AT, Harness
-from understanding_support import STATED_PROPOSAL, recall_stage, understanding_stage
+from understanding_support import STATED_PROPOSAL, Rendered, recall_stage, understanding_stage
 
 from ai_assistant.core.errors import ConfigurationError
 from ai_assistant.core.types import (
@@ -33,7 +33,8 @@ from ai_assistant.core.types import (
     PeopleSet,
     StageOutcome,
 )
-from ai_assistant.orchestration.cut import RUN_DECIDED, CutMode
+from ai_assistant.orchestration.cut import RUN_DECIDED, BlockKind, CutMode
+from ai_assistant.orchestration.planning import PlanningStage
 from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeMemoryStore,
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from collections.abc import MutableMapping
 
     from ai_assistant.core.types import EpisodeProcessingRecord, EpisodicMemory
+    from ai_assistant.orchestration.planning import PlannedRound, PlanningInputs
     from ai_assistant.testing import FakeToolCallingCompleter
 
 pytestmark = pytest.mark.anyio
@@ -69,9 +71,11 @@ class _Chat:
         level: PeopleSet,
         secret: bool,
         model: FakeModelProvider | None = None,
+        plain: bool = True,
     ) -> None:
         self.level = level
         self.secret = secret
+        self.plain = plain
         self.store = FakeMemoryStore(now=lambda: AT)
         self.model = model or FakeModelProvider(reply=STATED_PROPOSAL)
         self.planning: FakeToolCallingCompleter = replying()
@@ -87,7 +91,8 @@ class _Chat:
         self.conversation: str | None = None
 
     async def open(self) -> _Chat:
-        await self.store.add(memory("m-plain", "camping trip by the lake"))
+        if self.plain:
+            await self.store.add(memory("m-plain", "camping trip by the lake"))
         if self.secret:
             await self.store.add(memory("m-secret", OWNERS_WORDS, placement=OWNERS_SCORE))
         self.conversation = await open_conversation(self.harness)
@@ -111,8 +116,9 @@ async def _chat(
     level: PeopleSet = ANYONE,
     secret: bool = True,
     model: FakeModelProvider | None = None,
+    plain: bool = True,
 ) -> _Chat:
-    return await _Chat(mode, level=level, secret=secret, model=model).open()
+    return await _Chat(mode, level=level, secret=secret, model=model, plain=plain).open()
 
 
 def _ran(record: EpisodeProcessingRecord, stage: ControllerStage) -> list[ControllerRule]:
@@ -217,6 +223,48 @@ async def test_planning_is_given_the_second_pass_s_recall() -> None:
     planning = _decided(logs, "planning")
     assert planning, "planning decides what it is handed"
     assert all(one["memory"] == 0 for one in planning)
+
+
+def _recalled_section(rendered: str) -> str:
+    return Rendered(rendered).section("Recalled memories")
+
+
+async def test_a_second_pass_whose_every_find_recall_held_back_says_only_that_nothing_is_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0353 §8:2: recall found the owner's memory, and the re-run's recall held it back
+    below the cut before understanding or planning was handed it. The second pass says only
+    that nothing is shown, never that recall found no memory; planning is told so too."""
+    handed: list[PlanningInputs] = []
+    plan = PlanningStage.plan
+
+    async def spied(stage: PlanningStage, inputs: PlanningInputs) -> PlannedRound:
+        handed.append(inputs)
+        return await plan(stage, inputs)
+
+    monkeypatch.setattr(PlanningStage, "plan", spied)
+    chat = await _chat(plain=False)
+
+    record = processing(await chat.turn())
+
+    assert _found(record) == ["m-secret"]
+    assert _found(record, rerun=True) == []
+    assert "Ada" in chat.understood(0)
+    assert _recalled_section(chat.understood(1)) == "Nothing is shown."
+    assert "Ada" not in chat.understood(1)
+    assert handed
+    assert all(one.recall_held_back == {BlockKind.MEMORY} for one in handed)
+
+
+async def test_a_recall_that_truly_found_nothing_still_says_so() -> None:
+    chat = await _chat(plain=False, secret=False)
+
+    record = processing(await chat.turn())
+
+    assert record.rerun is None
+    assert _recalled_section(chat.understood(0)) == (
+        "Nothing is shown: recall found no memory for this stimulus."
+    )
 
 
 async def test_the_window_s_records_below_the_cut_are_left_out_of_the_second_pass() -> None:

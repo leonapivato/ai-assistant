@@ -382,6 +382,7 @@ from ai_assistant.orchestration.understanding import (
     SuppliedWindow,
     TranscriptWindow,
     place_window_links,
+    recall_kept_from,
     understanding_blocks,
 )
 from ai_assistant.orchestration.upkeep import RECONSIDERED, upkeep_run
@@ -9955,8 +9956,10 @@ class Engine:
                     # ADR-0375 §4:1, §4:2: each message the pass took in, by its own party
                     # and sender, where the trigger records none, as the hub chat's.
                     input_messages=() if state is None else state.input_messages,
-                    # ADR-0353 §8:2: where the cut kept back what a section would show.
-                    kept_from=shown.kept_from,
+                    # ADR-0353 §8:2: where the cut kept back what a section would show,
+                    # and what recall's own keeping held back before the run was handed it.
+                    kept_from=shown.kept_from
+                    | recall_kept_from(() if recalled is None else recalled.held_back),
                 )
         except BaseException as exc:
             # A timer fires only when the loop gets control, so a stage can cross the

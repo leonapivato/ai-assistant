@@ -37,9 +37,15 @@ from ai_assistant.core.types import (
     Profile,
     RecallOutcome,
 )
+from ai_assistant.orchestration.cut import BlockKind
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
 from ai_assistant.orchestration.story_links import Candidates, ShortView
-from ai_assistant.orchestration.understanding import KeptFrom, Shown, TranscriptWindow
+from ai_assistant.orchestration.understanding import (
+    KeptFrom,
+    Shown,
+    TranscriptWindow,
+    recall_kept_from,
+)
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import OWNERS_SAY
@@ -319,3 +325,30 @@ async def test_notes_that_stay_true_under_the_cut_are_unchanged() -> None:
     assert emptied.section("Concurrent stimuli") == (
         "Nothing is shown: no other stimulus is running that can be shown here."
     )
+
+
+# --- what recall's own keeping held back (M23-N2) -------------------------------------------
+
+
+def test_what_recall_held_back_is_the_recalled_section_s_and_an_episode_the_last_s() -> None:
+    """A find recall's keeping held back never reaches :class:`Shown`: a memory would have
+    shown in the recalled section; an episode too, and may have been the last stimulus."""
+    assert recall_kept_from(()) == frozenset()
+    assert recall_kept_from({BlockKind.MEMORY}) == {KeptFrom.RECALLED}
+    assert recall_kept_from({BlockKind.EPISODE}) == {
+        KeptFrom.RECALLED,
+        KeptFrom.LAST_STIMULUS,
+    }
+
+
+async def test_an_episode_recall_held_back_leaves_no_last_stimulus_said() -> None:
+    """Recall held back an episode that may have been the person's last stimulus: the line,
+    read from what is shown, would name none or an older one, so it is left out."""
+    window = TranscriptWindow(conversation=CHAT, messages=(_message(1, "a word", owner=False),))
+    held = recall_kept_from({BlockKind.EPISODE})
+
+    emptied = await _render(channel=CHAT, window=window, kept_from=held, **_OWNERS)
+    assert not any("last stimulus" in line for line in _situation(emptied.content))
+
+    truly = await _render(channel=CHAT, window=window, **_OWNERS)
+    assert any("'s last stimulus: " in line for line in _situation(truly.content))

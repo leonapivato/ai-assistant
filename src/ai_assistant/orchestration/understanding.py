@@ -179,7 +179,7 @@ from ai_assistant.orchestration.story_privacy import activation_of
 from ai_assistant.orchestration.work_facts import held_senders, persons_work
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from ai_assistant.core.prompts import PromptTemplate, RenderedPrompt
     from ai_assistant.core.protocols import DiagnosticSink, StructuredCompleter
@@ -222,6 +222,7 @@ __all__ = [
     "UnderstandingStage",
     "WrittenBy",
     "place_window_links",
+    "recall_kept_from",
     "understanding_blocks",
 ]
 
@@ -3156,6 +3157,25 @@ class KeptFrom(StrEnum):
     #: Stimulus origin memory: the episode window's episodes, and its note on whether the
     #: conversation has just started, read from the place window.
     ORIGIN_MEMORY = "origin_memory"
+
+
+def recall_kept_from(held_back: Collection[BlockKind]) -> frozenset[KeptFrom]:
+    """The parts a find recall's own keeping held back would have shown or rested on.
+
+    A find a bounded recall held back (ADR-0394 §2:2, §4:5) never reaches :class:`Shown`:
+    a memory is one the recalled section would have shown; an episode is one too, and
+    one the situation's last stimulus may have been read from (ADR-0353 §8:2).
+
+    Args:
+        held_back: The kinds recall's decision held back
+            (:attr:`~ai_assistant.orchestration.recall.Recalled.held_back`).
+    """
+    parts: set[KeptFrom] = set()
+    for kind in held_back:
+        parts.add(KeptFrom.RECALLED)
+        if kind is BlockKind.EPISODE:
+            parts.add(KeptFrom.LAST_STIMULUS)
+    return frozenset(parts)
 
 
 class Shown:
