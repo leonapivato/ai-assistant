@@ -79,11 +79,15 @@ def test_its_defaults_are_append_notes_so_a_planning_note_names_its_activation()
     ],
 )
 def test_a_note_its_fields_or_its_author_do_not_admit_is_refused(fields: dict[str, object]) -> None:
-    """Each field as ``StoryNote`` holds it (ADR-0303 §2:5, §3:1), with a score a write may
-    carry, so the refusal is the field's and not the score's."""
+    """Each field as ``StoryNote`` holds it (ADR-0303 §2:5, §3:1), with a score, a say and
+    a level a write may carry, so the refusal is the field's and not theirs."""
     with pytest.raises(ValidationError) as refused:
-        StoryFirstNote.model_validate({**fields, "placement": OWNERS_SCORE})
-    assert all(error["loc"] != ("placement",) for error in refused.value.errors())
+        StoryFirstNote.model_validate(
+            {**fields, "placement": OWNERS_SCORE, "say": OWNERS_SAY, "level": LOWERS_NOTHING}
+        )
+    errors = refused.value.errors()
+    assert errors
+    assert all(error["loc"][:1] not in {("placement",), ("say",), ("level",)} for error in errors)
 
 
 def test_a_note_with_no_score_is_refused() -> None:
