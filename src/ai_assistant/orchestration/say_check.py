@@ -28,6 +28,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import takewhile
 from typing import TYPE_CHECKING, Final
 
 import structlog
@@ -50,6 +51,8 @@ from ai_assistant.core.types import (
     say_field_of,
     senders_level,
 )
+from ai_assistant.orchestration.activation_state import SaidCame
+from ai_assistant.orchestration.bound_stores import READ_STORES
 from ai_assistant.orchestration.channel_kinds import connection_kind
 from ai_assistant.orchestration.cut import BlockKind
 from ai_assistant.orchestration.permission_check import CheckSubject, check_call
@@ -69,13 +72,13 @@ if TYPE_CHECKING:
         ToolDefinition,
         WorkFacts,
     )
-    from ai_assistant.orchestration.activation_state import ActivationState, SaidCame
+    from ai_assistant.orchestration.activation_state import ActivationState, PlacedSaidStep
 
 __all__ = [
     "CAPPED_SIGHT_COUNTED",
     "CEILING_OFFER_COUNTED",
-    "READ_KINDS",
     "SAY_CHECK_COUNTED",
+    "SHOWN_KINDS",
     "AlsoNeeded",
     "BuiltOutcome",
     "CappedSight",
@@ -114,10 +117,10 @@ CAPPED_SIGHT_COUNTED: Final = "capped_sight_counted"
 #: capabilities other than the built set.
 CEILING_OFFER_COUNTED: Final = "ceiling_offer_counted"
 
-#: The kinds of record :data:`CAPPED_SIGHT_COUNTED` counts what was read of, in order:
-#: every kind a run's block names, save the work's own inputs, which reach it as its
-#: inputs and through no store (ADR-0383 §7:9).
-READ_KINDS: Final[tuple[str, ...]] = tuple(
+#: The kinds of record :data:`CAPPED_SIGHT_COUNTED` counts what its runs were shown of, in
+#: order: every kind a run's block names, save the work's own inputs, which reach it as
+#: its inputs and through no store (ADR-0383 §7:9).
+SHOWN_KINDS: Final[tuple[str, ...]] = tuple(
     one.value for one in BlockKind if one is not BlockKind.INPUT
 )
 
@@ -692,15 +695,21 @@ class CappedSight:
     """Where a work's say came to hold a stranger, and what it read after (§7:4).
 
     Attributes:
-        came: The step at which its say came to hold the stranger: its start, a run, a
-            join or a relay mark.
-        reads: How many records its runs were put in front of after that step, by kind
-            of record, as pairs of a kind's code and its count, every kind of
-            :data:`READ_KINDS` named in its order.
+        came: The first step at which its say came to hold the stranger: its start, a
+            run, a join or a relay mark.
+        reads: How many reads its stages made after it, by store: each bind of a store
+            to its sight to read (the coordinator's ruling on #3874), as pairs of a
+            store's code and its count, every store of :data:`~ai_assistant.
+            orchestration.bound_stores.READ_STORES` named in its order.
+        shown: How many records its runs were put in front of after it, by kind of
+            record, as pairs of a kind's code and its count, every kind of
+            :data:`SHOWN_KINDS` named in its order: what a capped sight would have kept
+            back from its models, beside the reads.
     """
 
     came: SaidCame
     reads: tuple[tuple[str, int], ...]
+    shown: tuple[tuple[str, int], ...]
 
 
 def _holds_anyone(sight: Sight) -> bool:
@@ -708,42 +717,128 @@ def _holds_anyone(sight: Sight) -> bool:
     return any(one.kind is SightBoundKind.ANYONE for one in sight.bounds)
 
 
+def _first_stranger(steps: Iterable[PlacedSaidStep]) -> PlacedSaidStep | None:
+    """The first of ``steps``, in order, after which their say held a stranger."""
+    say: SayField = ADDS_NO_ONE
+    for placed in steps:
+        say = say_field_of((say, placed.step.said.say))
+        if isinstance(say, Say) and say.stranger:
+            return placed
+    return None
+
+
+def _in_first_pass(placed: PlacedSaidStep, rerun: int) -> bool:
+    """Whether a step of the every-run walk came before a re-run that began at ``rerun``.
+
+    A run's step, where its run was kept before the re-run; any other, where it came
+    before the re-run's first run was kept. A join or a relay mark kept at the re-run is
+    the second pass's, whose say holds it too.
+    """
+    if placed.came is SaidCame.RUN:
+        return placed.reads_from <= rerun
+    return placed.reads_from < rerun
+
+
+@dataclass(frozen=True, slots=True)
+class _After:
+    """The first step at which a work's say held a stranger, and from where reads followed it.
+
+    Attributes:
+        came: Where that step came.
+        first: How many runs were kept when the first pass's step came, so its reads and
+            runs from there count; ``None`` where the first pass's say held no stranger.
+            With no re-run, the work's one pass.
+        second: The same for the second pass, never before its re-run; ``None`` with no
+            re-run, or where its say held no stranger.
+        rerun: How many runs were kept when the re-run began; ``None`` with no re-run.
+    """
+
+    came: SaidCame
+    first: int | None
+    second: int | None
+    rerun: int | None
+
+    def read(self, at: int, *, second: bool) -> bool:
+        """Whether a read noted with ``at`` runs kept, in the second pass or not, follows."""
+        since = self.second if second else self.first
+        return since is not None and at >= since
+
+    def run(self, index: int) -> bool:
+        """Whether the run kept at ``index`` follows."""
+        second = self.rerun is not None and index >= self.rerun
+        since = self.second if second else self.first
+        return since is not None and index >= since
+
+
+def _after(state: ActivationState) -> _After | None:
+    """The first step at which the work's say held a stranger, and the reads that followed.
+
+    With no re-run, from that step on. Where the work re-ran (ADR-0397 §4:6, its sight made
+    again from the say its second pass counts), the first pass's reads after its own step,
+    looked for over every run it kept, up to the re-run; and the second pass's after its
+    step, in the say :meth:`~ai_assistant.orchestration.activation_state.ActivationState.
+    said_steps` takes, which holds every join and relay mark, from the re-run on.
+    """
+    now = _first_stranger(state.placed_said_steps())
+    if state.rerun_replaced is None:
+        return None if now is None else _After(now.came, now.reads_from, None, None)
+    rerun = len(state.run_blocks) - len(state.counted_runs)
+    first = _first_stranger(
+        takewhile(lambda one: _in_first_pass(one, rerun), state.placed_said_steps(every_run=True))
+    )
+    step = first if first is not None else now
+    if step is None:
+        return None
+    return _After(
+        came=step.came,
+        first=None if first is None else first.reads_from,
+        second=None if now is None else max(now.reads_from, rerun),
+        rerun=rerun,
+    )
+
+
 def capped_sight(state: ActivationState) -> CappedSight | None:
     """What §4:1's anyone bound would have capped of a work, from what its state kept.
 
     Where the work's say came to hold a stranger while its sight held no anyone bound,
-    the first of its steps (:meth:`~ai_assistant.orchestration.activation_state.
-    ActivationState.placed_said_steps`) after which its say held one, and what every run
-    kept from then on was put in front of: each block a run's rendering put in front of
-    its model, as the run kept it, counted by its kind of record. A run's blocks are what
-    the work's stages read and showed: what a capped sight would bound (§4:3), each record
-    once in each run, and a later round holding only what its rendering added. Every run
-    kept after the step counts, a digest's and a re-run's first pass's included, since
-    each read after it; a work's own inputs are no read (ADR-0383 §7:9). Nothing is read
-    here but the state.
+    the first step at which it did (:meth:`~ai_assistant.orchestration.activation_state.
+    ActivationState.placed_said_steps`), and after it, how many reads its stages made, by
+    store, and how many records its runs were shown, by kind of record. A read is a bind
+    of a store to the work's sight, noted with how many runs were kept by then
+    (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.bound_reads`):
+    one noted with as many runs kept as a join or a relay mark came at counts as after
+    it, and one noted before a re-run began as the first pass's. A run's blocks are what
+    its rendering put in front of its model, each record once in each run, a later round
+    holding only what its rendering added; a digest's count, and a work's own inputs are
+    no read (ADR-0383 §7:9). Where the work re-ran, each pass is counted from its own
+    step (:func:`_after`). Nothing is read here but the state.
 
     Args:
         state: The work's activation state, as its episode freezes.
 
     Returns:
-        The step and the counts; ``None`` where its say holds no stranger, or its sight
-        is none or holds an anyone bound already.
+        The step and the counts; ``None`` where its say never held a stranger, or its
+        sight is none or holds an anyone bound already.
     """
     sight = state.sight
     if sight is None or _holds_anyone(sight):
         return None
-    say: SayField = ADDS_NO_ONE
-    for placed in state.placed_said_steps():
-        say = say_field_of((say, placed.step.said.say))
-        if isinstance(say, Say) and say.stranger:
-            break
-    else:
+    after = _after(state)
+    if after is None:
         return None
     read = Counter(
-        block.kind.value for run in state.run_blocks[placed.reads_from :] for block in run.blocks
+        store for at, store, second in state.bound_reads if after.read(at, second=second)
+    )
+    shown = Counter(
+        block.kind.value
+        for index, run in enumerate(state.run_blocks)
+        if after.run(index)
+        for block in run.blocks
     )
     return CappedSight(
-        came=placed.came, reads=tuple((kind, read.get(kind, 0)) for kind in READ_KINDS)
+        came=after.came,
+        reads=tuple((store, read.get(store, 0)) for store in READ_STORES),
+        shown=tuple((kind, shown.get(kind, 0)) for kind in SHOWN_KINDS),
     )
 
 
@@ -751,12 +846,12 @@ def capped_sight_counted(state: ActivationState) -> None:
     """Write §7:4's first event as a work's episode freezes, where :func:`capped_sight` finds one.
 
     The work's kind and bounds as ADR-0383 §11:2 codes them, its say's kind, the step's
-    code (``start``, ``run``, ``join``, ``relay``) and the reads after it by kind of
-    record, as pairs of a kind's code and its count: the hub log's redaction masks every
-    value under a key naming a message or a memory, so a kind is carried as a value
-    (§7:5). No text, no person's words and no identifier, and to the hub's log alone. A
-    fault is logged under a fixed event name and changes nothing: the freeze it sits
-    beside is confirmed already.
+    code (``start``, ``run``, ``join``, ``relay``), the reads after it by store and the
+    records shown after it by kind of record, each as pairs of a code and its count: the
+    hub log's redaction masks every value under a key naming a message or a memory, so a
+    store or a kind is carried as a value (§7:5). No text, no person's words and no
+    identifier, and to the hub's log alone. A fault is logged under a fixed event name and
+    changes nothing: the freeze it sits beside is confirmed already.
 
     Args:
         state: The work's activation state, as its episode freezes.
@@ -774,6 +869,7 @@ def capped_sight_counted(state: ActivationState) -> None:
             say=say_kind(state.said_fold.say),
             step=capped.came.value,
             reads_after=capped.reads,
+            shown_after=capped.shown,
         )
     except Exception:  # the count is read beside the freeze, never in its place
         _log.warning("capped_sight_unrun", stage="capture", reason="defect")
