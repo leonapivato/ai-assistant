@@ -55,6 +55,11 @@ each, fixed at construction by the composition root and read from no setting or 
 act. While it counts (§6:2), every stage puts in front of a work what it puts today, and
 code writes §6:3's two events (:func:`cut_counted`, :func:`run_counted`), in codes and
 numbers alone (§6:4).
+
+**A work with a sender** for §2:2 and §2:4 is read in one place, :func:`has_a_sender`,
+by this mode and ADR-0397 §7:1's together: from that check's switch, in a build in which
+this mode decides too, a task's work whose author in advance is a person is one, as
+ADR-0398 §5:1 has it; in every other build a work whose inputs hold no sender has none.
 """
 
 from __future__ import annotations
@@ -103,9 +108,11 @@ from ai_assistant.orchestration.said import (
     said_together,
     say_kind,
 )
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.orchestration.story_privacy import activation_of
+from ai_assistant.orchestration.work_facts import carries_in_advance
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -156,6 +163,7 @@ __all__ = [
     "handed_digest",
     "handed_round",
     "handed_understanding",
+    "has_a_sender",
     "keeping",
     "kept_back",
     "kept_back_on_level",
@@ -1412,7 +1420,9 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
         )
         state.take_cut(taken)
         if counting:
-            sender = bool(state.held_senders)
+            # ADR-0398 §6:1, §6:2: while the cut counts, a task's work stays one with no
+            # sender, whatever the check's mode.
+            sender = has_a_sender(state, cut=CutMode.COUNT, say_check=SayCheckMode.COUNT)
             cut_counted(taken, floor=floor, sight=sight, sender=sender, stage=_UNDERSTANDING)
             if not sender:
                 run_counted(blocks, bound=floor, against="floor", sight=sight, stage=_UNDERSTANDING)
@@ -1533,7 +1543,11 @@ def _fetches_counted(state: ActivationState, blocks: Sequence[Block], *, stage: 
     sight = state.sight
     floor = state.floor
     fetched = [one for one in blocks if one.fetched]
-    if sight is None or floor is None or not fetched or state.held_senders:
+    if sight is None or floor is None or not fetched:
+        return
+    # Counted only while the cut counts, when a task's work stays one with no sender
+    # (ADR-0398 §6:1, §6:2), whatever the check's mode.
+    if has_a_sender(state, cut=CutMode.COUNT, say_check=SayCheckMode.COUNT):
         return
     run_counted(fetched, bound=floor, against="floor", sight=sight, stage=stage, fetches=True)
 
@@ -1584,22 +1598,64 @@ class Keeping:
         run_decided(kept_back, stage=stage, against=self.against, bound=self.bound, blocks=blocks)
 
 
-def keeping(state: ActivationState | None, mode: CutMode) -> Keeping | None:
+def has_a_sender(state: ActivationState, *, cut: CutMode, say_check: SayCheckMode) -> bool:
+    """Whether a work is one with a sender for ADR-0394 §2:2 and §2:4: the one reading.
+
+    Every site that asks it for the floor's keeping asks here: :func:`keeping`, which every
+    stage's run and fetch is bounded by, the count's ``sender`` (:func:`counted_run`) and
+    the count of what fetches returned against a floor. A work whose inputs hold a sender
+    (:attr:`ActivationState.held_senders`) is one, in every build.
+
+    ADR-0398 §5:1: from the check decision's switch, in a build in which the cut's mode
+    decides too (§6:1), a task's work and a standing rule's whose author in advance is a
+    person is one as well. It is told from what the work's facts record, not from a
+    second reading of its task: they carry that person's authority in advance
+    (:func:`~ai_assistant.orchestration.work_facts.carries_in_advance`, ADR-0368 §6:1),
+    which only a task's occurrence whose task records a person starts with (ADR-0383
+    §6:4). A task's work whose author is the assistant, whose facts carry no authority, an
+    approval's outcome's and an event's stay works with no sender (ADR-0398 §5:3, ADR-0383
+    §6:5), and so does a work whose facts could not be recorded, which fails closed. While
+    either mode counts, a work whose inputs hold no sender is one with none, as built
+    (ADR-0398 §6:2).
+
+    Args:
+        state: The work's activation state.
+        cut: The engine's mode for ADR-0394's reads (§6:1).
+        say_check: The mode of ADR-0397's check (§7:1), whose switch is ADR-0398's.
+
+    Returns:
+        Whether it is a work with a sender for those two clauses.
+    """
+    if state.held_senders:
+        return True
+    return (
+        cut is CutMode.DECIDE
+        and say_check is SayCheckMode.DECIDE
+        and carries_in_advance(state.work_facts)
+    )
+
+
+def keeping(
+    state: ActivationState | None, mode: CutMode, *, say_check: SayCheckMode
+) -> Keeping | None:
     """What a run of the work keeps back as it stands now, or ``None`` where it keeps nothing.
 
     Only where the mode decides (§6:5); while it counts every stage puts in front what it
     puts today (§6:2). After the first pass, once the cut is taken, every run is bounded
     by the cut as it stands (§2:3), and a work with no sender's fetches by its floor too
     (§2:4); on the first pass a work with a sender is unbounded by its floor (§2:2), and a
-    work with no sender is bounded by it (§2:2's last limb, §2:5). A work with no sender is
-    one whose inputs hold none (:attr:`ActivationState.held_senders`): a task's occurrence,
-    an approval's outcome, an event. A work with no floor, as a pass built with no labels
-    has, takes no cut and keeps nothing back, as it counts nothing; a cut that could not be
-    read is no one's, below which nothing is.
+    work with no sender is bounded by it (§2:2's last limb, §2:5). Which work has a sender
+    is :func:`has_a_sender`'s to say, by both modes: one whose inputs hold none, a task's
+    occurrence, an approval's outcome, an event, is one with no sender, save, from the
+    check's switch, a task's work whose author in advance is a person (ADR-0398 §5:1). A
+    work with no floor, as a pass built with no labels has, takes no cut and keeps nothing
+    back, as it counts nothing; a cut that could not be read is no one's, below which
+    nothing is.
 
     Args:
         state: The work's activation state, or ``None`` for a pass no channel admitted.
         mode: The engine's mode.
+        say_check: The mode of ADR-0397's check, the one its authorizer was built with.
 
     Returns:
         The keeping, or ``None``.
@@ -1609,7 +1665,7 @@ def keeping(state: ActivationState | None, mode: CutMode) -> Keeping | None:
     floor = state.floor
     if floor is None:
         return None
-    sender = bool(state.held_senders)
+    sender = has_a_sender(state, cut=mode, say_check=say_check)
     cut = state.cut
     if cut is not None:
         return Keeping(bound=cut, against="cut", fetch_floor=None if sender else floor)

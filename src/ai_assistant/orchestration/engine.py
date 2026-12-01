@@ -329,6 +329,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.orchestration.recall import Recalled
 from ai_assistant.orchestration.said import Recorded, Said
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.speech import (
     DEFAULT_MAX_SPOKEN_AUDIO_BYTES,
@@ -2536,6 +2537,10 @@ class Engine:
         self._records_mark = mark_recorded(
             cut_mode, SendCheckMode.COUNT if phases is None else phases.send_check_mode
         )
+        #: ADR-0397 §7:1's mode, its phases' authorizer's, read once as the engine is built,
+        #: with which the cut's decides whether a task's work is one with a sender for its
+        #: first pass and its fetches (ADR-0398 §5:1, §6:1). No phases, no check: counting.
+        self._say_check = SayCheckMode.COUNT if phases is None else phases.say_check_mode
         self._matters = Matters(
             running=lambda: (one.state for one in self._running if one.state is not None),
             # ADR-0383 §9:1: the peer view's reads and a merge's stop record go through
@@ -9862,7 +9867,7 @@ class Engine:
         blocks: tuple[Block, ...] = ()
         # ADR-0394 §2:2, §2:3: where the mode decides, what the run keeps back, each
         # record decided before it renders; while it counts, nothing is.
-        shown = Shown(keeping(state, self._cut_mode))
+        shown = Shown(keeping(state, self._cut_mode, say_check=self._say_check))
         # ADR-0372 §6:7: a second pass reads no version its first pass recorded.
         versions = _versions_read(state, second_pass)
         try:
@@ -10257,7 +10262,7 @@ class Engine:
             shown=windows.shared | frozenset(windows.episode_ids or ()),
             # ADR-0394 §2:2, §4:5: where the mode decides, a work with no sender's first
             # run keeps nothing below its floor, and a second pass's nothing below its cut.
-            keeping=keeping(active_state(), self._cut_mode),
+            keeping=keeping(active_state(), self._cut_mode, say_check=self._say_check),
         )
         late = _recall_expired(working)
         if late is not None:

@@ -385,14 +385,15 @@ async def test_a_view_s_records_are_kept_by_the_one_keeping_and_a_fetch_by_the_f
     )
     from ai_assistant.orchestration.cut import CutMode  # noqa: PLC0415
     from ai_assistant.orchestration.phase_path import people_keeps  # noqa: PLC0415
+    from ai_assistant.orchestration.say_check import SayCheckMode  # noqa: PLC0415
 
     state = _work(OWNER, senders=())
     await _run(state, _version(1), ())
     token = CURRENT_ACTIVATION.set(ActivationScope(state=state))
     try:
-        assert people_keeps(CutMode.COUNT, fetched=True) is None
-        fetched = people_keeps(CutMode.DECIDE, fetched=True)
-        briefed = people_keeps(CutMode.DECIDE, fetched=False)
+        assert people_keeps(CutMode.COUNT, say_check=SayCheckMode.COUNT, fetched=True) is None
+        fetched = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=True)
+        briefed = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=False)
         assert fetched is not None
         assert briefed is not None
         assert fetched(OWNER)

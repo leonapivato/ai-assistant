@@ -496,7 +496,7 @@ from ai_assistant.orchestration.remembering import (
     is_candidate_result,
 )
 from ai_assistant.orchestration.said import Recorded
-from ai_assistant.orchestration.say_check import say_check_facts
+from ai_assistant.orchestration.say_check import SayCheckMode, say_check_facts
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
     MEMBER_WRITTEN,
@@ -1535,15 +1535,18 @@ class _Reread:
     summary_scores: dict[str, Recorded] = field(default_factory=dict)
 
 
-def people_keeps(mode: CutMode, *, fetched: bool) -> Callable[[PeopleSet], bool] | None:
+def people_keeps(
+    mode: CutMode, *, say_check: SayCheckMode, fetched: bool
+) -> Callable[[PeopleSet], bool] | None:
     """Where the mode decides, whether a record of given people a view reads is kept.
 
     By the work's one keeping (:func:`~ai_assistant.orchestration.cut.keeping`), as
     planning decides each block (ADR-0394 §2:3): what a fetch returned, ``fetched``, is
-    kept back below a work with no sender's floor alone (§2:4). ``None`` where it keeps
-    nothing back, which keeps every one.
+    kept back below a work with no sender's floor alone (§2:4), which of a task's work
+    the check's mode decides (ADR-0398 §5:1). ``None`` where it keeps nothing back, which
+    keeps every one.
     """
-    held = keeping(active_state(), mode)
+    held = keeping(active_state(), mode, say_check=say_check)
     if held is None:
         return None
     return lambda people: held.keeps(Block(kind=BlockKind.STANDING, people=people, fetched=fetched))
@@ -1587,8 +1590,10 @@ class StoryReads:
         self._stores = stores
         self._short = short_views
         self._episodes = episodes
-        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows.
+        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows,
+        # and ADR-0397 §7:1's, by which a task's work's fetch does (ADR-0398 §5:1).
         self._cut_mode = CutMode.COUNT
+        self._say_check = SayCheckMode.COUNT
 
     async def read(  # noqa: PLR0913 — the activation, its sight, its understanding, the audience, the notes' bar and the deadline
         self,
@@ -1779,12 +1784,17 @@ class StoryReads:
             until=reads_until(None),
             # §2:4: what a fetch returned, kept back below a work with no sender's floor
             # before its older notes are paged or its standing is built.
-            keeps=people_keeps(self._cut_mode, fetched=True),
+            keeps=people_keeps(self._cut_mode, say_check=self._say_check, fetched=True),
         )
 
-    def attach_cut_mode(self, mode: CutMode) -> None:
-        """Decide a story read by the engine's mode (ADR-0394 §6:1)."""
+    def attach_cut_mode(self, mode: CutMode, *, say_check: SayCheckMode) -> None:
+        """Decide a story read by the engine's mode (ADR-0394 §6:1) and the check's.
+
+        The check's, its phases' authorizer's (ADR-0397 §7:1), decides whether a task's
+        work fetches what is below its floor (ADR-0398 §5:1).
+        """
         self._cut_mode = mode
+        self._say_check = say_check
 
     async def _story(  # noqa: PLR0913 — the story, the sight, the audience, the visibility, the page, and the count's read and its deadline
         self,
@@ -4678,11 +4688,12 @@ class PhasePath:
     def attach_cut_mode(self, mode: CutMode) -> None:
         """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction.
 
-        The story reads, which a story read's look-up shares, decide by it too.
+        The story reads, which a story read's look-up shares, decide by it too, and by
+        the check's mode (:attr:`say_check_mode`).
         """
         self._cut_mode = mode
         if self._story_reads is not None:
-            self._story_reads.attach_cut_mode(mode)
+            self._story_reads.attach_cut_mode(mode, say_check=self.say_check_mode)
 
     @property
     def send_check_mode(self) -> SendCheckMode:
@@ -4692,6 +4703,17 @@ class PhasePath:
         built for whether ADR-0393 §4:4 has ended (§8:2), so the two never disagree.
         """
         return self._authorizing.send_check
+
+    @property
+    def say_check_mode(self) -> SayCheckMode:
+        """The mode its authorizer's check for everyone in a work's say runs in (ADR-0397 §7:1).
+
+        The one the composition root built the authorizer with, and the one mode whose
+        switch is ADR-0398's (§6:1): every keeping the phases decide by reads it, and the
+        engine reads it as it is built, so a task's work's fetch (ADR-0398 §5:1) and the
+        check never disagree.
+        """
+        return self._authorizing.say_check
 
     def attach_matters(self, matters: Matters) -> None:
         """Offer planning its calls on running work, and hold the waits (ADR-0349 §4-§7).
@@ -5457,7 +5479,7 @@ class PhasePath:
             approvals=self._approval_calls is not None,
             handed=None if state is None else partial(handed_round, state),
             # ADR-0394 §2:3, §2:4: the one keeping every stage of the work decides by.
-            keeping=keeping(state, self._cut_mode),
+            keeping=keeping(state, self._cut_mode, say_check=self.say_check_mode),
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -6276,7 +6298,7 @@ class PhasePath:
 
     def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
         """Where the mode decides, whether a record a matter's briefing view reads is kept."""
-        return people_keeps(self._cut_mode, fetched=False)
+        return people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=False)
 
     async def _recall_again(self, given: PhasePass, recall: RecallStage | None) -> StageResult:
         """Recall's second run, on what understanding found (ADR-0308 §2).
@@ -6384,7 +6406,7 @@ class PhasePath:
                 handed_to=shown.told,
                 # ADR-0394 §2:3: where the mode decides, its model is handed only records
                 # not below the cut, decided as the call's records are chosen.
-                keeping=keeping(state, self._cut_mode),
+                keeping=keeping(state, self._cut_mode, say_check=self.say_check_mode),
             )
         finally:
             working.recall_digest_decided = True
@@ -6877,7 +6899,7 @@ class PhasePath:
                 # ADR-0368 §8:2: a connections search finds only what the work could use.
                 shows=None if working.could_show is None else working.could_show.shows,
                 # ADR-0394 §2:4: an episode look-up's pages are made over what it keeps.
-                keeps=people_keeps(self._cut_mode, fetched=True),
+                keeps=people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=True),
                 # ADR-0394 §5: what of a matter the posture admits, where the cut decides.
                 deciding=self._cut_mode is CutMode.DECIDE,
             ) as scope:
@@ -7308,7 +7330,7 @@ class PhasePath:
         records = held.records
         # As the work's state stands when the digest begins: a later join only narrows the
         # cut, below which no more is then kept back.
-        kept = keeping(active_state(), self._cut_mode)
+        kept = keeping(active_state(), self._cut_mode, say_check=self.say_check_mode)
         if records is None:
             return await self._digesting.digest_result(
                 held,

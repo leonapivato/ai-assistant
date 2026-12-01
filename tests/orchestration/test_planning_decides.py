@@ -182,8 +182,9 @@ async def test_the_counting_mode_hands_planning_no_keeping_and_renders_everythin
     from test_cut import _work  # noqa: PLC0415
 
     from ai_assistant.orchestration.cut import CutMode, keeping  # noqa: PLC0415
+    from ai_assistant.orchestration.say_check import SayCheckMode  # noqa: PLC0415
 
-    assert keeping(_work(OWNER), CutMode.COUNT) is None
+    assert keeping(_work(OWNER), CutMode.COUNT, say_check=SayCheckMode.COUNT) is None
     left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
     _, plain, _ = await _planned(_inputs(recalled=(left,)))
     assert "4512" in plain
