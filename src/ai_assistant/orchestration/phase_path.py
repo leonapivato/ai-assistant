@@ -2721,6 +2721,17 @@ class PhaseWorking:
         self.version = version
         self.trigger_relayed = self.trigger_relayed or relayed
 
+    def reran(self) -> None:
+        """Hold nothing of a work's first pass once it re-runs (ADR-0394 §4:5, ADR-0372 §6:7).
+
+        Planning starts from the second pass's version, so none is held until it records
+        one, and the trigger's relay mark is the second pass's alone: every later stage
+        reads the second pass's version (§4:5), as its understanding reads no relay mark a
+        first pass's version recorded. An appended input's mark is no version's and stands.
+        """
+        self.version = None
+        self.trigger_relayed = False
+
     @property
     def relayed(self) -> bool:
         """Whether any input the activation holds is relayed (ADR-0351 §5:11, §5:14)."""
@@ -4252,10 +4263,13 @@ class _RecallRuns[P: PhasePass]:
     ``not_recalled`` makes recall due while the pass has no first decision, and
     ``understood_not_recalled`` once it has one, so the first run runs where there is
     none and the second otherwise. Each run records its own decision before it returns.
+    ``rerun_due`` makes it due for a work's re-run, which runs as the first run does
+    (ADR-0394 §4:5): ``rerun`` answers where it is due.
     """
 
     first: ControllerStageRun[P]
     again: ControllerStageRun[PhasePass]
+    rerun: Callable[[P], bool] | None = None
 
     @property
     def name(self) -> ControllerStage:
@@ -4263,8 +4277,8 @@ class _RecallRuns[P: PhasePass]:
         return ControllerStage.RECALL
 
     async def run(self, state: P) -> StageResult:
-        """Run the first run where the pass has no recall decision, else the second."""
-        if state.recalled is None:
+        """Run the first run where there is no decision or the re-run is due, else the second."""
+        if state.recalled is None or (self.rerun is not None and self.rerun(state)):
             return await self.first.run(state)
         return await self.again.run(state)
 
@@ -5029,7 +5043,11 @@ class PhasePath:
         )
 
     def recall_stage[P: PhasePass](
-        self, first: ControllerStageRun[P], recall: RecallStage | None
+        self,
+        first: ControllerStageRun[P],
+        recall: RecallStage | None,
+        *,
+        rerun: Callable[[P], bool] | None = None,
     ) -> ControllerStageRun[P]:
         """The one ``recall`` stage the controller runs on a phases pass (ADR-0308 §2).
 
@@ -5044,6 +5062,8 @@ class PhasePath:
             first: The engine's first run, exactly as it runs on today's path.
             recall: The recall stage the engine holds, or ``None`` where none is wired;
                 the second run's row then never answers.
+            rerun: Whether a work's re-run is due (ADR-0394 §4:3), whose run of recall is
+                the engine's ``first`` again (§4:5); ``None`` where no pass re-runs.
 
         Returns:
             The stage the controller runs under both rows.
@@ -5055,6 +5075,7 @@ class PhasePath:
         return _RecallRuns(
             first=first,
             again=TolerantStage(ControllerStage.RECALL, again, expired=_expired(_RECALL_EXPIRED)),
+            rerun=rerun,
         )
 
     async def run(

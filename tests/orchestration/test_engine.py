@@ -76,6 +76,7 @@ from ai_assistant.orchestration import (
 )
 from ai_assistant.orchestration import engine as engine_module
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.cut import CutMode
 from ai_assistant.orchestration.engine import ENGINE_SHUTTING_DOWN, DrainPhase
 from ai_assistant.orchestration.matters import (
     DEFAULT_HELD_INPUT_LIMIT,
@@ -369,6 +370,9 @@ class Harness:
         # label from (§5:1). `None` is every other case's deployment: every place reads
         # as having no record, its audience.
         place_settings: PlaceSettingsStore | None = None,
+        # ADR-0394 §6:1's mode, counting as the composition root builds it unless a case
+        # drives the deciding mode, in which a work re-runs (§4:3).
+        cut_mode: CutMode = CutMode.COUNT,
     ) -> None:
         # ADR-0200's two seams, wired **together** or not at all — the engine refuses
         # half a pipeline. Defaulted to the canonical fakes, and kept on the harness so
@@ -512,6 +516,7 @@ class Harness:
             identities=owners_identities() if isinstance(identities, _Default) else identities,
             things=things,
             place_settings=place_settings,
+            cut_mode=cut_mode,
         )
 
 

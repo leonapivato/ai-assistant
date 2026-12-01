@@ -1120,6 +1120,8 @@ class _ActivationPass:
             brought (ADR-0349 §7:7, §7:21) and the takeover decisions (§10:4); ``None``
             for a pass no channel admitted, which holds its trigger's input alone and
             decides no takeover.
+        cut_mode: The engine's mode for ADR-0394's reads (§6:1): only where it decides
+            does the work re-run (§6:2).
     """
 
     deadline: float
@@ -1139,6 +1141,7 @@ class _ActivationPass:
     story_links: StoryLinksDecision | None = None
     phases: PhaseWorking | None = None
     activation: ActivationState | None = None
+    cut_mode: CutMode = CutMode.COUNT
 
     def __post_init__(self) -> None:
         """Hand the phases the one way their waits move this pass's deadline (§7:28)."""
@@ -1173,6 +1176,52 @@ class _ActivationPass:
     def understanding_version(self) -> int | None:
         """The latest recorded understanding's version, or ``None`` before the first."""
         return None if self.understanding is None else self.understanding.version
+
+    @property
+    def rerun_due(self) -> bool:
+        """The work's re-run is due (ADR-0394 §4:3), only where the mode decides (§6:2).
+
+        Its cut is taken, it has not re-run, and its first pass was put in front of a
+        block below its cut (:attr:`ActivationState.rerun_owed`); and recall, which the
+        rule makes due, and understanding, which runs once more after it, are wired.
+        """
+        return (
+            self.cut_mode is CutMode.DECIDE
+            and self.recall_wired
+            and self.understanding_wired
+            and self.activation is not None
+            and self.activation.rerun_owed
+        )
+
+    @property
+    def reran(self) -> bool:
+        """The work re-ran: its second pass has begun (ADR-0394 §4:4)."""
+        return self.activation is not None and self.activation.rerun_replaced is not None
+
+    def rerun_begins(self) -> None:
+        """Begin the work's second pass, holding nothing of its first (ADR-0394 §4:3-§4:5).
+
+        Every version recorded by now is its first pass's (:meth:`ActivationState.
+        rerun_begins`, which meets the mark afresh from the floor), so ``not_understood``
+        reads only versions recorded after it (§4:4) and understanding runs once more; and
+        what the first pass's run of understanding left on the working set is set down,
+        the phases' version and relay mark with it, so every later stage reads the second
+        pass's version (§4:5).
+
+        Raises:
+            RuntimeError: For a pass no channel admitted, which takes no cut.
+        """
+        state = self.activation
+        if state is None:
+            msg = "a work re-runs only on its activation's state (ADR-0394 §4:1)"
+            raise RuntimeError(msg)
+        state.rerun_begins()
+        self.understood = 0
+        self.understanding = None
+        self.understanding_fetch = None
+        self.story_candidates = None
+        if self.phases is not None:
+            self.phases.reran()
 
     @property
     def takeover_undecided(self) -> bool:
@@ -1735,17 +1784,19 @@ def _versions_read(
     )
 
 
-def _built_cut_mode(mode: CutMode) -> CutMode:
-    """``mode``, where an engine may be built in it (ADR-0394 §6:1, §6:2).
+def _second_pass(working: _ActivationPass) -> int | None:
+    """How many versions a work's first pass recorded, where it re-ran (ADR-0394 §4:5).
 
-    Raises:
-        ConfigurationError: For the deciding mode, whose filter is a later build's: until
-            it lands an engine only counts.
+    What :meth:`Engine._understand` reads as its second pass: ``None`` for every work that
+    did not re-run.
     """
-    if mode is not CutMode.COUNT:
-        msg = "ADR-0394's deciding filter is not built: the cut only counts (§6:1, §6:2)"
-        raise ConfigurationError(msg)
-    return mode
+    state = working.activation
+    return None if state is None else state.rerun_replaced
+
+
+def _rerun_due(working: _ActivationPass) -> bool:
+    """Whether recall runs for the work's re-run, as its first run does (ADR-0394 §4:5)."""
+    return working.rerun_due
 
 
 class Engine:
@@ -2256,8 +2307,8 @@ class Engine:
                 by the composition root and read from no setting or running act. While
                 it counts, every stage puts in front of a work what it puts today, the
                 cut is taken and kept on the activation's state, and §6:3's events are
-                written. Its deciding filter is a later build's, so an engine is not
-                built deciding before it lands.
+                written. Where it decides, every stage puts in front of a work only what
+                §2 allows, and a work re-runs once without what is below its cut (§4:3).
 
         Raises:
             TypeError: If ``max_spoken_audio_bytes`` or ``max_payload_bytes`` is
@@ -2453,7 +2504,7 @@ class Engine:
         #: notification reconsideration reads and re-rules through, bound to its run's
         #: sight (ADR-0383 §7:7, ADR-0384 §7:1).
         self._stores = held
-        self._cut_mode = _built_cut_mode(cut_mode)
+        self._cut_mode = cut_mode
         self._matters = Matters(
             running=lambda: (one.state for one in self._running if one.state is not None),
             # ADR-0383 §9:1: the peer view's reads and a merge's stop record go through
@@ -7686,6 +7737,7 @@ class Engine:
             ),
             input=resolved,
             activation=state,
+            cut_mode=self._cut_mode,
         )
         if working.phases is not None:
             # ADR-0350 §3:4: a person's activation on the line is offered spawn.
@@ -7695,6 +7747,7 @@ class Engine:
             phases.recall_stage(
                 TolerantStage(ControllerStage.RECALL, self._recall_stage, expired=_recall_expired),
                 self._recall,
+                rerun=_rerun_due,
             ),
             Stage(ControllerStage.UNDERSTANDING, self._understanding_stage, expired=_turn_expired),
             TolerantStage(
@@ -7761,6 +7814,7 @@ class Engine:
                 owner_records=admits_owner_placed(supply),
             ),
             activation=state,
+            cut_mode=self._cut_mode,
         )
         if working.phases is not None:
             # ADR-0350 §3:4: a person's conversation is offered spawn.
@@ -7776,6 +7830,7 @@ class Engine:
             phases.recall_stage(
                 TolerantStage(ControllerStage.RECALL, self._recall_stage, expired=_recall_expired),
                 self._recall,
+                rerun=_rerun_due,
             ),
             Stage(ControllerStage.UNDERSTANDING, self._understanding_stage, expired=_turn_expired),
             TolerantStage(
@@ -7837,6 +7892,7 @@ class Engine:
                 owner_records=admits_owner_placed(supply),
             ),
             activation=state,
+            cut_mode=self._cut_mode,
         )
         stages: list[ControllerStageRun[_EventPass]] = [
             Stage(ControllerStage.WINDOWS, self._windows_stage, expired=_windows_expired),
@@ -7844,6 +7900,7 @@ class Engine:
             phases.recall_stage(
                 TolerantStage(ControllerStage.RECALL, self._recall_stage, expired=_recall_expired),
                 self._recall,
+                rerun=_rerun_due,
             ),
             Stage(
                 ControllerStage.UNDERSTANDING,
@@ -8498,6 +8555,7 @@ class Engine:
             story_links_wired=self._story_links is not None,
             phases=working_phases,
             activation=state,
+            cut_mode=self._cut_mode,
             linked=brings.linked,
         )
         stages: list[ControllerStageRun[_EventPass]] = [
@@ -8505,6 +8563,7 @@ class Engine:
             phases.recall_stage(
                 TolerantStage(ControllerStage.RECALL, self._recall_stage, expired=_recall_expired),
                 self._recall,
+                rerun=_rerun_due,
             ),
             Stage(
                 ControllerStage.UNDERSTANDING,
@@ -9159,6 +9218,7 @@ class Engine:
             story_links_wired=self._story_links is not None,
             phases=working_phases,
             activation=state,
+            cut_mode=self._cut_mode,
             linked=linked,
         )
         stages: list[ControllerStageRun[_EventPass]] = [
@@ -9166,6 +9226,7 @@ class Engine:
             phases.recall_stage(
                 TolerantStage(ControllerStage.RECALL, self._recall_stage, expired=_recall_expired),
                 self._recall,
+                rerun=_rerun_due,
             ),
             Stage(
                 ControllerStage.UNDERSTANDING,
@@ -10088,10 +10149,20 @@ class Engine:
         understanding stage does (ADR-0276 §5), what it produced is not recorded:
         the decision is ``timed_out`` with no items, and the stage returns the pass's
         own classified expiry, which the controller re-raises.
+
+        **Under ``rerun_due`` it is the work's re-run** (ADR-0394 §4:3 to §4:6): the second
+        pass begins before it searches (:meth:`_ActivationPass.rerun_begins`), and it
+        searches as the first run does, keeping only what is not below the cut. Its
+        decision is held as ``rerun`` on the activation's state, set once as it ends,
+        beside ``recall``, which keeps the first pass's; the working set holds it in place
+        of the first's, so the second pass's understanding and planning read it.
         """
         assert self._recall is not None  # noqa: S101 — the rule makes recall due only where it is wired
         windows = working.windows
         assert windows is not None  # noqa: S101 — the windows row precedes recall's wherever it is wired
+        rerun = working.rerun_due
+        if rerun:
+            working.rerun_begins()
         recalled = await self._recall.recall(
             working.text,
             sight=working.sight,
@@ -10111,7 +10182,10 @@ class Engine:
             )
         working.recalled = recalled
         if (state := active_state()) is not None:
-            state.recall = recalled.result
+            if rerun:
+                state.rerun_recalled(recalled.result)
+            else:
+                state.recall = recalled.result
         outcome = _RECALL_STAGE_OUTCOMES[recalled.result.outcome]
         if outcome is StageOutcome.DONE:
             return StageResult(StageOutcome.DONE)
@@ -10127,7 +10201,7 @@ class Engine:
         Raises:
             ModelTimeoutError: If the deadline expired before the stage or inside it.
         """
-        await self._understand(event.input, working=event)
+        await self._understand(event.input, working=event, second_pass=_second_pass(event))
 
     async def _begin_conversation_stage(self, working: _TurnPass) -> None:
         """ADR-0074 §2: resolve the conversation before the turn's work, and bind it.
@@ -10159,7 +10233,9 @@ class Engine:
         Raises:
             ModelTimeoutError: If the deadline expired before the stage or inside it.
         """
-        await self._understand(_resolved_turn(working), working=working)
+        await self._understand(
+            _resolved_turn(working), working=working, second_pass=_second_pass(working)
+        )
 
     async def _takeover_stage(self, working: _ActivationPass) -> None:
         """ADR-0349 §7:4's takeover stage, once for each version naming any activation.

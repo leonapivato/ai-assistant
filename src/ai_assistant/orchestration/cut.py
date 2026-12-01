@@ -150,8 +150,7 @@ class CutMode(StrEnum):
     """Every stage puts in front of a work what it puts today; the cut and its blocks are
     counted (§6:2, §6:3)."""
     DECIDE = "decide"
-    """§2's bounds decide what is put in front (§6:5). Its filter is a later build's, and
-    no engine is built in it until that build lands."""
+    """§2's bounds decide what is put in front, and ``rerun_due`` answers (§6:5)."""
 
 
 class BlockKind(StrEnum):

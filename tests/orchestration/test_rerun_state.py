@@ -1,0 +1,197 @@
+"""The re-run on the activation's state (ADR-0394 §4:3, §4:4, §4:6).
+
+Whether a work's re-run is owed is read from its cut as it stands and its first pass's
+blocks (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.rerun_owed`);
+the re-run begins once, replacing every version recorded by then and meeting the mark
+afresh from the floor (:meth:`~ai_assistant.orchestration.activation_state.ActivationState.
+rerun_begins`); and it is recorded once, when its run of recall ends, beside the first
+pass's recall, on the record the episode is written from. A join after the cut is taken
+narrows the cut and makes nothing re-run (ADR-0372 §6:6).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+import pytest
+from story_support import AT
+from test_cut import ANYONE, NO_ONE, OWNER, _joined, _run, _version, _work
+
+from ai_assistant.core.types import (
+    ActivationRecall,
+    ActivationRerun,
+    RecallCue,
+    RecallOutcome,
+)
+from ai_assistant.orchestration.cut import Block, BlockKind, TakenCut, handed_understanding
+
+pytestmark = pytest.mark.anyio
+
+ANYONES_INPUT: Final = Block(kind=BlockKind.INPUT, people=ANYONE)
+ANYONES_MESSAGE: Final = Block(kind=BlockKind.MESSAGE, people=ANYONE)
+OWNERS_MEMORY: Final = Block(kind=BlockKind.MEMORY, people=OWNER)
+OWNERS_INPUT: Final = Block(kind=BlockKind.INPUT, people=OWNER)
+FOUND_NOTHING: Final = ActivationRecall(
+    outcome=RecallOutcome.NOTHING_FOUND, cues=(RecallCue.ACTIVATION_INPUT,)
+)
+
+
+# --- whether it is owed (§4:3) ------------------------------------------------------------
+
+
+async def test_a_re_run_is_owed_where_the_first_pass_was_shown_a_block_below_its_cut() -> None:
+    state = _work(ANYONE)
+    assert not state.rerun_owed, "no cut is taken before the first pass's version"
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+
+    assert state.cut == ANYONE
+    assert state.rerun_owed
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        pytest.param((ANYONES_INPUT, ANYONES_MESSAGE), id="nothing-below"),
+        pytest.param((OWNERS_INPUT,), id="its-own-input-is-never-below"),
+    ],
+)
+async def test_no_re_run_is_owed_where_nothing_shown_was_below_the_cut(
+    blocks: tuple[Block, ...],
+) -> None:
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), blocks, counting=False)
+
+    assert not state.rerun_owed
+
+
+async def test_a_cut_that_could_not_be_read_owes_no_re_run() -> None:
+    """A no-one cut, below which nothing is (``cut.below``)."""
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    state.take_cut(TakenCut(people=NO_ONE, links=1, unread=1, first_pass=(OWNERS_MEMORY,)))
+
+    assert not state.rerun_owed
+
+
+# --- a join (§4:1, ADR-0372 §6:6) ---------------------------------------------------------
+
+
+async def test_a_join_never_puts_a_block_of_the_first_pass_below_the_cut() -> None:
+    """A join only narrows the cut, and what takes in a cut takes in a narrower one, so a
+    work its first pass did not owe a re-run is owed none after a join (§4:3's cut as it
+    stands, ADR-0372 §6:6)."""
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, ANYONES_MESSAGE), counting=False)
+
+    for label in (OWNER, NO_ONE):
+        state.take_inputs((_joined(label),), merged=())
+        assert not state.rerun_owed
+    assert state.cut == NO_ONE
+
+
+async def test_a_join_that_narrows_the_cut_to_what_was_shown_leaves_nothing_below_it() -> None:
+    """Before the re-run is decided, which no join reaches in the engine (a join comes by a
+    takeover decision, after the story links, or a take, once the work has acted): §4:3
+    reads the cut as it stands, and a block that takes it in is not below it."""
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+    assert state.rerun_owed
+
+    state.take_inputs((_joined(OWNER),), merged=())
+
+    assert state.cut == OWNER
+    assert not state.rerun_owed
+
+
+async def test_after_the_re_run_a_join_narrows_the_cut_and_the_mark_and_re_runs_nothing() -> None:
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+    state.rerun_begins()
+    handed_understanding(state, 2, (ANYONES_INPUT,))
+    assert state.mark == ANYONE
+
+    state.take_inputs((_joined(OWNER),), merged=())
+
+    assert (state.cut, state.mark) == (OWNER, OWNER)
+    assert not state.rerun_owed
+
+
+# --- the re-run begins once (§4:3, §4:4) --------------------------------------------------
+
+
+async def test_the_re_run_replaces_every_version_recorded_by_then_and_runs_once() -> None:
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+
+    assert state.rerun_begins() == 1
+
+    assert state.rerun_replaced == 1
+    assert not state.rerun_owed, "it has re-run"
+    with pytest.raises(RuntimeError, match="re-runs once"):
+        state.rerun_begins()
+
+
+def test_elided_versions_count_among_those_replaced() -> None:
+    """§4:6: elided ones counted (ADR-0276 §7:4)."""
+    state = _work(ANYONE)
+    for version in (1, 2, 3):
+        state.understood(_version(version), limit=2)
+    assert (len(state.understanding), state.understanding_elided) == (2, 1)
+
+    assert state.rerun_begins() == 3
+
+
+def test_no_re_run_begins_before_a_version_is_recorded() -> None:
+    with pytest.raises(RuntimeError, match="after its first pass"):
+        _work(ANYONE).rerun_begins()
+
+
+async def test_the_mark_is_met_afresh_from_the_floor_at_the_re_run() -> None:
+    """§4:4, ADR-0372 §6:8: the first pass's shown counts for nothing; every run after the
+    re-run counts."""
+    state = _work(ANYONE)
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+    assert state.mark == OWNER
+
+    state.rerun_begins()
+
+    assert state.mark == ANYONE
+    handed_understanding(state, 2, (ANYONES_INPUT, ANYONES_MESSAGE))
+    assert state.mark == ANYONE
+    handed_understanding(state, 3, (OWNERS_MEMORY,))
+    assert state.mark == OWNER
+
+
+# --- the record (§4:6) --------------------------------------------------------------------
+
+
+async def test_the_re_run_is_recorded_once_beside_the_first_pass_s_recall() -> None:
+    state = _work(ANYONE)
+    state.started_at = AT
+    first = ActivationRecall(outcome=RecallOutcome.FAILED, cues=(RecallCue.ACTIVATION_INPUT,))
+    state.recall = first
+    state.understood(_version(1), limit=8)
+    await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
+    assert state.open_processing().rerun is None
+    with pytest.raises(RuntimeError, match="recorded once"):
+        state.rerun_recalled(FOUND_NOTHING)
+
+    state.rerun_begins()
+    assert state.open_processing().rerun is None, "unset until its run of recall ends"
+    state.rerun_recalled(FOUND_NOTHING)
+
+    rerun = ActivationRerun(recall=FOUND_NOTHING, replaced=1)
+    assert state.rerun == rerun
+    assert state.recall == first
+    assert state.open_processing().rerun == rerun
+    assert state.processing(AT + timedelta(seconds=1), None).rerun == rerun
+    with pytest.raises(RuntimeError, match="recorded once"):
+        state.rerun_recalled(FOUND_NOTHING)

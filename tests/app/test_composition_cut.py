@@ -18,7 +18,6 @@ from phases_composition_support import REPLY, build_phased
 from structlog.testing import capture_logs
 
 from ai_assistant.app import composition
-from ai_assistant.core.errors import ConfigurationError
 from ai_assistant.core.types import PeopleSet
 from ai_assistant.orchestration.cut import CUT_COUNTED, RUN_COUNTED, BlockKind, CutMode
 
@@ -48,12 +47,17 @@ async def test_the_engine_is_built_counting(
         await built.engine.aclose()
 
 
-def test_no_engine_is_built_deciding_before_its_filter_lands(
+async def test_an_engine_may_be_built_deciding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The filters and the re-run are built, so the engine no longer refuses the deciding
+    mode; the switch is ``CUT_MODE``'s alone, which this build leaves counting."""
     monkeypatch.setattr(composition, "CUT_MODE", CutMode.DECIDE)
-    with pytest.raises(ConfigurationError, match="deciding filter"):
-        build_phased(tmp_path, monkeypatch)
+    built = build_phased(tmp_path, monkeypatch)
+    try:
+        assert built.engine._cut_mode is CutMode.DECIDE
+    finally:
+        await built.engine.aclose()
 
 
 async def test_a_turn_in_the_owner_s_chat_at_its_own_level_counts_nothing_below_its_cut(
