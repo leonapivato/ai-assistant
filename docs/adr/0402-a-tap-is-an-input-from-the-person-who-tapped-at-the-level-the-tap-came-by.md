@@ -1,6 +1,6 @@
 # 402. A tap is an input from the person who tapped, at the level the tap came by
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800), its authority half.
 - Authorization: the owner's words, verbatim, on 2026-12-01, walking #3869's second question. The
