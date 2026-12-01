@@ -539,3 +539,23 @@ def test_every_kind_the_event_counts_is_named_once() -> None:
     assert len(SAID_KINDS) == len(set(SAID_KINDS))
     assert {"input", "forwarded", "relay", "findings", "unruled"} <= set(SAID_KINDS)
     assert {kind.value for kind in BlockKind} <= set(SAID_KINDS)
+
+
+@pytest.mark.parametrize("join_first", [True, False])
+def test_a_join_and_a_relay_mark_between_two_runs_count_in_the_order_they_came(
+    *, join_first: bool
+) -> None:
+    """§6:2's counts name what lowered the work, in the order things came to it."""
+    state = _work()
+    stranger = _joined(STRANGERS, Sureness.NONE)
+    if join_first:
+        state.take_inputs((stranger,), merged=())
+        state.understood(_version(1, relayed=True), limit=4)
+    else:
+        state.understood(_version(1, relayed=True), limit=4)
+        state.take_inputs((stranger,), merged=())
+    fold = state.said_fold
+    first = "input" if join_first else "relay"
+    assert (fold.say, fold.level) == (BOTH, Sureness.NONE)
+    assert dict(fold.say_lowered) == {first: 1}
+    assert dict(fold.level_lowered) == {first: 1}

@@ -256,6 +256,7 @@ from ai_assistant.orchestration.cut import (
     HeldSource,
     Keeping,
     RawResult,
+    people_of,
     run_decided,
 )
 from ai_assistant.orchestration.matters import (
@@ -4930,11 +4931,13 @@ class _Request:
         """One digest's evidence, each item an ``evidence`` tag marked outside (ADR-0308 §5)."""
         # Reading 1: a digest's people are the meet of what it read; a result's digest is
         # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept. Its say
-        # and level are findings', whatever it read (ADR-0395 §5:2).
+        # and level are findings', whatever it read (ADR-0395 §5:2); a digest that failed
+        # shows no finding, only code's notice, which adds no one and lowers nothing.
+        read = _built(one.built_from)
         if not self._hold(
             ("evidence", one),
             BlockKind.EVIDENCE,
-            Findings(_built(one.built_from)),
+            Findings(read) if one.answered else Recorded(people=people_of(read), said=NOTHING),
             fetched=one.result_id is not None,
         ):
             # ADR-0394 §2:3: evidence below the cut is not shown.
