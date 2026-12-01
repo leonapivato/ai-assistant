@@ -443,15 +443,15 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
         raise PlanningError(msg)
     # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation, the
     # record's and each framed memory's.
-    for one in plan_record_said(record):
-        try:
+    try:
+        for one in plan_record_said(record):
             stored_said(one)
-        except ValueError as exc:
-            msg = (
-                f"the observation record of {record.episode!r} carries a say or a level no "
-                f"write may carry (ADR-0395 §2:5)"
-            )
-            raise PlanningError(msg) from exc
+    except (AttributeError, TypeError, ValueError) as exc:
+        msg = (
+            "the observation record to write carries a say or a level no write may carry, "
+            "or is in no shape a record has (ADR-0395 §2:5)"
+        )
+        raise PlanningError(msg) from exc
     try:
         checked = ObservationRecord.model_validate(record.model_dump())
     except ValidationError as exc:

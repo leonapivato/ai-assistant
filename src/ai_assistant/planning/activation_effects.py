@@ -123,29 +123,33 @@ def refuse_unwritable_said(
     """Refuse a record carrying a say or a level no write may carry (ADR-0395 §2:5, §4:1).
 
     Every member that mints or writes a task, a request or an observation record calls it
-    on what it would store, after the record's own validation and before any I/O, so the
-    refusal writes nothing: the record's own say and level, a task's by its spawn, and each
-    framed memory's on an observation record, as
-    :func:`~ai_assistant.core.types.plan_record_said` gives them. Which a write may carry is
-    :func:`~ai_assistant.core.types.stored_said`'s alone, read off each one's stored
-    fields. The message names the record and never a person.
+    on what its caller handed, before the record is revalidated and before any I/O, so the
+    refusal writes nothing and no text spelling a level is read as the level it spells:
+    the record's own say and level, a task's by its spawn, and each framed memory's on an
+    observation record, as :func:`~ai_assistant.core.types.plan_record_said` gives them.
+    Which a write may carry is :func:`~ai_assistant.core.types.stored_said`'s alone, read
+    off each one's stored fields. A record built round validation in no shape a record has
+    (its findings or framed memories not a sequence of them) is refused here too, as the
+    revalidation that follows would refuse it. The message names the record and never a
+    person, and reads none of its fields.
 
     Args:
-        record: The record a write would store, already validated, or its spawn.
+        record: The record a write would store, as its caller handed it, or its spawn.
         what: What the record is, for the message.
 
     Raises:
-        PlanningError: If any say or level it carries is one no write may carry.
+        PlanningError: If any say or level it carries is one no write may carry, or its
+            shape cannot be walked.
     """
-    for one in plan_record_said(record):
-        try:
+    try:
+        for one in plan_record_said(record):
             stored_said(one)
-        except ValueError as exc:
-            msg = (
-                f"{what} carries a say or a level no write may carry (ADR-0395 §2:5); "
-                f"nothing is written"
-            )
-            raise PlanningError(msg) from exc
+    except (AttributeError, TypeError, ValueError) as exc:
+        msg = (
+            f"{what} carries a say or a level no write may carry, or is in no shape a "
+            f"record has (ADR-0395 §2:5); nothing is written"
+        )
+        raise PlanningError(msg) from exc
 
 
 def revalidated_claim(effect: object) -> ActivationEffect:

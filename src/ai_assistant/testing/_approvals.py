@@ -209,7 +209,7 @@ def checked_new_request(request: object) -> ApprovalRequest:
     try:
         stored_said(request)
     except ValueError as exc:
-        msg = f"approval request {request.id} carries a say or a level no write may carry"
+        msg = "the approval request to write carries a say or a level no write may carry"
         raise PlanningError(msg) from exc
     try:
         copy = ApprovalRequest.model_validate(request.model_dump())

@@ -192,7 +192,7 @@ def checked_spawn(spawn: object) -> TaskSpawn:
         raise PlanningError(msg)
     # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation could
     # read text spelling a level as the level it spells.
-    refuse_unwritable_said(spawn, what=f"the spawn of {spawn.id}")
+    refuse_unwritable_said(spawn, what="the spawn to write")
     try:
         checked = TaskSpawn.model_validate(spawn.model_dump())
     except ValidationError as exc:
