@@ -254,3 +254,20 @@ async def test_a_work_that_did_not_re_run_settles_by_its_first_version_as_before
     assert not settled(state)
     state.takeovers[1] = []
     assert settled(state)
+
+
+async def test_a_work_whose_re_run_is_pending_is_not_settled() -> None:
+    """ADR-0349 §7:15: a first version naming nothing settles a work, unless its re-run may
+    yet be owed or has not begun (ADR-0394 §4:3); the re-run's start leaves it to the second
+    pass's version."""
+    state = _work(ANYONE)
+    state.understood(_naming(1), limit=8)
+    assert settled(state), "as before: a first version naming nothing"
+
+    state.rerun_pending = True
+    assert not settled(state)
+    state.rerun_begins()
+    assert not state.rerun_pending
+    assert not settled(state), "no second-pass version yet"
+    state.understood(_naming(2), limit=8)
+    assert settled(state)

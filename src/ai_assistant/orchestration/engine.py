@@ -9953,8 +9953,46 @@ class Engine:
         if expired:
             # Outside the handler: the timer's own exception rides along as nothing.
             raise ModelTimeoutError(_UNDERSTANDING_EXPIRED) from None
-        recorded = self._recorded_understanding(state, working, understood, covers=held)
-        await self._counted_run(state, recorded, blocks, deadline=deadline)
+        await self._recorded_and_cut(
+            state, working, understood, blocks, covers=held, deadline=deadline
+        )
+
+    async def _recorded_and_cut(  # noqa: PLR0913 — the work, its pass, its version, its run's blocks, what it covers and the deadline
+        self,
+        state: ActivationState | None,
+        working: _ActivationPass,
+        understood: ActivationUnderstanding,
+        blocks: Sequence[Block],
+        *,
+        covers: int,
+        deadline: float,
+    ) -> None:
+        """Record a version the stage returned, and take the cut at the first pass's.
+
+        A relay mark a first pass's version recorded holds for the activation (ADR-0351
+        §5:9), so a second pass's version records it too, though its model was shown nothing
+        of that pass (ADR-0372 §6:7): carried here, never rendered. Where the mode decides,
+        a work whose first pass is recorded may yet re-run and take over on its second
+        (ADR-0394 §4:3), so it is not settled for the waits on it (ADR-0349 §7:15) until
+        code has taken its cut and found no re-run owed, or its re-run begins.
+        """
+        if state is not None and not understood.relayed and relayed_by(state.understanding):
+            understood = understood.model_copy(update={"relayed": True})
+        deciding = (
+            state is not None
+            and self._cut_mode is CutMode.DECIDE
+            and state.taken_cut is None
+            and state.rerun_replaced is None
+        )
+        if deciding and state is not None:
+            state.rerun_pending = True
+        try:
+            recorded = self._recorded_understanding(state, working, understood, covers=covers)
+            await self._counted_run(state, recorded, blocks, deadline=deadline)
+        finally:
+            if deciding and state is not None:
+                state.rerun_pending = state.rerun_owed
+                self._matters.changed()
 
     async def _counted_run(
         self,

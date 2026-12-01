@@ -421,10 +421,13 @@ def settled(state: ActivationState) -> bool:
     version or its omission, and where that version names any activation in
     ``continues``, the takeover stage's decision for it. On a work that re-ran, its first
     version is its second pass's, the first recorded after the re-run: the versions it
-    replaced take no takeover decision (ADR-0394 §4:3 to §4:5).
+    replaced take no takeover decision (ADR-0394 §4:3 to §4:5); and a work whose re-run may
+    yet be owed or has not begun is not settled (:attr:`ActivationState.rerun_pending`).
     """
     if state.ended or state.stopped or state.understanding_omitted is not None:
         return True
+    if state.rerun_pending:
+        return False
     replaced = state.rerun_replaced
     first = next(
         (one for one in state.understanding if replaced is None or one.version > replaced),
