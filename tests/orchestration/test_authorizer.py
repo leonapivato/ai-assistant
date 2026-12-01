@@ -511,9 +511,10 @@ async def test_the_fact_reaches_the_policy_on_the_binding_where_there_is_one() -
     recorded = await _recorded(hub.trail, verdict.decision_id)
     assert isinstance(recorded.egress_binding, EgressBinding)
     assert recorded.egress_binding.planned_with_external_content is True
-    # The fake policy's ADR-0181 §5 floor confirms it: needs you.
-    assert verdict.verdict is Verdict.NEEDS_YOU
-    assert recorded.ruling.outcome is PermissionOutcome.CONFIRM
+    # The fact is a record the policy rules on no more (ADR-0398 §2:4, §2:5): the lineage
+    # floor that once confirmed this call retired (§2:3), so the fake allows the lookup
+    # as it allows it planned over nothing outside.
+    assert recorded.ruling.outcome is PermissionOutcome.ALLOW
 
 
 async def test_a_clean_activation_binds_the_fact_false_and_runs() -> None:

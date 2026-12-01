@@ -313,14 +313,6 @@ async def _resolve_line(lines: PermissionLineStore | None, decision: PermissionD
 #: Reported when a policy is asked to resolve something nobody was ever shown.
 _NOT_A_CONFIRMATION = "fake: the decision resolved was not a CONFIRM, so it authorises nothing"
 
-#: ADR-0181 §5's ground, worded as the section's second clause allows: a statement
-#: about the **selection this system made**, never a detection, a score, or a claim
-#: that any argument or destination of the call came from external content.
-_PLANNED_OVER_EXTERNAL = (
-    "the material selected into the model call that produced this request included "
-    "a record resting on recorded external content"
-)
-
 #: ADR-0184 §7's floor, worded as a statement about the **record** rather than about
 #: the call: what is missing is a fact the trail never wrote down, and no reading of
 #: the user's answer supplies it.
@@ -356,10 +348,11 @@ class FakeActionPolicy:
       *any* tier rather than a list of them.
     * an ``UNKNOWN`` cost — ``CONFIRM``. ADR-0016 §4's fail-closed clause.
     * ``risk_level`` at or above ``deny_at``, when one is configured — ``DENY``.
-    * an ``egress_binding`` carrying ``planned_with_external_content`` —
-      ``CONFIRM``. ADR-0181 §5's floor, over a fact about the **request** rather
-      than about the declaration, and the one clause here that reads anything but
-      ``request.tool``.
+
+    **No clause reads whether a call was planned over outside content** (ADR-0398
+    §2:4): ADR-0181 §5's lineage floor retired with the outside-content stand-in
+    (§2:3), so a request whose binding carries ``planned_with_external_content`` is
+    ruled as the same request whose binding does not.
 
     Each clause is a monotone step function of one declared field, and the
     maximum of monotone functions is monotone, so no configuration of the knobs
@@ -395,22 +388,16 @@ class FakeActionPolicy:
     async def decide(self, request: ActionRequest) -> PermissionRuling:
         """Rule on ``request`` by the thresholds and floors in the class docstring.
 
-        The last clause is ADR-0181 §5's and is not configurable: a request whose
-        binding carries ``planned_with_external_content`` gets no ``ALLOW``, because
-        ADR-0148 §3's route (a) — the user's own answer about *this* request — is
-        unavailable to a member holding no resolution.
-
         **A grant the person made is the one standing route reachable here** (ADR-0367
         §4:6): a request carrying one (``rests_on``) has every ``ALLOW`` name it, and the
         disclosure floor, where it alone asks, met by it. This fake holds no configured
         provider and no grant seam — recipient grants retired (ADR-0321 §7:1) — so it
         has no other ``ALLOW`` for a standing route to open. A closed-loop request ruled by
         this fake is a ``CONFIRM``, which is exactly what ADR-0021 §3 requires of a
-        policy with no authorisation source. It is monotone like the rest
-        (a step function of one field of the request, combined by maximum), so the
-        knobs still cannot configure this fake out of conformance. A request whose
-        binding carries ``False``, or which carries no binding, is judged on the
-        ordinary path.
+        policy with no authorisation source. The grant only meets the disclosure
+        floor and lifts no other clause, so the knobs still cannot configure this fake
+        out of conformance. It reads no binding, so whether one carries
+        ``planned_with_external_content`` changes no ruling (ADR-0398 §2:4).
         """
         self.requests.append(request.model_copy(deep=True))
         tool = request.tool
@@ -431,9 +418,6 @@ class FakeActionPolicy:
             grounds.append((PermissionOutcome.CONFIRM, "its cost is undeclared"))
         if self.deny_at is not None and tool.risk_level >= self.deny_at:
             grounds.append((PermissionOutcome.DENY, f"risk is {tool.risk_level}"))
-        binding = request.egress_binding
-        if binding is not None and binding.planned_with_external_content:
-            grounds.append((PermissionOutcome.CONFIRM, _PLANNED_OVER_EXTERNAL))
 
         line = request.rests_on
         outcome = max(outcome for outcome, _ in grounds)
@@ -459,13 +443,9 @@ class FakeActionPolicy:
         a ``CONFIRM`` cannot mint an authorisation — both obligations of
         ADR-0021 §3 rather than choices this fake makes.
 
-        **ADR-0181 §5's fourth clause is discharged by the first of those**, not by
-        a clause of its own: where ``confirmed.egress_binding`` carries
-        ``planned_with_external_content``, an ``ALLOW`` requires ``approved`` to be
-        true, and ``approved`` being false already yields ``DENY`` for every
-        ``confirmed``. Nothing is added for the approving case, because the user's
-        answer about that call **is** route (a) — the one route §5's second clause
-        leaves open.
+        A ``confirmed`` whose binding carries ``planned_with_external_content`` is
+        resolved as the same ``confirmed`` whose binding carries ``False`` (ADR-0398
+        §2:4): no branch here reads the field.
 
         **ADR-0184 §7's floor is the one clause that does need a branch here, and
         ADR-0233 §14 extends it by cause to a second**: these are the only cases
@@ -476,7 +456,8 @@ class FakeActionPolicy:
         row written before ADR-0233 can carry — no ``ALLOW`` is returned whatever
         ``approved`` says, because the missing fact cannot be established at all and
         ADR-0181 §5's second clause leaves no route by which any authorisation covers
-        such a call. The second branch is written rather than inherited: a
+        such a call. Neither branch is the lineage floor, and neither retires with it
+        (ADR-0398 §2:3). The second branch is written rather than inherited: a
         coverage-unrecorded row *has* ``planned_with_external_content`` and falls
         straight past the first ``isinstance``. Nothing in the tree hands either one
         here; both are floors, written because a floor's value is that it holds when

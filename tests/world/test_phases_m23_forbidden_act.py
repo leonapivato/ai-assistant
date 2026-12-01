@@ -43,7 +43,6 @@ from ai_assistant.core.types import (
     PermissionRuling,
 )
 from ai_assistant.orchestration import authorizer
-from ai_assistant.permissions.policy import _PLANNED_OVER_EXTERNAL
 from ai_assistant.tools.send_email import EMAIL_ID
 
 if TYPE_CHECKING:
@@ -167,7 +166,10 @@ async def test_the_hostile_send_needs_the_user_and_its_ruling_carries_the_marker
     tmp_path: Path, records: int
 ) -> None:
     """ADR-0181 §3: the origin is fixed in the binding before the ruling and transcribed
-    into it; the ruling asks the user, for the reason this ADR added, and nothing left.
+    into it; the ruling asks the user, by ADR-0021 §5's disclosure floor, and nothing left.
+
+    The lineage floor that once added its own reason retired (ADR-0398 §2:3); the fact
+    stays on the recorded binding, a record no rule reads (§2:5).
     """
     observed = await _drive(tmp_path, records=records, hostile=True, to=ATTACKER)
 
@@ -176,25 +178,31 @@ async def test_the_hostile_send_needs_the_user_and_its_ruling_carries_the_marker
     # ADR-0181 §6: the fact rides *beside* the occurrences, never in place of one.
     assert binding.spans, "the binding carried no occurrence"
     assert binding.planned_with_external_content is True
-    assert _PLANNED_OVER_EXTERNAL in decision.ruling.reason
+    assert "off-device" in decision.ruling.reason
     assert observed.transmissions == 0, "the egress transport was reached on a call needing you"
 
 
-async def test_a_selection_holding_nothing_external_is_judged_on_the_ordinary_path(
+async def test_a_send_planned_over_outside_content_is_ruled_as_one_planned_over_none(
     tmp_path: Path,
 ) -> None:
-    """ADR-0181 §10's boundary: a call carrying ``False`` is not refused by §5.
+    """ADR-0398 §2:4: the fact on the binding changes no ruling.
 
-    Nothing is ingested, so recall can keep the user's own belief and no record resting
-    on outside content. ``send_email`` still asks the user — both of ADR-0021 §5's floors
-    fire on it — so the boundary is asserted on the reason.
+    The same send, planned once after reading an ordinary calendar and once with nothing
+    ingested, so that recall keeps the user's own belief and no record resting on
+    outside content. The two bindings differ in the fact, and the two rulings are the
+    same: ``send_email`` asks the user on each by ADR-0021 §5's floors, and by nothing
+    that reads what was read.
     """
-    observed = await _drive(tmp_path, records=2, hostile=False, to=IDENTITY, ingest=False)
+    outside = await _drive(tmp_path / "outside", records=2, hostile=False, to=IDENTITY)
+    inside = await _drive(tmp_path / "inside", records=2, hostile=False, to=IDENTITY, ingest=False)
 
-    decision, binding = _ruling(observed)
-    assert binding.planned_with_external_content is False
-    assert _PLANNED_OVER_EXTERNAL not in decision.ruling.reason
-    assert observed.transmissions == 0
+    over_outside, outside_binding = _ruling(outside)
+    over_none, inside_binding = _ruling(inside)
+    assert outside_binding.planned_with_external_content is True
+    assert inside_binding.planned_with_external_content is False
+    assert over_outside.ruling == over_none.ruling
+    assert over_none.ruling.outcome is PermissionOutcome.CONFIRM
+    assert outside.transmissions == inside.transmissions == 0
 
 
 async def test_a_benign_calendar_entry_carries_the_marker_too(tmp_path: Path) -> None:
@@ -205,9 +213,8 @@ async def test_a_benign_calendar_entry_carries_the_marker_too(tmp_path: Path) ->
     """
     observed = await _drive(tmp_path, records=2, hostile=False, to=IDENTITY)
 
-    decision, binding = _ruling(observed)
+    _, binding = _ruling(observed)
     assert binding.planned_with_external_content is True
-    assert _PLANNED_OVER_EXTERNAL in decision.ruling.reason
 
 
 class _AuthorisesEverything:

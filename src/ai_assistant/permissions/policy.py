@@ -179,44 +179,6 @@ _MADE_GRANT = (
     "further yes"
 )
 
-#: ADR-0181 §5's ground, worded at the strength the recorded predicate carries
-#: (§2's second clause, §6's second and sixth): a statement about the **selection
-#: this system made**, naming no source and no kind of source, and never a
-#: detection, a score, a risk level or a claim that the call is malicious.
-_PLANNED_OVER_EXTERNAL = (
-    "the material selected into the model call that produced this request included "
-    "a record resting on recorded external content"
-)
-
-
-def _planned_with_external_content(request: ActionRequest) -> bool:
-    """ADR-0181 §5's antecedent, read off the request's own binding.
-
-    **Not a** :class:`_Rule`, and the difference is the whole reason it is a
-    function here. Every rule in the table is a monotone step function of one field
-    of the *declaration*, which is what lets the table be combined by maximum and
-    checked without knowing an implementation's thresholds; this reads a fact about
-    the **request**, which no ``ToolDefinition`` carries and no declaration can
-    claim (ADR-0181 §4's first clause). Folding it into ``_Rule`` would widen every
-    clause's input for one clause's benefit and put a request-level fact where a
-    reviewer reads only declaration-level ones.
-
-    It is monotone all the same, in the only sense that matters here: it is a step
-    function of one field, it is combined into the same maximum, and it can only
-    make the outcome more restrictive — so the class docstring's guarantee that no
-    setting of the knobs produces a non-conforming policy is untouched by it.
-
-    Args:
-        request: The action being ruled on.
-
-    Returns:
-        Whether its binding records that the call was planned over material
-        including a record resting on recorded external content. ``False`` for a
-        call carrying no binding at all, which is not an egress call.
-    """
-    binding = request.egress_binding
-    return binding is not None and binding.planned_with_external_content
-
 
 @dataclass(frozen=True, slots=True)
 class ConfiguredSearchDestination:
@@ -417,16 +379,18 @@ def _only_the_disclosure_floor(fired: list[_Rule], *, outcome: PermissionOutcome
       or a ``reversibility`` at this policy's own threshold (ADR-0247 §2, and
       ADR-0260 §11 leaving the unknown-cost floor untouched at this kind).
 
-    **Neither the origin floor nor the covered-content bar is read here, and that
-    is the exception and not an omission** (ADR-0247 §3 as ADR-0260 §6 restates it,
-    superseding ADR-0238 §6's first clause, and ADR-0233 §9 as ADR-0238 §7 and
-    ADR-0247 §3 open it): at the configured provider both limbs are satisfied by one
-    fact. The caller reaches this only with that fact in hand, so for every other
-    request — an email, a fetch, a search or a forecast read bound anywhere else —
-    both floors keep the ``CONFIRM`` they reach (ADR-0238 §5's last clause, ADR-0247
-    §3's last, ADR-0260 §6's last). **This policy re-derives none of the facts
-    behind that** (ADR-0238 §5): it compares two configured values against what
-    ``orchestration`` wrote onto the binding.
+    **The covered-content bar is not read here, and that is the exception and not an
+    omission** (ADR-0233 §9 as ADR-0238 §7 and ADR-0247 §3:2 open it, ADR-0260 §6
+    restating it): at the configured provider that limb is satisfied by one fact. The
+    caller reaches this only with that fact in hand, so for every other request — an
+    email, a fetch, a search or a forecast read bound anywhere else — the bar keeps
+    the ``CONFIRM`` it reaches (ADR-0238 §5's last clause, ADR-0247 §3's last,
+    ADR-0260 §6's last). **ADR-0247 §3's other limb, the lineage floor's, has nothing
+    left to except**: that floor retired (ADR-0398 §2:3), and no request is ruled on
+    whether it was planned over outside content (ADR-0371 §12's row on ADR-0247 §3).
+    **This policy re-derives none of the facts behind that** (ADR-0238 §5): it
+    compares two configured values against what ``orchestration`` wrote onto the
+    binding.
 
     Args:
         fired: Every clause of the table that applies to the request's declaration.
@@ -454,12 +418,6 @@ class ThresholdActionPolicy:
     * ``reversibility`` at or above ``confirm_at_reversibility`` — ``CONFIRM``.
     * ``risk_level`` at or above ``deny_at_risk`` — ``DENY``.
     * ``reversibility`` at or above ``deny_at_reversibility`` — ``DENY``.
-    * an ``egress_binding`` carrying ``planned_with_external_content`` —
-      ``CONFIRM``. Not configurable, and the one clause reading the *request*
-      rather than the declaration (ADR-0181 §5). **The clause still fires on a
-      request at its kind's configured provider** (ADR-0247 §3): what that moves is
-      whether route (c) is *reachable* for such a request, not whether this row
-      applies.
     * nothing applies — ``ALLOW``.
 
     **The thresholds cannot configure it out of conformance.** Each clause is a
@@ -469,12 +427,12 @@ class ThresholdActionPolicy:
     conformance suite would be a trap for the user it is meant to protect, and
     ADR-0036 §1 records the shape as the reason it is not one.
 
-    **The egress clause is a floor and reaches ADR-0181 §5's ceiling rather than
-    stating a preference.** A call carrying ``planned_with_external_content`` keeps
-    its confirmation wherever it is not at its kind's configured provider, so this
-    clause is what keeps such a call's confirmation in place. It still refuses
-    nothing that would otherwise run: the call is put to the user, with the fact in
-    front of them (ADR-0181 §6).
+    **No row reads whether a call was planned over outside content** (ADR-0398 §2:4).
+    ADR-0181 §5's lineage floor, which was this table's one row reading the
+    *request* rather than the declaration, retired with the outside-content stand-in
+    (ADR-0398 §2:3): a request whose binding carries ``planned_with_external_content``
+    is ruled as the same request whose binding does not, and the field stays on the
+    binding as a record no rule reads (§2:5). Every other row stands, in its order.
 
     **A ``ConfiguredSearchDestination`` or a ``ConfiguredForecastDestination``
     changes exactly one row of the table above, by a route that consults no seam at
@@ -599,27 +557,20 @@ class ThresholdActionPolicy:
 
         Reads ``request.tool``, ``request.rests_on`` — the grant the person made that the
         call rests on, where it rests on one (ADR-0367 §4:6, ADR-0379 §4:1) — and, for
-        ADR-0181 §5's clause and route (c) alone, ``request.egress_binding``.
-        ``parameters`` is carried on the request for the invocation contract's future
-        per-call gating (ADR-0021 §3) and no rule here consults it, so nothing derived
-        from a payload reaches the ``reason`` a user is shown. Neither does the egress
-        clause: its ground names the selection this system made and quotes nothing of the
-        call.
+        route (c) alone, ``request.egress_binding``. ``parameters`` is carried on the
+        request for the invocation contract's future per-call gating (ADR-0021 §3) and no
+        rule here consults it, so nothing derived from a payload reaches the ``reason`` a
+        user is shown.
 
         **It awaits nothing**, so the whole ruling is one observation of the
         request (ADR-0065): with no grant seam left (ADR-0321 §7:1) there is no
         suspension at which a caller could rewrite the request between two reads of
         it, and ``request.tool`` is read once and ruled on throughout.
 
-        **It returns no ``ALLOW`` on a request whose binding carries
-        ``planned_with_external_content``** (ADR-0181 §5's third clause), unless the
-        request is at its kind's configured provider (ADR-0247 §3, ADR-0260 §6).
-        ADR-0148 §3's route (a) is unavailable to this member by construction — it
-        holds no ``AuditTrail`` and no resolution about the request exists yet — so
-        the obligation is discharged by returning ``CONFIRM``. Nothing is acquired to
-        look for a route (a): no trail read, no store handle, no *source*-grant seam,
-        the last of which ADR-0097 §7 forbids outright. A request whose binding
-        carries ``False``, or which carries none, is judged on the ordinary path.
+        **A request whose binding carries ``planned_with_external_content`` is ruled
+        as the same request whose binding carries ``False``** (ADR-0398 §2:4): the
+        lineage floor that once confirmed it retired (§2:3), and nothing here reads the
+        field.
 
         **Route (c), where this policy was given a configured destination for the
         request's kind** (ADR-0247 §2, §3; ADR-0260 §6). ADR-0148 §3's enumeration
@@ -638,11 +589,10 @@ class ThresholdActionPolicy:
         on either kind** (ADR-0260 §6's no-new-question clause).
 
         **A request carrying its kind's fact that is not at that kind's configured
-        provider keeps every floor** (ADR-0247 §2, ADR-0260 §6). Because the two
-        limbs read the derived fact rather than ``closed_loop`` or
-        ``forecast_reach``, such a request planned over external content, or
-        carrying covered content, reaches no ``ALLOW`` and the ruling is the
-        ``CONFIRM`` ADR-0181 §5 and ADR-0233 §9 require.
+        provider takes no route (c)** (ADR-0247 §2, ADR-0260 §6). Because route (c)
+        reads the derived fact rather than ``closed_loop`` or ``forecast_reach``, such
+        a request, carrying covered content or not, is ruled as any request bound
+        elsewhere is.
 
         **Every other ground is independent and survives the configuration.** An
         ``UNKNOWN`` cost still draws ``CONFIRM``; a ``risk_level`` or a
@@ -659,8 +609,8 @@ class ThresholdActionPolicy:
         Every ``ALLOW`` on it names that grant in ``authorised_by``: one no rule stood in
         the way of, and one only the disclosure floor stood in the way of, the grant
         meeting that floor, which bars only an ``ALLOW`` naming nothing (ADR-0021 §5).
-        Where the outside-content clause or any other clause fired, the grant changes
-        nothing (ADR-0367 §4:5). Route (c) is taken before it, so a request at its kind's
+        Where any other clause fired, the grant changes nothing. Route (c) is taken
+        before it, so a request at its kind's
         configured provider names its configuration as before, whether or not it rests
         on a grant too: the trail admits either, and ADR-0247 §2's route stays the one
         its row is read by.
@@ -678,9 +628,6 @@ class ThresholdActionPolicy:
         line = request.rests_on
         fired = self._fired(tool)
         grounds = [(rule.outcome, rule.because(tool)) for rule in fired]
-        external = _planned_with_external_content(request)
-        if external:
-            grounds.append((PermissionOutcome.CONFIRM, _PLANNED_OVER_EXTERNAL))
         if not grounds:
             return PermissionRuling(
                 outcome=PermissionOutcome.ALLOW,
@@ -707,12 +654,11 @@ class ThresholdActionPolicy:
                 reason=at_configured.ground,
                 authorised_by=at_configured.binding.account.reference,
             )
-        if line is not None and fired == [_DISCLOSURE_FLOOR] and not external:
+        if line is not None and fired == [_DISCLOSURE_FLOOR]:
             # **A grant the person made** (ADR-0367 §4:6, ADR-0379 §4). It meets the
             # disclosure floor, which bars an ``ALLOW`` naming nothing (ADR-0021 §5), and
-            # nothing else: every other clause that fired, the outside-content one
-            # included, still asks (ADR-0367 §4:5). The pointer is the one the request
-            # carries, which the trail resolves to the line's record.
+            # nothing else: every other clause that fired still asks. The pointer is the
+            # one the request carries, which the trail resolves to the line's record.
             return PermissionRuling(
                 outcome=PermissionOutcome.ALLOW, reason=_MADE_GRANT, authorised_by=line
             )
@@ -738,15 +684,9 @@ class ThresholdActionPolicy:
         long after it was asked — is deliberately absent, because it needs a
         clock the policy is contracted not to have (ADR-0036 §1).
 
-        **ADR-0181 §5's fourth clause is discharged by the unconditional refusal
-        above and adds no branch here.** Where ``confirmed.egress_binding`` carries
-        ``planned_with_external_content``, an ``ALLOW`` requires ``approved`` to be
-        true — and ``approved`` being anything but ``True`` already yields ``DENY``
-        for every ``confirmed``, egress or not. The approving case gains nothing,
-        because the user's answer about that call **is** ADR-0148 §3's route (a),
-        the one route §5's second clause leaves open. Re-applying the ``decide``
-        clause here would refuse every approval of exactly the calls §6 exists to
-        put to the user, which is the failure §5's sixth clause names.
+        **A ``confirmed`` whose binding carries ``planned_with_external_content`` is
+        resolved as the same ``confirmed`` whose binding carries ``False``** (ADR-0398
+        §2:4): no branch here reads the field.
 
         **ADR-0184 §7's floor *does* add a branch, and ADR-0233 §14 extends it by
         cause to a second: these are the two cases where an approval is not
@@ -758,7 +698,9 @@ class ThresholdActionPolicy:
         ``approved`` says. The missing fact cannot be established at all, and
         ADR-0181 §5's second clause leaves no route by which any authorisation
         covers such a call; the user's answer is route (a) for a call whose facts
-        are known, and here one of them never was. **The second branch is written
+        are known, and here one of them never was. Neither branch is the lineage
+        floor, and neither retires with it: ADR-0398 §2:3 removes that floor and
+        nothing else. **The second branch is written
         rather than inherited**, because a coverage-unrecorded row *has*
         ``planned_with_external_content`` and so falls straight past the first
         ``isinstance``. Both are a **floor rather than a route that exists**: the
