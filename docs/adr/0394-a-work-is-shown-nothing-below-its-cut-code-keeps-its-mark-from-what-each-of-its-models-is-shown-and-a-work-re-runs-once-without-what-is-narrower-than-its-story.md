@@ -1,6 +1,6 @@
 # 394. A work is shown nothing below its cut, code keeps its mark from what each of its models is shown, and a work re-runs once without what is narrower than its story
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0404 (§4:7's *no part is left out of what a reader of the episode is shown*, for a model's reading of an episode holding its re-run and a later version: no model is shown a replaced version's text; its one score stands)
 - Date: 2026-11-29
 - Scope: decision D2a of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -26,6 +26,7 @@
 - **Partially supersedes** ADR-0286 (§3:3, in the addition alone), ADR-0309 (§3:1's table, in the
   addition alone), ADR-0390 (§8:1's `owner_records` row, in its reach) and ADR-0383 (§10:1, in
   `admits_owner_placed` alone; §10:3, in how the flag is made), as §8 records.
+- Partially superseded: 2026-12-01 by [ADR-0404](0404-the-episode-of-a-work-that-re-ran-carries-its-second-passs-say-and-level-and-no-model-is-shown-what-its-re-run-replaced.md) — §4:7, in "and no part is left out of what a reader of the episode is shown", for a model's reading of an episode whose record holds its re-run and a version recorded after it: no model is shown a version the re-run replaced, the look-up's full view saying how many and the news showing no meaning while one is latest (ADR-0404 §3:1, §3:2). The episode's one score, the first pass's mark met in, stands (ADR-0404 §4:2), as does every other clause. This replacement takes effect on ratification of ADR-0404. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
