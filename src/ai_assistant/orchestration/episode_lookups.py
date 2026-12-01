@@ -77,7 +77,7 @@ from ai_assistant.orchestration.story_links import summary_score
 from ai_assistant.orchestration.story_privacy import SummaryVisibility, activation_of
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from datetime import datetime
 
     from ai_assistant.core.protocols import ConversationStore, MemoryStore, StoryStore
@@ -86,6 +86,7 @@ if TYPE_CHECKING:
         ChannelIdentity,
         EpisodeProjection,
         MemoryRecord,
+        PeopleSet,
         Sight,
         StorySummaryState,
         TranscriptMessage,
@@ -188,12 +189,21 @@ class EpisodeLookUpReads:
 
     # --- §7: a search of past episodes ---
 
-    async def search(
-        self, query: str, page: int, *, sight: Sight, audience: TurnSupply, owner_records: bool
+    async def search(  # noqa: PLR0913 — the query, its page, the sight, the audience, the notes' bar and what is kept
+        self,
+        query: str,
+        page: int,
+        *,
+        sight: Sight,
+        audience: TurnSupply,
+        owner_records: bool,
+        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> EpisodesFound:
         """One page of the past episodes found for ``query``, each with its matters.
 
-        Every read is bound to ``sight``, the work's (ADR-0383 §7:7).
+        Every read is bound to ``sight``, the work's (ADR-0383 §7:7). With ``keeps``,
+        an episode it refuses is left out before the pages are cut, so each page and
+        whether more follow are made over those kept (ADR-0394 §2:4).
 
         Raises:
             MemoryStoreError: If the store cannot be searched.
@@ -216,7 +226,9 @@ class EpisodeLookUpReads:
                 if self._kept(record) and record.id not in kept:
                     assert isinstance(record, EpisodicMemory)  # noqa: S101 — `_kept` checks it
                     kept[record.id] = record
-        records = list(kept.values())
+        records = [
+            record for record in kept.values() if keeps is None or keeps(record.placement.reach)
+        ]
         start = (page - 1) * self._search_page
         shown = records[start : start + self._search_page]
         visibility = SummaryVisibility(owner_records=owner_records)
@@ -247,11 +259,20 @@ class EpisodeLookUpReads:
     # --- §9: the origin's older history ---
 
     async def older(
-        self, source: OlderSource | None, page: int, *, sight: Sight, audience: TurnSupply
+        self,
+        source: OlderSource | None,
+        page: int,
+        *,
+        sight: Sight,
+        audience: TurnSupply,
+        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> OlderHistory:
         """One page of the origin's older history, newest page first.
 
-        Every read is bound to ``sight``, the work's (ADR-0383 §7:7, §7:9).
+        Every read is bound to ``sight``, the work's (ADR-0383 §7:7, §7:9). With
+        ``keeps``, an earlier episode it refuses is left out before the pages are cut
+        (ADR-0394 §2:4); a conversation's messages are paged by the store, and planning
+        decides each it shows.
 
         Raises:
             ConversationStoreError: If the conversation store cannot be read.
@@ -269,7 +290,7 @@ class EpisodeLookUpReads:
                 memory,
             )
         assert source.channel is not None  # noqa: S101 — the source's validator holds it
-        return await self._earlier_episodes(source, source.channel, page, audience, memory)
+        return await self._earlier_episodes(source, source.channel, page, audience, memory, keeps)
 
     async def _medium(
         self,
@@ -327,13 +348,14 @@ class EpisodeLookUpReads:
             relayed=relayed_episodes(held.values(), excerpt_chars=self._excerpt_chars),
         )
 
-    async def _earlier_episodes(
+    async def _earlier_episodes(  # noqa: PLR0913 — the source, its channel, the page, the audience, the store and what is kept
         self,
         source: OlderSource,
         channel: ChannelIdentity,
         page: int,
         audience: TurnSupply,
         memory: Bound[MemoryStore],
+        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> OlderHistory:
         """The episodes on the window's channel and place older than any it showed (§9:2).
 
@@ -365,6 +387,8 @@ class EpisodeLookUpReads:
                     audience, [one.record for one in reversed(older)]
                 )
                 if isinstance(record, EpisodicMemory)
+                # ADR-0394 §2:4: kept back before the pages are cut.
+                and (keeps is None or keeps(record.placement.reach))
             ]
             # Enough is the requested page of admitted episodes and one more beyond the
             # oldest shown, however many the channel gained since the window was read and

@@ -6812,6 +6812,8 @@ class PhasePath:
                 older=working.older,
                 # ADR-0368 §8:2: a connections search finds only what the work could use.
                 shows=None if working.could_show is None else working.could_show.shows,
+                # ADR-0394 §2:4: an episode look-up's pages are made over what it keeps.
+                keeps=people_keeps(self._cut_mode, fetched=True),
             ) as scope:
                 ran: ActedRound | None = None
                 try:
