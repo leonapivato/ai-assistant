@@ -156,8 +156,9 @@ async def test_a_round_s_own_briefing_narrows_the_mark_its_calls_are_checked_at(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§3:1, point 3 of the lane: a round's blocks are met before any of its calls is
-    authorized. Here the first round's briefing is made to show one more record, a memory
-    scored for the owner alone, which understanding was not shown."""
+    authorized, as its model is handed them (#3834). Here the first round's briefing is
+    made to show one more record, a memory scored for the owner alone, which understanding
+    was not shown."""
     entered: list[PeopleSet | None] = []
     plan = PlanningStage.plan
 
@@ -165,11 +166,16 @@ async def test_a_round_s_own_briefing_narrows_the_mark_its_calls_are_checked_at(
         state = active_state()
         assert state is not None
         entered.append(state.mark)
-        planned = await plan(self, inputs)
-        if len(entered) > 1:
-            return planned
+        keep = inputs.handed
+        if len(entered) > 1 or keep is None:
+            return await plan(self, inputs)
         owners = Block(kind=BlockKind.MEMORY, people=OWNER)
-        return replace(planned, blocks=(*planned.blocks, owners))
+
+        def handed(run: str, blocks: tuple[Block, ...]) -> None:
+            assert keep is not None
+            keep(run, (*blocks, owners))
+
+        return await plan(self, replace(inputs, handed=handed))
 
     monkeypatch.setattr(PlanningStage, "plan", briefed)
     handed = _handed(monkeypatch)

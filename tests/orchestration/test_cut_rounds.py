@@ -24,7 +24,14 @@ from test_cut import (
     _zeros,
 )
 
-from ai_assistant.orchestration.cut import RUN_COUNTED, Block, BlockKind, RunBlocks, counted_round
+from ai_assistant.orchestration.cut import (
+    RUN_COUNTED,
+    Block,
+    BlockKind,
+    RunBlocks,
+    counted_round,
+    handed_round,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -32,16 +39,19 @@ OWNERS_NOTE: Final = Block(kind=BlockKind.NOTE, people=OWNER)
 
 
 def _round(state: Any, run: str, blocks: tuple[Block, ...], *, briefing: bool) -> list[Any]:
+    handed_round(state, run, blocks)
     with capture_logs() as logs:
-        counted_round(state, run, blocks, briefing=briefing, counting=True)
+        counted_round(state, blocks, briefing=briefing, counting=True)
     return [_as_logged(one) for one in logs if one["event"] == RUN_COUNTED]
 
 
 async def test_each_run_s_blocks_are_kept_in_the_order_run() -> None:
     state = _work(ANYONE)
     await _run(state, _version(1), (OWNERS_INPUT,))
-    counted_round(state, "round:1", (OWNERS_EPISODE,), briefing=True, counting=False)
-    counted_round(state, "round:2", (OWNERS_NOTE,), briefing=False, counting=False)
+    handed_round(state, "round:1", (OWNERS_EPISODE,))
+    counted_round(state, (OWNERS_EPISODE,), briefing=True, counting=False)
+    handed_round(state, "round:2", (OWNERS_NOTE,))
+    counted_round(state, (OWNERS_NOTE,), briefing=False, counting=False)
 
     assert state.run_blocks == (
         RunBlocks(stage="understanding", run="1", blocks=(OWNERS_INPUT,)),
@@ -91,7 +101,21 @@ async def test_a_round_before_any_cut_is_kept_and_not_counted() -> None:
 async def test_while_deciding_a_round_is_kept_and_not_counted() -> None:
     state = _work(ANYONE)
     await _run(state, _version(1), ())
+    handed_round(state, "round:1", (OWNERS_EPISODE,))
     with capture_logs() as logs:
-        counted_round(state, "round:1", (OWNERS_EPISODE,), briefing=True, counting=False)
+        counted_round(state, (OWNERS_EPISODE,), briefing=True, counting=False)
     assert [one for one in logs if one["event"] == RUN_COUNTED] == []
     assert state.run_blocks[-1].blocks == (OWNERS_EPISODE,)
+
+
+async def test_a_round_is_kept_as_it_is_handed_and_counting_it_keeps_nothing_more() -> None:
+    """#3834: kept once, at the hand-over (§3:1); the count keeps nothing again."""
+    state = _work(ANYONE)
+    await _run(state, _version(1), ())
+    handed_round(state, "round:1", (OWNERS_EPISODE,))
+    kept = state.run_blocks
+    assert state.mark == OWNER, "met as the model is handed the round"
+
+    counted_round(state, (OWNERS_EPISODE,), briefing=True, counting=True)
+
+    assert state.run_blocks == kept
