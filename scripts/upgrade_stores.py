@@ -2068,6 +2068,56 @@ def _plans_scored_carry(records: Records) -> Records:
     return carried
 
 
+def _plans_sure_carry(records: Records) -> Records:
+    """What a plan store read back before ADR-0401 reads back after it (§2:5, §3:1).
+
+    The upgrade from label 24 reads every task's, request's and observation record's level
+    again as sure, and each framed memory's, stored as lowers nothing; no say, no mark and
+    nothing else moves, and an effect record carries no level. A record the base read back
+    with no level (one before ADR-0395) is left so, as the head may read back more.
+    """
+    carried: Records = {}
+    for key, value in records.items():
+        if isinstance(value, dict) and key.startswith(("task/", "approval/")):
+            carried[key] = _plans_sure(value)
+        else:
+            carried[key] = value
+    observations = carried.get("observations")
+    if isinstance(observations, list):
+        carried["observations"] = [
+            _plans_sure(one) if isinstance(one, dict) else one for one in observations
+        ]
+    return carried
+
+
+def _plans_sure(record: dict[str, Json]) -> Json:
+    """``record`` with its level, and each framed memory's, sure, where it carries one."""
+    held: dict[str, Json] = {**record}
+    if "level" in held:
+        held["level"] = _PLANS_SURE
+    findings = held.get("findings")
+    if isinstance(findings, list):
+        held["findings"] = [_plans_sure_framed(one) for one in findings]
+    return held
+
+
+def _plans_sure_framed(finding: Json) -> Json:
+    """A finding with each framed memory's level sure, where it carries one."""
+    if not isinstance(finding, dict) or not isinstance(finding.get("framed"), list):
+        return finding
+    framed: list[Json] = []
+    for one in cast("list[Json]", finding["framed"]):
+        memory = one.get("memory") if isinstance(one, dict) else None
+        if isinstance(one, dict) and isinstance(memory, dict) and "level" in memory:
+            one = {**one, "memory": {**memory, "level": _PLANS_SURE}}  # noqa: PLW2901 — the carried one
+        framed.append(one)
+    return {**finding, "framed": framed}
+
+
+#: ADR-0401 §2:5's sure, as a level reads back: the level that lowers nothing.
+_PLANS_SURE: Final = "lowers_nothing"
+
+
 def _people_of(person: Json) -> Json:
     """The people set naming a task's or a request's person, as the head reads it back."""
     return to_json(PeopleSet.named(people=(person,))) if isinstance(person, str) else None
@@ -2919,7 +2969,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("plans.db",),
         _write_plans,
         _read_plans,
-        shape=10,
+        shape=11,
         carries={
             1: _plans_observations_carry,
             2: _plans_finding_carry,
@@ -2930,6 +2980,7 @@ STORES: Final[tuple[Store, ...]] = (
             7: _plans_home_carry,
             8: _plans_reach_carry,
             9: _plans_scored_carry,
+            10: _plans_sure_carry,
         },
     ),
     Store("conversations", ("conversations.db",), _write_conversations, _read_conversations),

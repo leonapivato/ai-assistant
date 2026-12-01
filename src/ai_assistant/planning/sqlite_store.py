@@ -95,11 +95,14 @@ from ai_assistant.planning._home_columns import (
 )
 from ai_assistant.planning._says_upgrade import (
     SAID_NAMES,
+    LevelCounts,
     SaidCounts,
+    log_levels,
     log_said,
     said_observation,
     said_request,
     said_task,
+    sure_record,
 )
 from ai_assistant.planning._transactions import transaction
 from ai_assistant.planning.activation_effects import (
@@ -405,13 +408,22 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: nothing otherwise (:mod:`ai_assistant.planning._says_upgrade`), logging ADR-0395
 #: §6:3's event. A build reading 23 refuses the fields as extra, so it must refuse a file
 #: at 24 (ADR-0326 §5:3).
-_SCHEMA_VERSION = 24
+#:
+#: **Version 25 is ADR-0401 §3:1's**: the store reads again the level of every record it
+#: holds, once, and changes no say (§2:1). It holds no input, message or episode, so every
+#: task, request and observation record, and each memory an observation record holds as
+#: framed, is sure (§2:5), the level that lowers nothing; no field, column or mark
+#: changes. **A version 24 file is upgraded in place** (ADR-0326 §4:1), in a step of its
+#: own, by rewriting each such level (:meth:`SqlitePlanStore._record_sure`), logging §3:2's
+#: event. A build reading 24 refuses a file at 25 (ADR-0326 §5:3), so undoing the build
+#: is a restore (ADR-0401 §3).
+_SCHEMA_VERSION = 25
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
 #: before :data:`_SCHEMA_VERSION` is here, and none is removed without the owner's
 #: ruling (§4:6).
-_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)
 
 #: The last label whose effect and observation records carry no home: a file at it or
 #: below has the home columns added and the owner's domain written into every such
@@ -429,6 +441,11 @@ _LAST_UNSCORED_LABEL = 22
 #: their own (ADR-0395 §4:1, §4:5): a file at it or below has each given §3's last row by
 #: the open.
 _LAST_UNSAID_LABEL = 23
+
+#: The last label whose records' levels were written before ADR-0401: a file at it or below
+#: has every task's, request's, observation record's and framed memory's level read again
+#: as sure by the open (§2:5, §3:1), once, after every earlier step.
+_LAST_UNSURE_LABEL = 24
 
 #: ADR-0383 §2:2's two columns, a home's kind and its identifier, on the
 #: ``activation_effects`` and the ``observations`` table (ADR-0386 §5). Nullable, as
@@ -961,6 +978,10 @@ class SqlitePlanStore:
         if held <= _LAST_UNSAID_LABEL:
             self._record_says(conn, ("observations",), counts)
             log_said(counts)
+        # ADR-0401 §3:1: and the upgrade past 24 reads every record's level again as sure,
+        # last, once every earlier step has written the level it reads; then §3:2's event.
+        if held <= _LAST_UNSURE_LABEL:
+            self._record_sure(conn)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -1124,6 +1145,11 @@ class SqlitePlanStore:
         each memory an observation record holds as framed, carries its say and its level.
         The step moves the label here, and :meth:`_record_says` rewrites each such blob
         once the record tables are verified, in this same transaction.
+
+        **24 → 25** (ADR-0401 §2, §3:1): every task, request and observation record, and
+        each memory an observation record holds as framed, is read again as sure. The step
+        moves the label here, and :meth:`_record_sure` rewrites each such level once every
+        earlier step has run, in this same transaction.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -1313,6 +1339,49 @@ class SqlitePlanStore:
                     f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
                     (_encoded_record(what, row_key, record), row_key),
                 )
+
+    def _record_sure(self, conn: sqlite3.Connection) -> None:
+        """Read again as sure every level a file stored before ADR-0401 holds (§2:5, §3:1).
+
+        Run in the open's transaction, last, for a file the open upgraded from
+        :data:`_LAST_UNSURE_LABEL` or below, once every earlier step has written the level
+        it reads, and before anything reads a record as this build's. Each task's,
+        request's and observation record's ``level``, and each framed memory's, is
+        written sure, the level that lowers nothing, in its place
+        (:func:`~ai_assistant.planning._says_upgrade.sure_record`); no say, no mark and
+        no other byte's value changes (§2:1, ADR-0326 §4:4), and no effect or stop record,
+        which carry no level, is read. Then §3:2's one event of counts.
+
+        The rewrite is of the stored JSON, so it meets the blob every earlier step leaves.
+        A row that is not a record as a build at label 24 wrote one is refused as damage
+        (ADR-0326 §5:1), and the open, with every step it took, is rolled back (§4:3).
+
+        Raises:
+            PlanningError: If a stored record is not a JSON object, or carries a level, or
+                a framed memory one, in no stored form.
+        """
+        counts = LevelCounts()
+        for table, key, what, _, kind in _SAID_TABLES:
+            rows = conn.execute(f"SELECT {key}, data FROM {table}").fetchall()  # noqa: S608 — constants only
+            for row_key, data in rows:
+                record = _unsure_record(what, row_key, data)
+                changed = sure_record(record)
+                if changed is None:
+                    msg = (
+                        f"the plan store holds {what} {row_key!r} in no shape a release "
+                        f"before label {_LAST_UNSURE_LABEL + 1} wrote; the store is damaged "
+                        f"(ADR-0326 §5:1)"
+                    )
+                    raise PlanningError(msg)
+                level, framed = changed
+                counts.count(kind, changed=level)
+                for one in framed:
+                    counts.count("framed", changed=one)
+                conn.execute(
+                    f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
+                    (_encoded_record(what, row_key, record), row_key),
+                )
+        log_levels(counts)
 
     def _record_task_setters(self, conn: sqlite3.Connection) -> None:
         """Give every task a file stored before ADR-0368 §6:3 who set it (§6:1, §6:4).
@@ -3611,6 +3680,34 @@ def _unsaid_record(what: str, key: object, data: object) -> dict[str, Any]:
         msg = (
             f"the plan store holds {what} {key!r} in no shape a release before label "
             f"{_LAST_UNSAID_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
+        )
+        raise PlanningError(msg)
+    return record
+
+
+def _unsure_record(what: str, key: object, data: object) -> dict[str, Any]:
+    """One stored record's blob, as a build before ADR-0401's step wrote it, decoded.
+
+    Args:
+        what: What the record is, for the message.
+        key: The row's promoted id, for the message.
+        data: The row's blob.
+
+    Returns:
+        The blob as a JSON object.
+
+    Raises:
+        PlanningError: If it is not a JSON object.
+    """
+    try:
+        record = json.loads(str(data))
+    except ValueError as exc:
+        msg = f"the plan store holds {what} {key!r} as no JSON object: {exc}"
+        raise PlanningError(msg) from exc
+    if not isinstance(record, dict):
+        msg = (
+            f"the plan store holds {what} {key!r} in no shape a release before label "
+            f"{_LAST_UNSURE_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
         )
         raise PlanningError(msg)
     return record

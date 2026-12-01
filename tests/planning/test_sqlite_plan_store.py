@@ -753,13 +753,13 @@ async def test_a_fresh_file_is_labelled_version_23_and_holds_only_its_five_table
     record its home, in its blob and its row's two columns (ADR-0386 §5), and each record
     but a stop record its score, each task and request its mark, in its blob (ADR-0393
     §4:2, §5:4), and each task, request and observation record its say and its level
-    (ADR-0395 §4:1).
+    (ADR-0395 §4:1). Version 25 is ADR-0401 §3:1's step alone, which changes no shape.
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 24
-    assert _meta(path, "schema_version") == "24"
+    assert sqlite_store._SCHEMA_VERSION == 25
+    assert _meta(path, "schema_version") == "25"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 

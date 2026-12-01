@@ -146,7 +146,7 @@ async def test_every_answer_is_upgraded_to_the_requests_person_at_no_recorded_le
     finally:
         store.close()
 
-    assert _label(legacy) == "24"
+    assert _label(legacy) == "25"
     assert export.schema_version == 34
     assert [one.id for one in export.approval_requests] == _REQUESTS
     assert read == export.approval_requests

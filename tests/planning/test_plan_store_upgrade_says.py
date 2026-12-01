@@ -20,6 +20,10 @@ otherwise; no effect record changes; one event of counts; and every other byte s
 
 The expected values are stated from the ADR here (:mod:`record_says`), never read from the
 store's own upgrade.
+
+**The head then takes the step past label 24 too** (ADR-0401 §2:5), which reads every one
+of those levels again as sure, the marks kept, so the file ends at 25 and what §3's last
+row gave a level is read through the head in its event's counts alone.
 """
 
 from __future__ import annotations
@@ -133,7 +137,7 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_said(
     finally:
         store.close()
 
-    assert _label(legacy) == "24"
+    assert _label(legacy) == "25"
     read = {
         "activation_effects": {one.id: one for one in export.activation_effects},
         "observations": {one.episode: one for one in export.observations},
@@ -145,17 +149,23 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_said(
         assert read[table] == expected, table
 
 
-async def test_weak_where_marked_and_lowers_nothing_otherwise(legacy: Path) -> None:
-    """§3's last row, record by record: weak exactly where the mark is."""
-    store = _open(legacy)
+async def test_the_marks_stay_and_every_level_ends_sure(legacy: Path) -> None:
+    """§3's last row gave weak exactly where the mark is (its event's counts say so), and
+    the step past 24 reads each again as sure (ADR-0401 §2:5): the marks stay stored."""
+    with structlog.testing.capture_logs() as logs:
+        store = _open(legacy)
     try:
         export = await store.export()
     finally:
         store.close()
 
+    (said,) = [one for one in logs if one["event"] == "store_said_upgraded"]
+    assert said["weak"] == {"framed": 1, "observation": 1, "task": 1}
+    (sure,) = [one for one in logs if one["event"] == "store_levels_upgraded"]
+    assert sure["changed"] == said["weak"]
     tasks = {one.id: one for one in export.scheduled_tasks}
     assert tasks["t-owner-outside"].outside_content
-    assert tasks["t-owner-outside"].level is Sureness.WEAK
+    assert tasks["t-owner-outside"].level is LOWERS_NOTHING
     for task_id in ("t-owner-rule", "t-owner-once", "t-guest"):
         assert not tasks[task_id].outside_content
         assert tasks[task_id].level is LOWERS_NOTHING
@@ -164,10 +174,10 @@ async def test_weak_where_marked_and_lowers_nothing_otherwise(legacy: Path) -> N
     marked = records["activation:act-0395"]
     framed = {one.memory.id: one.memory for one in marked.findings[0].framed}
     assert framed["observed:outside"].rests_on_outside_content
-    assert framed["observed:outside"].level is Sureness.WEAK
+    assert framed["observed:outside"].level is LOWERS_NOTHING
     assert not framed["observed:own"].rests_on_outside_content
     assert framed["observed:own"].level is LOWERS_NOTHING
-    assert marked.level is Sureness.WEAK
+    assert marked.level is LOWERS_NOTHING
     for episode in ("activation:act-before-0393", "activation:act-shared"):
         held = records[episode]
         assert held.level is LOWERS_NOTHING
