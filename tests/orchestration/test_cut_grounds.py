@@ -61,6 +61,7 @@ from ai_assistant.orchestration.cut import (
     take_cut,
 )
 from ai_assistant.orchestration.said import NOTHING, Said
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
 
@@ -618,7 +619,7 @@ async def test_a_block_below_on_one_ground_alone_makes_no_re_run_and_is_kept(
 
     assert event["rerun_beyond_audience"] is True
     assert state.rerun_owed is False
-    held = keeping(state, mode)
+    held = keeping(state, mode, say_check=SayCheckMode.COUNT)
     if mode is CutMode.COUNT:
         assert held is None
     else:

@@ -63,6 +63,7 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.story_links import Candidates, ShortView
 from ai_assistant.orchestration.understanding import (
     UNDERSTANDING_PROMPT,
@@ -217,19 +218,19 @@ def _work(
 
 def test_a_counting_engine_keeps_nothing_back() -> None:
     """§6:2: while the mode counts, every stage puts in front what it puts today."""
-    assert keeping(_work(ANYONE, senders=()), CutMode.COUNT) is None
+    assert keeping(_work(ANYONE, senders=()), CutMode.COUNT, say_check=SayCheckMode.COUNT) is None
 
 
 def test_a_work_with_a_sender_is_unbounded_on_its_first_pass() -> None:
     """§2:2: on its first pass a work is shown what any work is, unbounded by its floor."""
-    assert keeping(_work(ANYONE), CutMode.DECIDE) is None
+    assert keeping(_work(ANYONE), CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
 
 
 def test_a_work_with_no_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:
     """§2:2's last limb, §2:5: a task's, an approval's outcome's or an event's work."""
-    assert keeping(_work(ANYONE, senders=()), CutMode.DECIDE) == Keeping(
-        bound=ANYONE, against="floor", fetch_floor=ANYONE
-    )
+    assert keeping(
+        _work(ANYONE, senders=()), CutMode.DECIDE, say_check=SayCheckMode.COUNT
+    ) == Keeping(bound=ANYONE, against="floor", fetch_floor=ANYONE)
 
 
 def test_after_the_first_pass_every_run_is_bounded_by_the_cut_as_it_stands() -> None:
@@ -237,18 +238,20 @@ def test_after_the_first_pass_every_run_is_bounded_by_the_cut_as_it_stands() -> 
     floor still (§2:4)."""
     sender = _work(ANYONE)
     sender.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
-    assert keeping(sender, CutMode.DECIDE) == Keeping(bound=ANYONE, against="cut")
+    assert keeping(sender, CutMode.DECIDE, say_check=SayCheckMode.COUNT) == Keeping(
+        bound=ANYONE, against="cut"
+    )
     nobody = _work(ANYONE, senders=())
     nobody.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
-    assert keeping(nobody, CutMode.DECIDE) == Keeping(
+    assert keeping(nobody, CutMode.DECIDE, say_check=SayCheckMode.COUNT) == Keeping(
         bound=ANYONE, against="cut", fetch_floor=ANYONE
     )
 
 
 def test_a_work_with_no_floor_keeps_nothing_back() -> None:
     """A pass built with no labels takes no cut and counts nothing, so bounds nothing."""
-    assert keeping(_work(senders=()), CutMode.DECIDE) is None
-    assert keeping(None, CutMode.DECIDE) is None
+    assert keeping(_work(senders=()), CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
+    assert keeping(None, CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
 
 
 def test_an_input_is_never_kept_back_nor_a_fetch_by_the_cut() -> None:

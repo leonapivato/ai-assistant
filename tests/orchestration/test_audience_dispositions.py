@@ -61,6 +61,7 @@ from ai_assistant.orchestration.disclosure import (
     admitted_to_understanding,
     pass_owner_records,
 )
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import (
     PostureVisibility,
@@ -320,7 +321,7 @@ async def test_understanding_s_candidates_render_alike_in_both_modes(posture: Tu
 
 async def _read_both(world: _World, posture: TurnSupply) -> tuple[object, object]:
     """Planning's story views as each mode reads them, the flag as the five passes give it."""
-    world.reads.attach_cut_mode(CutMode.COUNT)
+    world.reads.attach_cut_mode(CutMode.COUNT, say_check=SayCheckMode.COUNT)
     counting = await world.reads.read(
         _NOW,
         sight=OWNERS_SIGHT,
@@ -328,7 +329,7 @@ async def _read_both(world: _World, posture: TurnSupply) -> tuple[object, object
         audience=posture,
         owner_records=pass_owner_records(posture, deciding=False),
     )
-    world.reads.attach_cut_mode(CutMode.DECIDE)
+    world.reads.attach_cut_mode(CutMode.DECIDE, say_check=SayCheckMode.COUNT)
     deciding = await world.reads.read(
         _NOW,
         sight=OWNERS_SIGHT,
@@ -365,14 +366,14 @@ async def test_a_story_read_renders_alike_in_both_modes(posture: TurnSupply) -> 
     await world.tidied(trip, "A camping trip to Riverside.")
     await world.note(trip, "newer 1")
 
-    world.reads.attach_cut_mode(CutMode.COUNT)
+    world.reads.attach_cut_mode(CutMode.COUNT, say_check=SayCheckMode.COUNT)
     counting = await world.reads.view(
         trip,
         sight=OWNERS_SIGHT,
         audience=posture,
         owner_records=pass_owner_records(posture, deciding=False),
     )
-    world.reads.attach_cut_mode(CutMode.DECIDE)
+    world.reads.attach_cut_mode(CutMode.DECIDE, say_check=SayCheckMode.COUNT)
     deciding = await world.reads.view(
         trip,
         sight=OWNERS_SIGHT,
