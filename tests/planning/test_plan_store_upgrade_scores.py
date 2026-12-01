@@ -152,7 +152,7 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_scored(
     finally:
         store.close()
 
-    assert _label(legacy) == "24"
+    assert _label(legacy) == "25"
     read = {
         "activation_effects": {one.id: one for one in export.activation_effects},
         "observations": {one.episode: one for one in export.observations},
@@ -271,7 +271,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     _open(legacy).close()
 
     assert {table: _blobs(legacy, table) for table in _TABLES} == once
-    assert _label(legacy) == "24"
+    assert _label(legacy) == "25"
 
 
 async def test_an_older_build_refuses_the_upgraded_file(

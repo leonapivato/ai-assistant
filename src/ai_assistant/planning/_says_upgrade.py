@@ -1,4 +1,6 @@
-"""The plan store's upgrade of a record stored before ADR-0395 (§4:5, §3's last row).
+"""The plan store's upgrades of a record's say and level: ADR-0395's, then ADR-0401's.
+
+**ADR-0395's** (§4:5, §3's last row), past label 23, gives each record its say and level.
 
 Mechanical, with no model and nothing dropped (ADR-0326 §4:1, §4:4), on the stored JSON:
 every scheduled task, approval request and observation record, and each memory an
@@ -18,6 +20,16 @@ stranger's, and its level by the mark it carries:
 ``planning`` may not import: :func:`weak_where` restates its one rule from ADR-0395 §3's
 last row, and :func:`log_said` its event's shape (§6:3), under the store's code ``plans``.
 Each store's own tests hold its copy to the ADR.
+
+**ADR-0401's** (§2, §3), past label 24, reads again the level of every record the file
+holds and changes no say: the plan store holds no input, message or episode (§2:2-§2:4),
+so every record it holds a level on is sure by §2:5, sure being the level that lowers
+nothing (ADR-0395 §2:4): each task, each approval request, each observation record and
+each memory an observation record holds as framed, "a memory whatever its supports".
+:func:`sure_record` writes it, the marks stay stored as they are, and :func:`log_levels`
+writes §3:2's one event. A task's ``setting_level`` (ADR-0368 §6:1) is its setting work's
+sureness and an answer's tap ``level`` (ADR-0377 §4:1) the level its tap arrived by, not
+a record's level, so neither is read again.
 """
 
 from __future__ import annotations
@@ -43,11 +55,14 @@ _log = structlog.get_logger(__name__)
 __all__ = [
     "SAID_NAMES",
     "STORE_CODE",
+    "LevelCounts",
     "SaidCounts",
+    "log_levels",
     "log_said",
     "said_observation",
     "said_request",
     "said_task",
+    "sure_record",
     "weak_where",
 ]
 
@@ -60,6 +75,9 @@ STORE_CODE: Final = "plans"
 
 #: How a level that lowers nothing is stored.
 _LOWERS_NOTHING_JSON: Final = "lowers_nothing"
+
+#: Every form a stored level field takes: a level, or lowers nothing (ADR-0395 §2:4).
+_STORED_LEVELS: Final = frozenset({*(one.value for one in Sureness), _LOWERS_NOTHING_JSON})
 
 
 def weak_where(outside: bool) -> LevelField:
@@ -232,3 +250,75 @@ def _said_after(record: dict[str, Any], after: str, home: RecordHome, level: Lev
 def _json_level(level: LevelField) -> str:
     """How a level field is stored."""
     return str(level.value) if isinstance(level, Sureness) else _LOWERS_NOTHING_JSON
+
+
+@dataclass(slots=True)
+class LevelCounts:
+    """How many levels ADR-0401's step changed and how many it kept, by kind of record.
+
+    §3:2's counts, by kind of record: ``task``, ``request``, ``observation`` and
+    ``framed`` (a memory an observation record holds as framed). Codes alone, none a name
+    the log's redaction masks.
+    """
+
+    changed: dict[str, int] = field(default_factory=dict)
+    kept: dict[str, int] = field(default_factory=dict)
+
+    def count(self, kind: str, *, changed: bool) -> None:
+        """Count one ``kind`` whose level the step ``changed`` or kept."""
+        held = self.changed if changed else self.kept
+        held[kind] = held.get(kind, 0) + 1
+
+
+def log_levels(counts: LevelCounts) -> None:
+    """Write ADR-0401 §3:2's one event for the plan store's step.
+
+    The store, and by kind of record how many levels the step changed and how many it
+    kept: counts and codes alone, no text, no identifier and no person's words, in
+    :func:`log_said`'s event's shape.
+
+    Args:
+        counts: The step's counts.
+    """
+    _log.info(
+        "store_levels_upgraded",
+        store=STORE_CODE,
+        changed=dict(sorted(counts.changed.items())),
+        kept=dict(sorted(counts.kept.items())),
+    )
+
+
+def sure_record(record: dict[str, Any]) -> tuple[bool, tuple[bool, ...]] | None:
+    """Read again, in place, one stored record's level and each framed memory's as sure.
+
+    ADR-0401 §2:5: a task, an approval request and an observation record are sure, and so
+    is each memory an observation record's findings hold as framed, whatever its
+    supports. Only the level is written, in its place; the say, the marks and every other
+    byte stay as stored.
+
+    Args:
+        record: A task's, a request's or an observation record's blob as stored, decoded,
+            carrying the level ADR-0395's step or a write gave it.
+
+    Returns:
+        Whether the step changed the record's level, and each framed memory's, in order;
+        or ``None`` where the blob is in no shape a build at label 24 wrote: a level
+        absent or in no stored form, or findings in no shape.
+    """
+    memories = _framed_memories(record)
+    if memories is None:
+        return None
+    changed = _sure(record)
+    framed = tuple(_sure(memory) for memory in memories)
+    if changed is None or None in framed:
+        return None
+    return changed, tuple(one is True for one in framed)
+
+
+def _sure(blob: dict[str, Any]) -> bool | None:
+    """Write sure into ``blob``'s level, in place; whether it changed, or ``None``."""
+    held = blob.get("level")
+    if not isinstance(held, str) or held not in _STORED_LEVELS:
+        return None
+    blob["level"] = _LOWERS_NOTHING_JSON
+    return held != _LOWERS_NOTHING_JSON

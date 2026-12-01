@@ -12,12 +12,19 @@ into a blob the file held.
 
 The rule is stated here from the ADR, not read from the store's upgrade, so a test using
 it checks the upgrade rather than restating it.
+
+**Every file at label 23 or below also takes the step past 24** (ADR-0401 §2:5), which
+reads every level this step gave again as sure, so :func:`said` puts that step in after
+this one, and :func:`unsaid` takes it back out first (:mod:`record_sure`): what this step
+gave a level is then read through the head in its event's counts alone.
 """
 
 from __future__ import annotations
 
 import json
 from typing import Any, Final
+
+from record_sure import sure, unsure
 
 from ai_assistant.core.types import Memory, RecordHome, home_say
 
@@ -77,7 +84,7 @@ def _after(record: dict[str, Any], name: str, fields: dict[str, Any]) -> dict[st
 
 
 def said(record: dict[str, Any]) -> dict[str, Any]:
-    """A blob a file before label 24 held, as the step past 23 leaves it (a copy)."""
+    """A blob a file before label 24 held, as the steps past 23 and 24 leave it (a copy)."""
     held = _copy(record)
     kind = _kind(held)
     if kind == "effect":
@@ -90,28 +97,26 @@ def said(record: dict[str, Any]) -> dict[str, Any]:
         memory.clear()
         memory.update(memory_said)
     after = "placement" if kind == "observation" else "mark"
-    return _after(held, after, {"say": say, "level": level})
+    return sure(_after(held, after, {"say": say, "level": level}))
 
 
 def unsaid(record: dict[str, Any]) -> dict[str, Any]:
-    """A blob the head left, with the step past label 23 taken back out (a copy).
+    """A blob the head left, with the steps past labels 23 and 24 taken back out (a copy).
 
     Raises:
-        AssertionError: If its say is not its home's people's, or its level, or a framed
-            memory's, not the one the outside-content mark gives, which is what the step
-            writes on every record.
+        AssertionError: If its say, or a framed memory's, is not its home's people's, or
+            its level, or a framed memory's, not sure, which is what the two steps write
+            on every record.
     """
-    held = _copy(record)
-    if _kind(held) == "effect":
-        assert "say" not in held, record
-        assert "level" not in held, record
-        return held
+    if _kind(record) == "effect":
+        assert "say" not in record, record
+        assert "level" not in record, record
+        return _copy(record)
+    held = unsure(record)
     say = home_say(_home_of(held)).model_dump(mode="json")
-    stripped = {key: value for key, value in held.items() if key not in ("say", "level")}
-    level, framed = _levels(stripped, say)
-    assert (held.pop("say"), held.pop("level")) == (say, level), record
-    for memory, one in zip(_framed(held), framed, strict=True):
-        assert (memory.pop("say"), memory.pop("level")) == (say, one), record
+    assert held.pop("say") == say, record
+    for memory in _framed(held):
+        assert memory.pop("say") == say, record
     return held
 
 
