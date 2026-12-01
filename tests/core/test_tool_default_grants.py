@@ -14,7 +14,9 @@ The table pins each declaration's how and bar, as the owner chose them on 2026-1
 (#3678, "The default grants"): normal for what leaves the hub, weak for the rest; how
 ``allowed`` on every one. A change to one is a visible diff here, and a declaration the
 table does not name fails the sweep. One is declared since at a bar of none: the model's
-narrowing of a score, which is free (ADR-0393 §4:7, ADR-0390 §4:2).
+narrowing of a score, which is free (ADR-0393 §4:7, ADR-0390 §4:2). Two look-ups that leave
+the hub are lowered since to weak, at the owner's word of 2026-12-01 ("yes lower those
+bars"): the web search and the forecast read, each with its canonical fake.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import pytest
 import ai_assistant
 from ai_assistant.app import build_engine
 from ai_assistant.core.config import EmbedderKind, Settings
-from ai_assistant.core.types import GrantHow, Sureness, ToolDefinition
+from ai_assistant.core.types import CapabilityEffect, GrantHow, Sureness, ToolDefinition
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 
 if TYPE_CHECKING:
@@ -41,16 +43,22 @@ _NONE: Final = (GrantHow.ALLOWED, Sureness.NONE)
 #: The declarations whose bar ADR-0393 §4:7 sets at none, apart from the owner's rule.
 _FREE: Final = frozenset({"keep_private"})
 
+#: The look-ups that leave the hub at a bar of weak, apart from the owner's rule of 2026-11-24.
+_LOWERED: Final = frozenset(
+    {"web_search", "fake_web_search", "forecast_read", "fake_forecast_read"}
+)
+
 #: Each declaration by its id, with its capability, its how and its bar.
 DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     # Anything that leaves the system: normal.
     "email": ("send_email", _NORMAL),
-    "web_search": ("search_web", _NORMAL),
-    "fake_web_search": ("search_web", _NORMAL),
-    "forecast_read": ("read_forecast", _NORMAL),
-    "fake_forecast_read": ("read_forecast", _NORMAL),
     "simulated_booking_availability": ("booking_availability", _NORMAL),
     "simulated_booking": ("book_stay", _NORMAL),
+    # Look-ups that leave the system and change nothing: weak, at the owner's word, 2026-12-01.
+    "web_search": ("search_web", _WEAK),
+    "fake_web_search": ("search_web", _WEAK),
+    "forecast_read": ("read_forecast", _WEAK),
+    "fake_forecast_read": ("read_forecast", _WEAK),
     # Answering: weak, so a reminder set at weak can speak when it comes due.
     "text": ("send_text", _WEAK),
     # Look-ups: weak.
@@ -154,17 +162,23 @@ def test_each_declarations_default_grant_is_the_one_the_table_pins(
     assert read == {tool_id: {pinned} for tool_id, pinned in DEFAULT_GRANTS.items()}
 
 
-def test_normal_is_exactly_what_leaves_the_hub(
+def test_normal_is_what_leaves_the_hub_less_the_lowered_look_ups(
     swept: dict[str, list[tuple[str, ToolDefinition]]],
 ) -> None:
-    """The owner's rule as declared: a bar of normal where a call leaves the hub; and
-    none for a narrowing, which leaves nothing (ADR-0393 §4:7)."""
+    """The owner's rule as declared: a bar of normal where a call leaves the hub; none for
+    a narrowing, which leaves nothing (ADR-0393 §4:7); and weak for the search and the
+    forecast, which leave the hub and change nothing (the owner's word, 2026-12-01)."""
     for tool_id, held in swept.items():
         for where, tool in held:
             assert tool.default_grant is not None, where
             if tool_id in _FREE:
                 assert not tool.leaves_hub, where
                 assert tool.default_grant.bar is Sureness.NONE, where
+                continue
+            if tool_id in _LOWERED:
+                assert tool.leaves_hub, where
+                assert tool.effect is CapabilityEffect.NONE, where
+                assert tool.default_grant.bar is Sureness.WEAK, where
                 continue
             expected = Sureness.NORMAL if tool.leaves_hub else Sureness.WEAK
             assert tool.default_grant.bar is expected, where
