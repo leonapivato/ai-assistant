@@ -608,28 +608,8 @@ def test_a_taken_offers_messages_join_the_place_window_in_the_order_sent() -> No
                 ),
             ),
             taken_over_from=came_from,
-            say=messages_say(
-                (
-                    RecordedInputMessage(
-                        text=text,
-                        sent_at=at.replace(minute=minute),
-                        position=position,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
-            level=messages_level(
-                (
-                    RecordedInputMessage(
-                        text=text,
-                        sent_at=at.replace(minute=minute),
-                        position=position,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
     working.take_joined(
@@ -764,28 +744,8 @@ def test_a_take_follows_the_mediums_positions_where_the_clock_went_back() -> Non
             ),
         ),
         taken_over_from="offering",
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="actually three bedrooms",
-                    sent_at=datetime(2026, 10, 21, 9, 1, tzinfo=UTC),
-                    position=2,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="actually three bedrooms",
-                    sent_at=datetime(2026, 10, 21, 9, 1, tzinfo=UTC),
-                    position=2,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     working.take_joined((correction,), place, taken={"offering"})

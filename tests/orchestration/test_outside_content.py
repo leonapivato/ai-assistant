@@ -27,7 +27,7 @@ from ai_assistant.orchestration.outside_content import (
 )
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 
@@ -85,28 +85,8 @@ def _joined(*, relayed: bool, party: SupportHolder | None = OWNERS_WORDS[0]) -> 
             ),
         ),
         relayed=relayed,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and the school's",
-                    sent_at=_AT,
-                    party=party,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and the school's",
-                    sent_at=_AT,
-                    party=party,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

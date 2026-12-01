@@ -42,7 +42,7 @@ from ai_assistant.core.types import (
     record_people_sets,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
 _LATER = _AT + timedelta(hours=1)
@@ -220,20 +220,8 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
             ),
         ),
         labels=labels,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="for four", sent_at=_LATER, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="for four", sent_at=_LATER, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

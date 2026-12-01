@@ -35,7 +35,7 @@ from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -194,20 +194,8 @@ def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
                     ),
                 ),
                 labels=(OWNER,),
-                say=messages_say(
-                    (
-                        RecordedInputMessage(
-                            text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                        ),
-                    )
-                ),
-                level=messages_level(
-                    (
-                        RecordedInputMessage(
-                            text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                        ),
-                    )
-                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
         merged=(),

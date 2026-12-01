@@ -112,7 +112,7 @@ from ai_assistant.testing import (
     FakeTelegramIntakeRecord,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.telegram import GET_UPDATES, SEND_MESSAGE
 
 if TYPE_CHECKING:
@@ -764,28 +764,8 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
                     level=LOWERS_NOTHING,
                 ),
             ),
-            say=messages_say(
-                (
-                    RecordedInputMessage(
-                        text="actually Saturday",
-                        sent_at=AT,
-                        position=21,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
-            level=messages_level(
-                (
-                    RecordedInputMessage(
-                        text="actually Saturday",
-                        sent_at=AT,
-                        position=21,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         JoinedInput(
             joined_at=AT,
@@ -796,20 +776,8 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
                 ),
             ),
             taken_over_from="act-z",
-            say=messages_say(
-                (
-                    RecordedInputMessage(
-                        text="for two", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
-                    ),
-                )
-            ),
-            level=messages_level(
-                (
-                    RecordedInputMessage(
-                        text="for two", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
-                    ),
-                )
-            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     await memory.add(

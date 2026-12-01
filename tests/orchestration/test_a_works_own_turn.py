@@ -76,7 +76,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator, Sequence
@@ -165,20 +165,8 @@ def _joins(state: ActivationState, came_through: str) -> None:
                     ),
                 ),
                 taken_over_from="act-absorbed",
-                say=messages_say(
-                    (
-                        RecordedInputMessage(
-                            text="and this", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                        ),
-                    )
-                ),
-                level=messages_level(
-                    (
-                        RecordedInputMessage(
-                            text="and this", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                        ),
-                    )
-                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         ],
         merged=["act-absorbed"],

@@ -593,28 +593,8 @@ async def test_an_input_taken_in_from_other_work_is_framed_as_its_own_kind_and_t
             ),
         ),
         taken_over_from="a-older",
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="for four",
-                    sent_at=AT - timedelta(minutes=1),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="for four",
-                    sent_at=AT - timedelta(minutes=1),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     message = await _rendered(joined=(joined,))
@@ -648,28 +628,8 @@ async def test_a_joined_input_is_received_where_its_relay_mark_counts_and_only_t
         ),
         taken_over_from="a-older",
         relayed=True,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="Trip forms are due Friday.",
-                    sent_at=AT - timedelta(minutes=2),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="Trip forms are due Friday.",
-                    sent_at=AT - timedelta(minutes=2),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     sam = SupportHolder.source("5", claimed=True)
     beside = JoinedInput(
@@ -694,44 +654,8 @@ async def test_a_joined_input_is_received_where_its_relay_mark_counts_and_only_t
         ),
         taken_over_from="a-other",
         relayed=True,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="Dinner at 8?",
-                    sent_at=AT - timedelta(minutes=1),
-                    forwarded_from=ClaimedAuthor(name="Sam", account_id=5),
-                    party=sam,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-                RecordedInputMessage(
-                    text="say yes",
-                    sent_at=AT - timedelta(minutes=1),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="Dinner at 8?",
-                    sent_at=AT - timedelta(minutes=1),
-                    forwarded_from=ClaimedAuthor(name="Sam", account_id=5),
-                    party=sam,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-                RecordedInputMessage(
-                    text="say yes",
-                    sent_at=AT - timedelta(minutes=1),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     message = await _rendered(joined=(pasted, beside))
@@ -797,28 +721,8 @@ async def test_a_message_sent_long_before_the_activation_shows_its_own_time() ->
                 level=LOWERS_NOTHING,
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="at 6",
-                    sent_at=AT - timedelta(hours=16, minutes=46),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="at 6",
-                    sent_at=AT - timedelta(hours=16, minutes=46),
-                    party=OWNER,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     message = await _rendered(

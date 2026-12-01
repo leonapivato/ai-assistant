@@ -68,7 +68,7 @@ from ai_assistant.testing import (
     FakeWebSearcher,
 )
 from ai_assistant.testing.memories import memory, remembered_support, said_support
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -693,26 +693,8 @@ def test_a_message_into_a_taken_place_gone_since_goes_nowhere(
                     ),
                 ),
                 taken_over_from="act-newer",
-                say=messages_say(
-                    (
-                        RecordedInputMessage(
-                            text="only two bedrooms",
-                            sent_at=AT,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
-                        ),
-                    )
-                ),
-                level=messages_level(
-                    (
-                        RecordedInputMessage(
-                            text="only two bedrooms",
-                            sent_at=AT,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
-                        ),
-                    )
-                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         ],
     )

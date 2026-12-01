@@ -23,7 +23,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS, AskedFrom, asked_from
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import RecordedChannelTrigger
@@ -54,20 +54,8 @@ def _joined(channel: ChannelIdentity, *, taken_from: str | None = None) -> Joine
             ),
         ),
         taken_over_from=taken_from,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

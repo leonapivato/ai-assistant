@@ -67,7 +67,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -255,42 +255,8 @@ def _joined(*parties: SupportHolder | None, relayed: bool = False) -> tuple[Join
             ),
             taken_over_from="act-older",
             relayed=relayed,
-            say=messages_say(
-                (
-                    RecordedInputMessage(
-                        text="only direct",
-                        sent_at=_NOW,
-                        party=first,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                    RecordedInputMessage(
-                        text="under 400",
-                        sent_at=_NOW,
-                        party=second,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
-            level=messages_level(
-                (
-                    RecordedInputMessage(
-                        text="only direct",
-                        sent_at=_NOW,
-                        party=first,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                    RecordedInputMessage(
-                        text="under 400",
-                        sent_at=_NOW,
-                        party=second,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 
