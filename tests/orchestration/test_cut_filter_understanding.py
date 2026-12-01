@@ -1,0 +1,610 @@
+"""What an understanding run is handed where the mode decides (ADR-0394 §2:2, §2:3).
+
+:func:`~ai_assistant.orchestration.cut.keeping` gives what a run keeps back as the work's
+state stands; :class:`~ai_assistant.orchestration.understanding.Shown` decides each record
+the run would be handed against it, before anything renders, and the stage renders what
+it hands back as it renders anything. Each kind of block understanding renders is shown
+here kept and kept back, rendered through the stage: a record kept back is under no label,
+in no count and in no view, and leaves no gap in a numbering. A work's own inputs are never
+kept back, and with no keeping every record is handed as it was, the same object.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from story_support import AT, OWNER_ONLY, episode
+from understanding_support import STATED_PROPOSAL, Rendered, TextAsStructured
+
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    ActivationRecall,
+    ActivationUnderstanding,
+    BeliefBand,
+    ChannelContext,
+    ChannelIdentity,
+    ChannelInput,
+    JoinedInput,
+    MemoryKind,
+    MessageAuthor,
+    NewConversation,
+    PeopleSet,
+    Placement,
+    Profile,
+    RecallCue,
+    RecalledItem,
+    RecallOutcome,
+    RecallProvenance,
+    RecordedInputMessage,
+    RecordHome,
+    StoryNote,
+    StoryNoteAuthor,
+    StorySummaryLine,
+    TextChannelPayload,
+    TranscriptMessage,
+    UnderstandingProducer,
+    WholeTextReply,
+)
+from ai_assistant.orchestration.activation_state import admit_channel
+from ai_assistant.orchestration.cut import (
+    Block,
+    BlockKind,
+    CutMode,
+    Keeping,
+    TakenCut,
+    keeping,
+)
+from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
+from ai_assistant.orchestration.matters import InProgressEntry
+from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
+from ai_assistant.orchestration.story_links import Candidates, ShortView
+from ai_assistant.orchestration.understanding import (
+    UNDERSTANDING_PROMPT,
+    Fetched,
+    LineMessage,
+    Shown,
+    SuppliedWindow,
+    TranscriptWindow,
+    UnderstandingStage,
+    understanding_blocks,
+)
+from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, default_prompt
+from ai_assistant.testing.memories import memory
+from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
+
+if TYPE_CHECKING:
+    from ai_assistant.core.types import EpisodicMemory, InputSender, Memory
+    from ai_assistant.orchestration.activation_state import ActivationState
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+NO_ONE: Final = PeopleSet.no_one()
+CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
+EVENTS: Final = ChannelIdentity(channel_type="informational_event", instance_id="calendar")
+BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
+EMPTY: Final = SuppliedWindow(ChannelContext())
+#: A cut of anyone, as a work in a chat set to anyone linked to nothing narrower takes.
+CUT: Final = Keeping(bound=ANYONE, against="cut")
+WORK_ID: Final = "0c3b9f4e-7a51-4d1f-8e2a-5b6c7d8e9f01"
+CUES: Final = (RecallCue.ACTIVATION_INPUT,)
+
+
+def _meant(meaning: str) -> tuple[ActivationUnderstanding, ...]:
+    return (
+        ActivationUnderstanding(
+            version=1,
+            recorded_at=AT,
+            producer=UnderstandingProducer.INTERPRETATION,
+            meaning=meaning,
+        ),
+    )
+
+
+def _message(position: int, text: str, *, owner: bool) -> TranscriptMessage:
+    return TranscriptMessage(
+        conversation_id="c-1",
+        position=position,
+        written_at=AT - timedelta(minutes=10 - position),
+        author=MessageAuthor.USER,
+        text=text,
+        device_id="phone",
+        message_id=f"m-{position}",
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE if owner else Placement(),
+        replies_to=None if position == 1 else 1,
+    )
+
+
+def _item(record: EpisodicMemory | Memory) -> RecalledItem:
+    return RecalledItem(
+        kind=MemoryKind(record.kind),
+        id=record.id,
+        excerpt="x",
+        provenance=RecallProvenance.USER,
+        standing=BeliefBand.ASSERTED,
+        rests_on_recorded_external_content=False,
+        found_by=CUES,
+    )
+
+
+def _recall(*records: EpisodicMemory | Memory) -> ActivationRecall:
+    return ActivationRecall(
+        outcome=RecallOutcome.FOUND, cues=CUES, items=tuple(_item(one) for one in records)
+    )
+
+
+def _fetched(
+    episodes: tuple[EpisodicMemory, ...] | None = (),
+    recalled: tuple[EpisodicMemory | Memory, ...] = (),
+) -> Fetched:
+    ids = tuple(one.id for one in (*(episodes or ()), *recalled))
+    return Fetched(episodes=episodes, recalled=recalled, fetched=ids, missing=())
+
+
+def _note(note_id: int, text: str, placement: Placement) -> StoryNote:
+    return StoryNote(
+        note_id=note_id,
+        text=text,
+        author=StoryNoteAuthor.PLANNING,
+        written_during="a-1",
+        outside=False,
+        written_at=AT,
+        placement=placement,
+    )
+
+
+def _entry(activation_id: str, label: PeopleSet) -> InProgressEntry:
+    return InProgressEntry(
+        activation_id=activation_id,
+        channel=CHAT,
+        input=None,
+        acted=False,
+        parties=None,
+        labels=(label,),
+        score=ANYONE,
+    )
+
+
+async def _render(channel: ChannelIdentity = EVENTS, **handed: Any) -> Rendered:
+    """The user message the stage renders from what it is handed."""
+    model = FakeModelProvider(reply=STATED_PROPOSAL)
+    stage = UnderstandingStage(
+        model=TextAsStructured(model),
+        excerpt_chars=2000,
+        prompt=default_prompt(UNDERSTANDING_PROMPT),
+    )
+    given: dict[str, Any] = {
+        "window": EMPTY,
+        "audience": BOUNDED,
+        "episodes": (),
+        "version": 1,
+        "now": lambda: AT,
+        "deadline": asyncio.get_running_loop().time() + 60,
+    }
+    given.update(handed)
+    await stage.understand("Is the trip on?", channel=channel, **given)
+    return Rendered(model.calls[0].messages[1].content)
+
+
+def _work(
+    *labels: PeopleSet, senders: tuple[InputSender, ...] = (OWNER_SENDER,)
+) -> ActivationState:
+    return admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
+        WholeTextReply(),
+        clock=lambda: AT,
+        id_factory=lambda: WORK_ID,
+        senders=senders,
+        labels=labels,
+    )
+
+
+# --- what a run keeps back by -----------------------------------------------------------
+
+
+def test_a_counting_engine_keeps_nothing_back() -> None:
+    """§6:2: while the mode counts, every stage puts in front what it puts today."""
+    assert keeping(_work(ANYONE, senders=()), CutMode.COUNT) is None
+
+
+def test_a_work_with_a_sender_is_unbounded_on_its_first_pass() -> None:
+    """§2:2: on its first pass a work is shown what any work is, unbounded by its floor."""
+    assert keeping(_work(ANYONE), CutMode.DECIDE) is None
+
+
+def test_a_work_with_no_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:
+    """§2:2's last limb, §2:5: a task's, an approval's outcome's or an event's work."""
+    assert keeping(_work(ANYONE, senders=()), CutMode.DECIDE) == Keeping(
+        bound=ANYONE, against="floor", fetch_floor=ANYONE
+    )
+
+
+def test_after_the_first_pass_every_run_is_bounded_by_the_cut_as_it_stands() -> None:
+    """§2:3: the cut met with each later join's label; a work with no sender fetches by its
+    floor still (§2:4)."""
+    sender = _work(ANYONE)
+    sender.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
+    assert keeping(sender, CutMode.DECIDE) == Keeping(bound=ANYONE, against="cut")
+    nobody = _work(ANYONE, senders=())
+    nobody.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
+    assert keeping(nobody, CutMode.DECIDE) == Keeping(
+        bound=ANYONE, against="cut", fetch_floor=ANYONE
+    )
+
+
+def test_a_work_with_no_floor_keeps_nothing_back() -> None:
+    """A pass built with no labels takes no cut and counts nothing, so bounds nothing."""
+    assert keeping(_work(senders=()), CutMode.DECIDE) is None
+    assert keeping(None, CutMode.DECIDE) is None
+
+
+def test_an_input_is_never_kept_back_nor_a_fetch_by_the_cut() -> None:
+    """§2:3's last sentence and §2:4: the cut keeps back neither; a no-sender floor does."""
+    owners_input = Block(kind=BlockKind.INPUT, people=OWNER)
+    owners_result = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True)
+    assert CUT.keeps(owners_input)
+    assert CUT.keeps(owners_result)
+    assert not CUT.keeps(Block(kind=BlockKind.MEMORY, people=OWNER))
+    floor = Keeping(bound=ANYONE, against="cut", fetch_floor=ANYONE)
+    assert not floor.keeps(owners_result)
+    assert floor.keeps(owners_input)
+
+
+def test_a_cut_that_could_not_be_read_keeps_nothing_back() -> None:
+    """A cut narrowed to no one for a read it could not make: nothing is below it."""
+    nobody = Keeping(bound=NO_ONE, against="cut")
+    assert nobody.keeps(Block(kind=BlockKind.EPISODE, people=NO_ONE))
+    assert nobody.keeps(Block(kind=BlockKind.EPISODE, people=OWNER))
+
+
+# --- each block understanding renders, kept and kept back ---------------------------------
+
+
+async def test_a_window_message_below_the_cut_is_under_no_label() -> None:
+    """The place window's earlier messages, each decided by its score: one kept back is
+    left out, the next takes ``H1``, and a reply to it names nothing."""
+    window = TranscriptWindow(
+        conversation=CHAT,
+        messages=(
+            _message(1, "Book the surprise for Ada.", owner=True),
+            _message(2, "And the campsite?", owner=False),
+        ),
+    )
+    shown = Shown(CUT)
+
+    kept = shown.window(window)
+
+    assert isinstance(kept, TranscriptWindow)
+    assert [one.position for one in kept.messages] == [2]
+    assert shown.kept_back == [BlockKind.MESSAGE]
+    rendered = await _render(channel=CHAT, window=kept)
+    knowledge = rendered.tags("Stimulus origin knowledge", "message")
+    assert [(one.get("label"), one.text, one.get("replies_to")) for one in knowledge] == [
+        ("H1", "And the campsite?", None)
+    ]
+    assert "surprise" not in rendered.content
+
+
+def test_a_line_message_is_decided_by_the_people_its_window_recorded() -> None:
+    """A line's message by the people its window built; one that came with the input,
+    one it quotes, is the input's and never below."""
+    window = TranscriptWindow(
+        conversation=CHAT,
+        messages=(
+            LineMessage(
+                position=1, written_at=AT, author=MessageAuthor.USER, text="a", people=OWNER
+            ),
+            LineMessage(
+                position=2, written_at=AT, author=MessageAuthor.USER, text="b", people=ANYONE
+            ),
+        ),
+        replied_to=(
+            LineMessage(position=3, written_at=AT, author=MessageAuthor.USER, text="quoted"),
+        ),
+    )
+
+    kept = Shown(CUT).window(window)
+
+    assert isinstance(kept, TranscriptWindow)
+    assert [one.position for one in kept.messages] == [2]
+    assert [one.position for one in kept.replied_to] == [3]
+
+
+def test_a_supplied_window_is_the_input_s_and_handed_whole() -> None:
+    """The coordinator's reading 4: what a channel supplied with an input is that input."""
+    assert Shown(CUT).window(EMPTY) is EMPTY
+
+
+async def test_episodes_and_recalled_records_below_the_cut_leave_no_gap_in_the_labels() -> None:
+    """Each stored record by its score: the episode window's and recall's, decided once each,
+    and the labels the stage mints run on over what is kept."""
+    private = episode("a-1", placement=OWNER_ONLY, text="Ada's surprise party")
+    public = episode("a-2", text="Riverside campsite")
+    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    plain = memory("m-2", "The canoe holds two.")
+    every = _fetched(episodes=(private, public), recalled=(secret, plain))
+    shown = Shown(CUT)
+
+    kept = shown.fetched(every)
+    recall = shown.recall(_recall(secret, plain), every, kept)
+
+    assert kept.episodes == (public,)
+    assert kept.recalled == (plain,)
+    assert kept.fetched == every.fetched
+    assert shown.kept_back == [BlockKind.EPISODE, BlockKind.MEMORY]
+    assert recall is not None
+    assert [item.id for item in recall.items] == ["m-2"]
+    rendered = await _render(episodes=kept.episodes, recall=recall, recalled=kept.recalled)
+    assert rendered.labelled("Short-term memory") == ["P1"]
+    assert rendered.labelled("Recalled memories") == ["M1"]
+    assert "Ada" not in rendered.content
+
+
+async def test_recall_whose_every_find_was_kept_back_says_it_found_nothing() -> None:
+    """As a recall that kept nothing says: no note that anything was found and not shown."""
+    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    every = _fetched(recalled=(secret,))
+    shown = Shown(CUT)
+
+    kept = shown.fetched(every)
+    recall = shown.recall(_recall(secret), every, kept)
+
+    assert recall == ActivationRecall(outcome=RecallOutcome.NOTHING_FOUND, cues=CUES)
+    rendered = await _render(recall=recall, recalled=kept.recalled)
+    assert rendered.section("Recalled memories") == (
+        "Nothing is shown: recall found no memory for this stimulus."
+    )
+
+
+async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withheld() -> None:
+    """Point 6's ruling: a summary kept back renders as today's withheld summary (ADR-0304
+    §4:2); each note and latest episode by its own score, dropped silently."""
+    view = ShortView(
+        story_id="s-1",
+        lines=(StorySummaryLine(text="Ada's surprise party."),),
+        notes=(
+            _note(1, "Keep it from Ada.", OWNERS_SCORE),
+            _note(2, "Bring a cake.", Placement()),
+        ),
+        episodes=(
+            episode("a-1", placement=OWNER_ONLY, understanding=_meant("Plans Ada's party.")),
+            episode("a-2", understanding=_meant("Orders a cake.")),
+        ),
+        written=True,
+        summary_version=3,
+        summary_score=OWNER,
+    )
+    shown = Shown(CUT)
+
+    stories = shown.stories(Candidates(views=(view,)))
+
+    assert stories is not None
+    (kept,) = stories.views
+    assert (kept.lines, kept.withheld, kept.written) == ((), True, True)
+    assert [note.note_id for note in kept.notes] == [2]
+    assert [one.id for one in kept.episodes] == ["activation:a-2"]
+    assert shown.kept_back == [BlockKind.SUMMARY, BlockKind.NOTE, BlockKind.EPISODE]
+    rendered = await _render(stories=stories)
+    (matter,) = rendered.containers("Matters")
+    assert [(tag.name, tag.get("withheld"), tag.text) for tag in matter.tags] == [
+        ("summary", "yes", None),
+        ("note", None, "Bring a cake."),
+        ("latest", None, "Orders a cake."),
+    ]
+    assert "Ada" not in rendered.content
+
+
+def test_a_summary_whose_score_was_not_read_is_kept_back() -> None:
+    """A summary version whose score could not be read in time is no one's, never wider."""
+    view = ShortView(
+        story_id="s-1",
+        lines=(StorySummaryLine(text="A trip."),),
+        notes=(),
+        episodes=(),
+        written=True,
+        summary_version=1,
+    )
+    stories = Shown(CUT).stories(Candidates(views=(view,)))
+    assert stories is not None
+    assert stories.views[0].withheld
+
+
+def test_a_matter_whose_parts_are_all_kept_is_handed_as_it_was() -> None:
+    view = ShortView(
+        story_id="s-1",
+        lines=(StorySummaryLine(text="A trip."),),
+        notes=(),
+        episodes=(episode("a-2", understanding=_meant("Plans a trip.")),),
+        written=True,
+        summary_version=1,
+        summary_score=ANYONE,
+    )
+    stories = Shown(CUT).stories(Candidates(views=(view,)))
+    assert stories is not None
+    assert stories.views[0] is view
+
+
+async def test_another_work_below_the_cut_is_left_out_and_no_count_of_more_is_shown() -> None:
+    """Point 6's ruling on counts: how many more run is the matters' count, made before any
+    record is decided, so a bounded run shows none rather than one that tells of a work."""
+    shown = Shown(CUT)
+
+    running, more = shown.running((_entry("a-8", OWNER), _entry("a-9", ANYONE)), 3)
+
+    assert [one.activation_id for one in running] == ["a-9"]
+    assert more == 0
+    assert shown.kept_back == [BlockKind.WORK]
+    rendered = await _render(running=running, running_more=more)
+    assert [one["label"] for one in rendered.concurrent()] == ["R1"]
+    assert "more are running" not in rendered.section("Concurrent stimuli")
+
+
+async def test_the_person_block_is_shown_only_where_its_profile_is_kept() -> None:
+    """Every line of always in mind is read from the profile: kept back, the block is not
+    shown, its pinned memories with it."""
+    pinned = memory("m-pin", "Eats no meat.")
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(name="Robin Vale", placement=OWNERS_SCORE),
+        kept=(KeptInMind(memory=pinned, pinned=True),),
+    )
+    shown = Shown(CUT)
+
+    assert shown.person(person) is None
+    assert shown.kept_back == [BlockKind.PROFILE, BlockKind.MEMORY]
+    rendered = await _render(person=shown.person(person))
+    assert "Robin" not in rendered.content
+    assert "Eats no meat" not in rendered.content
+
+
+async def test_a_pinned_memory_below_the_cut_is_left_out_and_the_next_takes_its_label() -> None:
+    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    plain = memory("m-2", "Eats no meat.")
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(name="Robin Vale", placement=Placement()),
+        kept=(KeptInMind(memory=secret, pinned=True), KeptInMind(memory=plain, pinned=True)),
+    )
+    shown = Shown(CUT)
+
+    kept = shown.person(person)
+
+    assert kept is not None
+    assert kept.pinned == (plain,)
+    assert shown.kept_back == [BlockKind.MEMORY]
+    rendered = await _render(person=kept)
+    assert rendered.labelled("Always in mind") == ["M1"]
+    assert "Ada" not in rendered.content
+
+
+def test_the_place_s_person_is_not_named_from_a_profile_kept_back() -> None:
+    """ADR-0375 §6:3's name, read from a profile: kept back, the place is named in
+    ADR-0353 §4:1's words."""
+    shown = Shown(CUT)
+    assert shown.place_named(("Robin", Profile(name="Robin", placement=OWNERS_SCORE))) is None
+    named = ("Robin", Profile(name="Robin", placement=Placement()))
+    assert shown.place_named(named) is named
+
+
+async def test_the_work_s_own_inputs_are_never_kept_back() -> None:
+    """§2:3: a joined input labelled the owner's, under a cut of anyone, is rendered whole."""
+    joined = JoinedInput(
+        joined_at=AT,
+        channel=CHAT,
+        messages=(
+            RecordedInputMessage(
+                text="and the surprise for Ada?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
+        labels=(OWNER,),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
+    blocks = understanding_blocks(
+        trigger=None,
+        joined=(joined,),
+        window=EMPTY,
+        audience=BOUNDED,
+        episodes=(),
+        recalled=(),
+        stories=(),
+        running=(),
+        person=None,
+    )
+    assert blocks[1] == Block(kind=BlockKind.INPUT, people=OWNER)
+    assert all(CUT.keeps(one) for one in blocks)
+    rendered = await _render(joined=(joined,))
+    assert "and the surprise for Ada?" in rendered.stimulus
+
+
+async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
+    """The blocks listed from what :class:`Shown` hands back are those the run renders, and
+    none is below: the mark meets only what the model was shown (§3:1)."""
+    window = TranscriptWindow(
+        conversation=CHAT,
+        messages=(_message(1, "x", owner=True), _message(2, "y", owner=False)),
+    )
+    every = _fetched(
+        episodes=(episode("a-1", placement=OWNER_ONLY), episode("a-2")),
+        recalled=(memory("m-1", "x", placement=OWNERS_SCORE), memory("m-2", "y")),
+    )
+    view = ShortView(
+        story_id="s-1",
+        lines=(StorySummaryLine(text="A trip."),),
+        notes=(_note(1, "n", OWNERS_SCORE),),
+        episodes=(episode("a-3", placement=OWNER_ONLY, understanding=_meant("m")),),
+        written=True,
+        summary_version=1,
+        summary_score=OWNER,
+    )
+    person = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(name="Robin", placement=Placement()),
+        kept=(KeptInMind(memory=memory("m-3", "z", placement=OWNERS_SCORE), pinned=True),),
+    )
+    shown = Shown(CUT)
+    kept = shown.fetched(every)
+    stories = shown.stories(Candidates(views=(view,)))
+    running, _ = shown.running((_entry("a-8", OWNER),), 0)
+
+    blocks = understanding_blocks(
+        trigger=None,
+        joined=(),
+        window=shown.window(window),
+        audience=BOUNDED,
+        episodes=kept.episodes,
+        recalled=kept.recalled,
+        stories=() if stories is None else stories.views,
+        running=running,
+        person=shown.person(person),
+    )
+
+    assert all(CUT.keeps(one) for one in blocks)
+    assert len(blocks) == 6  # the input, a message, an episode, a memory, the matter, the profile
+
+
+# --- the counting mode -------------------------------------------------------------------
+
+
+async def test_with_no_keeping_every_record_is_handed_as_it_was() -> None:
+    """While the mode counts, and for a run it does not bound, nothing a run is handed
+    changes: every method hands back the very object it was given, so the stage renders
+    byte for byte what it renders today."""
+    window = TranscriptWindow(conversation=CHAT, messages=(_message(1, "x", owner=True),))
+    every = _fetched(
+        episodes=(episode("a-1", placement=OWNER_ONLY),),
+        recalled=(memory("m-1", "x", placement=OWNERS_SCORE),),
+    )
+    recall = _recall(*every.recalled)
+    candidates = Candidates(
+        views=(ShortView(story_id="s-1", lines=(), notes=(), episodes=(), summary_score=NO_ONE),)
+    )
+    running = (_entry("a-8", OWNER),)
+    person = PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(placement=OWNERS_SCORE))
+    named = ("Robin", Profile(name="Robin", placement=OWNERS_SCORE))
+    shown = Shown(None)
+
+    assert shown.window(window) is window
+    assert shown.fetched(every) is every
+    assert shown.recall(recall, every, every) is recall
+    assert shown.stories(candidates) is candidates
+    assert shown.running(running, 4) == (running, 4)
+    assert shown.running(running, 4)[0] is running
+    assert shown.person(person) is person
+    assert shown.place_named(named) is named
+    assert shown.kept_back == []
+    before = await _render(channel=CHAT, window=window, recall=recall, recalled=every.recalled)
+    after = await _render(
+        channel=CHAT,
+        window=shown.window(window),
+        recall=shown.recall(recall, every, shown.fetched(every)),
+        recalled=shown.fetched(every).recalled,
+    )
+    assert after.content == before.content

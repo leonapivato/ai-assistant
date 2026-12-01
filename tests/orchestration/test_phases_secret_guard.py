@@ -539,6 +539,11 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     tuple of them. Both are set by code for the count, never rendered, and carry no text
     and no credential.
 
+    **What a bounded run keeps back** (ADR-0394 §2:2 to §2:4). ``Keeping``, handed to each
+    of digesting's entry points, is two ``PeopleSet``s judged above and a code word naming
+    which bound the first is, set by code from the work's state. It is not a credential,
+    and no model is shown it: a digest decides by it which records it hands its model.
+
     **The person block** (ADR-0338 §7). ``PersonBlock``, on understanding's ``person``
     and planning's, is a person's id, their ``Profile`` — five fields they typed, the
     person's own words, Tier 1 — the slot as ``KeptInMind``, each a ``Memory`` judged
@@ -616,6 +621,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "PeopleSet",
         "Block",
         "BuiltFrom",
+        "Keeping",
         "PersonBlock",
         "PinPart",
         "PlaceItem",

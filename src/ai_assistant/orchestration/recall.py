@@ -28,6 +28,15 @@ on a pass whose audience posture is unbounded the searches ask for memories
 alone, so no episode reaches the pass through recall. The posture is read off the
 pass's :data:`~ai_assistant.orchestration.disclosure.TurnSupply` and nothing else.
 
+**What a bounded run keeps back** (ADR-0394 §2:2, §4:5). Where the work's mode decides, a
+run is handed what it keeps back
+(:class:`~ai_assistant.orchestration.cut.Keeping`): a work with no sender's first run its
+floor, and a second pass's run its cut. The searches run as they would, asking for no
+more than they would; a find that would be kept is kept only where its block is not kept
+back, so a further match the same searches returned may take its slot, and none is
+searched for in its place. The run writes the deciding mode's count of what it kept back,
+by kind. While the mode counts, no run is handed one, and recall keeps what it keeps today.
+
 **Through the work's sight** (ADR-0383 §7:7). Each run reads the memory and story stores
 bound to the sight its pass carries, which it is handed and never makes (§9:2): what a
 search finds and a story lookup gives back is what that sight sees, and in the counting
@@ -104,6 +113,7 @@ from ai_assistant.core.types import (
     record_band,
     record_rests_on_outside_content,
 )
+from ai_assistant.orchestration.cut import BlockKind
 from ai_assistant.orchestration.disclosure import (
     UnboundedAudienceSupply,
     admitted_to_understanding,
@@ -119,6 +129,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import DiagnosticSink, MemoryStore, StoryStore
     from ai_assistant.core.types import EpisodeProcessingRecord, MemoryRecord, Sight
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
+    from ai_assistant.orchestration.cut import Keeping
     from ai_assistant.orchestration.disclosure import TurnSupply
 
 __all__ = ["RecallStage", "Recalled", "RecalledRecord"]
@@ -232,7 +243,7 @@ class RecallStage:
         self._budget = budget.total_seconds()
         self._diagnostics = diagnostics
 
-    async def recall(
+    async def recall(  # noqa: PLR0913 — the cue, the sight, the audience, the deadline, what is passed over and what is kept back
         self,
         text: str,
         *,
@@ -240,6 +251,7 @@ class RecallStage:
         audience: TurnSupply,
         deadline: float,
         shown: frozenset[str] = frozenset(),
+        keeping: Keeping | None = None,
     ) -> Recalled:
         """Search with ``text``, and decide what is kept.
 
@@ -252,6 +264,10 @@ class RecallStage:
                 recall's budget.
             shown: The stored ids the pass's windows hold, none of which is kept
                 (ADR-0282 §4).
+            keeping: Where the work's mode decides and the run is bounded, what it keeps
+                back (ADR-0394 §2:2, §4:5): the searches run as they would, and a find
+                whose block is kept back is not kept, as one under the threshold is not,
+                and nothing more is searched for. ``None`` bounds nothing.
 
         Returns:
             The decision — ``found``, ``nothing_found``, ``failed`` or
@@ -261,7 +277,7 @@ class RecallStage:
             TimeoutError: If the pass's deadline had already passed, so no search is
                 started. That is the pass's deadline, not recall's budget (§5).
         """
-        finds = _Finds(noting=self._diagnostics is not None)
+        finds = _Finds(noting=self._diagnostics is not None, keeping=keeping)
         await self._given("first", {text: list(_CUES)})
         memory = self._stores.memory(sight)
 
@@ -273,7 +289,7 @@ class RecallStage:
             kept, self._stores.stories(sight), cues=_CUES, deadline=deadline, finds=finds
         )
 
-    async def recall_again(  # noqa: PLR0913 — the two kinds of cue, the sight, the audience, the deadline, what is passed over and the cap
+    async def recall_again(  # noqa: PLR0913 — the two kinds of cue, the sight, the audience, the deadline, what is passed over, the cap and what is kept back
         self,
         meaning: str,
         gaps: Sequence[str],
@@ -283,6 +299,7 @@ class RecallStage:
         deadline: float,
         passed_over: frozenset[str],
         cap: int,
+        keeping: Keeping | None = None,
     ) -> Recalled:
         """The second run: search with what understanding found (ADR-0308 §2).
 
@@ -298,6 +315,7 @@ class RecallStage:
                 and every record the first run kept (§2:3).
             cap: ``RECALL_SECOND_RUN_CAP``: how many records the run keeps in all
                 (§2:4-§2:5).
+            keeping: What a bounded run keeps back, as for the first run.
 
         Returns:
             The decision, with the kept items, each found by the kinds of cue that
@@ -323,7 +341,7 @@ class RecallStage:
             kind for kind in _SECOND_RUN_CUES if any(kind in kinds for kinds in cues.values())
         )
 
-        finds = _Finds(noting=self._diagnostics is not None)
+        finds = _Finds(noting=self._diagnostics is not None, keeping=keeping)
         await self._given("second", cues)
         memory = self._stores.memory(sight)
 
@@ -403,6 +421,7 @@ class RecallStage:
             await self._returned(finds, None, exc)
             raise
         await self._returned(finds, decided)
+        finds.counted(decided)
         return decided
 
     async def _deciding(
@@ -488,6 +507,8 @@ class RecallStage:
                 # once, where it was first admitted.
                 if record.id in kept:
                     continue
+                if not finds.keeps(record):
+                    continue
                 kept[record.id] = (record, band, score)
                 if len(kept) == self._limit:
                     return tuple(kept.values())
@@ -516,11 +537,32 @@ class _Finds:
     """What one recall's searches returned, noted for the diagnostic record (§4).
 
     Notes nothing where the record is off, so no entry's body is built (ADR-0314 §2:1).
+    Where the run is bounded (ADR-0394 §4:5), it decides each find that would be kept
+    against what the run keeps back, and counts those it keeps back for the deciding
+    mode's event, each record once.
     """
 
-    def __init__(self, *, noting: bool) -> None:
+    def __init__(self, *, noting: bool, keeping: Keeping | None = None) -> None:
         self._noting = noting
+        self._keeping = keeping
+        self._held_back: dict[str, BlockKind] = {}
         self.found: list[dict[str, object]] = []
+
+    def keeps(self, record: RecalledRecord) -> bool:
+        """Whether a find that would be kept is not kept back (ADR-0394 §2:2, §4:5)."""
+        keeping = self._keeping
+        kind = BlockKind.EPISODE if isinstance(record, EpisodicMemory) else BlockKind.MEMORY
+        if keeping is None or keeping.keeps_source(kind, record):
+            return True
+        self._held_back.setdefault(record.id, kind)
+        return False
+
+    def counted(self, decided: Recalled) -> None:
+        """Write the deciding mode's event for a bounded run, once it has decided."""
+        if self._keeping is not None:
+            self._keeping.decided(
+                self._held_back.values(), stage="recall", blocks=len(decided.result.items)
+            )
 
     def note(
         self,
