@@ -151,3 +151,80 @@ async def test_a_briefing_s_recall_digest_is_evidence_the_cut_counts() -> None:
     )
     planned = await stage.plan(_inputs(evidence=(evidence,)))
     assert (BlockKind.EVIDENCE, OWNER, False) in _of(planned.blocks)
+
+
+async def test_a_fetched_summary_and_a_rewritten_one_in_the_news_are_two_blocks() -> None:
+    """A story read shows one version, fetched; the news the rewrite, not fetched: each is
+    its own block, so the narrower meets the mark and the cut (ADR-0394 §2:4, §3:1)."""
+    from datetime import UTC, datetime  # noqa: PLC0415 — one case's instants
+
+    from ai_assistant.core.types import (  # noqa: PLC0415
+        RecordHome,
+        StoryHeader,
+        StorySummary,
+        StorySummaryLine,
+        StorySummaryState,
+    )
+    from ai_assistant.orchestration.planning import (  # noqa: PLC0415
+        PlanningStories,
+        PlanningStory,
+    )
+    from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
+
+    at = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    seen = PlanningStory(
+        story_id="story:1",
+        tidied_at=at,
+        changes=0,
+        written=True,
+        lines=(StorySummaryLine(text="A trip."),),
+        summary_version=1,
+        summary_score=ANYONE,
+    )
+    stage, _, _ = _stage(
+        RoundResponse(calls=(_call("c1", "read_matter"),)), RoundResponse(text="done")
+    )
+    given = _inputs(owner_records=True, stories=PlanningStories(stories=(seen,)))
+    first = await stage.plan(given)
+    rewritten = StorySummaryState(
+        story=StoryHeader(
+            story_id="story:1",
+            created_at=at,
+            merged_into=None,
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+        ),
+        summary=StorySummary(
+            version=2,
+            written_at=at,
+            lines=(StorySummaryLine(text="A secret trip."),),
+            outside=False,
+        ),
+        pending_notes=(),
+        pending_episodes=(),
+        as_of=3,
+    )
+    second = await stage.plan(
+        replace(
+            given,
+            work=first.work,
+            rounds=(first.round,),
+            labels=first.labels,
+            outcomes=(
+                CallOutcome(
+                    round_id=first.round.id,
+                    call_id="c1",
+                    kind=CallOutcomeKind.DONE,
+                    result_id="result:1",
+                    story=seen,
+                ),
+            ),
+            matters_now={"story:1": rewritten},
+            matters_now_scores={"story:1": OWNER},
+        )
+    )
+    summaries = [one for one in _of(second.blocks) if one[0] is BlockKind.SUMMARY]
+    assert summaries == [
+        (BlockKind.SUMMARY, ANYONE, True),
+        (BlockKind.SUMMARY, OWNER, False),
+    ]

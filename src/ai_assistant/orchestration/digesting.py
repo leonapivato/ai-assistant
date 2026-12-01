@@ -341,12 +341,20 @@ class _Handed:
 
     blocks: BlockList
     fetched: bool
+    told: Callable[[tuple[Block, ...]], None] | None = None
 
     def add(self, records: Iterable[_Record]) -> None:
-        """Add each record a call is made with, each once, as its block."""
+        """Add each record a call is made with, each once, as its block, and tell of them.
+
+        Told synchronously, before the call is awaited, of the blocks it newly hands.
+        """
+        before = len(self.blocks.blocks)
         for one in records:
             kind = BlockKind.RESULT if one.kind is LabelKind.RESULT else BlockKind.MEMORY
             self.blocks.add((one.kind, one.thing), kind, one.source, fetched=self.fetched)
+        new = self.blocks.blocks[before:]
+        if new and self.told is not None:
+            self.told(new)
 
 
 def _pieces(record: _Record, part_chars: int) -> list[_Piece]:
@@ -568,7 +576,7 @@ class DigestingStage:
         deadline: datetime,
         attribution: str | None = None,
         capability: str = "",
-        shown: BlockList | None = None,
+        handed_to: Callable[[tuple[Block, ...]], None] | None = None,
     ) -> Digested:
         """Digest ``held`` against ``question``, and record the digest with the episode.
 
@@ -588,9 +596,9 @@ class DigestingStage:
                 the record a result's attribution.
             capability: The capability of the call whose result it is, by which reading 5
                 places its people (ADR-0394 §2:1); none counts it as no one's.
-            shown: Where each record is added as a call is made with it, so a caller
-                holds what the model was shown whatever comes of the digest, its
-                cancellation included (ADR-0394 §3:1); a list of its own where none.
+            handed_to: Told, synchronously as each call is made, of the blocks it newly
+                puts in front of the model, so a caller keeps what the model is shown as
+                it is shown, whatever comes of the digest (ADR-0394 §3:1).
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded.
@@ -608,7 +616,7 @@ class DigestingStage:
             attribution=attribution,
             source=RawResult(capability),
         )
-        handed = _Handed(BlockList() if shown is None else shown, fetched=True)
+        handed = _Handed(BlockList(), fetched=True, told=handed_to)
         kept = await self._read(question, [record], deadline, result_id=result_id, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result_id)
         return replace(digested, blocks=handed.blocks.blocks)
@@ -620,7 +628,7 @@ class DigestingStage:
         question: str,
         labels: ActivationLabels,
         deadline: datetime,
-        shown: BlockList | None = None,
+        handed_to: Callable[[tuple[Block, ...]], None] | None = None,
     ) -> Digested | None:
         """Digest recall's outside memory records against ``question``, and record it (§4:4).
 
@@ -636,8 +644,8 @@ class DigestingStage:
             question: The latest understanding's ``meaning``.
             labels: The activation's labels, which the digest takes its labels from.
             deadline: The instant bounding the digest, its fetch included.
-            shown: Where each record is added as a call is made with it, as
-                :meth:`digest_result` has it.
+            handed_to: Told of what each call newly hands, as :meth:`digest_result`
+                has it.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded; or ``None``
@@ -654,7 +662,7 @@ class DigestingStage:
             question=question,
             labels=labels,
             deadline=deadline,
-            shown=shown,
+            handed_to=handed_to,
         )
 
     async def digest_records(  # noqa: PLR0913 — the fetch, the result, its question, the labels, the deadline and where what it shows goes
@@ -665,7 +673,7 @@ class DigestingStage:
         question: str,
         labels: ActivationLabels,
         deadline: datetime,
-        shown: BlockList | None = None,
+        handed_to: Callable[[tuple[Block, ...]], None] | None = None,
     ) -> Digested | None:
         """Digest memory records held by id against ``question``, and record it.
 
@@ -686,8 +694,8 @@ class DigestingStage:
             question: What the digest answers.
             labels: The activation's labels, which the digest takes its labels from.
             deadline: The instant bounding the digest, its fetch included.
-            shown: Where each record is added as a call is made with it, as
-                :meth:`digest_result` has it.
+            handed_to: Told of what each call newly hands, as :meth:`digest_result`
+                has it.
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded; or ``None``
@@ -712,7 +720,7 @@ class DigestingStage:
             _log.info("digest_skipped", stage="digesting", reason="nothing_fetched")
             return None
         # A result's records are what a fetch returned (ADR-0394 §2:4); recall's are not.
-        handed = _Handed(BlockList() if shown is None else shown, fetched=result is not None)
+        handed = _Handed(BlockList(), fetched=result is not None, told=handed_to)
         kept = await self._read(question, records, deadline, result_id=result, handed=handed)
         digested = await self._recorded(question, kept, labels, result_id=result)
         return replace(digested, blocks=handed.blocks.blocks)

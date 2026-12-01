@@ -25,6 +25,7 @@ from ai_assistant.orchestration.cut import (
     counted_digest,
     counted_round,
     fetch_kept_back,
+    handed_digest,
     kept_back,
     people_of,
 )
@@ -113,7 +114,8 @@ async def test_a_digest_is_a_run_of_its_own_kept_and_counted() -> None:
     await _run(state, _version(1), ())
     result = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True)
     with capture_logs() as logs:
-        counted_digest(state, "result:1", (result,), counting=True)
+        handed_digest(state, "result:1", (result,))
+        counted_digest(state, (result,), counting=True)
     assert state.run_blocks[-1] == RunBlocks(stage="digesting", run="result:1", blocks=(result,))
     cut_event, floor_event = _counted(logs)
     assert (cut_event["stage"], cut_event["kept"]) == ("digesting", _zeros())
@@ -125,7 +127,7 @@ async def test_recall_s_digest_is_counted_against_the_cut() -> None:
     state = _work(ANYONE)
     await _run(state, _version(1), ())
     with capture_logs() as logs:
-        counted_digest(state, "recall", (SHOWN_OWNERS,), counting=True)
+        counted_digest(state, (SHOWN_OWNERS,), counting=True)
     (event,) = _counted(logs)
     assert event["kept"] == _zeros(memory=1)
 
@@ -133,10 +135,18 @@ async def test_recall_s_digest_is_counted_against_the_cut() -> None:
 async def test_a_digest_before_any_cut_or_while_deciding_is_kept_and_not_counted() -> None:
     state = _work(ANYONE)
     with capture_logs() as logs:
-        counted_digest(state, "recall", (SHOWN_OWNERS,), counting=True)
+        handed_digest(state, "recall", (SHOWN_OWNERS,))
+        counted_digest(state, (SHOWN_OWNERS,), counting=True)
     assert _counted(logs) == []
     await _run(state, _version(1), ())
     with capture_logs() as logs:
-        counted_digest(state, "recall", (SHOWN_OWNERS,), counting=False)
+        handed_digest(state, "recall", (SHOWN_OWNERS,))
+        counted_digest(state, (SHOWN_OWNERS,), counting=False)
     assert _counted(logs) == []
     assert [one.stage for one in state.run_blocks] == ["digesting", "understanding", "digesting"]
+
+
+def test_a_digest_that_handed_nothing_keeps_nothing() -> None:
+    state = _work(ANYONE)
+    handed_digest(state, "recall", ())
+    assert state.run_blocks == ()

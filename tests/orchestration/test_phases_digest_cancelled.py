@@ -29,9 +29,9 @@ async def test_a_digest_cancelled_beside_a_failed_step_still_counts_what_it_was_
     counted: list[tuple[str, tuple[Any, ...]]] = []
     count = cut.counted_digest
 
-    def recording(state: Any, run: str, blocks: Any, *, counting: bool) -> None:
-        counted.append((run, tuple(blocks)))
-        count(state, run, blocks, counting=counting)
+    def recording(state: Any, blocks: Any, *, counting: bool) -> None:
+        counted.append(("digest", tuple(blocks)))
+        count(state, blocks, counting=counting)
 
     monkeypatch.setattr(phase_path, "counted_digest", recording)
     completer = FakeToolCallingCompleter.scripted(

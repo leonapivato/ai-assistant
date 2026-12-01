@@ -104,6 +104,7 @@ __all__ = [
     "counted_run",
     "cut_counted",
     "fetch_kept_back",
+    "handed_digest",
     "handed_understanding",
     "kept_back",
     "people_kind",
@@ -870,23 +871,34 @@ def counted_round(
         _fetches_counted(state, blocks, stage=_PLANNING)
 
 
-def counted_digest(
-    state: ActivationState, run: str, blocks: Sequence[Block], *, counting: bool
-) -> None:
-    """Keep a digest's blocks, and count them against the cut (§3:1, §6:3).
+def handed_digest(state: ActivationState, run: str, blocks: Sequence[Block]) -> None:
+    """Keep what a digest's model is handed, as it is handed (§3:1).
 
-    A digest is a run of its own: what it read is kept as its blocks, and counted as a
-    planning round's are, once the cut is taken. A result's digest reads what a fetch
-    returned, which the cut never keeps back (§2:4), and a work with no sender's floor
-    does; recall's digest reads what recall kept, which the cut would.
+    A digest is a run of its own, kept part by part: each call's records are kept the
+    moment the call is made, so the mark meets them while the model reads them, whatever
+    the digest then comes to.
 
     Args:
         state: The work's activation state.
         run: Which digest: the result's id, or ``recall``.
-        blocks: What it put in front of its model.
+        blocks: What the call put in front of its model that the digest had not before.
+    """
+    if blocks:
+        state.ran(RunBlocks(stage=_DIGESTING, run=run, blocks=tuple(blocks)))
+
+
+def counted_digest(state: ActivationState, blocks: Sequence[Block], *, counting: bool) -> None:
+    """Count what a digest's model was shown against the cut (§6:3), once it ends.
+
+    Counted as a planning round's are, once the cut is taken. A result's digest reads
+    what a fetch returned, which the cut never keeps back (§2:4), and a work with no
+    sender's floor does; recall's digest reads what recall kept, which the cut would.
+
+    Args:
+        state: The work's activation state.
+        blocks: Everything it put in front of its model.
         counting: Whether the mode counts (§6:2).
     """
-    state.ran(RunBlocks(stage=_DIGESTING, run=run, blocks=tuple(blocks)))
     sight = state.sight
     cut = state.cut
     if not counting or sight is None or cut is None:

@@ -2768,8 +2768,13 @@ class _Request:
     def _hold(
         self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool | None = None
     ) -> None:
-        """Record the block a section renders from ``source``, a fetch's within a result."""
-        self.blocks.add(key, kind, source, fetched=self._fetching if fetched is None else fetched)
+        """Record the block a section renders from ``source``, a fetch's within a result.
+
+        One record rendered both as a fetch returned it and elsewhere is two blocks, each
+        counted as what it is (ADR-0394 §2:4).
+        """
+        held = self._fetching if fetched is None else fetched
+        self.blocks.add((key, held), kind, source, fetched=held)
 
     # --- times ---
 
@@ -4095,7 +4100,11 @@ class _Request:
         ]
         tags = [self._summary_tag(one.written, one.withheld, one.lines, one.outside)]
         if one.written and not one.withheld:
-            self._hold(("summary", one.story_id), BlockKind.SUMMARY, _scored(one.summary_score))
+            self._hold(
+                ("summary", one.story_id, one.summary_version),
+                BlockKind.SUMMARY,
+                _scored(one.summary_score),
+            )
         # ADR-0358 §11:2: the summary version it was first shown at.
         self.summaries_shown.setdefault(one.story_id, None if one.withheld else one.summary_version)
         if not one.notes_withheld:
@@ -4189,7 +4198,11 @@ class _Request:
             attributes.append(("inherited", "yes"))
         tags = [self._summary_tag(view.written, view.withheld, view.lines, view.outside)]
         if view.written and not view.withheld:
-            self._hold(("summary", view.story_id), BlockKind.SUMMARY, _scored(view.summary_score))
+            self._hold(
+                ("summary", view.story_id, view.summary_version),
+                BlockKind.SUMMARY,
+                _scored(view.summary_score),
+            )
         self.summaries_shown.setdefault(
             view.story_id, None if view.withheld else view.summary_version
         )
@@ -5054,7 +5067,7 @@ class _Request:
             rewritten = visible and texts != seen.summary
         if rewritten and visible and texts and summary is not None and not summary.outside:
             self._hold(
-                ("summary", state.story.story_id),
+                ("summary", state.story.story_id, summary.version),
                 BlockKind.SUMMARY,
                 _scored(self._inputs.matters_now_scores.get(state.story.story_id)),
             )
@@ -5417,7 +5430,9 @@ class _Request:
             shown["summary"] = _NO_LINES
         else:
             self._hold(
-                ("summary", matter.story_id), BlockKind.SUMMARY, _scored(matter.summary_score)
+                ("summary", matter.story_id, matter.summary_version),
+                BlockKind.SUMMARY,
+                _scored(matter.summary_score),
             )
             shown["summary"] = matter.first_line
             if matter.outside:

@@ -286,7 +286,7 @@ async def test_a_digest_of_an_owner_scored_record_makes_a_later_email_count_beyo
     from test_digesting import _DEADLINE, _QUESTION, _Provider, _reply  # noqa: PLC0415
     from test_digesting import _stage as _digesting  # noqa: PLC0415
 
-    from ai_assistant.orchestration.cut import counted_digest  # noqa: PLC0415
+    from ai_assistant.orchestration.cut import handed_digest  # noqa: PLC0415
     from ai_assistant.orchestration.digesting import ActivationLabels  # noqa: PLC0415
     from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
     from ai_assistant.testing.memories import memory  # noqa: PLC0415
@@ -307,8 +307,55 @@ async def test_a_digest_of_an_owner_scored_record_makes_a_later_email_count_beyo
         deadline=_DEADLINE,
     )
     assert digested is not None
-    counted_digest(state, "result:1", digested.blocks, counting=False)
+    handed_digest(state, "result:1", digested.blocks)
 
     assert state.mark == OWNER
     (event,) = await _beyond_after(state)
     assert (event["send"], event["outcome"]) == ("email", "beyond_the_mark")
+
+
+async def test_a_digest_s_record_narrows_the_mark_while_its_model_still_reads_it() -> None:
+    """§3:1: the mark is met when the model is handed the record, not when it answers."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    from test_digesting import _DEADLINE, _QUESTION, _Provider, _reply  # noqa: PLC0415
+    from test_digesting import _stage as _digesting  # noqa: PLC0415
+
+    from ai_assistant.orchestration.cut import handed_digest  # noqa: PLC0415
+    from ai_assistant.orchestration.digesting import ActivationLabels  # noqa: PLC0415
+    from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
+    from ai_assistant.testing.memories import memory  # noqa: PLC0415
+
+    state = _work(ANYONE)
+    handed_understanding(state, 1, (ANYONES_INPUT,))
+    called = asyncio.Event()
+
+    def delay(_messages: object) -> float:
+        called.set()
+        return 60.0
+
+    stage, _ = _digesting(_Provider(lambda _: _reply(), delay=delay))
+    records = (memory("m-1", "Robin's door code.", placement=OWNERS_SCORE),)
+
+    async def fetch() -> tuple[object, ...]:
+        return records
+
+    task = asyncio.create_task(
+        stage.digest_records(
+            fetch,  # type: ignore[arg-type]  # the memories the test holds
+            result_id="result:1",
+            question=_QUESTION,
+            labels=ActivationLabels(),
+            deadline=_DEADLINE,
+            handed_to=lambda blocks: handed_digest(state, "result:1", blocks),
+        )
+    )
+    await called.wait()
+    try:
+        assert state.mark == OWNER, "met while the model still reads it"
+        (event,) = await _beyond_after(state)
+        assert event["outcome"] == "beyond_the_mark"
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
