@@ -16,6 +16,7 @@ import pytest
 from observer_support import AT, Harness, address, episode, found, framed, framing, scouted
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ActivationEffect,
@@ -43,6 +44,7 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.support_parts import part_content, requests_to_read
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeModelProvider
 from ai_assistant.testing.memories import confirmed_support, memory
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _WRITTEN: Final = AT - timedelta(hours=3)
 _CONTRARY: Final = AT - timedelta(hours=2)
@@ -64,6 +66,8 @@ async def _approved(harness: Harness) -> ApprovalRequest:
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="ask",

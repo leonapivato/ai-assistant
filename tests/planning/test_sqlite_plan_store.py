@@ -35,6 +35,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.errors import ClaimStopped, PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ActivationEffectClaim,
@@ -73,6 +74,7 @@ from ai_assistant.testing.cancellation import (
     ThreadSuspension,
     worker_finished_before_the_first_check,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
@@ -750,13 +752,14 @@ async def test_a_fresh_file_is_labelled_version_23_and_holds_only_its_five_table
     each answer who tapped and how sure (ADR-0377 §4:1), and each effect and observation
     record its home, in its blob and its row's two columns (ADR-0386 §5), and each record
     but a stop record its score, each task and request its mark, in its blob (ADR-0393
-    §4:2, §5:4).
+    §4:2, §5:4), and each task, request and observation record its say and its level
+    (ADR-0395 §4:1).
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 23
-    assert _meta(path, "schema_version") == "23"
+    assert sqlite_store._SCHEMA_VERSION == 24
+    assert _meta(path, "schema_version") == "24"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 
@@ -1722,6 +1725,8 @@ def _observed(episode: str = "activation:act-1", *, at: datetime = _AT) -> Obser
     """A waiting record whose one attempt made a scout call at ``at`` and then failed."""
     return ObservationRecord(
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         home=RecordHome.owners(),
         episode=episode,
         state=ObservationState.WAITING,
@@ -1977,6 +1982,8 @@ def _spawned(task_id: str) -> TaskSpawn:
     return TaskSpawn(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id=task_id,
         person="person:owner",
         author=ScheduledTaskAuthor.ASSISTANT,
@@ -2358,6 +2365,8 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
             TaskSpawn(
                 placement=OWNERS_SCORE,
                 mark=OWNERS_MARK,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
                 id="t-bob",
                 person="person:bob",
                 author=ScheduledTaskAuthor.ASSISTANT,
@@ -2381,6 +2390,8 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
             TaskSpawn(
                 placement=OWNERS_SCORE,
                 mark=OWNERS_MARK,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
                 id="t-owner",
                 person=OWNER_PERSON_ID,
                 author=ScheduledTaskAuthor.ASSISTANT,

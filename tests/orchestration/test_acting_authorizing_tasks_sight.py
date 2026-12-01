@@ -35,6 +35,7 @@ from test_authorizer_ticket_rules import (
 from test_engine import Harness
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ActivationEffect,
@@ -94,6 +95,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -177,6 +179,8 @@ class _Withholding(_Hub):
         request = ApprovalRequest(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=_REQUEST,
             person=OWNER_PERSON_ID,
             activation_id=_ASKING,

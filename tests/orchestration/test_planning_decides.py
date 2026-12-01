@@ -482,6 +482,8 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
     request = ApprovalRequest(
         placement=NO_ONES,
         mark=NO_ONE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",

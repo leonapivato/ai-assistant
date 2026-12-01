@@ -75,7 +75,13 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.protocols import PlanStore
-    from ai_assistant.core.types import ActivationEffect, RequestedCall, ToolCall
+    from ai_assistant.core.types import (
+        ActivationEffect,
+        LevelField,
+        RequestedCall,
+        SayField,
+        ToolCall,
+    )
     from ai_assistant.orchestration.acting import ClaimingAnswer, OwnRecordsAnswer
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
 
@@ -340,6 +346,9 @@ class ApprovalCalls:
             _log.info("approval_not_written", stage="acting", reason="unworded")
             return Unwritten(reason=_UNWORDED)
         written_at = self._now()
+        # ADR-0395 §4:3: the call's say and level are the asking work's as its state holds
+        # them when acting runs this call.
+        say, level = _work_said()
         try:
             home = RecordHome.person(asker.person)
             request = ApprovalRequest(
@@ -355,6 +364,8 @@ class ApprovalCalls:
                 # for its home's people, the person it is for, and that is its mark too.
                 placement=home_score(home, at=written_at),
                 mark=home_people(home),
+                say=say,
+                level=level,
             )
         except ValidationError:
             # Its bound on ``why`` (core's APPROVAL_WHY_MAX_CHARS), or a call the store
@@ -528,6 +539,20 @@ def card_text(request: ApprovalRequest, facts: CardFacts, *, now: datetime) -> s
         _STATE_LINES[card_state(request, now=now)],
     ]
     return "\n".join(lines)
+
+
+def _work_said() -> tuple[SayField, LevelField]:
+    """The say and level the asking work's state holds now (ADR-0395 §4:3, §5:6).
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which has no say to ask
+            under.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a request has no say to be written with"
+        raise RuntimeError(msg)
+    return state.said_now()
 
 
 def _instant(at: datetime) -> str:

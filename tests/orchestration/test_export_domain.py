@@ -315,6 +315,8 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     await world.plans.write_observation(
         ObservationRecord(
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             home=home,
             episode=f"activation:act-{name}",
             state=ObservationState.PROCESSED,
@@ -342,6 +344,8 @@ async def _seed_the_owners(world: _World) -> None:
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id="task:own",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,

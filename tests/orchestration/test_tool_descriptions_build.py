@@ -422,6 +422,8 @@ async def test_an_approved_searchs_looking_for_survives_a_restart_and_reaches_it
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="asker",
@@ -618,6 +620,8 @@ async def test_a_ticket_from_before_the_build_shows_the_call_it_runs() -> None:
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="asker",
@@ -693,6 +697,8 @@ async def test_a_forecast_ticket_from_before_the_build_shows_no_coordinate() -> 
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="asker",

@@ -19,6 +19,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.types import (
     APPROVALS_CONNECTION,
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     SCHEDULE_CONNECTION,
@@ -56,6 +57,7 @@ from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.searching import FAKE_WEB_SEARCH
 from ai_assistant.tools.send_email import EMAIL
 
@@ -260,6 +262,8 @@ def _ticket(level: Sureness) -> Ticket:
         request=ApprovalRequest(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id="approval:1",
             person=OWNER_PERSON_ID,
             activation_id="act-asker",
@@ -413,6 +417,8 @@ def test_a_ticket_the_work_holds_shows_the_connection_its_call_acts_in() -> None
         request=ApprovalRequest(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id="approval:2",
             person=OWNER_PERSON_ID,
             activation_id="act-asker",

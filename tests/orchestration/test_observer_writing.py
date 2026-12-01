@@ -44,6 +44,9 @@ from ai_assistant.core.types import (
     MemoryWriteMode,
     MemoryWriterName,
     NamedRevision,
+    ObservationFinding,
+    ObservationRecord,
+    ObservationState,
     ObservationWrite,
     PeopleSet,
     PinPart,
@@ -53,6 +56,7 @@ from ai_assistant.core.types import (
     PlacementSetter,
     ProposedNarrowing,
     ReadingCertainty,
+    RecordHome,
     Say,
     SayField,
     SupportDirection,
@@ -61,11 +65,14 @@ from ai_assistant.core.types import (
     Sureness,
 )
 from ai_assistant.orchestration.observer.writing import FindingWriter, WriteLimits, outcome_of
+from ai_assistant.planning import SqlitePlanStore
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory, memory_in_band, said_support
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
+    from pathlib import Path
 
     from ai_assistant.core.types import SupportPart
     from ai_assistant.orchestration.observer.placement import PlacementView
@@ -1598,8 +1605,8 @@ _READ: Final = ((OWNERS_SAY, Sureness.NORMAL), (Say.a_stranger(), Sureness.NONE)
 @pytest.mark.parametrize("resumed", [False, True], ids=["unresumed", "resumed"])
 async def test_a_memory_takes_the_say_and_level_of_what_its_attempt_read(*, resumed: bool) -> None:
     """A producer's row: every record it was written from taken together, and the lowest
-    of theirs; never what the framed memory carried, which ``plans.db`` does not keep, so
-    a resumed attempt writes what an unresumed one does (§16:4)."""
+    of theirs, what the framed memory carries of earlier attempts among them (#3838), so a
+    resumed attempt writes what an unresumed one does (§16:4)."""
     harness = Harness()
     await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
     (framed,) = _framed(_SEAT)
@@ -1614,6 +1621,27 @@ async def test_a_memory_takes_the_say_and_level_of_what_its_attempt_read(*, resu
     stored = await harness.memory.get(write.memory)
     assert isinstance(stored, Memory)
     assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
+
+@pytest.mark.parametrize("resumed", [False, True], ids=["unresumed", "resumed"])
+async def test_what_a_framed_memory_carries_is_never_dropped_or_raised(*, resumed: bool) -> None:
+    """#3838: a framed memory's carried say and level fold into what it is written with,
+    so this attempt's own reading, the owner's at normal, never narrows the say or raises
+    the level an earlier attempt left on it."""
+    harness = Harness()
+    await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
+    (framed,) = _framed(_SEAT)
+    carried = framed.memory.model_copy(update={"say": Say.a_stranger(), "level": Sureness.WEAK})
+    framed = framed.model_copy(update={"memory": carried})
+    if resumed:
+        framed = framed.model_copy(update={"state": FramedState.PROPOSING})
+
+    written = await _write(harness, (framed,), said=((OWNERS_SAY, Sureness.NORMAL),))
+
+    (write,) = written.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
 
 
 async def test_a_memory_shown_to_a_stale_placement_still_counts_after_it_is_gone() -> None:
@@ -1648,3 +1676,84 @@ async def test_a_memory_shown_to_a_stale_placement_still_counts_after_it_is_gone
     stored = await harness.memory.get(write.memory)
     assert isinstance(stored, Memory)
     assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
+
+async def test_a_resumed_attempt_keeps_what_an_earlier_attempts_placement_was_shown(
+    tmp_path: Path,
+) -> None:
+    """#3838, ADR-0395 §3's producer row: an earlier attempt's placement call is shown a
+    stored memory at a stranger's say and none, and fails; the plan store keeps the framed
+    memory as that attempt left it, across a restart; the memory shown is gone by the retry,
+    which reads only the owner's at normal; and the memory the retry writes still carries
+    the stranger, at none. Without the plan store keeping the framed memory's say and level,
+    or without the writer folding them in, it would be written at the owner's alone."""
+    harness = Harness()
+    seat = await _held_seat(harness)
+    shown = seat.model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
+    await harness.memory.write_atomic(
+        [
+            MemoryWrite(
+                record=shown, mode=MemoryWriteMode.IF_UNCHANGED, expected_revision=seat.revision
+            )
+        ]
+    )
+    record = _Record()
+
+    async def failing(view: PlacementView) -> NoReturn:
+        assert [one.memory.id for one in view.retrieved] == ["m-seat"]
+        msg = "the placement reply did not parse"
+        raise ValueError(msg)
+
+    with pytest.raises(ValueError, match="did not parse"):
+        await _write(
+            harness,
+            _framed(_SEAT),
+            place=failing,
+            said=((OWNERS_SAY, Sureness.NORMAL),),
+            record=record,
+        )
+    (left,), _ = record.steps[-1]
+    assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    kept = await _through_a_restart(tmp_path / "plans.db", left)
+    assert await harness.memory.delete("m-seat")
+
+    written = await _write(harness, (kept,), place=_never, said=((OWNERS_SAY, Sureness.NORMAL),))
+
+    (created,) = written.writes
+    stored = await harness.memory.get(created.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
+
+async def _through_a_restart(path: Path, framed: FramedMemory) -> FramedMemory:
+    """``framed`` as the plan store gives it back from a file written and opened again."""
+    record = ObservationRecord(
+        episode=address("one"),
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+        state=ObservationState.WAITING,
+        findings=(
+            ObservationFinding(
+                id="f1",
+                episode=address("one"),
+                claim=_SEAT,
+                rests_on=(InputPart(episode=address("one")),),
+                framed=(framed,),
+            ),
+        ),
+    )
+    store = SqlitePlanStore(path=path)
+    try:
+        await store.write_observation(record, expected_revision=0)
+    finally:
+        store.close()
+    store = SqlitePlanStore(path=path)
+    try:
+        (held,) = await store.observations([address("one")])
+    finally:
+        store.close()
+    (back,) = held.findings[0].framed
+    assert back == framed
+    return back

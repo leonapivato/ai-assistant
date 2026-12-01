@@ -3729,6 +3729,22 @@ class PlanStore(Protocol):
     which writes a record again at the meet of the score it had and the one it is given
     (§4:5), and a replace, whose task takes the meet with the replaced task's score.
     Nothing here reads a score or a mark to decide anything.
+
+    **Each task, request and observation record carries its say and its level** (ADR-0395
+    §4:1): ``say`` and ``level`` on each ``ScheduledTask``, ``ApprovalRequest`` and
+    ``ObservationRecord``, and on each memory an observation record's findings hold as
+    framed, required with no default; an ``ActivationEffect`` and a stop record carry
+    neither. Every member that mints one takes both as fields of what it takes whole, so
+    none gains an argument: :meth:`write_scheduled_task` the task's in its ``TaskSpawn``,
+    :meth:`write_approval_request` the request's, and :meth:`write_observation` the
+    record's and each framed memory's. Each refuses a say or a level
+    :func:`~ai_assistant.core.types.checked_said` refuses, the record's or a framed
+    memory's (:func:`~ai_assistant.core.types.plan_record_said`), with ``PlanningError``,
+    before any other step and writing nothing (§2:5). Each holds what it is given and gives
+    it back on every read: **no member changes a held task's or request's say or level**,
+    and :meth:`write_observation` writes a record again with the say it had taken together
+    with the one it is given, and the lower of the two levels (§3:5). Nothing here reads a
+    say or a level to decide anything (§6:1).
     **One more binds the store to a sight** (ADR-0383 §7:1): :meth:`bound` returns it
     answering as though it held only what the sight sees.
 
@@ -3930,7 +3946,9 @@ class PlanStore(Protocol):
         and never the issuer, so a revision read before a clear can never match a
         record written after it. The submitted ``revision`` is discarded. A record
         written again carries the meet of the score the held one had and the one it is
-        given (ADR-0393 §4:5, ``Placement.narrowest_of``), so no write widens it. The
+        given (ADR-0393 §4:5, ``Placement.narrowest_of``), so no write widens it, and the
+        say the held one had taken together with the one it is given, at the lower of the
+        two levels (ADR-0395 §3:5), so no write takes anyone out or raises it. The
         store rules on nothing else: what a record holds is the observer's, and the type
         refuses a malformed one.
 
@@ -3945,9 +3963,10 @@ class PlanStore(Protocol):
         Raises:
             PlanningError: If ``record`` is not a valid ``ObservationRecord``, its home
                 is one no write may carry (ADR-0386 §6), a set of people it carries is
-                one no write may carry (ADR-0393 §2:3), ``expected_revision`` is not a
-                non-negative integer, the held record does not match it, or the backend
-                fails. Nothing is written.
+                one no write may carry (ADR-0393 §2:3), a say or a level it or a framed
+                memory carries is one no write may carry (ADR-0395 §2:5),
+                ``expected_revision`` is not a non-negative integer, the held record does
+                not match it, or the backend fails. Nothing is written.
         """
         ...
 
@@ -4061,7 +4080,9 @@ class PlanStore(Protocol):
         gives it the replaced task's suggested places in place of the spawn's, and so
         its chain length (§9:4). Its score and its mark are the spawn's (ADR-0393 §4:2,
         §5:4), its score met on a replace with the replaced task's, whose places it
-        takes (§4:3). Its first occurrence is pending, due at
+        takes (§4:3). Its say and its level are the spawn's alone, a replace's included
+        (ADR-0395 §4:1, §4:3): the replaced task's instruction is not its own. Its first
+        occurrence is pending, due at
         ``spawn.set_at`` for a task due now, at its instant for one due at an instant,
         for one waiting on named tasks, at the instant the last of them ended where all
         have, and otherwise once they all have (§5:4); and for a rule at
@@ -4092,6 +4113,7 @@ class PlanStore(Protocol):
             ClaimStopped: If the store holds a stop record for the spawning activation.
             PlanningError: If the spawn or the effect is not valid, the spawn's score or
                 mark or the effect's score is a set no write may carry (ADR-0393 §2:3),
+                the spawn's say or level is one no write may carry (ADR-0395 §2:5),
                 the effect is not a call, carries an outcome or a request, its home is
                 one no write may carry (ADR-0386 §6), or it runs under a ticket whose
                 call is another
@@ -4402,7 +4424,8 @@ class PlanStore(Protocol):
         Args:
             request: The request to write: pending, with no answer, ticket, card or
                 pushed mark. Its ``expires_at`` is the caller's, 24 hours on (§3:5), and
-                its score and its mark too (ADR-0393 §4:2, §5:4).
+                its score and its mark too (ADR-0393 §4:2, §5:4), and its say and its
+                level (ADR-0395 §4:1, §4:3).
             effect: ``request_approval``'s effect record, a call claimed with no outcome,
                 made by the asking activation in the request's round and naming the
                 request (:attr:`~ai_assistant.core.types.ActivationEffect.request`).
@@ -4418,6 +4441,7 @@ class PlanStore(Protocol):
             ClaimStopped: If the store holds a stop record for the asking activation.
             PlanningError: If the request is not valid or not fresh, its score or its
                 mark or the effect's score is a set no write may carry (ADR-0393 §2:3),
+                its say or its level is one no write may carry (ADR-0395 §2:5),
                 the effect is not a call naming the request from its activation and
                 round, carries an outcome or a home no write may carry (ADR-0386 §6), an
                 id is already

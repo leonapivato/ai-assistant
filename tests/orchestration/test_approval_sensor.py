@@ -12,6 +12,7 @@ from typing import Final
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ApprovalGiver,
@@ -33,6 +34,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.approval_sensor import ApprovalsSensor
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
 _DAY: Final = timedelta(hours=24)
@@ -100,6 +102,8 @@ async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT)
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id=request_id,
         person=OWNER_PERSON_ID,
         activation_id="act-ask",

@@ -1539,6 +1539,8 @@ async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalReques
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -1792,6 +1794,8 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
         request = ApprovalRequest(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"approval:{n}",
             person=OWNER_PERSON_ID,
             activation_id="act-ask",
@@ -1875,6 +1879,8 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
         request = ApprovalRequest(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"approval:{n}",
             person=OWNER_PERSON_ID,
             activation_id="act-ask",

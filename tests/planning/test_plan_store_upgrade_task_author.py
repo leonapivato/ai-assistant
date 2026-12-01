@@ -37,6 +37,7 @@ from task_setters import decoded, unset
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     ActivationEffect,
@@ -53,6 +54,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = pytest.mark.integration
 
@@ -138,8 +140,8 @@ async def test_every_task_is_upgraded_to_record_who_set_it(legacy: Path) -> None
     finally:
         store.close()
 
-    assert _label(legacy) == "23"
-    assert export.schema_version == 33
+    assert _label(legacy) == "24"
+    assert export.schema_version == 34
     tasks = {one.id: one for one in export.scheduled_tasks}
     assert list(tasks) == _TASKS
     assert {
@@ -231,6 +233,8 @@ async def test_a_task_written_after_the_upgrade_records_what_its_spawn_states(
     spawn = TaskSpawn(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="t-after",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,

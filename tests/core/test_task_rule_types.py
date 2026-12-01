@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     RULE_ZONE_MAX_CHARS,
     ChannelIdentity,
     DueAt,
@@ -32,6 +33,7 @@ from ai_assistant.core.types import (
     TaskSpawn,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT = datetime(2026, 10, 26, 11, tzinfo=UTC)
 _DAY = timedelta(days=1)
@@ -46,7 +48,13 @@ def _rule(**fields: Any) -> DueOnRule:
 
 
 #: A task's score and its mark (ADR-0393 §4:2, §5:4), each required: the owner's.
-_SCORED: Final[dict[str, Any]] = {"placement": OWNERS_SCORE, "mark": OWNERS_MARK}
+_SCORED: Final[dict[str, Any]] = {
+    "placement": OWNERS_SCORE,
+    "mark": OWNERS_MARK,
+    # ADR-0395 §4:1: its instruction's say and level, each required.
+    "say": OWNERS_SAY,
+    "level": LOWERS_NOTHING,
+}
 
 
 def _set_by(author: object) -> dict[str, Any]:
@@ -335,5 +343,5 @@ def test_the_export_carries_a_task_with_a_rule() -> None:
     task = _task(_done(1, _AT, "a1"), ScheduledOccurrence(number=2, due_at=_AT + _DAY))
     export = PlanExport(exported_at=_AT, scheduled_tasks=(task,))
 
-    assert export.schema_version == 33
+    assert export.schema_version == 34
     assert PlanExport.model_validate_json(export.model_dump_json()) == export

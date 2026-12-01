@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.channel_validation import APPROVALS, declared_input, sent_by_a_person
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     TAP_GIVERS,
     ActivationEffect,
     Approval,
@@ -51,6 +52,7 @@ from ai_assistant.core.types import (
     YesToQuestion,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 _EXPIRY: Final = _AT + timedelta(hours=24)
@@ -104,6 +106,8 @@ def _request(**overrides: Any) -> ApprovalRequest:
         "expires_at": _EXPIRY,
         "placement": OWNERS_SCORE,
         "mark": OWNERS_MARK,
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     fields.update(overrides)
     return ApprovalRequest(**fields)

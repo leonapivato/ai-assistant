@@ -15,6 +15,7 @@ import pytest
 from sight_support import SIGHT, holder
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ActivationEffect,
@@ -57,6 +58,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import ActionPolicy
@@ -240,6 +242,8 @@ async def _approved(
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=person,
         activation_id=_ASKER,
@@ -392,6 +396,8 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
     pending = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:2",
         person=OWNER_PERSON_ID,
         activation_id=_ASKER,
@@ -472,6 +478,8 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
     pending = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:2",
         person=OWNER_PERSON_ID,
         activation_id=_ASKER,

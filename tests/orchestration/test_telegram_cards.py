@@ -18,6 +18,7 @@ from sight_support import holder, in_a_work
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     TELEGRAM_MESSAGE_LIMIT,
     Account,
@@ -84,6 +85,7 @@ from ai_assistant.testing import (
     FakeTelegramBotClient,
     FakeTelegramIntakeRecord,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.telegram import EDIT_MESSAGE_TEXT
 
 if TYPE_CHECKING:
@@ -825,6 +827,8 @@ async def _guests_request(rig: _Rig, person: str) -> ApprovalRequest:
         expires_at=rig.clock() + DAY,
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     effect = ActivationEffect(
         placement=OWNERS_SCORE,
@@ -1041,6 +1045,8 @@ async def test_a_card_at_the_limit_whose_state_outgrows_it_shows_the_short_card(
     probe = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:probe",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",

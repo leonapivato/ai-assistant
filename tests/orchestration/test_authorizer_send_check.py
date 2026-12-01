@@ -25,6 +25,7 @@ from structlog.testing import capture_logs
 from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ApprovalGiver,
@@ -61,6 +62,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
 
 if TYPE_CHECKING:
@@ -577,6 +579,8 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asker",

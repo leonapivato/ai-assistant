@@ -2169,6 +2169,8 @@ async def test_a_ticket_no_longer_offered_shows_planning_none_of_its_arguments(
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",

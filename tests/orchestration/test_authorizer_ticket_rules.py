@@ -248,6 +248,8 @@ class _Hub:
         request = ApprovalRequest(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=_REQUEST,
             person=OWNER_PERSON_ID,
             activation_id=_ASKING,

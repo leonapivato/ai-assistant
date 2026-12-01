@@ -29,6 +29,7 @@ from test_phases_work_facts import _one_frozen
 
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     Account,
@@ -73,6 +74,7 @@ from ai_assistant.testing import (
     FakeIdentityStore,
     FakePermissionLineStore,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.tool_calling import FakeToolCallingCompleter
 
 if TYPE_CHECKING:
@@ -280,6 +282,8 @@ def test_a_condition_naming_a_connection_the_hub_no_longer_has_is_met_for_no_wor
     task = ScheduledTask(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -355,6 +359,8 @@ def test_a_tasks_work_is_offered_the_stop_call_where_it_carries_its_authors_auth
     task = ScheduledTask(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,

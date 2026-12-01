@@ -9,12 +9,18 @@ written before that step, which held a record to be carried byte for byte, holds
 instead to be carried with that alone changed: :func:`unscored` takes the step back out of
 a blob the head left, checking it wrote exactly that, and :func:`scored` puts it into a
 blob the file held, so a record the earlier build wrote reads as the head reads it.
+
+**Every file at label 22 or below also takes the step past 23** (ADR-0395 §4:5), so
+:func:`scored` puts that step in after this one, and :func:`unscored` takes it back out
+first (:mod:`record_says`).
 """
 
 from __future__ import annotations
 
 import json
 from typing import Any, Final
+
+from record_says import said, unsaid
 
 from ai_assistant.core.types import PeopleSet, RecordHome, home_people, home_score
 
@@ -63,7 +69,7 @@ def scored(record: dict[str, Any]) -> dict[str, Any]:
     if "home" not in record:
         held["mark"] = home_people(home).model_dump(mode="json")
     _respelled(held, _WORDS)
-    return held
+    return said(held)
 
 
 def unscored(record: dict[str, Any], *, respell: bool = True) -> dict[str, Any]:
@@ -77,7 +83,7 @@ def unscored(record: dict[str, Any], *, respell: bool = True) -> dict[str, Any]:
             instant, or a task's or a request's mark not the person it is for, which is
             what the step writes on every record.
     """
-    held = _copy(record)
+    held = unsaid(record)
     home = _home_of(held)
     assert held.pop("placement") == home_score(home, at=None).model_dump(mode="json"), record
     if "home" not in record:

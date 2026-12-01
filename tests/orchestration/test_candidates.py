@@ -16,6 +16,7 @@ from test_planning import _episode
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActionRequest,
     ActivationEffect,
     LabelKind,
@@ -32,6 +33,7 @@ from ai_assistant.orchestration.authorizer import values_digest
 from ai_assistant.orchestration.candidates import done_candidates, pending_candidates
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.testing import OWNERS_SCORE, FakePlanStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
 _EPISODE: Final = "activation:past"
@@ -186,7 +188,12 @@ async def test_only_an_episode_the_observer_has_not_settled_is_pending(
     await _claimed(plans, _digest(**_arguments()), ToolOutcome.SUCCEEDED)
     await plans.write_observation(
         ObservationRecord(
-            placement=OWNERS_SCORE, home=RecordHome.owners(), episode=_EPISODE, state=state
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+            home=RecordHome.owners(),
+            episode=_EPISODE,
+            state=state,
         ),
         expected_revision=0,
     )

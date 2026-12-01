@@ -21,10 +21,18 @@ from typing import TYPE_CHECKING, Final
 from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.errors import PlanningError
-from ai_assistant.core.types import ObservationRecord, Placement, UtcInstant, encodable_text
+from ai_assistant.core.types import (
+    ObservationRecord,
+    Placement,
+    UtcInstant,
+    encodable_text,
+    level_field_of,
+    say_field_of,
+)
 from ai_assistant.planning.activation_effects import (
     refuse_unwritable_home,
     refuse_unwritable_people,
+    refuse_unwritable_said,
 )
 
 if TYPE_CHECKING:
@@ -52,8 +60,9 @@ def checked_observation(record: object) -> ObservationRecord:
         The validated copy, its revision as submitted (the store discards it).
 
     Raises:
-        PlanningError: If the value is not a valid ``ObservationRecord``, or its home, or
-            a set of people it carries, is one no write may carry.
+        PlanningError: If the value is not a valid ``ObservationRecord``, or its home, a
+            set of people it carries, or a say or a level it or a framed memory carries,
+            is one no write may carry.
     """
     if not isinstance(record, ObservationRecord):
         msg = (
@@ -67,6 +76,7 @@ def checked_observation(record: object) -> ObservationRecord:
         raise PlanningError(msg) from exc
     refuse_unwritable_home(checked.home, record=f"the observation record of {checked.episode!r}")
     refuse_unwritable_people(checked, what=f"the observation record of {checked.episode!r}")
+    refuse_unwritable_said(checked, what=f"the observation record of {checked.episode!r}")
     return checked
 
 
@@ -154,6 +164,33 @@ def kept_score(held: ObservationRecord | None, record: ObservationRecord) -> Obs
     return record.model_copy(update={"placement": score})
 
 
+def kept_said(held: ObservationRecord | None, record: ObservationRecord) -> ObservationRecord:
+    """Return ``record`` carrying the held one's say and level folded into its own.
+
+    ADR-0395 §3:5: a write that changes a stored record gives it its say taken together
+    with the say the write's own rule gives, and the lower of the two levels, so a record
+    written again never takes anyone out of the say it had or rises above its level,
+    whatever its writer hands. Taken by the store itself, inside its indivisible step and
+    from the record it holds, as :func:`kept_score` takes the score. A first record keeps
+    what it is given. The framed memories it holds are the observer's, written as it last
+    wrote them.
+
+    Args:
+        held: The record the store holds for the episode, or ``None`` where it holds none.
+        record: The record to write.
+
+    Returns:
+        The record to store.
+    """
+    if held is None:
+        return record
+    say = say_field_of((held.say, record.say))
+    level = level_field_of((held.level, record.level))
+    if (say, level) == (record.say, record.level):
+        return record
+    return record.model_copy(update={"say": say, "level": level})
+
+
 def stamped(record: ObservationRecord, revision: int) -> ObservationRecord:
     """Return ``record`` carrying the revision the store issued for this write.
 
@@ -222,6 +259,7 @@ __all__ = [
     "checked_since",
     "decide_observation_home",
     "decide_observation_write",
+    "kept_said",
     "kept_score",
     "requested_episodes",
     "stamped",

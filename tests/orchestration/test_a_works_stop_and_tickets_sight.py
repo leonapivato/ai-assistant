@@ -43,6 +43,7 @@ from test_engine import AT, Harness
 from test_phases_task_scheduler import _responder, _silent
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ActivationStop,
@@ -66,6 +67,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -373,6 +375,8 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id=_REQUEST,
         person=OWNER_PERSON_ID,
         activation_id="ask",

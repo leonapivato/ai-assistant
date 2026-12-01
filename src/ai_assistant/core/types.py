@@ -3868,6 +3868,28 @@ def plan_record_people_sets(
     return tuple(held)
 
 
+def plan_record_said(
+    record: ObservationRecord | ScheduledTask | ApprovalRequest | TaskSpawn,
+) -> tuple[object, ...]:
+    """Every record the plan store holds that carries a say and a level (ADR-0395 §4:1).
+
+    The record itself (a task by its spawn), and on an observation record each memory
+    framing kept of a finding, which carries its own (#3838): each one a write must judge
+    by :func:`stored_said` before it stores the record (§2:5). An effect record carries
+    neither (§4:1), so it is no argument here.
+
+    Args:
+        record: The record a write would store, or the spawn a task is minted from.
+
+    Returns:
+        Each one carrying a say and a level, the record's first.
+    """
+    held: list[object] = [record]
+    if isinstance(record, ObservationRecord):
+        held.extend(one.memory for finding in record.findings for one in finding.framed)
+    return tuple(held)
+
+
 def _people_exactly(
     people: PeopleSet,
 ) -> tuple[PeopleSetKind, tuple[str, ...], tuple[str, ...]] | None:
@@ -13967,11 +13989,24 @@ class ObservationRecord(BaseModel):
     :func:`people_set_may_be_written` refuses is refused with ``PlanningError``, nothing
     written (§2:3).
 
+    **It carries its say and its level** (ADR-0395 §3, §4:1): ``say`` and ``level``, each
+    required with no default, beside its score. The observer is a producer, so the record
+    takes every record it was written from, taken together, and the lowest of their levels:
+    the observed episode, what each attempt read, and each memory framing kept. A write of
+    it again keeps the say it had taken together with the one it is given, and the lower
+    level (§3:5), which the plan store takes itself. Each framed memory carries its own,
+    as the observer last wrote it (#3838). No model sets either, and nothing reads either
+    to decide anything (§6:1). A say or a level
+    :func:`checked_said` refuses, the record's or a framed memory's, is refused with
+    ``PlanningError``, nothing written (§2:5).
+
     Attributes:
         episode: The episode's id, exactly as the memory store holds it.
         home: The domain the record landed in (ADR-0383 §2:2, §3): the observed
             episode's home.
         placement: The record's score (ADR-0393 §4:1), set by code at each write.
+        say: Whose say it was written under (ADR-0395 §3, §4:1).
+        level: How sure the hub is of who it comes from (ADR-0395 §3, §4:1).
         state: Where it stands (§16:1).
         attempts: Its attempts, in the order they started.
         next_attempt_at: When a waiting episode may next be attempted, after a
@@ -14002,6 +14037,18 @@ class ObservationRecord(BaseModel):
             "The record's score (ADR-0217 §1, ADR-0393 §4:1): the meet of what it was "
             "written from (§4:3), met with the score it had at each later write (§4:5). "
             "Required, with no default, so no write can leave it out (§4:2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the record was written under (ADR-0395 §3, §4:1): every record it "
+            "was written from, taken together, as a producer's. Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the record comes from (ADR-0395 §3, §4:1): the "
+            "lowest of what it was written from. Required, with no default."
         ),
     )
     state: ObservationState
@@ -14480,6 +14527,17 @@ class ScheduledTask(BaseModel):
     derivation with no instant (§4:6), and the person it is for as its mark (§5:4). No
     model sets either, and nothing reads either yet.
 
+    **Its say and its level** (ADR-0395 §3, §4:1, §4:3, §4:4) are its instruction's: the
+    say and level the setting work's state held when acting ran the call that set it, or,
+    for the owner's own replace, the owner's, lowering nothing. Each is required with no
+    default and written once, as the spawn states it; no later write changes either.
+    ``setting_level`` stays the setting work's sureness, which its occurrence's work
+    carries as ADR-0368 §6:1 built it; ``level`` is its instruction's, and its occurrence's
+    input carries both its say and its level (§3's row for a task's occurrence). A task
+    stored before them reads as the plan store's upgrade wrote them: its home's people's
+    say, and weak where it carries the outside-content mark, lowering nothing otherwise
+    (§3's last row). No model sets either, and nothing reads either to decide anything.
+
     A task with no rule is one-off, holding one occurrence: due now or at an instant,
     it falls due when its when says, and waiting on named tasks, once they have all
     ended. **A task with a rule holds more than one occurrence over its life**
@@ -14519,6 +14577,18 @@ class ScheduledTask(BaseModel):
             "The mark the setting work carried, or, while ADR-0393 §4:4 holds, the task's "
             "home's people (§5:4), as its spawn states it; never widened by a later write "
             "(§5:5). Required, with no default."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Its instruction's say (ADR-0395 §3, §4:1, §4:3): the setting work's when acting "
+            "ran the call that set it, as its spawn states it. Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "Its instruction's level (ADR-0395 §3, §4:1, §4:3, §4:4), set as its say is; "
+            "never its setting_level. Required, with no default."
         ),
     )
     when: TaskWhen
@@ -14683,6 +14753,11 @@ class TaskSpawn(BaseModel):
     member takes both. The store writes the mark as given and the score met with a
     replaced task's, whose places the new task takes (§4:3).
 
+    ``say`` and ``level`` are the task's instruction's, as :class:`ScheduledTask` records
+    them (ADR-0395 §4:1, §4:3), each required with no default, so the minting member takes
+    both here too. The store writes both as given, a replace's included: the replaced
+    task's instruction is not the new task's, and nothing of it is folded in.
+
     Raises:
         ValueError: If it suggests a place twice, waits on itself, replaces itself,
             carries a first instant where its when is not a rule, or none where it is,
@@ -14701,6 +14776,12 @@ class TaskSpawn(BaseModel):
     )
     mark: PeopleSet = Field(
         description="The task's mark (ADR-0393 §5:4). Required, with no default.",
+    )
+    say: SayField = Field(
+        description="Its instruction's say (ADR-0395 §4:1, §4:3). Required, with no default.",
+    )
+    level: LevelField = Field(
+        description="Its instruction's level (ADR-0395 §4:1, §4:3). Required, with no default.",
     )
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
@@ -14938,7 +15019,16 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 33 because every record it carries gained its score**
+    **``schema_version`` is 34 because every task, request and observation record it
+    carries gained its say and its level** (ADR-0395 §4:1): ``say`` and ``level`` on every
+    ``ScheduledTask``, ``ApprovalRequest`` and ``ObservationRecord``, and on each memory an
+    observation record's findings hold as framed, each required, the plan store's upgrade
+    writing §3's last row onto every one stored before them. No member is added, since
+    they ride inside the records, but a reader of 33 refuses them as extra, so the label
+    moves. The closure rule is extended by nothing: a say names people, none of which is a
+    record the document carries.
+
+    **It was 33 because every record it carries gained its score**
     (ADR-0393 §4:2, §5:4): ``placement`` on every ``ActivationEffect``,
     ``ObservationRecord``, ``ScheduledTask`` and ``ApprovalRequest``, and ``mark`` on each
     task and request, each required, the plan store's upgrade writing the home's people as
@@ -15082,12 +15172,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[33] = Field(
-        default=33,
+    schema_version: Literal[34] = Field(
+        default=34,
         description=(
-            "Shape of this export, pinned to exactly 33 (ADR-0039 §10, ADR-0393 §4:2): an "
+            "Shape of this export, pinned to exactly 34 (ADR-0039 §10, ADR-0395 §4:1): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[33]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[34]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."
@@ -20320,6 +20410,15 @@ class ApprovalRequest(BaseModel):
     model sets either, and nothing reads either yet: no card, no panel and no outcome
     shows them.
 
+    **Its say and its level** (ADR-0395 §3, §4:1, §4:3) are its call's: the say and level
+    the asking work's state held when acting ran the ``request_approval`` call. Each is
+    required with no default and written once, with the request; no later write changes
+    either, and an outcome's own work's input carries both (§3's row for an approval's
+    outcome). A request stored before them reads as the plan store's upgrade wrote them:
+    its home's people's say, lowering nothing, as no request carries the outside-content
+    mark (§3's last row). No model sets either, and nothing reads either to decide
+    anything.
+
     Raises:
         ValueError: If it expires no later than it was written; its answer and its state
             disagree, or the answer falls outside its life; its ticket and its state, or
@@ -20347,6 +20446,18 @@ class ApprovalRequest(BaseModel):
             "The mark the asking work carried, or, while ADR-0393 §4:4 holds, the "
             "request's home's people (§5:4); never widened by a later write (§5:5). "
             "Required, with no default."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Its call's say (ADR-0395 §3, §4:1, §4:3): the asking work's when acting ran "
+            "the call that asked. Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "Its call's level (ADR-0395 §3, §4:1, §4:3), set as its say is. Required, with "
+            "no default."
         ),
     )
     state: ApprovalRequestState = ApprovalRequestState.PENDING

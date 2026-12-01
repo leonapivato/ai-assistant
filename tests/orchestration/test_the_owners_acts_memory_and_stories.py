@@ -505,6 +505,8 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id=_REQUEST,
         person=asked_for,
         activation_id="a-ask",

@@ -272,7 +272,8 @@ class FindingWriter:
             supply: The meet over every record the run was supplied (ADR-0329 §12:6).
             said: The say and level of every record the attempt read (ADR-0395 §3),
                 which each memory's, with those of the stored memories it is placed
-                against, are made from at its write; never what a framed memory carries.
+                against and what the framed memory carries of every earlier attempt's,
+                are made from at its write (#3838).
             narrowing: The scout's proposed narrowing (ADR-0346 §5:7).
             place: Makes the placement call for a view and returns its placement.
             progress: Puts the framed memories and the writes so far on the record.
@@ -331,8 +332,10 @@ class FindingWriter:
         framed from the same finding, ``siblings``, is retrieved for it (#3401).
         """
         # ADR-0395 §3: every stored memory an attempt's placement call was shown is one the
-        # memory is written from, so each stale placement's are kept for the next.
-        shown: list[tuple[SayField, LevelField]] = list(said)
+        # memory is written from, so each stale placement's are kept for the next, and
+        # what the framed memory carries keeps every earlier attempt's, across a restart
+        # (#3838): its say and level reach the record with its placement, before the call.
+        shown: list[tuple[SayField, LevelField]] = [*said, _carried_said(record)]
         for _ in range(self._limits.stale_retries + 1):
             base = self._base(
                 _carried(supply, record.memory.placement), narrowing, record.memory.home
@@ -505,8 +508,9 @@ class FindingWriter:
         ):
             return _unsent(record)
         # ADR-0395 §3: its say and level from what this attempt read and what it is placed
-        # against, never what the record kept of an earlier attempt's.
-        say, level = _said(said, placeable)
+        # against, folded into what the record kept of every earlier attempt's (#3838), so
+        # it is sent again under no narrower say and at no higher level.
+        say, level = _said((*said, _carried_said(record)), placeable)
         record = record.model_copy(
             update={"memory": record.memory.model_copy(update={"say": say, "level": level})}
         )
@@ -749,6 +753,16 @@ def _pin_pass(operation: MemoryOperation) -> bool:
     )
 
 
+def _carried_said(record: FramedMemory) -> tuple[SayField, LevelField]:
+    """The say and level a framed memory carries, as the observer last wrote it (#3838).
+
+    Set at framing from the leaving episode, and at each placement from everything that
+    attempt read and was shown, so what an earlier attempt's placement call was shown
+    counts in every later one, a record gone by then included.
+    """
+    return record.memory.say, record.memory.level
+
+
 def _said(
     said: Sequence[tuple[SayField, LevelField]], stored: Sequence[Retrieved]
 ) -> tuple[SayField, LevelField]:
@@ -757,8 +771,9 @@ def _said(
     The observer is a producer: what it writes takes every record it was written from,
     taken together, and the lowest of theirs. Those are every record the attempt read,
     ``said``, and each stored memory it is placed against with every episode read to show
-    it, which the placement call was shown. Made at the write from those alone, so a
-    resumed attempt writes what an unresumed one would.
+    it, which the placement call was shown. ``said`` carries what the framed memory kept
+    of every earlier attempt's (:func:`_carried_said`), so a resumed attempt never writes
+    a say narrower or a level higher than an earlier one's (#3838).
 
     Args:
         said: The say and level of every record the attempt read.

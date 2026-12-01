@@ -172,6 +172,8 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id=request_id,
         person=person,
         activation_id=activation,

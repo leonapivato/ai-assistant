@@ -22,7 +22,6 @@ from ai_assistant.core.types import (
     ADDS_NO_ONE,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    ApprovalRequest,
     ChannelIdentity,
     ChannelInput,
     ClaimedAuthor,
@@ -32,14 +31,12 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     Say,
     SayField,
-    ScheduledTask,
     Sureness,
     TextChannelPayload,
     WholeTextReply,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.matters import held_inputs
-from ai_assistant.orchestration.plan_said import request_said, task_said
 from ai_assistant.testing.parties import OWNER_SENDER
 
 _AT: Final = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
@@ -124,20 +121,6 @@ def test_an_event_is_a_sources_text_shown_by_no_rule() -> None:
     unstated = _admitted(_EVENT)
     for state in (stated, unstated):
         assert (state.trigger.say, state.trigger.level) == (_STRANGER, Sureness.NONE)
-
-
-def test_a_task_and_a_request_give_the_last_row_until_the_plan_store_carries_their_own() -> None:
-    """§3:2's rows, as far as the memory store's records reach: §3's last row for each."""
-    # Only the outside-content mark is read: a task built to carry it alone.
-    assert task_said(ScheduledTask.model_construct(outside_content=False)) == (
-        _OWNER,
-        LOWERS_NOTHING,
-    )
-    assert task_said(ScheduledTask.model_construct(outside_content=True)) == (
-        _OWNER,
-        Sureness.WEAK,
-    )
-    assert request_said(ApprovalRequest.model_construct()) == (_OWNER, LOWERS_NOTHING)
 
 
 def _joined(sender: InputSender, *, forward: bool = False) -> JoinedInput:

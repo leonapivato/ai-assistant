@@ -63,19 +63,16 @@ from pydantic import BaseModel, ValidationError
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ActivationEffect,
     ActivationEffectClaim,
     ApprovalOutcomePush,
     ApprovalRequest,
     ApprovalRequestWrite,
     ApprovalWriteAnswer,
-    Memory,
     ObservationRecord,
     PeopleSet,
     PlanExport,
     RecordHome,
-    Say,
     ScheduledTask,
     ScheduledTaskAuthor,
     ScheduledTaskWrite,
@@ -95,6 +92,14 @@ from ai_assistant.planning._home_columns import (
     seen_sql,
     stored_home,
     stored_value,
+)
+from ai_assistant.planning._says_upgrade import (
+    SAID_NAMES,
+    SaidCounts,
+    log_said,
+    said_observation,
+    said_request,
+    said_task,
 )
 from ai_assistant.planning._transactions import transaction
 from ai_assistant.planning.activation_effects import (
@@ -143,6 +148,7 @@ from ai_assistant.planning.observations import (
     checked_since,
     decide_observation_home,
     decide_observation_write,
+    kept_said,
     kept_score,
     requested_episodes,
     stamped,
@@ -188,6 +194,7 @@ if TYPE_CHECKING:
         ApprovalRequestState,
         ApprovalRequestStep,
         ApprovalTap,
+        LevelField,
         OccurrencePush,
         OccurrenceState,
         QuestionPart,
@@ -385,15 +392,26 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: every such blob (:meth:`SqlitePlanStore._record_scores`): each record's home's people
 #: as its score, set by derivation with no instant, and the person it is for as each
 #: task's and request's mark (§4:6, §5:4). The say and the level are reserved beside each
-#: score by name alone (§8:1, :data:`SCORE_RESERVED_NAMES`). A build reading 22 refuses
-#: the fields as extra, so it must refuse a file at 23 (ADR-0326 §5:3).
-_SCHEMA_VERSION = 23
+#: score by name alone (§8:1). A build reading 22 refuses the fields as extra, so it must
+#: refuse a file at 23 (ADR-0326 §5:3).
+#:
+#: **Version 24 is ADR-0395 §4:1's and §4:5's**: every task, request and observation
+#: record carries its say and its level, ``say`` and ``level`` beside its score, and each
+#: memory an observation record's findings hold as framed carries its own, in its blob;
+#: no column changes, and no effect or stop record changes (§4:1). **A version 23 file is
+#: upgraded in place** (ADR-0326 §4:1), in a step of its own, by rewriting every such
+#: blob (:meth:`SqlitePlanStore._record_says`) with §3's last row: its home's people's
+#: say, never a stranger's, and weak where it carries the outside-content mark, lowering
+#: nothing otherwise (:mod:`ai_assistant.planning._says_upgrade`), logging ADR-0395
+#: §6:3's event. A build reading 23 refuses the fields as extra, so it must refuse a file
+#: at 24 (ADR-0326 §5:3).
+_SCHEMA_VERSION = 24
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
 #: before :data:`_SCHEMA_VERSION` is here, and none is removed without the owner's
 #: ruling (§4:6).
-_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)
+_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
 
 #: The last label whose effect and observation records carry no home: a file at it or
 #: below has the home columns added and the owner's domain written into every such
@@ -406,6 +424,11 @@ _LAST_HOMELESS_LABEL = 21
 #: home's people as its score, and each task and request the person it is for as its
 #: mark, by the open (§4:6, §5:4).
 _LAST_UNSCORED_LABEL = 22
+
+#: The last label whose tasks, requests and observation records carry no say or level of
+#: their own (ADR-0395 §4:1, §4:5): a file at it or below has each given §3's last row by
+#: the open.
+_LAST_UNSAID_LABEL = 23
 
 #: ADR-0383 §2:2's two columns, a home's kind and its identifier, on the
 #: ``activation_effects`` and the ``observations`` table (ADR-0386 §5). Nullable, as
@@ -915,6 +938,11 @@ class SqlitePlanStore:
         # reads a task as this build's.
         if held <= _LAST_UNSCORED_LABEL:
             self._record_scores(conn, ("scheduled_tasks", "approval_requests"))
+        # ADR-0395 §4:5: the upgrade past 23 gives every task and request §3's last row,
+        # after its score, before the cascades' retirement reads a task as this build's.
+        counts = SaidCounts()
+        if held <= _LAST_UNSAID_LABEL:
+            self._record_says(conn, ("scheduled_tasks", "approval_requests"), counts)
         # ADR-0352 §2:6: the upgrade past 17 applies the cascade records' reach and drops
         # them, in this transaction.
         if held <= _LAST_CASCADE_LABEL:
@@ -927,6 +955,12 @@ class SqlitePlanStore:
         # once each carries the home its score is read from.
         if held <= _LAST_UNSCORED_LABEL:
             self._record_scores(conn, ("activation_effects", "observations"))
+        # ADR-0395 §4:5: and the upgrade past 23 gives every observation record §3's last
+        # row, once each carries the home and the score it is read after; then §6:3's one
+        # event.
+        if held <= _LAST_UNSAID_LABEL:
+            self._record_says(conn, ("observations",), counts)
+            log_said(counts)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -1085,6 +1119,11 @@ class SqlitePlanStore:
         its score, and each task and request its mark. The step moves the label here, and
         :meth:`_record_scores` rewrites each such blob once the record tables are verified,
         in this same transaction.
+
+        **23 → 24** (ADR-0395 §4:1, §4:5): every task, request and observation record, and
+        each memory an observation record holds as framed, carries its say and its level.
+        The step moves the label here, and :meth:`_record_says` rewrites each such blob
+        once the record tables are verified, in this same transaction.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -1217,6 +1256,59 @@ class SqlitePlanStore:
                         record.update(fields)
                 if table == "observations":
                     _respelled_findings(what, row_key, record)
+                conn.execute(
+                    f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
+                    (_encoded_record(what, row_key, record), row_key),
+                )
+
+    def _record_says(
+        self, conn: sqlite3.Connection, tables: tuple[str, ...], counts: SaidCounts
+    ) -> None:
+        """Give every record of ``tables`` a file stored before ADR-0395 §3's last row.
+
+        Run in the open's transaction, after the record tables are verified, for a file the
+        open upgraded from :data:`_LAST_UNSAID_LABEL` or below, and before anything reads a
+        record of them as this build's. Each task's and request's blob gains ``say`` and
+        ``level`` after its ``mark``, and each observation record's after its
+        ``placement``, with each framed memory's after its ``home``: its home's people's
+        say, never a stranger's, and weak where it carries the outside-content mark, as
+        :mod:`ai_assistant.planning._says_upgrade` reads it. Every other byte's value is
+        kept (ADR-0326 §4:4), and no effect or stop record changes (§4:1).
+
+        The rewrite is of the stored JSON, so it meets the blob every earlier step leaves.
+        A row that is not a record as an earlier release wrote one is refused as damage
+        (ADR-0326 §5:1), and the open, with every step it took, is rolled back (§4:3).
+
+        Args:
+            conn: The open's connection.
+            tables: Which of ``scheduled_tasks``, ``approval_requests`` and
+                ``observations`` to rewrite.
+            counts: Where each record's level is counted, for §6:3's event.
+
+        Raises:
+            PlanningError: If a stored record is not a JSON object naming a home it can
+                read and its say is of, already carries a say or a level, or is in no
+                other shape a release before label 24 wrote.
+        """
+        for table, key, what, marked, kind in _SAID_TABLES:
+            if table not in tables:
+                continue
+            rows = conn.execute(f"SELECT {key}, data FROM {table}").fetchall()  # noqa: S608 — constants only
+            for row_key, data in rows:
+                record = _unsaid_record(what, row_key, data)
+                home = _upgraded_home(record, marked=marked)
+                levels = None if home is None else _said(table, record, home)
+                if levels is None:
+                    msg = (
+                        f"the plan store holds {what} {row_key!r} in no shape a release "
+                        f"before label {_LAST_UNSAID_LABEL + 1} wrote; the store is damaged "
+                        f"(ADR-0326 §5:1)"
+                    )
+                    raise PlanningError(msg)
+                level, framed = levels
+                counts.count(kind, level)
+                for one in framed:
+                    counts.count("framed", one)
                 conn.execute(
                     f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
                     (_encoded_record(what, row_key, record), row_key),
@@ -1971,8 +2063,8 @@ class SqlitePlanStore:
                 record.episode, held=None if held is None else held.revision, expected=expected
             )
             decide_observation_home(held, record)
-            stored = stamped(kept_score(held, record), self._last_issued(conn) + 1)
-            data = _observation_json(stored)
+            stored = stamped(kept_said(held, kept_score(held, record)), self._last_issued(conn) + 1)
+            data = stored.model_dump_json()
             conn.execute(
                 "INSERT INTO meta(key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -3379,12 +3471,6 @@ _STORED_REACHES: Final[dict[str, PeopleSet]] = {
     "owner": PeopleSet.owner(),
 }
 
-#: The two names ADR-0393 §8:1 reserves beside each score, the **say** and the **level**:
-#: this build writes nothing into either and gives neither a meaning, so no record the
-#: store holds carries a key of either name beside its ``placement``. They are reserved by
-#: name alone; whatever a later decision writes there is its own, with its own upgrade.
-SCORE_RESERVED_NAMES: Final = ("say", "level")
-
 #: Each table whose records the upgrade past :data:`_LAST_UNSCORED_LABEL` scores, its key
 #: column, what its record is, whether it carries a mark (ADR-0393 §5:4), and the field
 #: its record's model holds the score after, where the upgrade writes it, so a record
@@ -3421,7 +3507,7 @@ def _unscored_record(what: str, key: object, data: object, *, marked: bool) -> d
         raise PlanningError(msg) from exc
     if (
         not isinstance(record, dict)
-        or any(one in record for one in ("placement", "mark", *SCORE_RESERVED_NAMES))
+        or any(one in record for one in ("placement", "mark", *SAID_NAMES))
         or _upgraded_home(record, marked=marked) is None
     ):
         msg = (
@@ -3492,63 +3578,52 @@ def _respelled_findings(what: str, key: object, record: dict[str, Any]) -> None:
             _respelled_reach(what, key, placement)
 
 
-# --- a framed memory's say and level, kept out of plans.db (ADR-0395 §4) ---------------
-#
-# An observation record's findings hold each memory framing kept, a ``Memory``, which
-# carries its say and level from ADR-0395 §4 on. ``plans.db`` keeps the shape the previous
-# release wrote, and its version does not move: a framed memory is written without either
-# and read back with §3's last row, read from the memory itself. Nothing is lost that is
-# stored: the observer sets each memory's say and level at its write from what that
-# attempt read, never from a framed memory's. This translation is temporary: the lane
-# that steps the plan store for the say and the level (milestone 23's B4) removes it,
-# with the plan store's own format step, and stores both.
-
-#: Each framed memory's two fields the translation keeps out of the stored blob.
-_FRAMED_UNSTORED: Final = {
-    "findings": {"__all__": {"framed": {"__all__": {"memory": {"say", "level"}}}}}
-}
+#: Each table whose records the upgrade past :data:`_LAST_UNSAID_LABEL` gives a say and a
+#: level, its key column, what its record is, whether its home is its ``person``, and its
+#: kind in ADR-0395 §6:3's event.
+_SAID_TABLES: Final = (
+    ("scheduled_tasks", "id", "scheduled task", True, "task"),
+    ("approval_requests", "id", "approval request", True, "request"),
+    ("observations", "episode_id", "observation record", False, "observation"),
+)
 
 
-def _observation_json(record: ObservationRecord) -> str:
-    """``record`` as ``plans.db`` stores it: every framed memory without its say and level."""
-    return record.model_dump_json(exclude=_FRAMED_UNSTORED)
+def _unsaid_record(what: str, key: object, data: object) -> dict[str, Any]:
+    """One stored record's blob, as a release before its say and level wrote it, decoded.
 
+    Args:
+        what: What the record is, for the message.
+        key: The row's promoted id, for the message.
+        data: The row's blob.
 
-def _observation_from_json(data: str) -> ObservationRecord:
-    """An observation record as ``plans.db`` stores it, each framed memory given §3's last row.
-
-    A framed memory stored without a say and a level, as every one is, takes the owner's
-    say, as every observation record is the owner's (ADR-0383 §5:1), and weak where it
-    rests on outside content (ADR-0328 §7:6), lowers nothing otherwise (ADR-0395 §3's last
-    row). One stored with them keeps them.
+    Returns:
+        The blob as a JSON object.
 
     Raises:
-        ValidationError: If the blob, so given them, does not validate.
+        PlanningError: If it is not a JSON object, or already carries a say or a level.
     """
     try:
-        held = json.loads(data)
-    except ValueError:
-        return ObservationRecord.model_validate_json(data)
-    findings = held.get("findings") if isinstance(held, dict) else None
-    for finding in findings if isinstance(findings, list) else ():
-        framed = finding.get("framed") if isinstance(finding, dict) else None
-        for one in framed if isinstance(framed, list) else ():
-            memory = one.get("memory") if isinstance(one, dict) else None
-            if isinstance(memory, dict) and "say" not in memory and "level" not in memory:
-                _given_last_row(memory)
-    return ObservationRecord.model_validate_json(json.dumps(held))
+        record = json.loads(str(data))
+    except ValueError as exc:
+        msg = f"the plan store holds {what} {key!r} as no JSON object: {exc}"
+        raise PlanningError(msg) from exc
+    if not isinstance(record, dict) or any(one in record for one in SAID_NAMES):
+        msg = (
+            f"the plan store holds {what} {key!r} in no shape a release before label "
+            f"{_LAST_UNSAID_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
+        )
+        raise PlanningError(msg)
+    return record
 
 
-def _given_last_row(memory: dict[str, Any]) -> None:
-    """Write §3's last row into a framed memory stored without its say and level, in place."""
-    memory["say"] = Say.owner().model_dump(mode="json")
-    memory["level"] = LOWERS_NOTHING.value
-    try:
-        outside = Memory.model_validate_json(json.dumps(memory)).rests_on_outside_content
-    except ValidationError:
-        return  # the record's own validation refuses it, as before
-    if outside:
-        memory["level"] = Sureness.WEAK.value
+def _said(
+    table: str, record: dict[str, Any], home: RecordHome
+) -> tuple[LevelField, tuple[LevelField, ...]] | None:
+    """Write §3's last row into one stored record of ``table``; its level and its memories'."""
+    if table == "observations":
+        return said_observation(record, home)
+    level = said_task(record, home) if table == "scheduled_tasks" else said_request(record, home)
+    return None if level is None else (level, ())
 
 
 def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
@@ -3569,7 +3644,7 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        record = _observation_from_json(str(row[3]))
+        record = ObservationRecord.model_validate_json(str(row[3]))
     except ValidationError as exc:
         msg = f"the plan store holds an observation record that no longer validates: {exc}"
         raise PlanningError(msg) from exc

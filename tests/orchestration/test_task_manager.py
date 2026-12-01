@@ -30,6 +30,7 @@ from task_support import (
 
 from ai_assistant.core.errors import ClaimStopped, ConversationStoreError, PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     ActionRequest,
@@ -46,12 +47,14 @@ from ai_assistant.core.types import (
     ChannelInput,
     DueAfterTasks,
     DueAt,
+    InputSender,
     OccurrenceState,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
     RecordHome,
     RequestedCall,
+    Say,
     ScheduledTask,
     ScheduledTaskAuthor,
     Sureness,
@@ -96,6 +99,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1013,6 +1017,8 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id=f"request:{activation()}",
         person=OWNER_PERSON_ID,
         activation_id=asking,
@@ -1303,3 +1309,49 @@ async def test_the_task_managers_replace_records_the_person_at_none_and_no_conne
         assert written.task is not None
         assert written.task.author is ScheduledTaskAuthor.PERSON
         assert _setter(written.task) == (OWNER_PERSON_ID, Sureness.NONE, None)
+
+
+# --- ADR-0395 §4:3, §4:4: a task's instruction's say and level -------------------------------
+
+
+async def test_a_spawned_task_takes_the_setting_works_say_and_level_when_the_call_runs() -> None:
+    """§4:3: the say and level the setting work's state holds as acting runs the spawn,
+    the owner's at weak here; ``setting_level`` stays the setting work's (§4:4)."""
+    world = _World()
+    spawner = _spawner(activation(), level=Sureness.NORMAL)
+    call = _call(SPAWN, {"instruction": "check back", "delay_minutes": 30})
+    with in_a_work(_WEAKLY, at=AT) as state, spawning(spawner):
+        said = state.said_now()
+        spawned = await world.calls.run_claiming(
+            call, spawn_effect(spawner.activation_id), match=None, deliberate_repeat=False
+        )
+
+    task = await _spawned_task(world, spawned)
+    assert said == (Say.owner(), Sureness.WEAK)
+    assert (task.say, task.level) == said
+    assert task.setting_level is Sureness.NORMAL
+
+
+async def test_the_task_managers_replace_is_the_owners_own_act() -> None:
+    """§3's row for the owner's own act outside any work: the owner's say, lowering nothing,
+    never the replaced task's."""
+    world = _World()
+    spawner = _spawner(activation())
+    call = _call(SPAWN, {"instruction": "check back", "delay_minutes": 30})
+    with in_a_work(_WEAKLY, at=AT), spawning(spawner):
+        spawned = await world.calls.run_claiming(
+            call, spawn_effect(spawner.activation_id), match=None, deliberate_repeat=False
+        )
+    old = await _spawned_task(world, spawned)
+    assert (old.say, old.level) == (Say.owner(), Sureness.WEAK)
+
+    written = await world.manager.replace(
+        old.id, sight=OWNERS_SIGHT, instruction="the bins", when=DueAt(at=AT + timedelta(hours=2))
+    )
+
+    assert written.task is not None
+    assert (written.task.say, written.task.level) == (Say.owner(), LOWERS_NOTHING)
+
+
+#: The owner, established only weakly: the owner's say, at weak (ADR-0395 §3).
+_WEAKLY = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)

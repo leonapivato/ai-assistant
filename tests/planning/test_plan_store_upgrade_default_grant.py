@@ -32,6 +32,7 @@ from typing import Final
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     ApprovalRequest,
     ApprovalRequestState,
@@ -43,6 +44,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.person_calls import PIN
 from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.tools.send_email import EMAIL
 
 pytestmark = pytest.mark.integration
@@ -112,7 +114,7 @@ async def test_every_request_reads_back_as_the_previous_release_wrote_it(legacy:
         "effect-q-before-pin",
     ]
     assert [one.model_dump_json() for one in read] == _stored_requests(legacy)
-    assert _label(legacy) == "23"
+    assert _label(legacy) == "24"
 
 
 async def test_a_stored_call_differs_from_this_builds_declaration_by_its_grant_alone(
@@ -143,6 +145,8 @@ async def test_a_request_written_after_holds_its_default_grant_across_a_reopen(
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="q-after-pin",
         person="person:owner",
         activation_id="act-q-after-pin",
@@ -182,4 +186,4 @@ async def test_a_request_written_after_holds_its_default_grant_across_a_reopen(
 
     assert read.call.tool == PIN
     assert read.call.tool.default_grant == PIN.default_grant
-    assert _label(legacy) == "23"
+    assert _label(legacy) == "24"

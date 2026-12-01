@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ChannelIdentity,
@@ -33,6 +34,7 @@ from ai_assistant.orchestration.task_manager import TaskManagerLimits, TaskSched
 from ai_assistant.orchestration.task_scheduler import SCHEDULE, SPAWN_CAPABILITY
 from ai_assistant.orchestration.work_facts import started
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -107,6 +109,8 @@ async def write_task(  # noqa: PLR0913 — the store, the parent, and one knob p
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"task:{uuid.uuid4().hex}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,

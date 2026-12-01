@@ -19,6 +19,7 @@ from test_engine_phases import _BOOK, _DIGESTED, _PHONE, _call, _conversation, _
 from understanding_support import bound_stores, understanding_stage
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     EpisodicMemory,
     Memory,
     ObservationRecord,
@@ -51,6 +52,7 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -282,6 +284,8 @@ async def test_a_processed_episode_shows_no_candidate() -> None:
     await harness.plans.write_observation(
         ObservationRecord(
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             home=RecordHome.owners(),
             episode=first.id,
             state=ObservationState.PROCESSED,
@@ -308,6 +312,8 @@ async def test_a_waiting_episode_still_shows_its_candidates() -> None:
     await harness.plans.write_observation(
         ObservationRecord(
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             home=RecordHome.owners(),
             episode=first.id,
             state=ObservationState.WAITING,

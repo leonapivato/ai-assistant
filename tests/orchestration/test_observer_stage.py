@@ -70,8 +70,10 @@ from ai_assistant.core.types import (
     RecordHome,
     ReplyFailure,
     Role,
+    Say,
     SupportHolder,
     SupportOrigin,
+    Sureness,
     Validity,
 )
 from ai_assistant.core.types import Message as MessageType
@@ -275,6 +277,118 @@ async def test_a_records_score_keeps_its_framed_memories_scores_across_a_restart
     assert framed == [PeopleSet.no_one()]
     assert checkpoint.placement.reach == PeopleSet.no_one()
     assert record.placement.reach == PeopleSet.no_one()
+
+
+# --- ADR-0395 §3, a producer's row: the record's say and level, and #3838 ----------------
+
+
+async def test_a_skipped_episodes_record_takes_the_episodes_say_and_level() -> None:
+    """§3, a producer's row: a record written from the episode alone takes its say and
+    level, a stranger's at none here."""
+    harness = Harness()
+    await harness.hold(
+        episode("one", at=AT - timedelta(minutes=3), text="").model_copy(
+            update={"say": _STRANGER, "level": Sureness.NONE}
+        ),
+        episode("two", at=AT - timedelta(minutes=2), text="What time is it?"),
+        episode("three", at=AT - timedelta(minutes=1), text="Thanks."),
+    )
+
+    await harness.observer().run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert record.state is ObservationState.SKIPPED
+    assert (record.say, record.level) == (_STRANGER, Sureness.NONE)
+
+
+async def _shown_seat(harness: Harness) -> None:
+    """The stored seat memory, at the owner's say with a stranger's, at none."""
+    await _held_seat(harness)
+    (stored,) = [one for one in await harness.memory.export() if one.id == "m-seat"]
+    assert isinstance(stored, Memory)
+    await harness.memory.write_atomic(
+        [
+            MemoryWrite(
+                record=stored.model_copy(update={"say": _BOTH, "level": Sureness.NONE}),
+                mode=MemoryWriteMode.IF_UNCHANGED,
+                expected_revision=stored.revision,
+            )
+        ]
+    )
+
+
+async def test_a_records_say_and_level_take_in_each_stored_memory_a_placement_was_shown() -> None:
+    """§3, a producer's row: a stored memory shown to a placement call is one the record
+    and the memory it writes are written from, so both carry its stranger, at none."""
+    harness = Harness()
+    await _three(harness)
+    await _shown_seat(harness)
+    commit = FakeModelProvider.scripted(
+        _frame(), placing(("M1", "restates", "Both say the user prefers window seats."))
+    )
+    observer = harness.observer(scout=FakeModelProvider.scripted(_scout("P1")), commit=commit)
+
+    await observer.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert ObserverStep.PLACEMENT in [call.step for call in record.attempts[-1].calls]
+    assert (record.say, record.level) == (_BOTH, Sureness.NONE)
+
+
+async def test_a_framed_memorys_say_and_level_survive_a_restart_after_what_it_was_shown_goes() -> (
+    None
+):
+    """#3838: a checkpoint holds the framed memory with the say and level its placement
+    call was shown; a write that fails after it, a restart and the shown memory's removal
+    still end with the memory written, and the record, at the stranger's and none, though
+    the retry reads the owner's alone."""
+    harness = Harness()
+    await _three(harness)
+    await _shown_seat(harness)
+    write_observation = harness.plans.write_observation
+    refused = False
+
+    async def failing_placement(record: Any, *, expected_revision: int) -> Any:
+        nonlocal refused
+        steps = [call.step for call in record.attempts[-1].calls] if record.attempts else []
+        if not refused and ObserverStep.PLACEMENT in steps:
+            refused = True
+            msg = "the plan store could not write"
+            raise PlanningError(msg)
+        return await write_observation(record, expected_revision=expected_revision)
+
+    harness.plans.write_observation = failing_placement  # type: ignore[method-assign]  # one outage
+    placed = placing(("M1", "restates", "Both say the user prefers window seats."))
+    first = harness.observer(
+        scout=FakeModelProvider.scripted(_scout("P1")),
+        commit=FakeModelProvider.scripted(_frame(), placed),
+    )
+    await first.run()
+    assert refused
+    (checkpoint,) = await harness.plans.observations(["activation:one"])
+    (kept,) = checkpoint.findings[0].framed
+    assert (kept.memory.say, kept.memory.level) == (_BOTH, Sureness.NONE)
+    await harness.memory.delete("m-seat")
+    restarted = harness.observer(
+        scout=FakeModelProvider.scripted(_scout("P1")),
+        commit=FakeModelProvider.scripted(placed, placed),
+    )
+
+    await restarted.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    assert record.state is ObservationState.PROCESSED
+    (finding,) = record.findings
+    assert finding.outcome is not None
+    (write,) = finding.outcome.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (_BOTH, Sureness.NONE)
+    assert (record.say, record.level) == (_BOTH, Sureness.NONE)
+
+
+_STRANGER = Say.a_stranger()
+_BOTH = Say.owner_with_a_stranger()
 
 
 async def test_a_framed_memory_like_a_stored_one_is_placed_and_folded() -> None:
@@ -1162,6 +1276,8 @@ async def test_a_failing_read_of_an_episode_attempted_before_is_an_attempt() -> 
     earlier = await harness.plans.write_observation(
         ObservationRecord(
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             episode="activation:one",
             home=RecordHome.shared(),
             state=ObservationState.WAITING,
