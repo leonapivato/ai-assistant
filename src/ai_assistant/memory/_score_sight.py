@@ -46,6 +46,11 @@ _log = structlog.get_logger(__name__)
 #: The event a read writes where a store only counts what sight by score would add.
 SIGHT_SCORE_COUNTED: Final = "sight_score_counted"
 
+#: The key the event carries its message count under: a code the log's redaction does not
+#: mask, as ``message`` is among its key parts (``chat_entry`` names a message so in the
+#: conversation store's upgrade event too).
+COUNTED_MESSAGES: Final = "chat_entries"
+
 #: The SQL functions :func:`register_sight_functions` adds to a connection.
 SIGHT_SEES: Final = "sight_sees"
 SIGHT_HOLDS_WITH: Final = "sight_holds_with"
@@ -151,7 +156,9 @@ def count_additions(
 
     To the hub's log alone, in numbers and codes (§7:3): no record's text and no
     identifier reach it, since :class:`~ai_assistant.core.types.SightScoreCount` carries
-    none. Nothing is written where it would have added nothing.
+    none. Nothing is written where it would have added nothing. The message count goes
+    under :data:`COUNTED_MESSAGES` rather than the model's ``messages``, which the log
+    would mask.
 
     Args:
         sight: The sight the store is bound to.
@@ -170,4 +177,5 @@ def count_additions(
         reader=sight.reader,
         bounds=sight.codes,
     )
-    _log.info(SIGHT_SCORE_COUNTED, **count.model_dump(mode="json"))
+    fields = count.model_dump(mode="json", exclude={"messages"})
+    _log.info(SIGHT_SCORE_COUNTED, **fields, **{COUNTED_MESSAGES: count.messages})

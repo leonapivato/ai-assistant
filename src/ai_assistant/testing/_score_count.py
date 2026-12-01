@@ -42,6 +42,10 @@ _log = structlog.get_logger(__name__)
 #: The event a read writes where a store only counts what sight by score would add.
 SIGHT_SCORE_COUNTED: Final = "sight_score_counted"
 
+#: The key the event carries its message count under, as the durable store writes it: a
+#: code the log's redaction does not mask, as ``message`` is among its key parts.
+COUNTED_MESSAGES: Final = "chat_entries"
+
 #: The two kinds the count counts, as a held record's key names them.
 MESSAGE: Final = "message"
 CONVERSATION: Final = "conversation"
@@ -112,4 +116,5 @@ def count_additions(sight: Sight, *, store: str, member: str, added: Held) -> No
         reader=sight.reader,
         bounds=sight.codes,
     )
-    _log.info(SIGHT_SCORE_COUNTED, **count.model_dump(mode="json"))
+    fields = count.model_dump(mode="json", exclude={"messages"})
+    _log.info(SIGHT_SCORE_COUNTED, **fields, **{COUNTED_MESSAGES: count.messages})

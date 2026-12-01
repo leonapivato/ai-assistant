@@ -38,6 +38,7 @@ import structlog
 from pydantic import ValidationError
 
 from ai_assistant.core.errors import ConversationStoreError, UnknownConversationError
+from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
     CHAT_SNAPSHOT_ENTRIES,
@@ -4786,7 +4787,9 @@ class ConversationStoreContract:
         """ADR-0393 §7:2, §7:3: one event for a read adding would have added to.
 
         The store, the member, the reader's kind and bounds as codes, and how many
-        messages and conversations it would have added; no text, no identifier.
+        messages and conversations it would have added; no text, no identifier. Both counts
+        survive the hub's log: the message count goes under ``chat_entries``, a key its
+        redaction does not mask, where ``messages`` would be.
         """
         store, _ = await self._score_pair(sight_store_factory, ScoreSightMode.COUNT)
         sight = SIGHTS["unidentified-senders-work"]
@@ -4804,10 +4807,15 @@ class ConversationStoreContract:
             "bounds": list(sight.codes),
         }
         assert counted == [
-            {**common, "member": "transcript", "messages": 2, "conversations": 1},
-            {**common, "member": "export", "messages": 4, "conversations": 3},
+            {**common, "member": "transcript", "chat_entries": 2, "conversations": 1},
+            {**common, "member": "export", "chat_entries": 4, "conversations": 3},
         ]
         assert sight.codes == ("anyone", "person_owner")
+        # As the hub's log has it: its redaction masks neither count, and no key is one
+        # the log's own processors write over (``level``, ``timestamp``).
+        for event in counted:
+            assert redact_sensitive(None, "info", dict(event)) == event
+            assert {"level", "timestamp"}.isdisjoint(event)
 
     async def test_counting_by_score_counts_each_read_member_it_would_add_to(
         self, sight_store_factory: SightStoreFactory
@@ -4855,7 +4863,7 @@ class ConversationStoreContract:
             ):
                 await call(bound)
             counted = [
-                (event["member"], event["messages"], event["conversations"])
+                (event["member"], event["chat_entries"], event["conversations"])
                 for event in events
                 if event["event"] == "sight_score_counted"
             ]
@@ -4866,7 +4874,7 @@ class ConversationStoreContract:
             page = await bound.changes(after=0, limit=1000)
         changed = [event for event in events if event["event"] == "sight_score_counted"]
         assert [(one["member"], one["conversations"]) for one in changed] == [("changes", 3)]
-        assert changed[0]["messages"] > 0
+        assert changed[0]["chat_entries"] > 0
         assert page.changes == ()
 
     @pytest.mark.parametrize("member", ["recent", "export", "conversations_awaiting"])
