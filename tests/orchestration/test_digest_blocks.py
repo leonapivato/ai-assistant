@@ -126,6 +126,53 @@ async def test_a_digest_whose_deadline_passed_before_its_call_was_shown_nothing(
 # --- a listing's people ---------------------------------------------------------------
 
 
+async def test_an_empty_listing_beside_one_whose_read_failed_stays_anyone_s() -> None:
+    """A listing of none is built from no record, whatever became of another's read."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    listing = TaskListing(listed=True, running=(_activation("a-1"),))
+    empty, unread = await listings_scored(
+        (_listed(tasks=TaskListing(listed=True)), _listed(tasks=listing)),
+        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
+        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
+        until=asyncio.get_running_loop().time() - 1,
+    )
+    assert empty.tasks_from == BuiltFrom(())
+    assert unread.tasks_from == BuiltFrom((NO_ONE,))
+
+
+async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown() -> None:
+    """ADR-0394 §3:1: the caller holds what was handed, cancellation included."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    from ai_assistant.orchestration.cut import BlockList  # noqa: PLC0415
+
+    called = asyncio.Event()
+
+    def delay(_messages: object) -> float:
+        called.set()
+        return 60.0
+
+    provider = _Provider(lambda _: _reply(), delay=delay)
+    stage, _ = _stage(provider)
+    shown = BlockList()
+    task = asyncio.create_task(
+        stage.digest_result(
+            _held(),
+            question=_QUESTION,
+            labels=ActivationLabels(),
+            deadline=_DEADLINE,
+            capability="search_web",
+            shown=shown,
+        )
+    )
+    await called.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert _of(shown.blocks) == [(BlockKind.RESULT, ANYONE, True)]
+
+
 async def test_an_empty_listing_is_built_from_no_record_and_reads_nothing() -> None:
     scored = await listings_scored(
         (_listed(tasks=TaskListing(listed=True)),),
