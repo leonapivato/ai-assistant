@@ -24,6 +24,7 @@ from test_engine import AT
 from test_phases_approvals import (
     _ask,
     _authorizing,
+    _Clock,
     _frozen,
     _held,
     _offer,
@@ -91,7 +92,9 @@ def _recording(plans: FakePlanStore, rounds: _Rounds) -> type[AuthorizingStage]:
     return cast("type[AuthorizingStage]", recording)
 
 
-def _checked_harness(planner: _Planner, rounds: _Rounds, **stores: Any) -> Harness:
+def _checked_harness(
+    planner: _Planner, rounds: _Rounds, *, clock: _Clock | None = None, **stores: Any
+) -> Harness:
     """The approvals' harness, with the check over no made line and the owner linked."""
     plans = FakePlanStore(now=lambda: AT)
     knobs: dict[str, Any] = {
@@ -107,6 +110,8 @@ def _checked_harness(planner: _Planner, rounds: _Rounds, **stores: Any) -> Harne
         },
         **stores,
     }
+    if clock is not None:
+        knobs["now"] = clock
     return phases_harness(planner, **knobs)
 
 

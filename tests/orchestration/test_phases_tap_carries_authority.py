@@ -35,6 +35,7 @@ from test_phases_approvals import (
     _Clock,
     _frozen,
     _harness,
+    _held,
     _offer,
     _Planner,
     _until_requests,
@@ -190,11 +191,14 @@ async def test_a_tap_at_none_carries_an_unidentified_senders_authority_once_it_d
 
 
 @_MODES
-async def test_an_expiry_is_as_built_in_either_mode(*, decides: bool) -> None:
-    """§4:1: its request's say and level, no authority, at none, checked for no one."""
+async def test_an_expiry_starts_no_work_in_either_mode(*, decides: bool) -> None:
+    """ADR-0403 §2:1, §6 (replacing ADR-0402 §4:1 for an expiry): whether the check counts
+    or decides, the request ends expired, its outcome is never pushed, and no round of an
+    approval's work reaches authorizing."""
     rounds = _Rounds()
     clock = _Clock()
-    harness = _checked_harness(_Planner(_asks, _Telling()), rounds, clock=clock)
+    planner = _Planner(_asks, _Telling())
+    harness = _checked_harness(planner, rounds, clock=clock)
     _deciding(harness, decides=decides)
     await harness.engine.start()
     try:
@@ -204,15 +208,22 @@ async def test_an_expiry_is_as_built_in_either_mode(*, decides: bool) -> None:
         await _frozen(harness, str(request.activation_id))
         clock.at = AT + timedelta(hours=24, minutes=1)
         harness.engine.approvals_changed()
-        episode = await _approvals_episode(harness)
+
+        async def ended() -> bool:
+            return (await _held(harness, str(request.id))).state is State.EXPIRED
+
+        await until(ended, what="the request to end expired")
+        for _ in range(5):  # the sensor looks again, each recheck short
+            harness.engine.approvals_changed()
+            await asyncio.sleep(0.05)
+        held = await _held(harness, str(request.id))
     finally:
         await harness.engine.aclose()
 
-    processing = episode.processing_record
-    assert processing is not None
-    assert processing.facts == _BUILT
-    assert (processing.trigger.say, processing.trigger.level) == (_OWNER, Sureness.NORMAL)
-    assert set(_approvals_rounds(rounds)) == {CheckedFor.no_one()}
+    assert held.state is State.EXPIRED
+    assert held.pushed_to is None, "its outcome is never pushed"
+    assert planner.approval == [], "no approval's work is admitted"
+    assert _approvals_rounds(rounds) == [], "no approvals round reaches authorizing"
 
 
 @_MODES
