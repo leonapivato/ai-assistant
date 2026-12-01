@@ -66,20 +66,8 @@ def _joined(
             ),
         ),
         taken_over_from=taken_over_from,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text=text, sent_at=at, position=4, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text=text, sent_at=at, position=4, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

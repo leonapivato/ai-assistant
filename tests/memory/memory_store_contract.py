@@ -48,7 +48,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -1373,20 +1373,8 @@ def _joined_from(episode: str) -> EpisodicMemory:
             ),
         ),
         taken_over_from=episode.removeprefix("activation:"),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     record = merged.processing_record.model_copy(update={"joined": (joined,)})
     return merged.model_copy(update={"processing_record": record})
@@ -1436,20 +1424,8 @@ def _taken_over(opened: EpisodicMemory, lineage: str, episode: str) -> EpisodicM
             ),
         ),
         taken_over_from=activation,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return _revised(opened, processing={"joined": (joined,)})
 
@@ -2356,20 +2332,8 @@ class MemoryStoreContract:
                     ),
                 ),
                 taken_over_from=taken,
-                say=messages_say(
-                    (
-                        RecordedInputMessage(
-                            text=text, sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
-                        ),
-                    )
-                ),
-                level=messages_level(
-                    (
-                        RecordedInputMessage(
-                            text=text, sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
-                        ),
-                    )
-                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             for channel, text, taken in (
                 (place, "and for four", None),
@@ -5436,26 +5400,8 @@ class MemoryStoreContract:
                     ),
                 ),
                 taken_over_from=taken,
-                say=messages_say(
-                    (
-                        RecordedInputMessage(
-                            text="and for four",
-                            sent_at=_OCCURRED,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
-                        ),
-                    )
-                ),
-                level=messages_level(
-                    (
-                        RecordedInputMessage(
-                            text="and for four",
-                            sent_at=_OCCURRED,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
-                        ),
-                    )
-                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             assert merged.processing_record is not None
             record = merged.processing_record.model_copy(update={"joined": (joined,)})

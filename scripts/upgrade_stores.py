@@ -222,7 +222,7 @@ from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.service.enrolment import ENROLMENTS_FILENAME, EnrolmentStore
 from ai_assistant.testing import with_phase_declaration
 from ai_assistant.testing.activation import ended_pass
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.tools.booking import (
     CHARGED_AMOUNT_KEY,
     CHARGED_CURRENCY_KEY,
@@ -628,28 +628,8 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                             level=LOWERS_NOTHING,
                         ),
                     ),
-                    say=messages_say(
-                        (
-                            RecordedInputMessage(
-                                text="Actually, Saturday",
-                                sent_at=joined_at,
-                                party=_OWNER,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
-                    level=messages_level(
-                        (
-                            RecordedInputMessage(
-                                text="Actually, Saturday",
-                                sent_at=joined_at,
-                                party=_OWNER,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
                 JoinedInput(
                     joined_at=joined_at,
@@ -665,30 +645,8 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                         ),
                     ),
                     taken_over_from="act-upgrade-line",
-                    say=messages_say(
-                        (
-                            RecordedInputMessage(
-                                text="for four",
-                                sent_at=joined_at,
-                                position=12,
-                                party=_OWNER,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
-                    level=messages_level(
-                        (
-                            RecordedInputMessage(
-                                text="for four",
-                                sent_at=joined_at,
-                                position=12,
-                                party=_OWNER,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
                 # ADR-0349 §7:7: an absorbed activation brings every input it holds, each
                 # naming it, so this one's second input stands beside its first.
@@ -705,28 +663,8 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                         ),
                     ),
                     taken_over_from="act-upgrade-line",
-                    say=messages_say(
-                        (
-                            RecordedInputMessage(
-                                text="at seven",
-                                sent_at=joined_at,
-                                party=_OWNER,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
-                    level=messages_level(
-                        (
-                            RecordedInputMessage(
-                                text="at seven",
-                                sent_at=joined_at,
-                                party=_OWNER,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
         ),

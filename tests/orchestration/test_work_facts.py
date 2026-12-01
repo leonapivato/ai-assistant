@@ -471,20 +471,8 @@ async def test_a_work_whose_senders_came_by_two_connections_meets_none() -> None
                 text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     assert met_connection(line.trigger, (from_the_line, no_one)) == place_of(_LINE)
@@ -562,20 +550,8 @@ async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
                 text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert joined(owners, approval) == owners
     nothing = _facts(_admitted(SCHEDULE, reply=False))

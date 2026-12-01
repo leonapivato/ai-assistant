@@ -35,7 +35,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -242,26 +242,8 @@ async def test_a_tasks_work_may_reply_into_the_origin_of_an_input_it_took() -> N
                         ),
                     ),
                     taken_over_from="act-newer",
-                    say=messages_say(
-                        (
-                            RecordedInputMessage(
-                                text="tell me there",
-                                sent_at=AT,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
-                    level=messages_level(
-                        (
-                            RecordedInputMessage(
-                                text="tell me there",
-                                sent_at=AT,
-                                say=OWNERS_SAY,
-                                level=LOWERS_NOTHING,
-                            ),
-                        )
-                    ),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 )
             ],
         )

@@ -501,28 +501,8 @@ async def test_a_short_view_shows_an_input_taken_in_where_it_was_taken() -> None
                 level=LOWERS_NOTHING,
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="make it 3",
-                    sent_at=NOW - timedelta(hours=2),
-                    party=LEO,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="make it 3",
-                    sent_at=NOW - timedelta(hours=2),
-                    party=LEO,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     record = _booking_episode(joined=(joined,))
 
@@ -563,28 +543,8 @@ async def test_an_input_taken_in_between_rounds_is_shown_between_them() -> None:
                 level=LOWERS_NOTHING,
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="make it 3",
-                    sent_at=at + timedelta(minutes=1),
-                    party=LEO,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="make it 3",
-                    sent_at=at + timedelta(minutes=1),
-                    party=LEO,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     record = _episode(
         "joined",

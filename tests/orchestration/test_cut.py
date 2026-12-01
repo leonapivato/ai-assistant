@@ -78,7 +78,7 @@ from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -123,20 +123,8 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
             ),
         ),
         labels=labels,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

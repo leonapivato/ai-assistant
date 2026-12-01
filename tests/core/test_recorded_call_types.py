@@ -39,7 +39,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing.memories import memory, message_support
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="chat-1")
 
@@ -189,30 +189,8 @@ def _joined(at_seconds: int, *, relayed: bool = False) -> JoinedInput:
             ),
         ),
         relayed=relayed,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and the vet too",
-                    sent_at=_NOW,
-                    position=4,
-                    party=OWNERS_WORDS[0],
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and the vet too",
-                    sent_at=_NOW,
-                    position=4,
-                    party=OWNERS_WORDS[0],
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

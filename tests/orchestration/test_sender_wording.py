@@ -849,32 +849,8 @@ async def test_a_later_round_names_the_sender_of_an_input_taken_in_since() -> No
                 level=LOWERS_NOTHING,
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="for four",
-                    sent_at=AT,
-                    position=9,
-                    party=OWNER,
-                    sender=weak,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="for four",
-                    sent_at=AT,
-                    position=9,
-                    party=OWNER,
-                    sender=weak,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     later = replace(
         given,
@@ -931,20 +907,8 @@ async def test_an_approval_taken_in_is_framed_as_no_ones_words_in_both() -> None
                 text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     model = FakeStructuredCompleter(json.dumps({"understanding": "Asks about the canoe."}))
     stage = UnderstandingStage(

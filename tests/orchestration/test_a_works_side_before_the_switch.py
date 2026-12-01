@@ -105,7 +105,7 @@ from ai_assistant.orchestration.task_manager import (
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.orchestration.task_scheduler import SPAWN, Spawner, spawning
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
@@ -386,20 +386,8 @@ def test_a_join_into_a_work_with_no_facts_never_widens_its_sight(
                 text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
             ),
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     state.take_inputs((joined,), merged=("act-other",))
@@ -423,20 +411,8 @@ def _taken_from(opened: EpisodicMemory, taken: str) -> EpisodicMemory:
             ),
         ),
         taken_over_from=taken,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return opened.model_copy(
         update={"processing_record": record.model_copy(update={"joined": (joined,)})}

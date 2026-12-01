@@ -55,7 +55,7 @@ from ai_assistant.memory._episode_format import (
 )
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = pytest.mark.integration
 
@@ -245,26 +245,8 @@ async def test_an_upgraded_open_episode_takes_a_join_and_freezes(legacy: Path) -
                     text="and four people", sent_at=joined_at, say=OWNERS_SAY, level=LOWERS_NOTHING
                 ),
             ),
-            say=messages_say(
-                (
-                    RecordedInputMessage(
-                        text="and four people",
-                        sent_at=joined_at,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
-            level=messages_level(
-                (
-                    RecordedInputMessage(
-                        text="and four people",
-                        sent_at=joined_at,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
-                    ),
-                )
-            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         extended = stored.model_copy(
             update={"processing_record": record.model_copy(update={"joined": (joined,)})}

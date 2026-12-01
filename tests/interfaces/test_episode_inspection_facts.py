@@ -39,7 +39,7 @@ from ai_assistant.core.types import (
     WorkFor,
 )
 from ai_assistant.interfaces import episode_inspection
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1/42")
@@ -105,28 +105,8 @@ def _joined(sender: InputSender, facts: WorkFacts | None) -> JoinedInput:
             ),
         ),
         facts=facts,
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="and for four",
-                    sent_at=_AT,
-                    sender=sender,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="and for four",
-                    sent_at=_AT,
-                    sender=sender,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

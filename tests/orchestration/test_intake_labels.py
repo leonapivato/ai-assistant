@@ -45,7 +45,7 @@ from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.matters import held_inputs
 from ai_assistant.orchestration.place_acts import audience_of, start_level_now
 from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlaceSettingsStore
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     import pytest
@@ -111,20 +111,8 @@ def _joined(label: PeopleSet) -> JoinedInput:
         ),
         taken_over_from="act-0",
         labels=(label,),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text="for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text="for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-        ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
