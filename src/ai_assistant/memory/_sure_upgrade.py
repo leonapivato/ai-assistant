@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 import structlog
+from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.channel_validation import APPROVALS, TASK_SCHEDULER
 from ai_assistant.core.types import (
@@ -49,10 +50,21 @@ if TYPE_CHECKING:
 
 _log = structlog.get_logger(__name__)
 
-__all__ = ["SURE", "SureCounts", "episode_level", "json_level", "log_sure", "record_level"]
+__all__ = [
+    "SURE",
+    "SureCounts",
+    "episode_level",
+    "json_level",
+    "log_sure",
+    "read_level",
+    "record_level",
+]
 
 #: The level §2 calls sure: one that lowers nothing (ADR-0395 §2:4).
 SURE: Final = LOWERS_NOTHING
+
+#: How a stored level is read, to tell a level from a value no build wrote.
+_LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
 
 #: The channel types whose input, starting an episode, does not lower it (ADR-0401 §2:4):
 #: an approval's outcome and a task's occurrence.
@@ -131,6 +143,31 @@ def episode_level(record: EpisodicMemory) -> LevelField:
             levels.append(Sureness.WEAK)
         levels.append(one.level)
     return level_field_of(levels)
+
+
+def read_level(stored: object, *, column: bool) -> LevelField | None:
+    """A stored level, or ``None`` where it does not read as one.
+
+    The step reads again only a level some build wrote: a value that is not one, which
+    every read of its record refuses as corrupt, is left exactly as it is, never read as
+    sure (ADR-0326 §4:4).
+
+    Args:
+        stored: A column's JSON text where ``column``, else the value under a stored
+            record's ``level`` key.
+        column: Whether ``stored`` is a column's JSON text.
+
+    Returns:
+        The level, or ``None``.
+    """
+    try:
+        if column:
+            if not isinstance(stored, str | bytes):
+                return None
+            return _LEVEL.validate_json(stored)
+        return _LEVEL.validate_python(stored)
+    except ValidationError:
+        return None
 
 
 def json_level(level: LevelField) -> str:

@@ -277,3 +277,44 @@ async def test_a_note_written_after_the_step_keeps_the_level_it_is_handed(legacy
         store.close()
     assert held is not None
     assert [one.level for one in held.notes][-1] is Sureness.WEAK
+
+
+@pytest.mark.parametrize("stored", ["not-json", '"bogus"', "null"])
+async def test_a_notes_level_no_build_wrote_is_left_for_the_read_to_refuse(
+    legacy: Path, stored: str
+) -> None:
+    """ADR-0326 §4:4: a note whose level does not read as one is never read as sure; its
+    row stays as it was, the read refuses it, and every other note is stepped."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute("UPDATE notes SET level = ? WHERE id = 14", (stored,))
+
+    store = _open(legacy)
+    try:
+        with pytest.raises(StoryStoreError):
+            await store.notes("story:said-cleaning", limit=MAX_STORY_PAGE)
+    finally:
+        store.close()
+    with sqlite3.connect(legacy) as conn:
+        levels = dict(conn.execute("SELECT id, level FROM notes").fetchall())
+    assert levels.pop(14) == stored
+    assert set(levels.values()) == {_SURE_COLUMN}
+
+
+@pytest.mark.parametrize("stored", ["bogus", None, 7])
+async def test_a_versions_level_no_build_wrote_is_left_as_it_is(
+    legacy: Path, stored: object
+) -> None:
+    """ADR-0326 §4:4: a version whose ``level`` does not read as one keeps its record byte
+    for byte, never read as sure; every other version is stepped."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute("DROP TRIGGER versions_never_rewritten")
+        (record,) = conn.execute("SELECT record FROM versions WHERE version = 16").fetchone()
+        broken = json.dumps({**json.loads(record), "level": stored})
+        conn.execute("UPDATE versions SET record = ? WHERE version = 16", (broken,))
+
+    _open(legacy).close()
+
+    with sqlite3.connect(legacy) as conn:
+        records = dict(conn.execute("SELECT version, record FROM versions").fetchall())
+    assert records.pop(16) == broken
+    assert {json.loads(one)["level"] for one in records.values()} == {_SURE}

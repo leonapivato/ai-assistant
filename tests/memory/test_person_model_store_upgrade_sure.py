@@ -272,3 +272,32 @@ async def test_a_write_after_the_step_keeps_the_level_it_is_handed(legacy: Path)
     assert exported.changes[-1].level is Sureness.WEAK
     [(_, profile)] = exported.profiles
     assert profile.level is Sureness.WEAK
+
+
+@pytest.mark.parametrize("stored", ["not-json", '"bogus"', "null"])
+@pytest.mark.parametrize("table", ["suggestions", "changes"])
+async def test_a_level_no_build_wrote_is_left_for_the_read_to_refuse(
+    legacy: Path, table: str, stored: str
+) -> None:
+    """ADR-0326 §4:4: a suggestion or a change whose level does not read as one is never
+    read as sure; its row stays as it was, the read refuses it, and every other is
+    stepped."""
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        (guard,) = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'changes_append_only_update'"
+        ).fetchone()
+        conn.execute("DROP TRIGGER changes_append_only_update")
+        conn.execute(f"UPDATE {table} SET level = ? WHERE seq = 1", (stored,))  # noqa: S608 — a test constant
+        conn.execute(guard)
+        conn.commit()
+
+    store = _open(legacy)
+    try:
+        with pytest.raises(PersonModelStoreError, match="corrupt"):
+            await store.export()
+    finally:
+        store.close()
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        levels = dict(conn.execute(f"SELECT seq, level FROM {table}").fetchall())  # noqa: S608 — a test constant
+    assert levels.pop(1) == stored
+    assert set(levels.values()) == {_SURE_COLUMN}
