@@ -948,10 +948,31 @@ class ActivationState:
         tapped = self.tapped_facts
         if tapped is None or self.tap_decides:
             return self.work_facts
+        kept = [one for one in self._kept_join_facts() if one is not None]
+        return kept[-1] if kept else tapped
+
+    def _kept_join_facts(self) -> tuple[WorkFacts | None, ...]:
+        """The facts each joined input's step folds at its join, by :attr:`joined`'s order.
+
+        Each input's own recorded facts, save in a tap's outcome's work before its tap's
+        facts decide: then the facts its tap gives it (:attr:`tapped_facts`), each input
+        that recorded facts joining them as it joined the recorded ones, so the work's say
+        and level keep the tap's level through every join (ADR-0402 §2:2, ADR-0395 §5:1),
+        while the facts it records, which decide, stay as built (§1:2). An input that
+        recorded none folds none.
+        """
+        tapped = self.tapped_facts
+        if tapped is None or self.tap_decides:
+            return tuple(one.facts for one in self.joined)
         facts = tapped
+        kept: list[WorkFacts | None] = []
         for one in self.joined:
+            if one.facts is None:
+                kept.append(None)
+                continue
             facts = facts_joined(facts, one)
-        return facts
+            kept.append(facts)
+        return tuple(kept)
 
     def said_steps(self) -> Iterator[SaidStep]:
         """Every step of the work's say and level, in the order each came (ADR-0395 §5:1).
@@ -991,10 +1012,19 @@ class ActivationState:
         discounted = 0 if every_run else self._runs_discounted
         rerun = self._runs_discounted if self.rerun_replaced is not None else None
         arrivals = self._arrivals_at_rerun
+        # Each arrival that is an input, by its arrival's order, with the facts its step
+        # folds (:meth:`_kept_join_facts`): arrivals and :attr:`joined` are appended
+        # together, in one order.
+        orders = [order for order, (_, one) in enumerate(self._arrivals) if one is not None]
+        kept = dict(zip(orders, self._kept_join_facts(), strict=False))
         for index in range(len(self.run_blocks) + 1):
             for order, (at, one) in enumerate(self._arrivals):
                 if at == index:
-                    steps = (_RELAY,) if one is None else _joined_steps(one)
+                    steps = (
+                        (_RELAY,)
+                        if one is None
+                        else _joined_steps(one, facts=kept.get(order, one.facts))
+                    )
                     began = arrivals is not None and order >= arrivals
                     yield from _placed(
                         steps, came=SaidCame.JOIN, reads_from=index, rerun_began=began
@@ -1108,8 +1138,8 @@ class ActivationState:
         no input's say or level as recorded.
         """
         yield from _input_steps(self.trigger.messages, Said.of(self.trigger))
-        for one in self.joined:
-            yield from _joined_steps(one, relay=False)
+        for one, facts in zip(self.joined, self._kept_join_facts(), strict=True):
+            yield from _joined_steps(one, facts=facts, relay=False)
 
     @property
     def cut(self) -> PeopleSet | None:
@@ -1765,17 +1795,19 @@ def _input_steps(messages: Sequence[RecordedInputMessage], whole: Said) -> Itera
     yield SaidStep(kind=SaidKind.INPUT.value, said=whole)
 
 
-def _joined_steps(joined: JoinedInput, *, relay: bool = True) -> Iterator[SaidStep]:
-    """A joined input's steps: its words, the sureness its facts record, its own relay mark.
+def _joined_steps(
+    joined: JoinedInput, *, facts: WorkFacts | None, relay: bool = True
+) -> Iterator[SaidStep]:
+    """A joined input's steps: its words, the sureness at its join, its own relay mark.
 
-    ADR-0368 §2:5's sureness at the join, and §5:4's mark where an absorption or a take
-    appended it relayed (ADR-0351 §5:14), each input by its own mark; without ``relay``,
-    its mark is left out, as the cut's say and level take it (ADR-0398 §4:2, §4:3).
+    ADR-0368 §2:5's sureness at the join, ``facts``' level (the facts it recorded, or a
+    tap's outcome's work's kept ones, :meth:`ActivationState._kept_join_facts`), and §5:4's
+    mark where an absorption or a take appended it relayed (ADR-0351 §5:14), each input by
+    its own mark; without ``relay``, its mark is left out, as the cut's say and level take
+    it (ADR-0398 §4:2, §4:3).
     """
     yield from _input_steps(joined.messages, Said.of(joined))
-    if joined.facts is not None:
-        yield SaidStep(
-            kind=SaidKind.INPUT.value, said=Said(say=ADDS_NO_ONE, level=joined.facts.level)
-        )
+    if facts is not None:
+        yield SaidStep(kind=SaidKind.INPUT.value, said=Said(say=ADDS_NO_ONE, level=facts.level))
     if relay and joined.relayed:
         yield _RELAY
