@@ -17,6 +17,7 @@ from structlog.testing import capture_logs
 from test_planning import _call, _episode, _inputs, _stage, _understanding
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     LabelKind,
     PeopleSet,
     Placement,
@@ -40,7 +41,7 @@ from ai_assistant.orchestration.planning import (
     PlanningStories,
     PlanningStory,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 
 if TYPE_CHECKING:
@@ -78,6 +79,8 @@ def _note(note_id: int, placement: Placement, text: str) -> StoryNote:
         outside=False,
         written_at=AT,
         placement=placement,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
