@@ -3465,6 +3465,10 @@ class _Request:
             first = (
                 f"- Now: {now}, in {who}'s time zone ({zone}). Every time below is in this zone."
             )
+        elif naming.person_id is not None and not self._profile_shown():
+            # ADR-0353 §8:2: the profile the zone is read from was kept back by the cut,
+            # so the sentence saying the person set none is left out.
+            first = f"- Now: {now}, in the system's time zone ({zone})."
         elif naming.person_id is not None and self._inputs.person is not None:
             first = (
                 f"- Now: {now}, in the system's time zone ({zone}). {_upper(who)} has not set "
@@ -3480,13 +3484,18 @@ class _Request:
                 f"- Now: {now}, in the system's time zone ({zone}). {_upper(why)}, so every "
                 "time below is in the system's zone."
             )
-        last = self._last()
+        last, hidden = self._last()
+        second: str | None
         if naming.person_id is None:
             second = (
                 f"- Last stimulus: {_SENDER_UNKNOWN}, so no earlier stimulus is named as theirs."
                 if unknown
                 else f"- Last stimulus: {why}, so no earlier one is named."
             )
+        elif hidden:
+            # ADR-0353 §8:2: the cut kept back a stimulus at least as new as any shown, so
+            # the line, which would name an older one or none, is left out.
+            second = None
         elif last is None:
             second = (
                 f"- {_upper(who)}'s last stimulus: the system holds none earlier than this one."
@@ -3501,7 +3510,15 @@ class _Request:
             named=lambda one: _line(naming.in_words(one)),
             origin=_line(_origin_name(self._origin)),
         )
-        return [first, second, third]
+        return [first, *(() if second is None else (second,)), third]
+
+    def _profile_shown(self) -> bool:
+        """Whether the person's profile, where the work holds one, is shown (ADR-0394 §2:3).
+
+        Decided and not recorded; always so where the mode counts or no profile is held.
+        """
+        person = self._inputs.person
+        return person is None or self._keeps(BlockKind.PROFILE, person.profile)
 
     def _sent_inputs(self) -> list[SentInput]:
         """Each input the stimulus section renders, as the sender line reads it (§5:2)."""
@@ -3545,27 +3562,35 @@ class _Request:
             party.kind is HolderKind.UNKNOWN for one in held for party in (one.parties or ())
         )
 
-    def _last(self) -> tuple[datetime, str] | None:
+    def _last(self) -> tuple[tuple[datetime, str] | None, bool]:
         """The newest earlier stimulus for the same person among what the pass holds (§6:2).
 
         The same person as ADR-0349 §5:3 reads it: an input whose authors are established
         as the person, or a scheduled task's, run or running; never an event a connected
         source pushed, whose author is someone else.
+
+        Returns:
+            The newest one shown, when and where, or ``None``; and whether the cut kept
+            back one at least as new, so that the line, read from what is shown, may be
+            untrue and is left out (ADR-0353 §8:2). Never so where the mode counts.
         """
         person = self._naming.person_id
         if person is None:
-            return None
+            return None, False
         inputs = self._inputs
         before = inputs.received_at or self._now
         # ADR-0394 §2:3: read from the records kept alone, each with the block it is, which
-        # the round records where the mode decides once one is chosen.
-        found: list[tuple[datetime, str, tuple[object, BlockKind, HeldSource | None]]] = [
-            (item.at, _origin_where(self._origin), (("item", item), BlockKind.MESSAGE, item.people))
+        # the round records where the mode decides once one is chosen; each candidate with
+        # whether it is kept.
+        found: list[tuple[datetime, str, tuple[object, BlockKind, HeldSource | None], bool]] = [
+            (
+                item.at,
+                _origin_where(self._origin),
+                (("item", item), BlockKind.MESSAGE, item.people),
+                self._item_kept(item),
+            )
             for item in inputs.place.items
-            if item.at is not None
-            and item.author is PlaceAuthor.USER
-            and not item.is_input
-            and self._item_kept(item)
+            if item.at is not None and item.author is PlaceAuthor.USER and not item.is_input
         ]
         for record in (*inputs.episodes, *inputs.recalled):
             if not isinstance(record, EpisodicMemory) or record.processing_record is None:
@@ -3573,19 +3598,15 @@ class _Request:
             processing = record.processing_record
             trigger = processing.trigger
             # ADR-0368 §9:5: an episode is the person's where its facts make it theirs.
-            if (
-                persons_work(
-                    processing.facts_now, held_senders(processing.trigger, processing.joined)
-                )
-                == person
-                and _authored_by_them(trigger)
-                and self._keeps(BlockKind.EPISODE, record)
-            ):
+            if persons_work(
+                processing.facts_now, held_senders(processing.trigger, processing.joined)
+            ) == person and _authored_by_them(trigger):
                 found.append(
                     (
                         record.occurred_at,
                         _origin_where(trigger.channel),
                         (record.id, BlockKind.EPISODE, record),
+                        self._keeps(BlockKind.EPISODE, record),
                     )
                 )
         found.extend(
@@ -3593,18 +3614,23 @@ class _Request:
                 entry.arrived_at,
                 _origin_where(entry.channel),
                 (("work", entry.activation_id), BlockKind.WORK, entry),
+                self._keeps(BlockKind.WORK, entry),
             )
             for entry in inputs.running
-            if entry.arrived_at is not None and self._keeps(BlockKind.WORK, entry)
+            if entry.arrived_at is not None
         )
         earlier = [one for one in found if one[0] < before]
-        if not earlier:
-            return None
-        at, where, (key, kind, source) = max(earlier, key=lambda one: one[0])
+        shown = [one for one in earlier if one[3]]
+        newest = max(shown, key=lambda one: one[0]) if shown else None
+        if any(not one[3] and (newest is None or one[0] >= newest[0]) for one in earlier):
+            return None, True
+        if newest is None:
+            return None, False
+        at, where, (key, kind, source), _ = newest
         if self._deciding is not None and source is not None:
             # What the line is read from is put in front, so the mark meets it (§3:1).
             self._hold(key, kind, source)
-        return at, where
+        return (at, where), False
 
     # --- connections (ADR-0364 §3) ---
 
@@ -3889,6 +3915,10 @@ class _Request:
                 f"{_NOT_PROVIDED}: {name} gives the system no history of this chat, so what "
                 "the system remembers of it is under stimulus origin memory."
             )
+        if not all(self._item_kept(item) for item in self._inputs.place.items):
+            # ADR-0353 §8:2: where the cut alone may have emptied it, only that nothing
+            # is shown.
+            return f"{_NOTHING_SHOWN}."
         if self._origin is None or not self._inputs.place.takes_message:
             return f"{_NOTHING_SHOWN}: the origin supplied nothing around this stimulus."
         return f"{_NOTHING_THERE}: the origin holds nothing around this stimulus."
@@ -4131,7 +4161,9 @@ class _Request:
             for suggestion in person.suggestions
             if (said := self._suggestion(suggestion)) is not None
         )
-        return lines
+        # ADR-0353 §8:2: a block whose every line the cut kept back says only that nothing
+        # is shown; while the mode counts, the profile's lines always render.
+        return lines or [f"{_NOTHING_SHOWN}."]
 
     def _profile_lines(self, person: PersonBlock) -> list[str]:
         """Who the person is to the system and their fields, from their profile.
@@ -4343,6 +4375,10 @@ class _Request:
             lines.extend(self._short(view))
         if lines:
             return lines
+        if given.stories or given.cited:
+            # ADR-0353 §8:2: every matter held was kept back by the cut, so only that
+            # nothing is shown.
+            return [f"{_NOTHING_SHOWN}."]
         return [f"{_NOTHING_SHOWN}: this stimulus belongs to no matter yet, and none was cited."]
 
     def _matter_named(self, story_id: str) -> str | None:
@@ -4928,7 +4964,13 @@ class _Request:
     # --- digested evidence ---
 
     def _evidence_lines(self, one: DigestedEvidence) -> list[str]:
-        """One digest's evidence, each item an ``evidence`` tag marked outside (ADR-0308 §5)."""
+        """One digest's evidence, each item an ``evidence`` tag marked outside (ADR-0308 §5).
+
+        A result the floor kept back whole, so that no digest ran, is one line saying only
+        that nothing is shown (ADR-0353 §8:2), never that its digest failed.
+        """
+        if self._floor_kept_back(one):
+            return [f"- {_NOTHING_SHOWN}."]
         # Reading 1: a digest's people are the meet of what it read; a result's digest is
         # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept. Its say
         # and level are findings', whatever it read (ADR-0395 §5:2); a digest that failed
@@ -4968,8 +5010,33 @@ class _Request:
         return lines
 
     def _evidence(self, one: DigestedEvidence) -> str:
-        """One digest, as text, for a result (ADR-0308 §5)."""
+        """One digest, as text, for a result (ADR-0308 §5).
+
+        For a result the floor kept back whole, as the result itself is shown where it is
+        (ADR-0353 §8:2): "Where withholding alone may have emptied a section, its note
+        says only that nothing is shown, which stays true."
+        """
+        if self._floor_kept_back(one):
+            return _NOTHING_SHOWN
         return "\n".join(self._evidence_lines(one))
+
+    def _floor_kept_back(self, one: DigestedEvidence) -> bool:
+        """Whether ``one`` may be a result a work with no sender's floor kept back whole.
+
+        Where the floor keeps a result back, no digest runs and planning is handed one
+        built from nothing that did not answer (ADR-0394 §2:4); one whose fetch brought
+        nothing back to read is handed alike, and is told so in the same words, which
+        stay true of it. Never so where the mode counts or the work has a sender.
+        """
+        keeping = self._deciding
+        return (
+            keeping is not None
+            and keeping.fetch_floor is not None
+            and one.result_id is not None
+            and not one.answered
+            and one.built_from is not None
+            and not one.built_from.parts
+        )
 
     # --- the report (ADR-0356 §5:3-§5:6) ---
 

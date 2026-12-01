@@ -638,7 +638,9 @@ async def test_a_recalled_episode_kept_back_is_counted() -> None:
 # --- review round 2 -----------------------------------------------------------------------
 
 
-async def test_the_last_stimulus_is_read_from_the_records_kept_alone() -> None:
+async def test_the_last_stimulus_line_is_left_out_where_the_cut_kept_it_back() -> None:
+    """Read from the records kept alone; where the only one was kept back, the line,
+    which would say the system holds none, is left out (ADR-0353 §8:2)."""
     earlier = AT - timedelta(hours=3)
     place = PlaceWindow(
         takes_message=True,
@@ -650,7 +652,8 @@ async def test_the_last_stimulus_is_read_from_the_records_kept_alone() -> None:
     _, hidden, _ = await _planned(_deciding(cut=ANYONE, place=place))
 
     assert "last stimulus: the system holds none earlier" not in shown
-    assert "last stimulus: the system holds none earlier" in hidden
+    assert "last stimulus:" in shown
+    assert "last stimulus" not in hidden
 
 
 async def _second_round(given: PlanningInputs, **changes: Any) -> tuple[PlannedRound, str]:

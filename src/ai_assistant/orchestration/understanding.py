@@ -28,7 +28,10 @@ always present, in one order, under fixed headings, and it holds no JSON::
 
 A section with nothing to render says why, by one of ADR-0353 §8:1's four reasons, and
 never that anything was withheld from the pass's audience (§8:2): a record the
-disclosure predicate withholds reaches no rendering (ADR-0276 §4:9).
+disclosure predicate withholds reaches no rendering (ADR-0276 §4:9). Where the cut kept
+back a record a section or a clause would have shown or rested on (:class:`KeptFrom`),
+a note that might then be untrue says only that nothing is shown, and such a clause or
+line is left out (§8:2).
 
 **Every writer is named by code** (§3, §4). Each text a record or a medium carries sits in
 a text tag whose ``from`` names who or what it is from: the person by their name in the
@@ -107,6 +110,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 from zoneinfo import ZoneInfo
 
@@ -209,6 +213,7 @@ __all__ = [
     "ChannelWindow",
     "EpisodeSelector",
     "EpisodeWalk",
+    "KeptFrom",
     "LineMessage",
     "RecentEpisodes",
     "Shown",
@@ -1111,6 +1116,7 @@ class UnderstandingStage:
         person_id: str | None = None,
         place_name: str | None = None,
         input_messages: Sequence[RecordedInputMessage] = (),
+        kept_from: frozenset[KeptFrom] = frozenset(),
     ) -> ActivationUnderstanding:
         """Read one input against its context, and record what it was understood to mean.
 
@@ -1168,6 +1174,12 @@ class UnderstandingStage:
                 its own party and sender, where the trigger records none, as the hub
                 chat's does not: each of its messages is attributed by its own record
                 (ADR-0375 §4:1, §4:2).
+            kept_from: Where the mode decides, each part of the rendering a record the
+                cut kept back would have shown or rested on, as
+                :attr:`Shown.kept_from` records it: there, a note says only that nothing
+                is shown, and a clause or line that might be untrue is left out
+                (ADR-0353 §8:2). Empty, every note and clause renders as it does when
+                nothing is kept back.
 
         Returns:
             The recorded understanding.
@@ -1193,6 +1205,7 @@ class UnderstandingStage:
             profiled=person is not None,
             relayed=relayed,
             input_messages=input_messages,
+            kept_from=kept_from,
         ).brief(
             self._prompt,
             text,
@@ -1387,8 +1400,12 @@ class _Renderer:
         profiled: bool,
         relayed: bool = False,
         input_messages: Sequence[RecordedInputMessage] = (),
+        kept_from: frozenset[KeptFrom] = frozenset(),
     ) -> None:
         self._profiled = profiled
+        # ADR-0353 §8:2: each part a record the cut kept back would have shown or rested
+        # on, where a note says only what stays true.
+        self._kept_from = kept_from
         # The trigger's messages as the pass took them in, where it records none.
         self._input_messages = tuple(input_messages)
         # ADR-0351 §5:9: an earlier version's relay mark on the trigger's input.
@@ -1591,6 +1608,8 @@ class _Renderer:
             and isinstance(window, TranscriptWindow)
             and not window.messages
             and not window.replied_to
+            # ADR-0353 §8:2: left out where the cut may have emptied the window.
+            and KeptFrom.STIMULUS not in self._kept_from
         )
         if relay_mark_counts(parties, relayed=self._relayed):
             words = _received(words)
@@ -1891,6 +1910,10 @@ class _Renderer:
                 f"- Now: {now}, in the system's time zone ({zone}). {_upper(who)} has not set "
                 "a time zone, so every time below is in the system's zone."
             )
+        elif naming.person_id is not None and KeptFrom.TIME_ZONE in self._kept_from:
+            # ADR-0353 §8:2: the profile the zone is read from was kept back by the cut,
+            # so the sentence saying the system holds none is left out.
+            first = f"- Now: {now}, in the system's time zone ({zone})."
         elif naming.person_id is not None:
             first = (
                 f"- Now: {now}, in the system's time zone ({zone}). The system holds no time "
@@ -1901,12 +1924,17 @@ class _Renderer:
                 f"- Now: {now}, in the system's time zone ({zone}). {_upper(why)}, so every "
                 "time below is in the system's zone."
             )
+        second: str | None
         if naming.person_id is None:
             second = (
                 f"- Last stimulus: {_SENDER_UNKNOWN}, so no earlier stimulus is named as theirs."
                 if unknown
                 else f"- Last stimulus: {why}, so no earlier one is named."
             )
+        elif KeptFrom.LAST_STIMULUS in self._kept_from:
+            # ADR-0353 §8:2: the cut kept back a record that may have been the last, so
+            # the line, which would name an earlier one or none, is left out.
+            second = None
         elif last is None:
             second = (
                 f"- {_upper(who)}'s last stimulus: the system holds none earlier than this one."
@@ -1922,7 +1950,7 @@ class _Renderer:
         fourth = sender_line(
             self._held_inputs, named=lambda one: _line(naming.person(one)), origin=_line(name)
         )
-        return [first, second, third, fourth]
+        return [first, *(() if second is None else (second,)), third, fourth]
 
     def _sender_unknown(self, parties: Sequence[SupportHolder] | None) -> bool:
         """Whether the stimulus is no person's because a sender is unknown (ADR-0375 §6:2).
@@ -2068,6 +2096,9 @@ class _Renderer:
                 f"{_NOT_PROVIDED}: {name} gives the system no history of this chat, so what "
                 "the system remembers of it is under stimulus origin memory."
             )
+        if KeptFrom.ORIGIN_KNOWLEDGE in self._kept_from:
+            # §8:2: where the cut alone may have emptied it, only that nothing is shown.
+            return f"{_NOTHING_SHOWN}."
         if isinstance(window, TranscriptWindow) and self._channel.channel_type == "conversation":
             return f"{_NOTHING_THERE}: this conversation has just started."
         return f"{_NOTHING_SHOWN}: the origin supplied nothing around this stimulus."
@@ -2084,6 +2115,9 @@ class _Renderer:
             and not window.messages
             and not window.replied_to
         ):
+            if KeptFrom.ORIGIN_MEMORY in self._kept_from:
+                # §8:2: where the cut alone may have emptied it, only that nothing is shown.
+                return f"{_NOTHING_SHOWN}."
             return f"{_NOTHING_THERE}: this conversation has just started."
         return f"{_NOTHING_SHOWN}: the system remembers nothing else of this origin to show here."
 
@@ -2148,6 +2182,9 @@ class _Renderer:
                     f"{_NOT_HELD}: {why}, so nothing kept in mind about a person is read for "
                     "this stimulus."
                 ]
+            if KeptFrom.ALWAYS_IN_MIND in self._kept_from:
+                # §8:2: a profile the cut kept back; only that nothing is shown.
+                return [f"{_NOTHING_SHOWN}."]
             return [f"{_NOT_HELD}: no profile or pinned memory is read for this stimulus."]
         profile = person.profile
         name = profile.value(ProfileField.NAME)
@@ -2184,7 +2221,8 @@ class _Renderer:
             self.labels[label] = UnderstandingReferent(
                 kind="memory", id=memory.id, source="memory", excerpt=_excerpt(memory.content)
             )
-        if not person.pinned:
+        if not person.pinned and KeptFrom.ALWAYS_IN_MIND not in self._kept_from:
+            # §8:2: left out where the cut may have kept back what they pinned.
             lines.append(f"- {_upper(who)} has pinned nothing for the system to keep in mind.")
         return lines
 
@@ -2280,8 +2318,15 @@ class _Renderer:
             return [f"{_NOT_HELD}: memories are not recalled for this stimulus."]
         if recall.outcome in {RecallOutcome.FAILED, RecallOutcome.TIMED_OUT}:
             return [f"{_UNREADABLE}: recall failed, so no memory is shown, though some may exist."]
+        # ADR-0353 §8:2: where the cut kept back something recall found, the section
+        # says only that nothing is shown, whichever note it would otherwise give.
+        emptied = KeptFrom.RECALLED in self._kept_from
         if recall.outcome is RecallOutcome.NOTHING_FOUND:
-            return [f"{_NOTHING_SHOWN}: recall found no memory for this stimulus."]
+            return [
+                f"{_NOTHING_SHOWN}."
+                if emptied
+                else f"{_NOTHING_SHOWN}: recall found no memory for this stimulus."
+            ]
         shown = placed.shared | {record.id for record in placed.episodes} | _pinned_ids(person)
         lines: list[str] = []
         for record in (record for record in recalled if record.id not in shown):
@@ -2299,9 +2344,13 @@ class _Renderer:
                 )
         if lines:
             return lines
-        if recalled:
-            return [f"{_NOTHING_SHOWN}: everything recall found is already shown above."]
-        return [f"{_NOTHING_SHOWN}: what recall found is no longer in memory."]
+        if emptied:
+            note = f"{_NOTHING_SHOWN}."
+        elif recalled:
+            note = f"{_NOTHING_SHOWN}: everything recall found is already shown above."
+        else:
+            note = f"{_NOTHING_SHOWN}: what recall found is no longer in memory."
+        return [note]
 
     # --- matters (ADR-0300 §6, ADR-0303 §3, ADR-0305 §4) ---
 
@@ -2324,7 +2373,12 @@ class _Renderer:
             lines.extend(self._matter(label, view))
             self.labels[label] = _story_referent(view)
             self.story_members[label] = StoryMember(kind=StoryMemberKind.STORY, id=view.story_id)
-        return lines or [f"{_NOTHING_SHOWN}: no matter is found for what is shown here."]
+        if lines:
+            return lines
+        if KeptFrom.MATTERS in self._kept_from:
+            # §8:2: a candidate the cut kept back; only that nothing is shown.
+            return [f"{_NOTHING_SHOWN}."]
+        return [f"{_NOTHING_SHOWN}: no matter is found for what is shown here."]
 
     def _matter(self, label: str, view: ShortView) -> list[str]:
         """One matter: its summary, its pending notes, its latest stimuli as their meaning.
@@ -3072,6 +3126,38 @@ def _window_blocks(held: BlockList, window: TranscriptWindow) -> None:
 # --- what a bounded run is handed (ADR-0394 §2:2, §2:3) --------------------------------
 
 
+class KeptFrom(StrEnum):
+    """A part of the rendering a record the cut kept back would have shown or rested on.
+
+    Where the mode decides, a section or a clause can render as if nothing were there
+    when the cut alone emptied it, and some of what it says then is untrue. Each part
+    named here is one whose note, clause or line says something a record kept back can
+    make untrue; there, it says only that nothing is shown (ADR-0353 §8:2), or the clause
+    or line is left out. A part whose note stays true whatever is kept back (short-term
+    memory's, concurrent stimuli's) has none.
+    """
+
+    #: The stimulus's opening, which says that a conversation starts where the place
+    #: window holds no earlier message.
+    STIMULUS = "stimulus"
+    #: The situation's time-zone line, which says the system holds no zone of the
+    #: person's where no profile is shown.
+    TIME_ZONE = "time_zone"
+    #: The situation's line naming the person's last stimulus, read from what is shown.
+    LAST_STIMULUS = "last_stimulus"
+    #: Stimulus origin knowledge: the place window's earlier messages.
+    ORIGIN_KNOWLEDGE = "origin_knowledge"
+    #: Always in mind: the person's profile and their pinned memories.
+    ALWAYS_IN_MIND = "always_in_mind"
+    #: Recalled memories: what recall found.
+    RECALLED = "recalled"
+    #: Matters: a candidate whose own record is kept back.
+    MATTERS = "matters"
+    #: Stimulus origin memory: the episode window's episodes, and its note on whether the
+    #: conversation has just started, read from the place window.
+    ORIGIN_MEMORY = "origin_memory"
+
+
 class Shown:
     """What an understanding run is handed, decided record by record before it renders.
 
@@ -3093,6 +3179,10 @@ class Shown:
     With no keeping, while the mode counts or for a run it does not bound, every method
     hands back what it was given, the same object, so the run renders as it does today.
 
+    Beside what it counts, it records each part of the rendering a record kept back would
+    have shown or rested on (:attr:`kept_from`), each part for every record, which the
+    run is handed so that a note there says only what stays true (ADR-0353 §8:2).
+
     Attributes:
         kept_back: The kind of each record kept back, each record once, in the order
             decided: what the deciding mode's event counts (ADR-0394 §6:4).
@@ -3107,17 +3197,31 @@ class Shown:
         self._keeping = keeping
         self._tallied: set[object] = set()
         self.kept_back: list[BlockKind] = []
+        self._kept_from: set[KeptFrom] = set()
 
     @property
     def keeping(self) -> Keeping | None:
         """What the run keeps back by, or ``None``."""
         return self._keeping
 
-    def _keeps(self, key: object, kind: BlockKind, source: BlockSource) -> bool:
-        """Whether the record ``source`` is put in front of the run, tallied once if not."""
+    @property
+    def kept_from(self) -> frozenset[KeptFrom]:
+        """Each part of the rendering a record kept back so far would have shown or rested on.
+
+        Empty with no keeping, and wherever nothing was kept back.
+        """
+        return frozenset(self._kept_from)
+
+    def _keeps(self, key: object, kind: BlockKind, source: BlockSource, *parts: KeptFrom) -> bool:
+        """Whether the record ``source`` is put in front of the run, tallied once if not.
+
+        Where it is not, each of ``parts`` is recorded as one it would have shown or
+        rested on, whether or not the record was tallied already.
+        """
         keeping = self._keeping
         if keeping is None or keeping.keeps_source(kind, source):
             return True
+        self._kept_from.update(parts)
         if key not in self._tallied:
             self._tallied.add(key)
             self.kept_back.append(kind)
@@ -3132,18 +3236,37 @@ class Shown:
         """
         if self._keeping is None or not isinstance(window, TranscriptWindow):
             return window
-        messages = tuple(one for one in window.messages if self._message_kept(one))
-        replied = tuple(one for one in window.replied_to if self._message_kept(one))
+        messages = tuple(one for one in window.messages if self._message_kept(one, window))
+        replied = tuple(one for one in window.replied_to if self._message_kept(one, window))
         if len(messages) == len(window.messages) and len(replied) == len(window.replied_to):
             return window
         return replace(window, messages=messages, replied_to=replied)
 
-    def _message_kept(self, message: TranscriptMessage | LineMessage | DeletedMessage) -> bool:
-        """Whether one earlier message of the place window is put in front of the run."""
+    def _message_kept(
+        self,
+        message: TranscriptMessage | LineMessage | DeletedMessage,
+        window: TranscriptWindow,
+    ) -> bool:
+        """Whether one earlier message of the place window is put in front of the run.
+
+        One kept back is one origin knowledge would have shown, which origin memory's note
+        and the stimulus's opening read; and, where the person wrote it in their own name,
+        one the situation's last stimulus may have been read from.
+        """
         key = ("message", message.position)
+        parts = [KeptFrom.STIMULUS, KeptFrom.ORIGIN_KNOWLEDGE, KeptFrom.ORIGIN_MEMORY]
+        if (
+            not isinstance(message, DeletedMessage)
+            and message.author is MessageAuthor.USER
+            and message.position not in window.forwarded
+            and message.position not in window.claimed
+        ):
+            parts.append(KeptFrom.LAST_STIMULUS)
         if isinstance(message, LineMessage):
-            return message.people is None or self._keeps(key, BlockKind.MESSAGE, message.people)
-        return self._keeps(key, BlockKind.MESSAGE, message)
+            return message.people is None or self._keeps(
+                key, BlockKind.MESSAGE, message.people, *parts
+            )
+        return self._keeps(key, BlockKind.MESSAGE, message, *parts)
 
     def fetched(self, fetched: Fetched) -> Fetched:
         """The episode window's and recall's records, those not kept back, in their order.
@@ -3155,12 +3278,20 @@ class Shown:
             return fetched
         return replace(
             fetched,
-            episodes=None if fetched.episodes is None else self._records(fetched.episodes),
-            recalled=self._records(fetched.recalled),
+            episodes=None
+            if fetched.episodes is None
+            else self._records(fetched.episodes, KeptFrom.ORIGIN_MEMORY),
+            recalled=self._records(fetched.recalled, KeptFrom.RECALLED),
         )
 
-    def _records[R: EpisodicMemory | Memory](self, records: Sequence[R]) -> tuple[R, ...]:
-        """Each stored record not kept back, by its score, in order."""
+    def _records[R: EpisodicMemory | Memory](
+        self, records: Sequence[R], part: KeptFrom
+    ) -> tuple[R, ...]:
+        """Each stored record not kept back, by its score, in order.
+
+        One kept back is one ``part`` would have shown; an episode with a processing record
+        is one the situation's last stimulus may have been read from.
+        """
         return tuple(
             one
             for one in records
@@ -3168,6 +3299,12 @@ class Shown:
                 one.id,
                 BlockKind.EPISODE if isinstance(one, EpisodicMemory) else BlockKind.MEMORY,
                 one,
+                part,
+                *(
+                    (KeptFrom.LAST_STIMULUS,)
+                    if isinstance(one, EpisodicMemory) and one.processing_record is not None
+                    else ()
+                ),
             )
         )
 
@@ -3216,6 +3353,7 @@ class Shown:
                     ("matter", one.story_id),
                     BlockKind.MATTER,
                     PeopleSet.no_one() if one.header_score is None else one.header_score,
+                    KeptFrom.MATTERS,
                 )
             ),
         )
@@ -3262,7 +3400,15 @@ class Shown:
         if self._keeping is None:
             return running, more
         kept = tuple(
-            one for one in running if self._keeps(("work", one.activation_id), BlockKind.WORK, one)
+            one
+            for one in running
+            if self._keeps(
+                ("work", one.activation_id),
+                BlockKind.WORK,
+                one,
+                # The situation's last stimulus reads an entry with its arrival.
+                *((KeptFrom.LAST_STIMULUS,) if one.arrived_at is not None else ()),
+            )
         )
         return kept, 0
 
@@ -3274,7 +3420,14 @@ class Shown:
         """
         if self._keeping is None or person is None:
             return person
-        if not self._keeps(("profile", person.person_id), BlockKind.PROFILE, person.profile):
+        if not self._keeps(
+            ("profile", person.person_id),
+            BlockKind.PROFILE,
+            person.profile,
+            # The situation's zone is read from it, where it is shown.
+            KeptFrom.ALWAYS_IN_MIND,
+            KeptFrom.TIME_ZONE,
+        ):
             for memory in person.pinned:
                 if memory.id not in self._tallied:
                     self._tallied.add(memory.id)
@@ -3283,7 +3436,8 @@ class Shown:
         kept = tuple(
             one
             for one in person.kept
-            if not one.pinned or self._keeps(one.memory.id, BlockKind.MEMORY, one.memory)
+            if not one.pinned
+            or self._keeps(one.memory.id, BlockKind.MEMORY, one.memory, KeptFrom.ALWAYS_IN_MIND)
         )
         return person if len(kept) == len(person.kept) else replace(person, kept=kept)
 
