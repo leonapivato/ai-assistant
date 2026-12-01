@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     LINE_WHO,
     OWNER_PERSON_ID,
     LineConnection,
+    LineDeclarer,
     LineMakingKind,
     LineParts,
     LineRemovalKind,
@@ -159,7 +160,7 @@ def _default_entries(tools: Sequence[ToolDefinition]) -> list[PermissionLineEntr
                 action=tool.capability,
                 how=grant.how,
                 bar=grant.bar,
-                tool_id=tool.id,
+                declared_by=LineDeclarer.tool(tool.id),
             )
         )
     return entries

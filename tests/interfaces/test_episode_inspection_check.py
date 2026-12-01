@@ -131,6 +131,16 @@ def test_each_one_the_check_ran_for_is_shown_in_the_order_it_ran() -> None:
     ]
 
 
+def test_a_member_of_anyone_is_shown_at_the_level_the_check_ran_at() -> None:
+    """ADR-0397 §2:2: the check may run for a stranger in a work's say at the level of its
+    context, and the line says that level as it does a person's."""
+    check = _checked(
+        (CheckedFor.anyone(Sureness.WEAK), CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT))
+    )
+
+    assert _rendered(check)[1:] == ["    Check for anyone, at weak: not done: no grant covers it"]
+
+
 @pytest.mark.parametrize(
     ("kind", "said"),
     [
