@@ -39,7 +39,6 @@ from ai_assistant.core.types import (
     ThingKey,
     ThingKind,
 )
-from ai_assistant.orchestration.channel_kinds import ACCOUNT_KINDS, CONNECTION_KINDS
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
@@ -76,6 +75,11 @@ HELD: Final = (
 )
 
 _TEXT: Final = str(TEXT_CALL.capability)
+
+#: The kinds of connection that declare a reply line, by channel type, each with its bar
+#: (ADR-0397 §6:1): the system's own chat and the line's chat, at none. The schedule, the
+#: approvals, each account kind and a kind no ``ConnectionKind`` declares declare none.
+REPLY_BARS: Final = {"conversation": Sureness.NONE, "telegram": Sureness.NONE}
 _REMEMBER: Final = str(REMEMBER_CANDIDATE.capability)
 
 
@@ -115,24 +119,26 @@ def _tools_defaults(listed: Iterable[PermissionLineEntry]) -> set[PermissionLine
     return {one for one in listed if not one.made and not one.reply_line}
 
 
-def _assert_reply_lines(listed: Iterable[PermissionLineEntry]) -> None:
-    """Each reply line listed is ADR-0397 §6:2's default line of one declaring kind, once."""
+def assert_reply_lines(listed: Iterable[PermissionLineEntry]) -> None:
+    """Each reply line listed is ADR-0397 §6:2's default line of a kind §6:1 declares one
+    for, at that kind's bar, once; a listing holding none passes."""
     kinds: list[str] = []
     for one in listed:
         if not one.reply_line:
             continue
         assert one.declared_by is not None
-        kinds.append(one.declared_by.id)
-        assert one.declared_by.id in CONNECTION_KINDS.keys() | ACCOUNT_KINDS.keys()
-        assert (one.kind, one.who, one.action, one.how) == (
+        kind = one.declared_by.id
+        kinds.append(kind)
+        assert kind in REPLY_BARS, f"{kind!r} declares no reply line (ADR-0397 §6:1)"
+        assert (one.kind, one.who, one.action, one.how, one.bar) == (
             PermissionLineKind.GRANT,
             ANYONE_GROUP_ID,
             _TEXT,
             GrantHow.ALLOWED,
+            REPLY_BARS[kind],
         )
         assert (one.thing, one.condition, one.line_id, one.made_by) == (None, None, None, None)
-        assert one.bar is not None
-    assert len(kinds) == len(set(kinds))
+    assert len(kinds) == len(set(kinds)), "one reply line for each kind"
 
 
 async def _grant(engine: AssistantEngine, **parts: object) -> object:
@@ -185,7 +191,7 @@ class PermissionLinesContract:
         one for each kind; required of none, since the switch decides whether any is listed."""
         listed = await permission_lines_subject.engine.permission_lines()
 
-        _assert_reply_lines(listed)
+        assert_reply_lines(listed)
 
     async def test_each_made_line_is_listed_with_its_identifier_and_its_maker(
         self, permission_lines_subject: PermissionLinesSubject
@@ -228,7 +234,7 @@ class PermissionLinesContract:
             ),
         }
         assert _tools_defaults(listed) == _defaults()
-        _assert_reply_lines(listed)
+        assert_reply_lines(listed)
 
     async def test_an_entry_carries_no_field_beyond_section_5(self) -> None:
         """§5:1, §5:2: exactly the fields named, so no instant, secret or coverage rides along."""
