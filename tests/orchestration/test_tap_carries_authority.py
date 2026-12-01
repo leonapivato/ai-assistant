@@ -449,6 +449,46 @@ def test_a_join_with_a_taps_level_lowers_and_never_raises() -> None:
     assert joined(held, one) == held, "an input no person sent lowers nothing"
 
 
+@_MODES
+def test_a_taps_work_taking_another_taps_outcome_keeps_its_level(*, decides: bool) -> None:
+    """§2:2, §3:1, ADR-0395 §5:1: a tap's work that asked again takes the second tap's
+    outcome over; its say and level, and its episode's, stay at the taps' level, never at
+    the built facts' none, while the facts it records stay as built until the switch."""
+    first = _outcome(
+        _answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)), decides=decides
+    )
+    second = _outcome(
+        _answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)),
+        decides=decides,
+        activation_id="9c8b7a6f-5e4d-4c3b-8a29-1f0e9d8c7b6a",
+    )
+    assert first.episode_said() == (_OWNER, Sureness.NORMAL)
+
+    _taken(first, second)
+
+    assert (first.say, first.level) == (_OWNER, Sureness.NORMAL)
+    assert first.episode_said() == (_OWNER, Sureness.NORMAL)
+    assert first.cut_said is None or first.cut_said.level is Sureness.NORMAL
+    (taken,) = first.joined
+    assert taken.facts == (first.tapped_facts if decides else _BUILT)
+    assert say_check_facts(first).carries == WouldCarry(persons=(OWNER_PERSON_ID,))
+
+
+def test_a_taps_work_at_weak_taking_a_normal_tap_stays_at_weak() -> None:
+    """§3:1: the kept level is lowered by a join, never raised by it."""
+    first = _outcome(_answered(ApprovalRequestState.APPROVED, _tap(Sureness.WEAK)), decides=False)
+    second = _outcome(
+        _answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)),
+        decides=False,
+        activation_id="9c8b7a6f-5e4d-4c3b-8a29-1f0e9d8c7b6a",
+    )
+
+    _taken(first, second)
+
+    assert (first.say, first.level) == (_OWNER, Sureness.WEAK)
+    assert first.work_facts == _BUILT
+
+
 def test_an_expiry_taken_by_the_asking_work_adds_no_one_and_lowers_nothing() -> None:
     """§4:1, ADR-0395 §3:2: as built."""
     asking = _asking()

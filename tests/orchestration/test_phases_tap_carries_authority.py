@@ -13,10 +13,12 @@ in either mode, and its sureness only once the check decides (§3:1).
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
 import pytest
+from exchange_support import text_call
 from phases_support import open_conversation, said, until
 from test_engine import AT
 from test_phases_approval_outcome import (
@@ -28,7 +30,16 @@ from test_phases_approval_outcome import (
     _TakesItOver,
     _Telling,
 )
-from test_phases_approvals import _Clock, _frozen, _Planner, _until_requests
+from test_phases_approvals import (
+    _ask,
+    _Clock,
+    _frozen,
+    _harness,
+    _offer,
+    _Planner,
+    _until_requests,
+)
+from test_phases_check import _linked
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
@@ -40,6 +51,8 @@ from ai_assistant.core.types import (
     CallCheckKind,
     CallOutcomeKind,
     CheckedFor,
+    ProposedCall,
+    RoundResponse,
     Say,
     Sureness,
     WorkAuthority,
@@ -51,7 +64,7 @@ from ai_assistant.orchestration.say_check import SayCheckMode
 if TYPE_CHECKING:
     from test_engine import Harness
 
-    from ai_assistant.core.types import ApprovalRequest, EpisodicMemory
+    from ai_assistant.core.types import ApprovalRequest, EpisodicMemory, PlanningExchange
 
 State = ApprovalRequestState
 _OWNER: Final = Say.owner()
@@ -241,3 +254,69 @@ async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) ->
     assert taken.facts.authority == processing.facts.authority
     assert taken.facts.level is (Sureness.WEAK if decides else Sureness.NORMAL)
     assert (episode.say, episode.level) == (_OWNER, Sureness.WEAK)
+
+
+class _AsksAgainAndTakesItOver:
+    """The first tap's work: it asks again, waits, then takes the second tap's outcome."""
+
+    def __init__(self) -> None:
+        self.gate = asyncio.Event()
+        self.asked = False
+        self.waited = False
+        self.took = False
+
+    async def __call__(self, exchange: PlanningExchange) -> RoundResponse:
+        if not self.asked:
+            self.asked = True
+            return RoundResponse(calls=(_ask("2026-11-03", call_id="ask-2"),))
+        if not self.waited:
+            self.waited = True
+            await self.gate.wait()
+            # A call keeps the work going a round more, so the offer is shown to it.
+            return RoundResponse(calls=(text_call("I asked again.", call_id="m-2"),))
+        offer = _offer(exchange)
+        if offer is not None and not self.took:
+            self.took = True
+            take = ProposedCall(
+                call_id="take-2", name="answer_offer", arguments={"offer": offer, "take": True}
+            )
+            return RoundResponse(calls=(take,))
+        return RoundResponse()
+
+
+async def test_a_taps_work_taking_another_taps_outcome_keeps_its_level() -> None:
+    """§2:2, §3:1, ADR-0395 §5:1, while the check counts: a tap's work at normal asks again
+    and takes the second tap's outcome over; its episode stays at normal, never at the
+    built facts' none, and the facts it records stay as built."""
+    taking = _AsksAgainAndTakesItOver()
+    # No line store wired, so the check lets the first tap's work ask again.
+    harness = _harness(_Planner(_asks, taking), identities=_linked())
+    await harness.engine.start()
+    try:
+        conversation = await open_conversation(harness)
+        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
+        (first,) = await _until_requests(harness, 1)
+        await _frozen(harness, str(first.activation_id))
+        await _tapped(harness, first, State.APPROVED, Sureness.NORMAL)
+        requests = await _until_requests(harness, 2)
+        (second,) = [one for one in requests if one.id != first.id]
+        work = str(second.activation_id)
+        await _tapped(harness, second, State.APPROVED, Sureness.NORMAL)
+
+        async def offered() -> bool:
+            state = harness.engine._running_state(work)
+            return state is not None and bool(state.offers)
+
+        await until(offered, what="the second outcome to be offered to the first tap's work")
+        taking.gate.set()
+        episode = await _frozen(harness, work)
+    finally:
+        await harness.engine.aclose()
+
+    assert taking.took
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.facts == _BUILT
+    (taken,) = processing.joined
+    assert (taken.say, taken.level) == (_OWNER, Sureness.NORMAL)
+    assert (episode.say, episode.level) == (_OWNER, Sureness.NORMAL)
