@@ -28,6 +28,7 @@ from phases_composition_support import (
     PHONE,
     UNDERSTANDING_INSTRUCTIONS,
     Phased,
+    Turn,
     build_phased,
     reply_to,
     until,
@@ -71,6 +72,7 @@ if TYPE_CHECKING:
         Message,
         OfferedTool,
         PlanningExchange,
+        ScheduledTask,
         TransportEndpoint,
     )
     from ai_assistant.tools.egress_binder import EgressRegistration
@@ -513,9 +515,12 @@ async def test_an_email_asks_on_the_one_card_it_already_takes(
     alone. Either way the request and the card are the counting build's, which weighs the
     email against the same mark, kept on the work's state in both builds, and counts one
     beyond it, its other yes noted; deciding counts nothing."""
-    decided = await _email_asked(tmp_path / "decide", monkeypatch, deciding=True, anyone=anyone)
-    monkeypatch.undo()
-    counted = await _email_asked(tmp_path / "count", monkeypatch, deciding=False, anyone=anyone)
+    # Each build's patches are its own, and closed before the next build, so the suite's
+    # environment isolation, on the same monkeypatch, stands throughout.
+    with monkeypatch.context() as patched:
+        decided = await _email_asked(tmp_path / "decide", patched, deciding=True, anyone=anyone)
+    with monkeypatch.context() as patched:
+        counted = await _email_asked(tmp_path / "count", patched, deciding=False, anyone=anyone)
 
     (request,) = decided.requests
     assert request.activation_id == decided.activation
@@ -703,7 +708,41 @@ async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
     """The undo is the build before, started again over the same data: no store label moves
     in the switch, and every record the deciding build wrote, a score taken from a mark, a
     mark recorded, a first pass kept as replaced, is one the counting build reads back and
-    works beside."""
+    works beside.
+
+    Each build's patches are its own, and closed before the next build, so the suite's
+    environment isolation, on the same monkeypatch, stands throughout."""
+    with monkeypatch.context() as patched:
+        written, task, conversation, rerun, reminded = await _written_deciding(tmp_path, patched)
+    assert written.rerun is not None
+    assert written.mark == ANYONE
+    assert task.mark == ANYONE
+
+    with monkeypatch.context() as patched:
+        # The phone's message ids go on from where the first build's left off.
+        reopened = replace(build(tmp_path, patched, deciding=False), _messages=count(100))
+        try:
+            assert reopened.engine._records_mark is False, "the premise: the counting build"
+            await reopened.engine.start()
+            read = processing(await reopened.stored(rerun.address))
+            (task_read,) = await reopened.engine._plans.spawned_tasks([reminded.activation_id])
+            later = await reopened.say("is the boat still there?", conversation)
+            answered = await reopened.answered(conversation)
+            later_record = processing(await reopened.stored(later.address))
+        finally:
+            await reopened.engine.aclose()
+
+    assert read == written
+    assert task_read == task
+    assert answered[-1] == "Reply 1", "the reopened hub's own first reply"
+    assert later_record.mark is None
+    assert later_record.rerun is None
+
+
+async def _written_deciding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[EpisodeProcessingRecord, ScheduledTask, str, Turn, Turn]:
+    """The deciding build's writes in a chat set to anyone: a work that re-ran, and a task."""
     phased = build(tmp_path, monkeypatch)
     try:
         await phased.engine.start()
@@ -718,26 +757,4 @@ async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
         (task,) = await phased.engine._plans.spawned_tasks([reminded.activation_id])
     finally:
         await phased.engine.aclose()
-    assert written.rerun is not None
-    assert written.mark == ANYONE
-    assert task.mark == ANYONE
-
-    monkeypatch.undo()
-    # The phone's message ids go on from where the first build's left off.
-    reopened = replace(build(tmp_path, monkeypatch, deciding=False), _messages=count(100))
-    try:
-        assert reopened.engine._records_mark is False, "the premise: the counting build"
-        await reopened.engine.start()
-        read = processing(await reopened.stored(rerun.address))
-        (task_read,) = await reopened.engine._plans.spawned_tasks([reminded.activation_id])
-        later = await reopened.say("is the boat still there?", conversation)
-        answered = await reopened.answered(conversation)
-        later_record = processing(await reopened.stored(later.address))
-    finally:
-        await reopened.engine.aclose()
-
-    assert read == written
-    assert task_read == task
-    assert answered[-1] == "Reply 1", "the reopened hub's own first reply"
-    assert later_record.mark is None
-    assert later_record.rerun is None
+    return written, task, conversation, rerun, reminded
