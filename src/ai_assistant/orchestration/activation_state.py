@@ -68,9 +68,11 @@ from ai_assistant.orchestration.work_facts import (
     held_senders,
     record_joined,
     record_started,
+    tapped_started,
     unrecorded,
     work_home,
 )
+from ai_assistant.orchestration.work_facts import joined as facts_joined
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -81,6 +83,7 @@ if TYPE_CHECKING:
         ActivationDigest,
         ActivationRecall,
         ActivationUnderstanding,
+        ApprovalTap,
         ChannelInput,
         EpisodicMemory,
         InputSender,
@@ -318,6 +321,18 @@ class ActivationState:
     #: :attr:`work_facts` reads them. ``None`` for a state built without them, or where
     #: deciding them failed: no reader reads such a work as any person's (§9:1, §9:5).
     started_facts: WorkFacts | None = None
+    #: ADR-0402 §2:1, §2:2: for a tap's outcome's work, the facts its tap gives it, its
+    #: tapper's authority at the level the tap came by; ``None`` for every other work, an
+    #: expiry's included, and where deciding them failed. From the check's switch they are
+    #: its :attr:`started_facts` too (:attr:`tap_decides`); before it they are kept beside
+    #: them, read for its sureness (:attr:`sureness`), so its say and level and every record
+    #: it writes take them from this build (ADR-0395 §5), and by the check's count
+    #: (:attr:`worked_out_facts`), and by nothing that allows, refuses, asks or shows
+    #: (ADR-0402 §1:2).
+    tapped_facts: WorkFacts | None = None
+    #: ADR-0402 §1:2: whether :attr:`tapped_facts` decide, as its :attr:`started_facts`: set
+    #: at admission where the check's mode decides (ADR-0397 §7:6), and never changed.
+    tap_decides: bool = False
     #: The trigger's messages, each kept apart and dated, as the pass took them in: what
     #: an absorption or a take brings (ADR-0349 §7:7, §7:21). The line records the same
     #: on its trigger (ADR-0323 §5:4); the hub chat's trigger records none, so its
@@ -617,7 +632,13 @@ class ActivationState:
         """How many inputs it holds: its trigger's, and each a merge brought (ADR-0349 §9:2)."""
         return 1 + len(self.joined)
 
-    def take_inputs(self, inputs: Sequence[JoinedInput], *, merged: Sequence[str]) -> None:
+    def take_inputs(
+        self,
+        inputs: Sequence[JoinedInput],
+        *,
+        merged: Sequence[str],
+        tapped: Sureness | None = None,
+    ) -> None:
         """Take in what a merge brings, in the step that stops the other (§7:7, §7:21).
 
         Each of ``inputs`` names the activation it came from, and is covered by the
@@ -629,6 +650,10 @@ class ActivationState:
         joined (ADR-0368 §2:4, :func:`~ai_assistant.orchestration.work_facts.joined`),
         where the activation recorded them when it started; any facts an input arrives
         with, the work it came from recorded, are never kept as this one's (§2:5).
+
+        ``tapped`` is, where the first of ``inputs`` is a tap's outcome whose facts decide,
+        the level the tap came by (:attr:`tap_lowers` of the work that held it), which
+        lowers this work's to it and changes no authority it carries (ADR-0402 §3:1).
         """
         facts = self.work_facts
         inputs = (
@@ -640,6 +665,7 @@ class ActivationState:
                 self.trigger,
                 activation_id=self.activation_id,
                 earlier=self.joined,
+                tapped=tapped,
             )
         )
         self.joined = (*self.joined, *inputs)
@@ -889,8 +915,43 @@ class ActivationState:
 
     @property
     def sureness(self) -> Sureness | None:
-        """The work's sureness when it started (ADR-0368 §2:3): ``None`` with no facts."""
-        return None if self.started_facts is None else self.started_facts.level
+        """The work's sureness when it started (ADR-0368 §2:3): ``None`` with no facts.
+
+        A tap's outcome's work's is the level the tap came by, from this build
+        (:attr:`tapped_facts`, ADR-0402 §2:2), so its say and level take it before the
+        check's switch as after (ADR-0395 §5:1). Read by the say and level and the counts
+        alone: nothing that decides reads it.
+        """
+        facts = self.started_facts if self.tapped_facts is None else self.tapped_facts
+        return None if facts is None else facts.level
+
+    @property
+    def tap_lowers(self) -> Sureness | None:
+        """The level a take of this work's input lowers the taking work's to (ADR-0402 §3:1).
+
+        The level its tap came by, where it is a tap's outcome's work and its tap's facts
+        decide (:attr:`tap_decides`); ``None`` otherwise, so before the check's switch a take
+        of it lowers no fact, as built.
+        """
+        tapped = self.tapped_facts
+        return tapped.level if tapped is not None and self.tap_decides else None
+
+    @property
+    def worked_out_facts(self) -> WorkFacts | None:
+        """The facts the check's count reads (ADR-0397 §7:2): those the switch would decide by.
+
+        :attr:`work_facts`, save for a tap's outcome's work before its tap's facts decide:
+        then the facts its tap gives it (:attr:`tapped_facts`), each input that joined it
+        joining them as it joined the recorded ones, so the count works out what the
+        switch would make of it. Nothing that decides reads it.
+        """
+        tapped = self.tapped_facts
+        if tapped is None or self.tap_decides:
+            return self.work_facts
+        facts = tapped
+        for one in self.joined:
+            facts = facts_joined(facts, one)
+        return facts
 
     def said_steps(self) -> Iterator[SaidStep]:
         """Every step of the work's say and level, in the order each came (ADR-0395 §5:1).
@@ -1424,7 +1485,7 @@ def work_sight() -> Sight:
     return sight
 
 
-def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, and its messages' labels
+def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, a tap's outcome's tap, and its messages' labels
     input: ChannelInput,  # noqa: A002 — channel contract parameter
     reply: ReplyCapability | None,
     *,
@@ -1436,6 +1497,8 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     senders: Sequence[InputSender] = (),
     message_devices: Sequence[RecordedMessageDevices] = (),
     task: ScheduledTask | None = None,
+    tap: ApprovalTap | None = None,
+    tap_decides: bool = False,
     labels: Sequence[PeopleSet] = (),
     said: tuple[SayField, LevelField] | None = None,
     records_mark: bool = False,
@@ -1470,6 +1533,14 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     (:func:`~ai_assistant.orchestration.work_facts.log_facts`): every reader reads them
     (ADR-0368 §9:1, §9:5), and a work whose facts could not be decided records none,
     which no reader reads as any person's.
+
+    **A tap's outcome** (ADR-0402 §2:1, §2:2): ``tap`` is, for an approval a person's tap
+    approved or denied, its request's answer, whose tapper's authority its work carries at
+    the level the tap came by (:attr:`ActivationState.tapped_facts`); ``None`` for every
+    other input, an expiry's included. Nothing it gives decides before the check's switch
+    (§1:2): only where ``tap_decides``, the check's mode deciding, are they the facts
+    recorded here; otherwise the facts recorded are as built, and the tap's are kept beside
+    them for the work's say and level and the check's count alone.
 
     **Through which devices** (ADR-0378 §7:1): ``message_devices`` are, for an input whose
     trigger records no messages, as the hub chat's, each message's device it came through
@@ -1541,7 +1612,19 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
         clock=clock,
         records_mark=records_mark,
     )
-    state.started_facts = record_started(state.trigger, activation_id=activation_id, task=task)
+    state.started_facts = record_started(
+        state.trigger,
+        activation_id=activation_id,
+        task=task,
+        tap=tap if tap_decides else None,
+    )
+    if tap is not None:
+        # ADR-0402 §1:2: from the check's switch the tap's facts are the ones recorded;
+        # before it they are kept beside the built ones, which alone decide.
+        state.tap_decides = tap_decides
+        state.tapped_facts = (
+            state.started_facts if tap_decides else tapped_started(state.trigger, tap)
+        )
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.
     state._see(at="start")
     return state

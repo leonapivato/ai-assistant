@@ -24,6 +24,8 @@ phase module, so every phase module may read it (ADR-0309 §2:3):
   shown and may run once.
 - **The hub's renderings** of the approval's input (§6:1-§6:2): its outcome, stated by the
   hub from the record and carrying no one's words.
+- **A tap's outcome** (ADR-0402 §2): which outcome a person's tap made, and the tap
+  (:func:`tap_of`), and the say and level its input carries (:func:`tap_said`).
 """
 
 from __future__ import annotations
@@ -49,6 +51,9 @@ from ai_assistant.core.types import (
     TicketState,
     ToolCost,
     ToolDefinition,
+    level_field_of,
+    say_field_of,
+    sender_said,
 )
 from ai_assistant.orchestration.channel_kinds import (
     Audience,
@@ -59,6 +64,7 @@ from ai_assistant.orchestration.channel_kinds import (
     places_inputs_came_from,
     takes_text,
 )
+from ai_assistant.orchestration.work_facts import tapper
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -66,9 +72,12 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import (
         ApprovalRequest,
+        ApprovalTap,
         FrozenJson,
         JoinedInput,
+        LevelField,
         RecordedChannelTrigger,
+        SayField,
     )
 
 __all__ = [
@@ -93,6 +102,8 @@ __all__ = [
     "approval_input",
     "asked_from",
     "nested_call",
+    "tap_of",
+    "tap_said",
     "ticket_of",
 ]
 
@@ -422,3 +433,46 @@ def approval_input(request: ApprovalRequest) -> str:
         msg = "only a request answered or expired starts an activation (ADR-0361 §3:7)"
         raise ValueError(msg)
     return f"{outcome} Request: {request.id}."
+
+
+#: The outcomes a person's tap makes (ADR-0402 §2:1): an expiry is made by no one (§4:1).
+_TAPPED_STATES: Final = frozenset({ApprovalRequestState.APPROVED, ApprovalRequestState.DENIED})
+
+
+def tap_of(request: ApprovalRequest) -> ApprovalTap | None:
+    """The tap that made ``request``'s outcome, where a person's tap made it (ADR-0402 §2:1).
+
+    Its answer, which records who tapped and at what level (ADR-0377 §4:1), where it
+    ended approved or denied: a **tap's outcome**. ``None`` for an expiry, which no person
+    made (§4:1), for a request still pending, and for one ended by a tap whose answer is
+    not recorded, which no surface writes: its work's facts stay as built.
+
+    Args:
+        request: The request, as the plan store holds it.
+
+    Returns:
+        The tap, or ``None``.
+    """
+    if request.state not in _TAPPED_STATES:
+        return None
+    return request.answer
+
+
+def tap_said(request: ApprovalRequest, tap: ApprovalTap) -> tuple[SayField, LevelField]:
+    """The say and level a tap's outcome carries as its work's input (ADR-0402 §2:3).
+
+    Its tapper's say taken together with its request's, and the lowest of the level the
+    tap came by and its request's (ADR-0391 §2:2, ADR-0395 §4:3): its tapper read as the
+    writer of their own act is (:func:`~ai_assistant.core.types.sender_said`), so a tapper
+    the hub does not establish as one it admits, one at none among them, adds a stranger
+    at none.
+
+    Args:
+        request: The request, carrying the say and level it was written under.
+        tap: Its answer.
+
+    Returns:
+        The say and the level.
+    """
+    say, level = sender_said(tapper(tap))
+    return say_field_of((say, request.say)), level_field_of((level, request.level))

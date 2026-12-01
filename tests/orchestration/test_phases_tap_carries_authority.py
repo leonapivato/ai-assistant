@@ -1,0 +1,243 @@
+"""A tap's outcome through the engine, with the check counting and deciding (ADR-0402).
+
+Each case drives the engine with the phases, the Approvals channel and the check wired, the
+owner's phone linked at normal, as ``test_phases_approval_outcome`` does: the owner asks in
+the hub chat, the asking work ends, and a tap at a given level starts the approval's own
+work. While the check counts (§1:2), as this build's engine does, its rounds are checked for
+no one and its episode records the built facts, exactly as before; its say and level, and
+its episode's, are its tapper's with its request's from this build. Once the check decides
+(the engine's mode set as the switch would build it), its rounds are checked for its tapper
+at the level the tap came by (§2:2, §2:5). A takeover lowers the asking work's say and level
+in either mode, and its sureness only once the check decides (§3:1).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from phases_support import open_conversation, said, until
+from test_engine import AT
+from test_phases_approval_outcome import (
+    _approvals_episode,
+    _asks,
+    _checked_harness,
+    _entry,
+    _Rounds,
+    _TakesItOver,
+    _Telling,
+)
+from test_phases_approvals import _Clock, _frozen, _Planner, _until_requests
+
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    ApprovalGiver,
+    ApprovalRequestState,
+    ApprovalTap,
+    AuthorityKind,
+    CallCheck,
+    CallCheckKind,
+    CallOutcomeKind,
+    CheckedFor,
+    Say,
+    Sureness,
+    WorkAuthority,
+    WorkFacts,
+    WorkFor,
+)
+from ai_assistant.orchestration.say_check import SayCheckMode
+
+if TYPE_CHECKING:
+    from test_engine import Harness
+
+    from ai_assistant.core.types import ApprovalRequest, EpisodicMemory
+
+State = ApprovalRequestState
+_OWNER: Final = Say.owner()
+_BOTH: Final = Say.owner_with_a_stranger()
+_FOR_THE_OWNER: Final = WorkFor.for_person(OWNER_PERSON_ID)
+_BUILT: Final = WorkFacts(
+    for_whom=_FOR_THE_OWNER, authority=WorkAuthority.none(), level=Sureness.NONE
+)
+
+#: Each mode a build runs the check in: counting, as this build's, and deciding, as the
+#: switch's (ADR-0397 §7:6).
+_MODES: Final = pytest.mark.parametrize("decides", [False, True], ids=["counting", "deciding"])
+
+
+def _deciding(harness: Harness, *, decides: bool) -> None:
+    """The engine's check mode, as the switch's build would read it from its phases."""
+    if decides:
+        harness.engine._say_check = SayCheckMode.DECIDE
+
+
+async def _tapped(
+    harness: Harness, request: ApprovalRequest, state: State, level: Sureness | None
+) -> None:
+    """The owner's tap at ``level``, as the hub page records it (ADR-0377 §4:1), and the
+    sensor woken; ``None`` as an answer recorded before its level was (§4:3)."""
+    tap = ApprovalTap(
+        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+        at=request.written_at,
+        person=OWNER_PERSON_ID,
+        level=level,
+    )
+    await harness.plans.answer_approval_request(str(request.id), state, tap)
+    harness.engine.approvals_changed()
+
+
+async def _answered_at(
+    harness: Harness, state: State, level: Sureness | None
+) -> tuple[str, EpisodicMemory]:
+    """The owner asks in the hub chat; once the asking work has frozen, the card is tapped
+    ``state`` at ``level``. The conversation, and the approval's frozen episode."""
+    conversation = await open_conversation(harness)
+    await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
+    (request,) = await _until_requests(harness, 1)
+    await _frozen(harness, str(request.activation_id))
+    await _tapped(harness, request, state, level)
+    return conversation, await _approvals_episode(harness)
+
+
+def _approvals_rounds(rounds: _Rounds) -> list[CheckedFor]:
+    """Whom each round of the approval's work was checked for, as the phases handed it."""
+    return [
+        run for one in rounds.handed if one.asked_from is not None for run in one.check_for.runs
+    ]
+
+
+@_MODES
+@pytest.mark.parametrize("state", [State.APPROVED, State.DENIED])
+@pytest.mark.parametrize("level", [Sureness.NORMAL, Sureness.WEAK])
+async def test_a_taps_work_keeps_its_say_and_level_and_decides_only_from_the_switch(
+    state: State, level: Sureness, *, decides: bool
+) -> None:
+    """§2:1 to §2:3, §1:2: its episode stores the owner's say at the tap's level, never none
+    as before (#3869); while the check counts its rounds are checked for no one and its
+    episode records the built facts; once it decides, for its tapper at the tap's level."""
+    rounds = _Rounds()
+    harness = _checked_harness(_Planner(_asks, _Telling()), rounds)
+    _deciding(harness, decides=decides)
+    await harness.engine.start()
+    try:
+        _, episode = await _answered_at(harness, state, level)
+    finally:
+        await harness.engine.aclose()
+
+    processing = episode.processing_record
+    assert processing is not None
+    assert (processing.trigger.say, processing.trigger.level) == (_OWNER, level)
+    assert (episode.say, episode.level) == (_OWNER, level)
+    assert processing.trigger.senders == ()
+    assert processing.trigger.parties == ()
+    tapped = WorkFacts(
+        for_whom=_FOR_THE_OWNER,
+        authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
+        level=level,
+    )
+    assert processing.facts == (tapped if decides else _BUILT)
+    runs = _approvals_rounds(rounds)
+    assert runs, "the approval's work's rounds"
+    expected = CheckedFor.for_person(OWNER_PERSON_ID, level) if decides else CheckedFor.no_one()
+    assert set(runs) == {expected}
+    # ADR-0382 §2:1 stands in either mode: told where the request was asked, outside the check.
+    told = _entry(episode, "t1")
+    assert told.check == CallCheck(kind=CallCheckKind.OUTSIDE)
+    assert told.outcome is CallOutcomeKind.DONE
+
+
+@_MODES
+async def test_a_tap_at_none_carries_an_unidentified_senders_authority_once_it_decides(
+    *, decides: bool
+) -> None:
+    """§2:1: an answer whose level is not recorded reads none (ADR-0377 §4:3, §4:4), so its
+    tapper counts as an unidentified sender: its input adds a stranger at none; while the
+    check counts nothing else changes, and once it decides the check runs for anyone at
+    none and, as ADR-0368 §9:5 reads a work carrying an unidentified sender's authority, it
+    is no person's, so it keeps no place list."""
+    rounds = _Rounds()
+    harness = _checked_harness(_Planner(_asks, _Telling()), rounds)
+    _deciding(harness, decides=decides)
+    await harness.engine.start()
+    try:
+        _, episode = await _answered_at(harness, State.APPROVED, None)
+    finally:
+        await harness.engine.aclose()
+
+    assert (episode.say, episode.level) == (_BOTH, Sureness.NONE)
+    approvals = [one for one in rounds.handed if one.asked_from is not None]
+    assert approvals
+    if decides:
+        assert {run for one in approvals for run in one.check_for.runs} == {CheckedFor.anyone()}
+        assert all(one.places is None for one in approvals)
+    else:
+        assert {run for one in approvals for run in one.check_for.runs} == {CheckedFor.no_one()}
+        assert all(one.places is not None for one in approvals)
+
+
+@_MODES
+async def test_an_expiry_is_as_built_in_either_mode(*, decides: bool) -> None:
+    """§4:1: its request's say and level, no authority, at none, checked for no one."""
+    rounds = _Rounds()
+    clock = _Clock()
+    harness = _checked_harness(_Planner(_asks, _Telling()), rounds, clock=clock)
+    _deciding(harness, decides=decides)
+    await harness.engine.start()
+    try:
+        conversation = await open_conversation(harness)
+        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
+        (request,) = await _until_requests(harness, 1)
+        await _frozen(harness, str(request.activation_id))
+        clock.at = AT + timedelta(hours=24, minutes=1)
+        harness.engine.approvals_changed()
+        episode = await _approvals_episode(harness)
+    finally:
+        await harness.engine.aclose()
+
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.facts == _BUILT
+    assert (processing.trigger.say, processing.trigger.level) == (_OWNER, Sureness.NORMAL)
+    assert set(_approvals_rounds(rounds)) == {CheckedFor.no_one()}
+
+
+@_MODES
+async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) -> None:
+    """§3:1: the asking work, at normal, takes a tap at weak over: its say and level, and
+    its episode's, take the outcome in, in either mode; its sureness falls to weak only once
+    the check decides; whose authority it carries never moves."""
+    taking = _TakesItOver()
+    planner = _Planner(taking)
+    harness = _checked_harness(planner, _Rounds())
+    _deciding(harness, decides=decides)
+    await harness.engine.start()
+    try:
+        conversation = await open_conversation(harness)
+        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
+        (request,) = await _until_requests(harness, 1)
+        asking = str(request.activation_id)
+        await _tapped(harness, request, State.APPROVED, Sureness.WEAK)
+
+        async def offered() -> bool:
+            state = harness.engine._running_state(asking)
+            return state is not None and bool(state.offers)
+
+        await until(offered, what="the approval's input to be offered to the asking work")
+        taking.gate.set()
+        episode = await _frozen(harness, asking)
+    finally:
+        await harness.engine.aclose()
+
+    assert taking.took
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.facts is not None
+    assert processing.facts.level is Sureness.NORMAL
+    (taken,) = processing.joined
+    assert (taken.say, taken.level) == (_OWNER, Sureness.WEAK)
+    assert taken.senders == ()
+    assert taken.facts is not None
+    assert taken.facts.authority == processing.facts.authority
+    assert taken.facts.level is (Sureness.WEAK if decides else Sureness.NORMAL)
+    assert (episode.say, episode.level) == (_OWNER, Sureness.WEAK)
