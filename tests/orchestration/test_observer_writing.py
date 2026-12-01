@@ -65,14 +65,12 @@ from ai_assistant.core.types import (
     Sureness,
 )
 from ai_assistant.orchestration.observer.writing import FindingWriter, WriteLimits, outcome_of
-from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory, memory_in_band, said_support
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
-    from pathlib import Path
 
     from ai_assistant.core.types import SupportPart
     from ai_assistant.orchestration.observer.placement import PlacementView
@@ -1678,12 +1676,11 @@ async def test_a_memory_shown_to_a_stale_placement_still_counts_after_it_is_gone
     assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
 
 
-async def test_a_resumed_attempt_keeps_what_an_earlier_attempts_placement_was_shown(
-    tmp_path: Path,
-) -> None:
+async def test_a_resumed_attempt_keeps_what_an_earlier_attempts_placement_was_shown() -> None:
     """#3838, ADR-0395 §3's producer row: an earlier attempt's placement call is shown a
     stored memory at a stranger's say and none, and fails; the plan store keeps the framed
-    memory as that attempt left it, across a restart; the memory shown is gone by the retry,
+    memory as that attempt left it, as every store does (its conformance suite holds them
+    to it); the memory shown is gone by the retry,
     which reads only the owner's at normal; and the memory the retry writes still carries
     the stranger, at none. Without the plan store keeping the framed memory's say and level,
     or without the writer folding them in, it would be written at the owner's alone."""
@@ -1714,7 +1711,7 @@ async def test_a_resumed_attempt_keeps_what_an_earlier_attempts_placement_was_sh
         )
     (left,), _ = record.steps[-1]
     assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-    kept = await _through_a_restart(tmp_path / "plans.db", left)
+    kept = await _through_the_plan_store(harness, left)
     assert await harness.memory.delete("m-seat")
 
     written = await _write(harness, (kept,), place=_never, said=((OWNERS_SAY, Sureness.NORMAL),))
@@ -1725,8 +1722,8 @@ async def test_a_resumed_attempt_keeps_what_an_earlier_attempts_placement_was_sh
     assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
 
 
-async def _through_a_restart(path: Path, framed: FramedMemory) -> FramedMemory:
-    """``framed`` as the plan store gives it back from a file written and opened again."""
+async def _through_the_plan_store(harness: Harness, framed: FramedMemory) -> FramedMemory:
+    """``framed`` as the plan store gives it back, once written in an observation record."""
     record = ObservationRecord(
         episode=address("one"),
         home=RecordHome.owners(),
@@ -1744,16 +1741,50 @@ async def _through_a_restart(path: Path, framed: FramedMemory) -> FramedMemory:
             ),
         ),
     )
-    store = SqlitePlanStore(path=path)
-    try:
-        await store.write_observation(record, expected_revision=0)
-    finally:
-        store.close()
-    store = SqlitePlanStore(path=path)
-    try:
-        (held,) = await store.observations([address("one")])
-    finally:
-        store.close()
+    await harness.plans.write_observation(record, expected_revision=0)
+    (held,) = await harness.plans.observations([address("one")])
     (back,) = held.findings[0].framed
     assert back == framed
     return back
+
+
+async def test_a_resend_that_fails_keeps_what_its_attempt_read_for_the_next() -> None:
+    """#3838: a resumed attempt reading a stranger's at none sends its proposal again and
+    the store fails; the framed memory it leaves on the record carries that reading, so the
+    next attempt, which reads only the owner's at normal, still writes the stranger at none.
+    """
+    harness = Harness()
+    await _held_seat(harness)
+    restore = _down(harness)
+    first = _Record()
+    with pytest.raises(MemoryStoreError):
+        await _write(
+            harness,
+            _framed(_SEAT),
+            place=_placing(PlacedRelation.RESTATES),
+            said=((OWNERS_SAY, Sureness.NORMAL),),
+            record=first,
+        )
+    (proposing,), _ = first.steps[-1]
+    assert proposing.state is FramedState.PROPOSING
+    second = _Record()
+    with pytest.raises(MemoryStoreError):
+        await _write(
+            harness,
+            (proposing,),
+            place=_never,
+            said=((Say.a_stranger(), Sureness.NONE),),
+            record=second,
+        )
+    (left,), _ = second.steps[-1]
+    assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    restore()
+
+    written = await _write(harness, (left,), place=_never, said=((OWNERS_SAY, Sureness.NORMAL),))
+
+    (done,) = written.framed
+    assert done.state is FramedState.DONE
+    (kept,) = done.kept
+    stored = await harness.memory.get(kept)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)

@@ -217,6 +217,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
             f"an approval request is written from an ApprovalRequest, not {type(request).__name__}"
         )
         raise PlanningError(msg)
+    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation could
+    # read text spelling a level as the level it spells.
+    refuse_unwritable_said(request, what=f"approval request {request.id}")
     try:
         copy = ApprovalRequest.model_validate(request.model_dump())
     except ValidationError as exc:
@@ -229,7 +232,6 @@ def checked_new_request(request: object) -> ApprovalRequest:
         )
         raise PlanningError(msg)
     refuse_unwritable_people(copy, what=f"approval request {copy.id}")
-    refuse_unwritable_said(copy, what=f"approval request {copy.id}")
     return copy
 
 

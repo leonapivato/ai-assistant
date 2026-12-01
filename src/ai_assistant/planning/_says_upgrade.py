@@ -15,8 +15,9 @@ stranger's, and its level by the mark it carries:
   otherwise. It carries no mark of its own, and the plan store reads no episode.
 
 **The rule is the memory store's** (``ai_assistant.memory._says_upgrade``), which
-``planning`` may not import: :func:`weak_where` restates its one rule, and the event its
-event, under the store's code ``plans``. A test pins the two together.
+``planning`` may not import: :func:`weak_where` restates its one rule from ADR-0395 §3's
+last row, and :func:`log_said` its event's shape (§6:3), under the store's code ``plans``.
+Each store's own tests hold its copy to the ADR.
 """
 
 from __future__ import annotations
@@ -64,8 +65,8 @@ _LOWERS_NOTHING_JSON: Final = "lowers_nothing"
 def weak_where(outside: bool) -> LevelField:
     """Weak where the record is marked outside, lowers nothing otherwise (§3's last row).
 
-    The memory store's rule, restated: ``planning`` may not import ``memory``, and a test
-    pins the two together.
+    The memory store's rule, restated from the ADR: ``planning`` may not import
+    ``memory``.
     """
     return Sureness.WEAK if outside else LOWERS_NOTHING
 

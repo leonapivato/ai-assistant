@@ -174,6 +174,12 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     if not isinstance(spawn, TaskSpawn):
         msg = f"a scheduled task is written from a TaskSpawn, not {type(spawn).__name__}"
         raise PlanningError(msg)
+    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation.
+    try:
+        stored_said(spawn)
+    except ValueError as exc:
+        msg = f"the spawn of {spawn.id} carries a say or a level no write may carry"
+        raise PlanningError(msg) from exc
     try:
         checked = TaskSpawn.model_validate(spawn.model_dump())
     except ValidationError as exc:
@@ -185,11 +191,6 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     ):
         msg = f"the spawn of {checked.id} names a set of people no write may carry"
         raise PlanningError(msg)
-    try:
-        stored_said(checked)
-    except ValueError as exc:
-        msg = f"the spawn of {checked.id} carries a say or a level no write may carry"
-        raise PlanningError(msg) from exc
     return checked
 
 
