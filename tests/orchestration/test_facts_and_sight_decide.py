@@ -34,7 +34,7 @@ from task_support import seams
 from test_engine import AT as HARNESS_AT
 from test_phases_check import _linked
 from test_phases_task_scheduler import _responder, _silent, _spawning
-from understanding_support import understanding_stage
+from understanding_support import recall_stage, understanding_stage
 
 import ai_assistant.orchestration
 from ai_assistant.core.types import (
@@ -90,6 +90,8 @@ from ai_assistant.testing import (
     FakeModelProvider,
     FakePermissionLineStore,
     FakePersonModelStore,
+    FakePlanStore,
+    FakeStoryStore,
     FakeToolCallingCompleter,
 )
 
@@ -533,6 +535,109 @@ async def test_a_pin_understanding_was_shown_reaches_planning_after_a_relay_mark
     assert [one.relayed for one in processing(episode).understanding] == [True]
     (pinned,) = tags(_planned(completer), "memory")
     assert (pinned.get("pinned"), pinned.text) == ("yes", "Eats no meat.")
+
+
+@_MODES
+async def test_a_memory_recall_showed_understanding_reaches_planning_after_a_relay_mark(
+    *, decides: bool
+) -> None:
+    """§4:3 through the engine, a memory store that withholds: recall keeps the owner's
+    memory and understanding is shown it, then marks the paste relayed. Once the check
+    decides the work's sight is capped from the mark, and planning, which fetches recall's
+    records again, is still shown the memory as understanding was. The same in both modes."""
+    from ai_assistant.testing.memories import memory  # noqa: PLC0415 — one record
+
+    store = FakeMemoryStore(now=lambda: HARNESS_AT, sight_mode=SightMode.WITHHOLD)
+    await store.add(
+        memory(
+            "m:camp",
+            "The campsite at Pine Flat is booked for Friday.",
+            placement=OWNERS_SCORE,
+        )
+    )
+    completer = FakeToolCallingCompleter()
+    harness = phases_harness(
+        completer,
+        memory=store,
+        recall=recall_stage(store),
+        understanding=understanding_stage(model=_relaying()),
+    )
+    _deciding(harness, decides=decides)
+    try:
+        _, episode = await chat_turn(harness, "is the campsite at Pine Flat booked?")
+    finally:
+        await harness.engine.aclose()
+
+    record = processing(episode)
+    assert [one.relayed for one in record.understanding] == [True]
+    assert record.recall is not None
+    assert [one.id for one in record.recall.items] == ["m:camp"]
+    assert "Pine Flat is booked for Friday" in completer.calls[0].exchange.briefing
+
+
+@_MODES
+async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after_a_relay_mark(
+    *, decides: bool
+) -> None:
+    """§4:3 for the stories, stores that withhold: understanding was shown the owner's story
+    the work belongs to as a candidate, then marked the paste relayed. Once the check
+    decides, planning's read by the work's capped sight no longer brings it, and it is kept
+    as understanding was shown it, among the cited short views. Counting, the read brings
+    it whole, as built, and nothing is added."""
+    from story_support import activation  # noqa: PLC0415 — its world
+    from understanding_support import bound_stores  # noqa: PLC0415
+
+    from ai_assistant.core.types import StoryActor  # noqa: PLC0415
+    from ai_assistant.orchestration.disclosure import BoundedAudienceSupply  # noqa: PLC0415
+    from ai_assistant.orchestration.phase_path import StoryReads  # noqa: PLC0415
+    from ai_assistant.orchestration.story_links import (  # noqa: PLC0415
+        Candidates,
+        ShortView,
+        StoryCandidates,
+    )
+
+    stories = FakeStoryStore(now=lambda: _AT, new_id=lambda: "1", sight_mode=SightMode.WITHHOLD)
+    stores = bound_stores(
+        FakeMemoryStore(now=lambda: _AT, sight_mode=SightMode.WITHHOLD),
+        stories,
+        plans=FakePlanStore(now=lambda: _AT),
+    )
+    reads = StoryReads(
+        stores=stores,
+        short_views=StoryCandidates(stores=stores, limit=5, lines=3, notes=2, episodes=2),
+        episodes=2,
+    )
+    state = _in_the_chat(decides=decides)
+    created = await stories.create(
+        [activation(_ID)], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+    )
+    assert created.story_id is not None
+    candidate = ShortView(story_id=created.story_id, lines=(), notes=(), episodes=())
+    _version(state, relayed=True)
+    given = SimpleNamespace(story_candidates=Candidates(views=(candidate,)), understanding=None)
+    path = SimpleNamespace(_stores=stores, _story_reads=reads)
+    working = _working(state, own_input=True, authored_input=True)
+
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        assert state.sight is not None
+        read = await reads.read(
+            _ID,
+            sight=state.sight,
+            understanding=None,
+            audience=BoundedAudienceSupply(speakable_attested_sources=frozenset()),
+            owner_records=True,
+        )
+        planned = await PhasePath._kept_shown_stories(
+            cast("PhasePath", path), read, cast("PhasePass", given), working
+        )
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+
+    belonged = [one.story_id for one in read.stories]
+    assert belonged == ([] if decides else [created.story_id])
+    assert planned.cited == ((candidate,) if decides else ())
+    assert planned.stories == read.stories
 
 
 # --- the one reading, at every admission ----------------------------------------------------
