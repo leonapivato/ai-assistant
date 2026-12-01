@@ -10,15 +10,18 @@ ADR-0397 §7's switch (§1:3, §11's first item).
 from __future__ import annotations
 
 import pytest
+from permission_lines_contract import REPLY_BARS, assert_reply_lines
 
 from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
     APPROVALS_CONNECTION,
     OWN_CHAT_CONNECTION,
     SCHEDULE_CONNECTION,
+    GrantHow,
     LineDeclarer,
     PermissionLineEntry,
     PermissionLineKind,
+    Sureness,
     ThingKey,
     ThingKind,
 )
@@ -103,3 +106,48 @@ async def test_the_built_listing_holds_no_reply_line_and_each_tools_default_as_b
         )
     assert listed == tuple(expected)
     assert [one.tool_id for one in listed] == [str(tool.id) for tool in tools]
+
+
+def _reply_line(kind: str, bar: Sureness = Sureness.NONE) -> PermissionLineEntry:
+    """A reply line's entry of ``kind`` at ``bar``, in ADR-0397 §6:2's shape."""
+    return PermissionLineEntry(
+        kind=PermissionLineKind.GRANT,
+        who=ANYONE_GROUP_ID,
+        action=TEXT_CAPABILITY,
+        how=GrantHow.ALLOWED,
+        bar=bar,
+        declared_by=LineDeclarer.connection_kind(kind),
+    )
+
+
+def test_the_suite_admits_each_declared_reply_line_at_its_bar_and_none_at_all() -> None:
+    """ADR-0397 §6:1, §6:2: the system's own chat and the line's chat, at none; and, before
+    the switch, a listing holding no reply line (§1:3)."""
+    assert_reply_lines(())
+    assert_reply_lines([_reply_line(kind, bar) for kind, bar in REPLY_BARS.items()])
+    assert set(REPLY_BARS) == {"conversation", "telegram"}
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        pytest.param([_reply_line("email")], id="an-account-kind"),
+        pytest.param([_reply_line("approvals")], id="the-approvals"),
+        pytest.param([_reply_line("task_scheduler")], id="the-schedule"),
+        pytest.param([_reply_line("doorbell")], id="an-undeclared-kind"),
+        pytest.param([_reply_line("telegram", Sureness.STRONG)], id="the-lines-chat-above-none"),
+        pytest.param([_reply_line("conversation", Sureness.WEAK)], id="the-own-chat-above-none"),
+        pytest.param([_reply_line("telegram"), _reply_line("telegram")], id="a-kind-twice"),
+        pytest.param(
+            [_reply_line("telegram").model_copy(update={"action": "send_email"})],
+            id="another-capability",
+        ),
+    ],
+)
+def test_the_suite_refuses_a_reply_line_section_6_does_not_declare(
+    listed: list[PermissionLineEntry],
+) -> None:
+    """ADR-0397 §6:1: no reply line for the schedule, the approvals, an account kind or a
+    kind no ``ConnectionKind`` declares, and none at a bar other than its kind's."""
+    with pytest.raises(AssertionError):
+        assert_reply_lines(listed)
