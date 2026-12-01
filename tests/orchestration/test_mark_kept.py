@@ -216,3 +216,99 @@ async def test_an_email_is_counted_against_the_mark_the_state_keeps_and_runs_as_
     )
     _decided_alike(wide, narrowed)
     assert [one.verdict for one in wide.verdicts] == [Verdict.NEEDS_YOU]
+
+
+# --- what a fetch returned, and a digest, meet the mark (ADR-0394 §3:1, R2b-2) ------------
+
+
+async def _beyond_after(state: ActivationState) -> list[dict[str, object]]:
+    """The send check's counts for an email proposed once ``state`` is as it stands."""
+    with capture_logs() as logs:
+        await _Hub(SendCheckMode.COUNT).authorize(_email(mark=state.mark))
+    return [dict(one) for one in logs if one["event"] == SEND_CHECK_COUNTED]
+
+
+async def test_reading_an_owner_scored_record_makes_a_later_email_count_beyond_the_mark() -> None:
+    """A round's result shows a memory the owner's alone: what a fetch returned is never cut
+    (§2:4), yet it meets the mark, so a later round's email is counted beyond it."""
+    from dataclasses import replace  # noqa: PLC0415 — one case's rounds
+
+    from test_planning import _call, _inputs, _stage  # noqa: PLC0415 — planning's harness
+
+    from ai_assistant.core.types import RoundResponse  # noqa: PLC0415
+    from ai_assistant.orchestration.planning import (  # noqa: PLC0415
+        CallOutcome,
+        CallOutcomeKind,
+    )
+    from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
+    from ai_assistant.testing.memories import memory  # noqa: PLC0415
+
+    state = _work(ANYONE)
+    handed_understanding(state, 1, (ANYONES_INPUT,))
+    stage, _, _ = _stage(
+        RoundResponse(calls=(_call("c1", "search_memories"),)), RoundResponse(text="done")
+    )
+    given = _inputs()
+    first = await stage.plan(given)
+    counted_round(state, first.round.id, first.blocks, briefing=True, counting=False)
+    assert await _beyond_after(state) == [], "a wide work shown nothing narrower"
+
+    found = memory("m-1", "Robin's door code.", placement=OWNERS_SCORE)
+    second = await stage.plan(
+        replace(
+            given,
+            work=first.work,
+            rounds=(first.round,),
+            labels=first.labels,
+            outcomes=(
+                CallOutcome(
+                    round_id=first.round.id,
+                    call_id="c1",
+                    kind=CallOutcomeKind.DONE,
+                    result_id="result:1",
+                    records=(found,),
+                ),
+            ),
+        )
+    )
+    counted_round(state, second.round.id, second.blocks, briefing=False, counting=False)
+
+    assert any(one.fetched and one.people == OWNER for one in second.blocks)
+    assert state.mark == OWNER
+    (event,) = await _beyond_after(state)
+    assert (event["send"], event["outcome"]) == ("email", "beyond_the_mark")
+
+
+async def test_a_digest_of_an_owner_scored_record_makes_a_later_email_count_beyond_the_mark() -> (
+    None
+):
+    """A digest is a run of its own: what its model read meets the mark (§3:1)."""
+    from test_digesting import _DEADLINE, _QUESTION, _Provider, _reply  # noqa: PLC0415
+    from test_digesting import _stage as _digesting  # noqa: PLC0415
+
+    from ai_assistant.orchestration.cut import counted_digest  # noqa: PLC0415
+    from ai_assistant.orchestration.digesting import ActivationLabels  # noqa: PLC0415
+    from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
+    from ai_assistant.testing.memories import memory  # noqa: PLC0415
+
+    state = _work(ANYONE)
+    handed_understanding(state, 1, (ANYONES_INPUT,))
+    stage, _ = _digesting(_Provider(lambda _: _reply()))
+    records = (memory("m-1", "Robin's door code.", placement=OWNERS_SCORE),)
+
+    async def fetch() -> tuple[object, ...]:
+        return records
+
+    digested = await stage.digest_records(
+        fetch,  # type: ignore[arg-type]  # the memories the test holds
+        result_id="result:1",
+        question=_QUESTION,
+        labels=ActivationLabels(),
+        deadline=_DEADLINE,
+    )
+    assert digested is not None
+    counted_digest(state, "result:1", digested.blocks, counting=False)
+
+    assert state.mark == OWNER
+    (event,) = await _beyond_after(state)
+    assert (event["send"], event["outcome"]) == ("email", "beyond_the_mark")
