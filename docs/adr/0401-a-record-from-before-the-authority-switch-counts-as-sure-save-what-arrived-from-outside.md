@@ -55,9 +55,9 @@ outside and an episode its own inputs lower, by one step in each store at that b
 > read outside any work.
 
 > **Normative.** An episode is below sure only by its own inputs, its trigger and each joined
-> input: weak where one is outside by its parties read with its relay mark (ADR-0351 §5:1), and
-> otherwise the lowest level recorded on them, sure where none is lower. Nothing it was shown,
-> called, digested or recalled lowers it.
+> input: it takes the lowest of weak, where one is outside by its parties read with its relay
+> mark (ADR-0351 §5:1, §5:7), and each level recorded on them, save as §2:4 gives, and is sure
+> where none is lower. Nothing it was shown, called, digested or recalled lowers it.
 
 > **Normative.** An approval's outcome or a task's occurrence that starts an episode does not lower
 > it, and an episode with no processing record is weak only where its provenance's source is
