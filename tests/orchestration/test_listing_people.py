@@ -13,7 +13,7 @@ one.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
@@ -253,18 +253,30 @@ _OTHER_CHAT: Final = CHAT.model_copy(update={"instance_id": "c-2"})
 # --- a task whose score changes after the build (round 3's family) -----------------------
 
 
-class _ScoreMoves(FakePlanStore):
-    """A plan store whose pending tasks read anyone's once ``moved`` is set, counting reads."""
+@dataclass
+class _Moves:
+    """What a plan store and every bound copy of it share: whether it moved, and its reads."""
 
-    moved = False
-    reads = 0
+    moved: bool = False
+    reads: int = 0
+
+
+class _ScoreMoves(FakePlanStore):
+    """A plan store whose pending tasks read anyone's once moved, counting reads.
+
+    Its bound copies are shallow, so they share :attr:`moves` with it.
+    """
+
+    def __init__(self, moves: _Moves) -> None:
+        super().__init__(now=lambda: AT)
+        self.moves = moves
 
     async def person_scheduled_tasks(
         self, person: str, states: Sequence[OccurrenceState], /
     ) -> tuple[ScheduledTask, ...]:
-        self.reads += 1
+        self.moves.reads += 1
         held = await super().person_scheduled_tasks(person, states)
-        if not self.moved:
+        if not self.moves.moved:
             return held
         return tuple(one.model_copy(update={"placement": ANYONES, "mark": ANYONE}) for one in held)
 
@@ -273,18 +285,20 @@ async def test_a_task_whose_score_changes_after_the_build_keeps_the_people_it_wa
     None
 ):
     """The people are those of the read that built the entry: the count reads nothing."""
-    plans = _ScoreMoves(now=lambda: AT)
-    world = _World(plans=plans)
-    task = await write_task(plans, activation(), when=DueAt(at=AT + timedelta(hours=1)))
+    moves = _Moves()
+    world = _World(plans=_ScoreMoves(moves))
+    task = await write_task(world.plans, activation(), when=DueAt(at=AT + timedelta(hours=1)))
 
     listing = await _listing(world)
-    reads = plans.reads
-    plans.moved = True
+    assert moves.reads == 1, "the listing is built from one read of the tasks"
+    moves.moved = True
     scored = _scored(listing)
 
-    assert plans.reads == reads, "the count reads no store"
+    assert moves.reads == 1, "the count reads no store"
     assert scored == BuiltFrom((task.placement.reach, task.mark))
     assert people_of(scored) == OWNER
+    (fresh,) = (await _listing(world)).scheduled
+    assert fresh.built_from == (ANYONE, ANYONE), "the store now says otherwise"
 
 
 # --- the meet --------------------------------------------------------------------------
