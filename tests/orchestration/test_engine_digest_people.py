@@ -52,3 +52,48 @@ async def test_a_search_s_digest_is_counted_as_public_content_while_acting_runs(
     assert [(one.kind, one.people, one.fetched) for one in blocks] == [
         (BlockKind.RESULT, PeopleSet.anyone(), True)
     ]
+
+
+async def test_a_digest_that_read_nothing_is_code_s_notice_and_leaves_the_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0394 §2:1: where a digest comes back with nothing read, planning is shown code's
+    notice alone, built from no record, so the mark is what it was."""
+    from ai_assistant.orchestration.digesting import DigestingStage  # noqa: PLC0415
+
+    async def vanished(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(DigestingStage, "digest_result", vanished)
+    rounds: list[tuple[tuple[Any, ...], PeopleSet, PeopleSet]] = []
+    count = cut.counted_round
+
+    def recording(state: Any, run: str, blocks: Any, *, briefing: bool, counting: bool) -> None:
+        before = state.mark
+        count(state, run, blocks, briefing=briefing, counting=counting)
+        rounds.append((tuple(blocks), before, state.mark))
+
+    monkeypatch.setattr(phase_path, "counted_round", recording)
+    completer = FakeToolCallingCompleter.scripted(
+        RoundResponse(
+            calls=(
+                text_call("Let me look that up."),
+                _call("c1", "search_web", query="museum hours", looking_for="when it opens"),
+            ),
+        ),
+        says("I could not read it.", call_id="say-2"),
+        RoundResponse(),
+    )
+    harness = _harness(completer, searcher=FakeWebSearcher(results=("Open daily, 9 to 5.",)))
+    conversation = await _conversation(harness)
+
+    await _say(harness, conversation, "when does the museum open?")
+    await _settled(harness, conversation)
+
+    (evidence, before, after) = next(
+        ([one for one in blocks if one.kind is BlockKind.EVIDENCE], before, after)
+        for blocks, before, after in rounds
+        if any(one.kind is BlockKind.EVIDENCE for one in blocks)
+    )
+    assert [(one.people, one.fetched) for one in evidence] == [(PeopleSet.anyone(), True)]
+    assert after == before
