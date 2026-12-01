@@ -18,6 +18,7 @@ from phases_support import phases_harness, until
 from task_support import AT, CHAT, LINE, activation, message, pushed, seams, spawn_effect
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DueAt,
     DueOnRule,
@@ -43,6 +44,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.person_model import FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -121,6 +123,8 @@ async def _daily(plans: PlanStore, first: datetime) -> ScheduledTask:
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -357,6 +361,8 @@ async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTas
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,

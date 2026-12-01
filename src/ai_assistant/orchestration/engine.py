@@ -320,7 +320,6 @@ from ai_assistant.orchestration.phase_path import (
     failing_stage,
     place_named,
 )
-from ai_assistant.orchestration.plan_said import request_said, task_said
 from ai_assistant.orchestration.planning import (
     ConnectionShown,
     PlaceAuthor,
@@ -8471,8 +8470,8 @@ class Engine:
             stage_limit=self._stage_record_limit,
             labels=(label,),
             # ADR-0395 §3's row for an approval's outcome as its own work's input: its
-            # request's say and level (§4:3).
-            said=request_said(request),
+            # request's say and level, as the request carries them (§4:1, §4:3).
+            said=(request.say, request.level),
         )
         state.meant_for = str(request.activation_id)
         # ADR-0382 §2:2, ADR-0387 §2:2: where its request was asked, as code read it from the
@@ -9085,8 +9084,9 @@ class Engine:
             task=task,
             # ADR-0393 §5:2: the schedule's start level when the occurrence arrived.
             labels=(label,),
-            # ADR-0395 §3:2: its instruction's say and level.
-            said=task_said(task),
+            # ADR-0395 §3:2: its instruction's say and level, as the task carries them
+            # (§4:1, §4:4).
+            said=(task.say, task.level),
         )
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
         work = self._activation_task(

@@ -235,13 +235,20 @@ class PendingCandidatesContract:
         waiting = await hold_episode(subject, "a2", "has a dog")
         await subject.plans.write_observation(
             ObservationRecord(
-                placement=OWNERS_SCORE, home=RecordHome.owners(), episode=settled, state=state
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+                home=RecordHome.owners(),
+                episode=settled,
+                state=state,
             ),
             expected_revision=0,
         )
         await subject.plans.write_observation(
             ObservationRecord(
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
                 home=RecordHome.owners(),
                 episode=waiting,
                 state=ObservationState.WAITING,

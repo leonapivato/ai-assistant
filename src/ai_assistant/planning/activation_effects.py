@@ -32,12 +32,19 @@ from ai_assistant.core.types import (
     home_may_be_written,
     people_set_may_be_written,
     plan_record_people_sets,
+    plan_record_said,
+    stored_said,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Container, Iterable
 
-    from ai_assistant.core.types import ApprovalRequest, ObservationRecord, ScheduledTask
+    from ai_assistant.core.types import (
+        ApprovalRequest,
+        ObservationRecord,
+        ScheduledTask,
+        TaskSpawn,
+    )
 
 _EFFECT_ID: TypeAdapter[Identifier] = TypeAdapter(Identifier)
 
@@ -108,6 +115,37 @@ def refuse_unwritable_people(
     if not all(people_set_may_be_written(one) for one in plan_record_people_sets(record)):
         msg = f"{what} names a set of people no write may carry (ADR-0393 §2:3); nothing is written"
         raise PlanningError(msg)
+
+
+def refuse_unwritable_said(
+    record: ObservationRecord | ScheduledTask | ApprovalRequest | TaskSpawn, *, what: str
+) -> None:
+    """Refuse a record carrying a say or a level no write may carry (ADR-0395 §2:5, §4:1).
+
+    Every member that mints or writes a task, a request or an observation record calls it
+    on what it would store, after the record's own validation and before any I/O, so the
+    refusal writes nothing: the record's own say and level, a task's by its spawn, and each
+    framed memory's on an observation record, as
+    :func:`~ai_assistant.core.types.plan_record_said` gives them. Which a write may carry is
+    :func:`~ai_assistant.core.types.stored_said`'s alone, read off each one's stored
+    fields. The message names the record and never a person.
+
+    Args:
+        record: The record a write would store, already validated, or its spawn.
+        what: What the record is, for the message.
+
+    Raises:
+        PlanningError: If any say or level it carries is one no write may carry.
+    """
+    for one in plan_record_said(record):
+        try:
+            stored_said(one)
+        except ValueError as exc:
+            msg = (
+                f"{what} carries a say or a level no write may carry (ADR-0395 §2:5); "
+                f"nothing is written"
+            )
+            raise PlanningError(msg) from exc
 
 
 def revalidated_claim(effect: object) -> ActivationEffect:

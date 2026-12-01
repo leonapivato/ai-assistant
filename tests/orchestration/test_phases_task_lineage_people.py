@@ -14,6 +14,7 @@ from task_support import AT, activation, seams, spawn_effect
 from test_phases_task_scheduler import _responder, _silent, _until_scheduled
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelIdentity,
     DueNow,
@@ -23,6 +24,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.planning import PlaceItem
@@ -44,6 +46,8 @@ async def test_a_task_s_lineage_items_carry_its_mark(monkeypatch: pytest.MonkeyP
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id="task:lineage",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,

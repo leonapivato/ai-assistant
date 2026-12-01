@@ -65,6 +65,7 @@ from ai_assistant.core.errors import (
     PlanningError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     ActivationEffectClaim,
     ChannelIdentity,
@@ -76,6 +77,7 @@ from ai_assistant.core.types import (
     OccurrenceState,
     RecordHome,
     RuleDay,
+    Say,
     ScheduledTaskAuthor,
     Sureness,
     TapOnCard,
@@ -90,7 +92,7 @@ from ai_assistant.core.types import (
     parties_are_assistants,
 )
 from ai_assistant.orchestration.acting import TICKET_CLAIM_TEXT, Unwritten
-from ai_assistant.orchestration.activation_state import work_sight
+from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.channel_kinds import place_channel, place_of, takes_text
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
@@ -152,9 +154,11 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         ApprovalTap,
         FrozenJson,
+        LevelField,
         PeopleSet,
         ProcessingReason,
         ProcessingStatus,
+        SayField,
         ScheduledTask,
         ScheduledTaskCancel,
         ScheduledTaskWrite,
@@ -1338,6 +1342,9 @@ class TaskManager:
         return await self._spawned(
             self._stores.plans(sight),
             spawner,
+            # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
+            # state holds them when acting runs this call.
+            said=_work_said(),
             instruction=instruction,
             when=when,
             places=places,
@@ -1353,6 +1360,7 @@ class TaskManager:
         plans: Bound[PlanStore],
         spawner: Spawner,
         *,
+        said: tuple[SayField, LevelField],
         instruction: str,
         when: TaskWhen,
         places: tuple[ChannelIdentity, ...],
@@ -1362,7 +1370,11 @@ class TaskManager:
         deliberate_repeat: bool,
         first_due_at: datetime | None,
     ) -> ScheduledTaskWrite:
-        """Write a spawn's task through ``plans``: a work's bound store, or the replace's."""
+        """Write a spawn's task through ``plans``: a work's bound store, or the replace's.
+
+        ``said`` is its instruction's say and level (ADR-0395 §4:1, §4:3): the setting
+        work's when acting runs the call, or the owner's own act's for a replace.
+        """
         set_at = self._now()
         home = RecordHome.person(spawner.person)
         spawn = TaskSpawn(
@@ -1376,6 +1388,8 @@ class TaskManager:
             # home's people, the person it is for, and that is its mark too.
             placement=home_score(home, at=set_at),
             mark=home_people(home),
+            say=said[0],
+            level=said[1],
             when=when,
             places=places,
             instruction=instruction,
@@ -1516,6 +1530,9 @@ class TaskManager:
         written = await self._spawned(
             plans,
             spawner,
+            # ADR-0395 §3's row for the owner's own act outside any work: the owner's say,
+            # lowering nothing.
+            said=(Say.owner(), LOWERS_NOTHING),
             instruction=instruction,
             when=when,
             places=(),
@@ -1621,6 +1638,20 @@ def _ended_text(status: ProcessingStatus | None, reason: ProcessingReason | None
     if status is None:
         return "ended"
     return status.value if reason is None else f"{status.value} ({reason.value})"
+
+
+def _work_said() -> tuple[SayField, LevelField]:
+    """The say and level the setting work's state holds now (ADR-0395 §4:3, §5:6).
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which has no say to set a
+            task under.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a task has no say to be written with"
+        raise RuntimeError(msg)
+    return state.said_now()
 
 
 def _command_effect(command: str, at: datetime) -> ActivationEffect:

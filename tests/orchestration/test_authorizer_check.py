@@ -28,6 +28,7 @@ from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ActivationEffect,
@@ -90,6 +91,7 @@ from ai_assistant.testing import (
     FakeThingRecordStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
 
 if TYPE_CHECKING:
@@ -1163,6 +1165,8 @@ async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asker",

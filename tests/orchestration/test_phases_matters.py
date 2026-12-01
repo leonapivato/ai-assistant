@@ -62,6 +62,7 @@ from understanding_support import rendered
 
 from ai_assistant.core.errors import ModelError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ControllerRule,
     ControllerStage,
@@ -77,6 +78,7 @@ from ai_assistant.testing import (
     FakeModelProvider,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -1562,6 +1564,8 @@ async def test_a_waiting_round_is_shown_no_ticket_and_the_round_after_it_is(
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asking",

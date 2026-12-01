@@ -17,6 +17,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     ApprovalRequest,
     ChannelIdentity,
@@ -44,6 +45,7 @@ from ai_assistant.core.types import (
     plan_record_people_sets,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 29, 9, tzinfo=UTC)
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
@@ -88,6 +90,8 @@ def _observation() -> ObservationRecord:
         episode="activation:act-1",
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         state=ObservationState.SKIPPED,
     )
 
@@ -107,6 +111,8 @@ def _spawn() -> TaskSpawn:
         **_SETTER,
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         when=DueNow(),
         instruction="water the plants",
         set_in=_CHAT,
@@ -121,6 +127,8 @@ def _task() -> ScheduledTask:
         **_SETTER,
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         when=DueNow(),
         instruction="water the plants",
         parent="act-1",
@@ -143,6 +151,8 @@ def _request() -> ApprovalRequest:
         expires_at=_AT + timedelta(hours=24),
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

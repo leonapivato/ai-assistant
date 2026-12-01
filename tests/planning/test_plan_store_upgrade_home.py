@@ -198,10 +198,10 @@ async def test_every_record_reads_back_as_that_release_read_it_with_the_owners_h
 
     head = await _read_back(legacy)
 
-    assert _label(legacy) == "23"
+    assert _label(legacy) == "24"
     export = head["export"]
     assert isinstance(export, dict)
-    assert export["schema_version"] == 33
+    assert export["schema_version"] == 34
     assert read_back["export"]["schema_version"] == 31
     head["export"] = {**export, "schema_version": 31}
     assert _homeless(head) == read_back
@@ -223,7 +223,7 @@ async def test_every_other_byte_is_carried_as_it_stands(legacy: Path) -> None:
     assert homeless_tables({table: after[table] for table in records}) == decoded_tables(
         {table: before[table] for table in records}
     )
-    assert dict(after["meta"]) == {**dict(before["meta"]), "schema_version": "23"}
+    assert dict(after["meta"]) == {**dict(before["meta"]), "schema_version": "24"}
 
 
 async def test_the_upgraded_file_reopens_as_it_is(legacy: Path) -> None:

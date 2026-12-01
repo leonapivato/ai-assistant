@@ -281,6 +281,8 @@ async def test_withholding_a_record_the_sight_does_not_see_is_set_aside_whole() 
     earlier = await harness.plans.write_observation(
         ObservationRecord(
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             episode=_SUBJECT,
             home=RecordHome.owners(),
             state=ObservationState.WAITING,
@@ -326,6 +328,8 @@ async def test_withholding_a_record_moved_since_it_was_queued_is_not_set_aside()
     earlier = await harness.plans.write_observation(
         ObservationRecord(
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             episode=_SUBJECT,
             home=RecordHome.owners(),
             state=ObservationState.WAITING,
@@ -487,6 +491,8 @@ async def test_an_episode_processed_after_it_was_queued_is_not_opened_again() ->
     queued = observer.due
     done = ObservationRecord(
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         episode=_SUBJECT,
         home=RecordHome.owners(),
         state=ObservationState.PROCESSED,

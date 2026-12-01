@@ -16,13 +16,13 @@ a copy and upgrades it in place: every effect, observation, task and request get
 home's people as its score, set by derivation with no instant, so none is anyone's
 (§4:6); each task and request gets the person it is for as its mark (§5:4's last limb), a
 guest's task its guest; each finding's score is respelled from its word to its people set,
-keeping its setter and instant; nothing is written into the say or the level (§8:1); and
+keeping its setter and instant; the step past 23 then writes the say and the level
+(ADR-0395 §4:5), which :func:`record_scores.unscored` takes back out with this step's; and
 every other byte stays. A file it cannot carry so is refused and left as it was found.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import shutil
 import sqlite3
@@ -35,23 +35,18 @@ from record_scores import scored, unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ActivationEffect,
     ApprovalRequest,
-    Memory,
     ObservationRecord,
     PeopleSet,
     Placement,
     PlacementSetter,
     RecordHome,
-    Say,
     ScheduledTask,
-    Sureness,
     home_people,
     home_score,
 )
 from ai_assistant.planning import SqlitePlanStore, sqlite_store
-from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -157,7 +152,7 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_scored(
     finally:
         store.close()
 
-    assert _label(legacy) == "23"
+    assert _label(legacy) == "24"
     read = {
         "activation_effects": {one.id: one for one in export.activation_effects},
         "observations": {one.episode: one for one in export.observations},
@@ -170,26 +165,8 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_scored(
 
 
 def _decoded(kind: type[Any], blob: dict[str, Any]) -> object:
-    """A blob as the store must read it back: an observation's framed memories, stored
-    without a say and a level, take ADR-0395 §3's last row, stated here from the ADR (the
-    owner's say; weak where the memory rests on outside content, lowering nothing
-    otherwise) and never by the store's own decoder."""
-    if kind is not ObservationRecord:
-        return kind.model_validate(blob)
-    held = copy.deepcopy(blob)
-    for finding in held.get("findings", ()):
-        for one in finding.get("framed", ()):
-            memory = one["memory"]
-            assert "say" not in memory
-            assert "level" not in memory
-            said = {"say": Say.owner(), "level": LOWERS_NOTHING}
-            outside = Memory.model_validate({**memory, **said}).rests_on_outside_content
-            one["memory"] = {
-                **memory,
-                **said,
-                "level": Sureness.WEAK if outside else LOWERS_NOTHING,
-            }
-    return ObservationRecord.model_validate(held)
+    """A blob as the store must read it back, once :func:`scored` has put both steps in."""
+    return kind.model_validate(blob)
 
 
 async def test_no_record_from_before_is_anyone_s(legacy: Path) -> None:
@@ -287,30 +264,6 @@ async def test_the_upgrade_writes_the_score_and_moves_nothing_else(legacy: Path)
         assert {key: unscored(blob) for key, blob in after.items()} == before[table], table
 
 
-async def test_the_reserved_names_are_written_into_nowhere(legacy: Path) -> None:
-    """§8:1: the say and the level are reserved beside each score by name alone."""
-    assert sqlite_store.SCORE_RESERVED_NAMES == ("say", "level")
-    store = _open(legacy)
-    try:
-        await store.write_observation(
-            ObservationRecord.model_validate(
-                {
-                    "episode": "activation:act-after",
-                    "home": RecordHome.owners(),
-                    "placement": OWNERS_SCORE,
-                    "state": "skipped",
-                }
-            ),
-            expected_revision=0,
-        )
-    finally:
-        store.close()
-    for table in _TABLES:
-        for blob in _blobs(legacy, table).values():
-            assert "placement" in blob
-            assert not set(blob) & set(sqlite_store.SCORE_RESERVED_NAMES), blob
-
-
 async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     """ADR-0326 §4:3: the upgrade ran once, and the upgraded file is opened as it stands."""
     _open(legacy).close()
@@ -318,7 +271,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     _open(legacy).close()
 
     assert {table: _blobs(legacy, table) for table in _TABLES} == once
-    assert _label(legacy) == "23"
+    assert _label(legacy) == "24"
 
 
 async def test_an_older_build_refuses_the_upgraded_file(

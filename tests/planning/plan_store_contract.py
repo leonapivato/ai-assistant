@@ -31,6 +31,7 @@ import structlog
 
 from ai_assistant.core.errors import ClaimStopped, PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     ActivationEffect,
@@ -53,6 +54,7 @@ from ai_assistant.core.types import (
     EvidenceItemPart,
     FindingOutcome,
     FindingUnwritten,
+    FramedMemory,
     Idempotency,
     InputPart,
     MemoryDecisionKind,
@@ -78,6 +80,7 @@ from ai_assistant.core.types import (
     RiskLevel,
     RuleDay,
     RulePush,
+    Say,
     ScheduledTask,
     ScheduledTaskAuthor,
     ScheduledTaskWrite,
@@ -96,6 +99,8 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.cancellation import settle
+from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_SAY
 from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -103,6 +108,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from ai_assistant.core.protocols import PlanStore
+    from ai_assistant.core.types import LevelField, SayField
     from ai_assistant.testing.cancellation import SuspendedMidWrite
 
 _WHEN = datetime(2026, 1, 1, tzinfo=UTC)
@@ -193,6 +199,8 @@ def _observation(
     done = state is not ObservationState.WAITING
     return ObservationRecord(
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         home=RecordHome.owners(),
         episode=episode,
         state=state,
@@ -549,6 +557,7 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     connection: str | None = None,
     placement: Placement = OWNERS_SCORE,
     mark: PeopleSet = OWNERS_MARK,
+    said: tuple[SayField, LevelField] = (OWNERS_SAY, LOWERS_NOTHING),
 ) -> TaskSpawn:
     """A spawn as the actuator states it (ADR-0350 §3:6), due now unless told otherwise.
 
@@ -561,6 +570,8 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     return TaskSpawn(
         placement=placement,
         mark=mark,
+        say=said[0],
+        level=said[1],
         id=task_id,
         person=person,
         author=author,
@@ -986,11 +997,14 @@ def _request(  # noqa: PLR0913 — every part a case below varies
     written_at: datetime = _WHEN,
     placement: Placement = OWNERS_SCORE,
     mark: PeopleSet = OWNERS_MARK,
+    said: tuple[SayField, LevelField] = (OWNERS_SAY, LOWERS_NOTHING),
 ) -> ApprovalRequest:
     """A request as ``request_approval`` writes it: pending, its expiry 24 hours on."""
     return ApprovalRequest(
         placement=placement,
         mark=mark,
+        say=said[0],
+        level=said[1],
         id=request_id,
         person=person,
         activation_id=activation,
@@ -1462,6 +1476,10 @@ _UNWRITABLE: Final = (
 )
 
 
+#: Whom a say no write may carry names: a person other than the owner (ADR-0395 §2:5).
+_BOB_SAYS: Final = "person:bob"
+
+
 class PlanStoreContract:
     """Behaviour every ``PlanStore`` implementation must exhibit."""
 
@@ -1544,7 +1562,7 @@ class PlanStoreContract:
         await store.record_stop("act-1")
 
         export = await store.export()
-        assert export.schema_version == 33
+        assert export.schema_version == 34
         # ADR-0309 §5: the old path's sections left the document.
         assert set(export.model_dump()) == {
             "schema_version",
@@ -2173,7 +2191,7 @@ class PlanStoreContract:
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
 
         export = await store.export()
-        assert export.schema_version == 33
+        assert export.schema_version == 34
         assert [one.id for one in export.activation_effects] == ["e1", "m1"]
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -2380,6 +2398,8 @@ class PlanStoreContract:
         await store.write_observation(
             ObservationRecord(
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
                 home=RecordHome.owners(),
                 episode="activation:c",
                 state=ObservationState.SKIPPED,
@@ -2425,7 +2445,7 @@ class PlanStoreContract:
         await store.record_stop("act-stopped")
 
         export = await store.export()
-        assert export.schema_version == 33
+        assert export.schema_version == 34
         assert export.observations == (a, b)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -3214,7 +3234,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 33
+        assert exported.schema_version == 34
         assert [one.id for one in exported.scheduled_tasks] == ["t2", "t1"]
         assert removed == 4
         cleared = await store.export()
@@ -3614,7 +3634,7 @@ class PlanStoreContract:
         exported = await store.export()
         await store.clear()
 
-        assert exported.schema_version == 33
+        assert exported.schema_version == 34
         assert exported.scheduled_tasks == (held,)
         assert len(exported.scheduled_tasks[0].occurrences) == 4
         assert (await store.export()).scheduled_tasks == ()
@@ -4389,7 +4409,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 33
+        assert exported.schema_version == 34
         assert exported.approval_requests == held
         # Two requests and their two effect records.
         assert removed == 4
@@ -5583,6 +5603,145 @@ class PlanStoreContract:
         assert new.mark == OWNERS_MARK
         (old,) = await store.scheduled_tasks(["t-old"])
         assert (old.placement, old.mark) == (_NO_ONE, PeopleSet.no_one())
+
+    # --- ADR-0395 §4:1, §3:5: a task's, a request's and an observation record's say and level
+
+    async def test_a_say_and_a_level_round_trip_on_every_record(self, store: PlanStore) -> None:
+        """§4:1: each task, request, observation record and framed memory keeps the say and
+        level it is written with, on every read and in the export, whatever its marks."""
+        stranger = (Say.a_stranger(), Sureness.NONE)
+        both = (Say.owner_with_a_stranger(), Sureness.WEAK)
+        task = await _written(store, "t-said", said=stranger)
+        request = await _asked(store, _request("q-said", said=both))
+        base = _observation("activation:said", state=ObservationState.WAITING)
+        first, pending = base.findings
+        framed = FramedMemory(
+            memory=memory("observed:said", "Ada is the sister.", say=both[0], level=both[1])
+        )
+        observation = base.model_copy(
+            update={
+                "say": stranger[0],
+                "level": stranger[1],
+                "findings": (first, pending.model_copy(update={"framed": (framed,)})),
+            }
+        )
+        await store.write_observation(observation, expected_revision=0)
+
+        (held_task,) = await store.scheduled_tasks(["t-said"])
+        (held_request,) = await store.approval_requests(["q-said"])
+        (held_observation,) = await store.observations(["activation:said"])
+        for held in (task, held_task):
+            assert (held.say, held.level) == stranger
+        for asked in (request, held_request):
+            assert (asked.say, asked.level) == both
+        assert (held_observation.say, held_observation.level) == stranger
+        assert held_observation.findings[1].framed == (framed,)
+        export = await store.export()
+        assert type(export).model_validate_json(export.model_dump_json()) == export
+        assert [(one.say, one.level) for one in export.scheduled_tasks] == [stranger]
+        assert [(one.say, one.level) for one in export.approval_requests] == [both]
+
+    @pytest.mark.parametrize(
+        "say",
+        [Say(people=(_BOB_SAYS,)), Say(people=(_BOB_SAYS,), stranger=True)],
+        ids=["another-person", "another-person-with-a-stranger"],
+    )
+    @pytest.mark.parametrize("write", ["a-spawn", "a-request", "an-observation", "a-framed-memory"])
+    async def test_a_say_no_write_may_carry_is_refused_before_anything_is_written(
+        self, store: PlanStore, say: Say, write: str
+    ) -> None:
+        """§2:5: every member that mints a task, a request or an observation record refuses
+        a say naming any person but the owner, the record's or a framed memory's, with
+        ``PlanningError``, writing nothing."""
+        before = await store.export()
+        base = _observation("activation:refused", state=ObservationState.WAITING)
+        first, pending = base.findings
+        framed = FramedMemory(
+            memory=memory("observed:refused", "Ada.", say=say, level=LOWERS_NOTHING)
+        )
+        writes: dict[str, Callable[[], Awaitable[object]]] = {
+            "a-spawn": lambda: _write(store, "t-refused", said=(say, LOWERS_NOTHING)),
+            "a-request": lambda: store.write_approval_request(
+                _request("q-refused", said=(say, LOWERS_NOTHING)),
+                _asking(_request("q-refused")),
+                match=None,
+            ),
+            "an-observation": lambda: store.write_observation(
+                base.model_copy(update={"say": say}), expected_revision=0
+            ),
+            "a-framed-memory": lambda: store.write_observation(
+                base.model_copy(
+                    update={"findings": (first, pending.model_copy(update={"framed": (framed,)}))}
+                ),
+                expected_revision=0,
+            ),
+        }
+
+        with pytest.raises(PlanningError):
+            await writes[write]()
+
+        assert await store.export() == before
+
+    async def test_no_later_write_changes_a_tasks_or_a_requests_say_or_level(
+        self, store: PlanStore
+    ) -> None:
+        """§3:1: fixed once written, through a push, an outcome, a rule's next occurrence,
+        a cancel, a card, an answer, a ticket's spend, an outcome's push and an expiry."""
+        said = (Say.owner_with_a_stranger(), Sureness.WEAK)
+        await _written(store, "t-once", said=said)
+        await _rule_written(store, "t-rule", said=said)
+        await _written(store, "t-cancelled", said=said)
+        await _step(store, "t-once", "act-once")
+        await store.settle_occurrence("act-once", OccurrenceState.DONE)
+        rule = RulePush(successor=_due(1))
+        assert await store.mark_occurrence_pushed("t-rule", 1, "act-rule", rule=rule) is (
+            OccurrencePush.PUSHED
+        )
+        await store.cancel_scheduled_task("t-cancelled")
+        await _asked(store, _request("q-1", said=said))
+        await _asked(store, _request("q-2", hotel="the Plaza", said=said))
+        await store.record_approval_card("q-1", _card("tok-1", position=5))
+        await store.answer_approval_request("q-1", ApprovalRequestState.APPROVED, _tap())
+        await store.claim_ticket_call(_spending_ticket("e-spent", "q-1"), match=None)
+        await store.mark_approval_outcome_pushed("q-1", "act-outcome")
+        await store.expire_approval_request("q-2", _EXPIRY)
+
+        tasks = await store.scheduled_tasks(["t-once", "t-rule", "t-cancelled"])
+        requests = await store.approval_requests(["q-1", "q-2"])
+        assert len(tasks) == 3
+        assert len(requests) == 2
+        assert {(one.say, one.level) for one in (*tasks, *requests)} == {said}
+
+    async def test_a_record_written_again_folds_its_say_and_level(self, store: PlanStore) -> None:
+        """§3:5: an observation record written again keeps the say it had taken together
+        with the one it is given, at the lower of the two levels: no write takes anyone out
+        or raises it, and one that lowers it lowers it."""
+        first = await store.write_observation(
+            _observation("activation:folded"), expected_revision=0
+        )
+        assert (first.say, first.level) == (OWNERS_SAY, LOWERS_NOTHING)
+        lowered = await store.write_observation(
+            first.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}),
+            expected_revision=first.revision,
+        )
+        assert (lowered.say, lowered.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        raised = await store.write_observation(
+            lowered.model_copy(update={"say": OWNERS_SAY, "level": LOWERS_NOTHING}),
+            expected_revision=lowered.revision,
+        )
+        assert (raised.say, raised.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        (held,) = await store.observations(["activation:folded"])
+        assert (held.say, held.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
+    async def test_a_replace_takes_its_spawns_say_and_level_alone(self, store: PlanStore) -> None:
+        """§4:1, §4:3: a replace's task is its own instruction's, never the replaced one's."""
+        await _written(store, "t-old", said=(Say.a_stranger(), Sureness.NONE))
+
+        new = await _written(store, "t-new", replaces="t-old")
+
+        assert (new.say, new.level) == (OWNERS_SAY, LOWERS_NOTHING)
+        (old,) = await store.scheduled_tasks(["t-old"])
+        assert (old.say, old.level) == (Say.a_stranger(), Sureness.NONE)
 
 
 #: A person whose domain no sight :data:`SIGHTS` holds sees: whom a task or a request

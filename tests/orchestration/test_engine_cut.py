@@ -10,6 +10,7 @@ from story_support import AT, OWNER_ONLY, activation, episode, story
 from test_engine import Harness
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationUnderstanding,
     ChannelInput,
     NewConversation,
@@ -23,6 +24,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = pytest.mark.anyio
 
@@ -131,6 +133,8 @@ async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",

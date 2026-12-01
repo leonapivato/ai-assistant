@@ -18,6 +18,7 @@ from sight_support import holder, in_a_work
 
 from ai_assistant.core.channel_validation import APPROVALS, declared_input, origin_kind
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ActivationEffect,
@@ -32,6 +33,7 @@ from ai_assistant.core.types import (
     DataTier,
     DeliveryStatus,
     Idempotency,
+    InputSender,
     PeopleSet,
     PermissionDecision,
     PermissionOutcome,
@@ -43,6 +45,8 @@ from ai_assistant.core.types import (
     RequestedCall,
     Reversibility,
     RiskLevel,
+    Say,
+    Sureness,
     TicketState,
     ToolCall,
     ToolCost,
@@ -71,6 +75,7 @@ from ai_assistant.orchestration.approvals import (
     ticket_of,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePlanStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -326,6 +331,8 @@ def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -375,6 +382,8 @@ def _request(**fields: object) -> ApprovalRequest:
     base = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -448,3 +457,23 @@ def test_a_card_whose_origin_is_not_recorded_says_so() -> None:
 
     assert "Where it was asked is not recorded." in text
     assert OUTSIDE_LINE not in text
+
+
+async def test_a_request_takes_the_asking_works_say_and_level_when_the_call_runs() -> None:
+    """ADR-0395 §4:1, §4:3: its call's say and level are the asking work's as its state
+    holds them when acting runs ``request_approval``: the owner's at weak here."""
+    plans = FakePlanStore()
+    runner = ApprovalCalls(stores=holder(plans=plans), expiry=_DAY, now=lambda: _AT, wake=_nothing)
+    weakly = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    with in_a_work(weakly, at=_AT) as state, asking(_asker()):
+        said = state.said_now()
+        answer = await runner.run_claiming(_call(), _effect(), match=None, deliberate_repeat=False)
+
+    assert isinstance(answer, ToolResult)
+    (request,) = (await plans.export()).approval_requests
+    assert said == (Say.owner(), Sureness.WEAK)
+    assert (request.say, request.level) == said
+
+
+def _nothing() -> None:
+    return None

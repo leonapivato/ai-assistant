@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
     people_set_may_be_written,
+    stored_said,
 )
 
 if TYPE_CHECKING:
@@ -163,11 +164,12 @@ def checked_spawn(spawn: object) -> TaskSpawn:
 
     Rebuilt through validation, so a caller that mutates its value after the call
     cannot change what the store writes. Its score and its mark are each a set a write
-    may carry (ADR-0393 §2:3), before anything is written.
+    may carry (ADR-0393 §2:3), and its say and its level each one a write may carry
+    (ADR-0395 §2:5), before anything is written.
 
     Raises:
-        PlanningError: If it is not a valid ``TaskSpawn``, or its score or its mark is a
-            set no write may carry.
+        PlanningError: If it is not a valid ``TaskSpawn``, its score or its mark is a set
+            no write may carry, or its say or its level is one no write may carry.
     """
     if not isinstance(spawn, TaskSpawn):
         msg = f"a scheduled task is written from a TaskSpawn, not {type(spawn).__name__}"
@@ -183,6 +185,11 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     ):
         msg = f"the spawn of {checked.id} names a set of people no write may carry"
         raise PlanningError(msg)
+    try:
+        stored_said(checked)
+    except ValueError as exc:
+        msg = f"the spawn of {checked.id} carries a say or a level no write may carry"
+        raise PlanningError(msg) from exc
     return checked
 
 
@@ -585,6 +592,9 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
                 else Placement.narrowest_of((spawn.placement, replaced.placement))
             ),
             mark=spawn.mark,
+            # ADR-0395 §4:1, §4:3: its instruction's, the spawn's alone.
+            say=spawn.say,
+            level=spawn.level,
             when=when,
             places=spawn.places if replaced is None else replaced.places,
             instruction=spawn.instruction,

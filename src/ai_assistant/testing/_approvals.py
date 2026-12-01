@@ -37,6 +37,7 @@ from ai_assistant.core.types import (
     encodable_text,
     people_set_may_be_written,
     plan_record_people_sets,
+    stored_said,
 )
 
 if TYPE_CHECKING:
@@ -195,8 +196,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
     card or pushed mark: each of those is a later step's.
 
     Raises:
-        PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, or its
-            score or its mark is a set no write may carry (ADR-0393 §2:3).
+        PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, its
+            score or its mark is a set no write may carry (ADR-0393 §2:3), or its say or
+            its level is one no write may carry (ADR-0395 §2:5).
     """
     if not isinstance(request, ApprovalRequest):
         msg = (
@@ -217,6 +219,11 @@ def checked_new_request(request: object) -> ApprovalRequest:
     if not all(people_set_may_be_written(one) for one in plan_record_people_sets(copy)):
         msg = f"approval request {copy.id} names a set of people no write may carry"
         raise PlanningError(msg)
+    try:
+        stored_said(copy)
+    except ValueError as exc:
+        msg = f"approval request {copy.id} carries a say or a level no write may carry"
+        raise PlanningError(msg) from exc
     return copy
 
 

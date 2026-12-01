@@ -184,6 +184,8 @@ from ai_assistant.core.types import (
     SightMode,
     SuggestionKind,
     home_score,
+    level_field_of,
+    say_field_of,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.observer.entries import Diagnosed, ObserverEntries
@@ -790,12 +792,15 @@ class Observer:
             if held is None or due.record != DueRecord(state=held.state, revision=held.revision):
                 raise _NotRecorded
         home = episode.home if held is None else held.home
+        say, level = _observation_said(held, episode)
         record = ObservationRecord(
             episode=due.episode,
             home=home,
             placement=_observation_score(
                 home, at=self._now(), held=held, episode=episode.placement
             ),
+            say=say,
+            level=level,
             state=ObservationState.STUCK,
             attempts=() if held is None else _closed(held.attempts),
             findings=() if held is None else held.findings,
@@ -893,12 +898,15 @@ class Observer:
         ):
             # §16:7, after any earlier attempt that failed before reading anything.
             home = episode.home if held is None else held.home
+            say, level = _observation_said(held, episode)
             skipped = ObservationRecord(
                 episode=episode_id,
                 home=home,
                 placement=_observation_score(
                     home, at=started, held=held, episode=episode.placement
                 ),
+                say=say,
+                level=level,
                 state=ObservationState.SKIPPED,
                 attempts=(
                     *(() if held is None else _closed(held.attempts)),
@@ -915,9 +923,7 @@ class Observer:
                 skipped=True,
             )
             return ObservationState.SKIPPED
-        attempt = await self._open(
-            seen, episode_id, held, started, episode.home, episode=episode.placement
-        )
+        attempt = await self._open(seen, episode_id, held, started, episode.home, episode=episode)
         attempt.diagnosed = Diagnosed.of(episode, started)
         try:
             await self._processed(episode, attempt)
@@ -956,20 +962,30 @@ class Observer:
         started: datetime,
         home: RecordHome,
         *,
-        episode: Placement | None = None,
+        episode: EpisodicMemory | None = None,
     ) -> _Attempt:
         """Start an attempt: the episode waits, its attempt open, recorded (§16:1).
 
         ``home`` is the observed episode's (ADR-0383 §4:2), which a first record takes; a
-        record held keeps its own (§4:6). The record is written through the plan store
-        bound to the episode's sight (§7:5), as every later write of the attempt is.
+        record held keeps its own (§4:6). ``episode`` is the observed episode where it was
+        read, whose score and say and level the record is written from. The record is
+        written through the plan store bound to the episode's sight (§7:5), as every later
+        write of the attempt is.
         """
         attempts = () if held is None else _closed(held.attempts)
         landed = home if held is None else held.home
+        say, level = _observation_said(held, episode)
         record = ObservationRecord(
             episode=episode_id,
             home=landed,
-            placement=_observation_score(landed, at=started, held=held, episode=episode),
+            placement=_observation_score(
+                landed,
+                at=started,
+                held=held,
+                episode=None if episode is None else episode.placement,
+            ),
+            say=say,
+            level=level,
             state=ObservationState.WAITING,
             attempts=(*attempts, ObservationAttempt(started_at=started)),
             findings=() if held is None else held.findings,
@@ -1887,6 +1903,37 @@ def _observation_score(
     return Placement.narrowest_of(sides)
 
 
+def _observation_said(
+    held: ObservationRecord | None, episode: EpisodicMemory | None
+) -> tuple[SayField, LevelField]:
+    """An observation record's say and level, at a write that is not an attempt's.
+
+    ADR-0395 §3, a producer's row: every record it was written from, taken together, and
+    the lowest of their levels: the observed episode, where it was read; and, for a record
+    written again, the say and level it had (§3:5) and each framed memory's. The plan store
+    folds the held one's in again itself.
+    """
+    sides: list[tuple[SayField, LevelField]] = []
+    if held is not None:
+        sides.extend(((held.say, held.level), *_findings_said(held.findings)))
+    if episode is not None:
+        sides.append((episode.say, episode.level))
+    return _said_of(*sides)
+
+
+def _said_of(*sides: tuple[SayField, LevelField]) -> tuple[SayField, LevelField]:
+    """The says of ``sides`` taken together, and the lowest of their levels."""
+    return say_field_of(say for say, _ in sides), level_field_of(level for _, level in sides)
+
+
+def _findings_said(
+    findings: Sequence[ObservationFinding],
+) -> Iterator[tuple[SayField, LevelField]]:
+    """Each framed memory's say and level, as the record's findings hold them (#3838)."""
+    for one in findings:
+        yield from ((framed.memory.say, framed.memory.level) for framed in one.framed)
+
+
 def _findings_scores(findings: Sequence[ObservationFinding]) -> Iterator[Placement]:
     """Every score a record's findings carry: each supply, and each framed memory's.
 
@@ -1919,6 +1966,9 @@ def _with_attempt(
     """The record with this attempt's calls and end, the findings and the state given."""
     current = ObservationAttempt(started_at=attempt.started_at, calls=tuple(attempt.calls), end=end)
     held = attempt.record
+    # ADR-0395 §3, a producer's row, §3:5: the say it had taken together with each framed
+    # memory's and everything the attempt read, at the lowest of their levels.
+    say, level = _said_of((held.say, held.level), *_findings_said(findings), *attempt.said)
     return ObservationRecord(
         episode=held.episode,
         home=held.home,
@@ -1927,6 +1977,8 @@ def _with_attempt(
         placement=Placement.narrowest_of(
             (held.placement, *_findings_scores(findings), *attempt.supplied)
         ),
+        say=say,
+        level=level,
         state=state,
         attempts=(*attempt.record.attempts[:-1], current),
         findings=findings,

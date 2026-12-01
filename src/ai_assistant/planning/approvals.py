@@ -47,7 +47,10 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
 )
-from ai_assistant.planning.activation_effects import refuse_unwritable_people
+from ai_assistant.planning.activation_effects import (
+    refuse_unwritable_people,
+    refuse_unwritable_said,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -205,8 +208,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
     card or pushed mark: each of those is a later step's.
 
     Raises:
-        PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, or its
-            score or its mark is a set no write may carry (ADR-0393 §2:3).
+        PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, its
+            score or its mark is a set no write may carry (ADR-0393 §2:3), or its say or
+            its level is one no write may carry (ADR-0395 §2:5).
     """
     if not isinstance(request, ApprovalRequest):
         msg = (
@@ -225,6 +229,7 @@ def checked_new_request(request: object) -> ApprovalRequest:
         )
         raise PlanningError(msg)
     refuse_unwritable_people(copy, what=f"approval request {copy.id}")
+    refuse_unwritable_said(copy, what=f"approval request {copy.id}")
     return copy
 
 

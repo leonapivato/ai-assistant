@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     ENDED_OCCURRENCE_STATES,
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     SCHEDULED_TASK_INSTRUCTION_MAX_CHARS,
     ChannelIdentity,
@@ -39,6 +40,7 @@ from ai_assistant.core.types import (
     label_prefix,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT = datetime(2026, 10, 25, 8, tzinfo=UTC)
 _HUB_CHAT = ChannelIdentity(channel_type="conversation", instance_id="c-1")
@@ -46,7 +48,13 @@ _LINE = ChannelIdentity(channel_type="telegram", instance_id="line")
 
 
 #: A task's score and its mark (ADR-0393 §4:2, §5:4), each required: the owner's.
-_SCORED: Final[dict[str, Any]] = {"placement": OWNERS_SCORE, "mark": OWNERS_MARK}
+_SCORED: Final[dict[str, Any]] = {
+    "placement": OWNERS_SCORE,
+    "mark": OWNERS_MARK,
+    # ADR-0395 §4:1: its instruction's say and level, each required.
+    "say": OWNERS_SAY,
+    "level": LOWERS_NOTHING,
+}
 
 
 def _set_by(author: object) -> dict[str, Any]:

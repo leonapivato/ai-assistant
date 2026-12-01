@@ -1,0 +1,233 @@
+"""The plan store's upgrade of a record stored before ADR-0395 (§4:5, §3's last row).
+
+Mechanical, with no model and nothing dropped (ADR-0326 §4:1, §4:4), on the stored JSON:
+every scheduled task, approval request and observation record, and each memory an
+observation record's findings hold as framed, takes its home's people's say, never a
+stranger's, and its level by the mark it carries:
+
+- a **task** is weak where it carries the outside-content mark (ADR-0350 §3:8), and lowers
+  nothing otherwise;
+- a **request** carries no mark of outside content, so it lowers nothing;
+- a **framed memory** is weak where it rests on outside content (ADR-0328 §7:6), as the
+  memory store's upgrade reads a memory, and lowers nothing otherwise;
+- an **observation record** is weak where a framed memory it holds is (ADR-0395 §3:3: a
+  text holding parts carries the lowest of their levels as a whole), and lowers nothing
+  otherwise. It carries no mark of its own, and the plan store reads no episode.
+
+**The rule is the memory store's** (``ai_assistant.memory._says_upgrade``), which
+``planning`` may not import: :func:`weak_where` restates its one rule, and the event its
+event, under the store's code ``plans``. A test pins the two together.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+import structlog
+from pydantic import ValidationError
+
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    LevelField,
+    ObservationRecord,
+    RecordHome,
+    Sureness,
+    home_say,
+)
+
+_log = structlog.get_logger(__name__)
+
+__all__ = [
+    "SAID_NAMES",
+    "STORE_CODE",
+    "SaidCounts",
+    "log_said",
+    "said_observation",
+    "said_request",
+    "said_task",
+    "weak_where",
+]
+
+#: The two names ADR-0393 §8:1 reserved beside each score, which ADR-0395 §4:1 fills: a
+#: record stored before the step past label 23 carries neither.
+SAID_NAMES: Final = ("say", "level")
+
+#: The store's code in ADR-0395 §6:3's event.
+STORE_CODE: Final = "plans"
+
+#: How a level that lowers nothing is stored.
+_LOWERS_NOTHING_JSON: Final = "lowers_nothing"
+
+
+def weak_where(outside: bool) -> LevelField:
+    """Weak where the record is marked outside, lowers nothing otherwise (§3's last row).
+
+    The memory store's rule, restated: ``planning`` may not import ``memory``, and a test
+    pins the two together.
+    """
+    return Sureness.WEAK if outside else LOWERS_NOTHING
+
+
+@dataclass(slots=True)
+class SaidCounts:
+    """How many of each kind of record the upgrade gave weak and how many lowers nothing.
+
+    ADR-0395 §6:3's counts, by kind of record: ``task``, ``request``, ``observation`` and
+    ``framed`` (a memory an observation record holds as framed). Codes alone, none a name
+    the log's redaction masks (``memory`` is among its key parts, so a framed memory is
+    ``framed``).
+    """
+
+    weak: dict[str, int] = field(default_factory=dict)
+    lowers_nothing: dict[str, int] = field(default_factory=dict)
+
+    def count(self, kind: str, level: LevelField) -> None:
+        """Count one ``kind`` given ``level``."""
+        held = self.weak if level is Sureness.WEAK else self.lowers_nothing
+        held[kind] = held.get(kind, 0) + 1
+
+
+def log_said(counts: SaidCounts) -> None:
+    """Write ADR-0395 §6:3's one event for the plan store's upgrade.
+
+    The store, and by kind of record how many the upgrade gave weak and how many lowers
+    nothing: counts and codes alone, no record's text, no person's words and no identifier
+    (§6:4), in the memory store's event's shape.
+
+    Args:
+        counts: The upgrade's counts.
+    """
+    _log.info(
+        "store_said_upgraded",
+        store=STORE_CODE,
+        weak=dict(sorted(counts.weak.items())),
+        lowers_nothing=dict(sorted(counts.lowers_nothing.items())),
+    )
+
+
+def said_task(record: dict[str, Any], home: RecordHome) -> LevelField | None:
+    """Write §3's last row into one stored task's blob, after its mark; its level.
+
+    Args:
+        record: The blob as stored, decoded, carrying no say or level.
+        home: The task's home, the person it is for.
+
+    Returns:
+        The level written, or ``None`` where the blob is in no shape a build wrote: its
+        outside-content mark not a ``bool``, or its home having no say of its people.
+    """
+    outside = record.get("outside_content", False)
+    if type(outside) is not bool:
+        return None
+    level = weak_where(outside)
+    return level if _said_after(record, "mark", home, level) else None
+
+
+def said_request(record: dict[str, Any], home: RecordHome) -> LevelField | None:
+    """Write §3's last row into one stored request's blob, after its mark; its level.
+
+    A request carries no mark of outside content, so it lowers nothing.
+
+    Args:
+        record: The blob as stored, decoded, carrying no say or level.
+        home: The request's home, the person it is for.
+
+    Returns:
+        The level written, or ``None`` where its home has no say of its people.
+    """
+    return LOWERS_NOTHING if _said_after(record, "mark", home, LOWERS_NOTHING) else None
+
+
+def said_observation(
+    record: dict[str, Any], home: RecordHome
+) -> tuple[LevelField, tuple[LevelField, ...]] | None:
+    """Write §3's last row into one stored observation record's blob and its framed memories.
+
+    Each framed memory takes its home's people's say, the record's home's, after its own
+    ``home``, and weak where it rests on outside content; the record its say after its
+    ``placement``, and weak where any framed memory is. The memories' marks are read by
+    decoding the record as this build does, once each carries a say and a level.
+
+    Args:
+        record: The blob as stored, decoded, carrying no say or level, nor any framed
+            memory one.
+        home: The record's home.
+
+    Returns:
+        The record's level and each framed memory's, in order; or ``None`` where the blob
+        is in no shape a build wrote: a framed memory already carrying either, a home
+        with no say of its people, or a record that does not decode once given them.
+    """
+    memories = _framed_memories(record)
+    if memories is None or not _said_after(record, "placement", home, LOWERS_NOTHING):
+        return None
+    for memory in memories:
+        if any(name in memory for name in SAID_NAMES) or not _said_after(
+            memory, "home", home, LOWERS_NOTHING
+        ):
+            return None
+    try:
+        decoded = ObservationRecord.model_validate_json(json.dumps(record))
+    except ValidationError:
+        return None
+    framed = tuple(
+        weak_where(one.memory.rests_on_outside_content)
+        for finding in decoded.findings
+        for one in finding.framed
+    )
+    level = Sureness.WEAK if Sureness.WEAK in framed else LOWERS_NOTHING
+    record["level"] = _json_level(level)
+    for memory, one in zip(memories, framed, strict=True):
+        memory["level"] = _json_level(one)
+    return level, framed
+
+
+def _framed_memories(record: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Each framed memory's blob an observation record's findings hold, or ``None``."""
+    findings = record.get("findings", [])
+    if not isinstance(findings, list):
+        return None
+    held: list[dict[str, Any]] = []
+    for finding in findings:
+        framed = finding.get("framed", []) if isinstance(finding, dict) else None
+        if not isinstance(framed, list):
+            return None
+        for one in framed:
+            memory = one.get("memory") if isinstance(one, dict) else None
+            if not isinstance(memory, dict):
+                return None
+            held.append(memory)
+    return held
+
+
+def _said_after(record: dict[str, Any], after: str, home: RecordHome, level: LevelField) -> bool:
+    """Write the home's people's say and ``level`` into ``record``, in place, after ``after``.
+
+    After that member, where this build's model holds them, so a record carried
+    serialises to the bytes the file holds; at the end where the record lacks it.
+
+    Returns:
+        Whether it was written: ``False`` where the home has no say of its people (a
+        group's), left for the decoder to refuse.
+    """
+    try:
+        say = home_say(home).model_dump(mode="json")
+    except ValueError:
+        return False
+    fields = {"say": say, "level": _json_level(level)}
+    held = dict(record)
+    record.clear()
+    for name, value in held.items():
+        record[name] = value
+        if name == after:
+            record.update(fields)
+    if after not in held:
+        record.update(fields)
+    return True
+
+
+def _json_level(level: LevelField) -> str:
+    """How a level field is stored."""
+    return str(level.value) if isinstance(level, Sureness) else _LOWERS_NOTHING_JSON

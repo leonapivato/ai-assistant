@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
+import pytest
 from exchange_support import Tag, section, tag, tags, text_call
 from phases_support import open_conversation, phases_harness, said, until, working, written
 from sight_support import in_a_work
@@ -23,6 +24,7 @@ from understanding_support import understanding_stage
 from ai_assistant.core.channel_validation import TASK_SCHEDULER, origin_kind
 from ai_assistant.core.errors import ModelError, PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     ActivationStop,
@@ -41,6 +43,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordHome,
     RoundResponse,
+    Say,
     ScheduledTaskAuthor,
     Sureness,
     TaskSpawn,
@@ -60,6 +63,7 @@ from ai_assistant.testing import (
     FakeTelegramIntakeRecord,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -631,6 +635,8 @@ async def test_an_outside_marked_tasks_text_is_withheld_from_planning() -> None:
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id="task:marked",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -658,6 +664,53 @@ async def test_an_outside_marked_tasks_text_is_withheld_from_planning() -> None:
         (request,) = seen
         assert "parcel number" not in request.exchange.briefing
         assert tag(request.stimulus, "received").get("withheld") == "yes"
+    finally:
+        await harness.engine.aclose()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [(Say.a_stranger(), Sureness.NONE), (Say.owner_with_a_stranger(), Sureness.WEAK)],
+    ids=["a-strangers-at-none", "both-at-weak"],
+)
+async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
+    stored: tuple[Say, Sureness],
+) -> None:
+    """ADR-0395 §3's row for a task's occurrence, §4:4: its work's input carries its
+    instruction's say and level as the task stores them, not §3's last row, and its
+    setting level stays the setting work's."""
+    harness = phases_harness(_responder(_silent, _silent), task_scheduler=seams())
+    spawned = await harness.plans.write_scheduled_task(
+        TaskSpawn(
+            placement=OWNERS_SCORE,
+            mark=OWNERS_MARK,
+            say=stored[0],
+            level=stored[1],
+            id="task:said",
+            person=OWNER_PERSON_ID,
+            author=ScheduledTaskAuthor.PERSON,
+            author_person=OWNER_PERSON_ID,
+            setting_level=Sureness.NORMAL,
+            setting_connection=None,
+            when=DueNow(),
+            instruction="check the listings",
+            set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
+            set_at=AT,
+        ),
+        spawn_effect(activation()),
+        match=None,
+        replace_any=True,
+        chain_limit=10,
+        pending_limit=50,
+    )
+    assert spawned.task is not None
+    assert spawned.task.setting_level is Sureness.NORMAL
+    await harness.engine.start()
+    try:
+        (episode,) = await _until_scheduled(harness, 1)
+        assert episode.processing_record is not None
+        trigger = episode.processing_record.trigger
+        assert (trigger.say, trigger.level) == stored
     finally:
         await harness.engine.aclose()
 

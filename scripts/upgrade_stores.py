@@ -1480,6 +1480,9 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
             ObservationRecord(
                 home=RecordHome.owners(),
                 placement=_scored(moment),
+                # ADR-0395 §4:1: a producer's say and level, so a later build reads them back.
+                say=OWNERS_SAY,
+                level=Sureness.WEAK,
                 episode="activation:act-upgrade-1",
                 state=ObservationState.WAITING,
                 attempts=(
@@ -1598,6 +1601,10 @@ def _task_spawn(task_id: str, moment: Moment, **parts: object) -> TaskSpawn:
             # ADR-0393 §4:2, §5:4: its score and its mark, so a later build reads both back.
             "placement": _scored(moment),
             "mark": PeopleSet.owner(),
+            # ADR-0395 §4:1, §4:3: its instruction's say and level, so a later build reads
+            # them back.
+            "say": OWNERS_SAY,
+            "level": LOWERS_NOTHING,
             "when": DueNow(),
             "instruction": f"Do the step {task_id}.",
             "set_in": _CHANNEL,
@@ -1619,7 +1626,13 @@ async def _write_scheduled_tasks(store: SqlitePlanStore, moment: Moment) -> None
     # A one-off task due now, suggesting the line, pushed and settled done (§7:5-§7:6).
     await _spawned(
         store,
-        _task_spawn("task-upgrade-now", moment, places=(_LINE,), outside_content=True),
+        _task_spawn(
+            "task-upgrade-now",
+            moment,
+            places=(_LINE,),
+            outside_content=True,
+            level=Sureness.WEAK,
+        ),
         "b",
         moment,
     )
@@ -1703,6 +1716,9 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
             expires_at=moment.ago(minutes=12) + timedelta(hours=24),
             placement=_scored(moment),
             mark=PeopleSet.owner(),
+            # ADR-0395 §4:1, §4:3: its call's say and level, so a later build reads them back.
+            say=OWNERS_SAY,
+            level=Sureness.NORMAL,
         )
         written = await store.write_approval_request(
             request,

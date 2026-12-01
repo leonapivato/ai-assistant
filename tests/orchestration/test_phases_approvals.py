@@ -614,7 +614,8 @@ async def test_a_deny_and_an_expiry_each_grant_no_ticket() -> None:
 
 
 async def test_an_outcome_marked_pushed_and_never_admitted_is_pushed_again_at_start() -> None:
-    """§3:7, §9:4: the restart pushes it under the activation its mark names."""
+    """§3:7, §9:4: the restart pushes it under the activation its mark names, its input
+    carrying its request's say and level (ADR-0395 §3, §4:1)."""
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
         return RoundResponse(calls=(_ask(),)) if not exchange.steps else RoundResponse()
@@ -650,6 +651,11 @@ async def test_an_outcome_marked_pushed_and_never_admitted_is_pushed_again_at_st
         assert record is not None
         assert record.trigger.channel == THE_APPROVALS
         assert (await _held(restarted, str(request.id))).pushed_to == left
+        # ADR-0395 §3's row for an approval's outcome as its own work's input: its
+        # request's say and level as the request stores them, the asking work's, not
+        # §3's last row.
+        assert request.level is not LOWERS_NOTHING
+        assert (record.trigger.say, record.trigger.level) == (request.say, request.level)
     finally:
         await restarted.engine.aclose()
 

@@ -69,6 +69,8 @@ def _task(*, by_the_person: bool = True, level: Sureness = Sureness.NORMAL) -> S
     return ScheduledTask(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,

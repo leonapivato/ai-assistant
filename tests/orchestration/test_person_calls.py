@@ -20,6 +20,7 @@ from test_person_block import NOW, _ended, _fact, _World
 
 from ai_assistant.core.errors import PersonModelStoreError, PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     Approval,
@@ -66,6 +67,7 @@ from ai_assistant.orchestration.person_calls import (
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -576,6 +578,8 @@ def _request(tool: ToolDefinition, **arguments: Any) -> ApprovalRequest:
     return ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         id="request:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",

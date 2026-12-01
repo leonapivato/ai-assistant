@@ -18,6 +18,7 @@ from task_support import CHAT, LIMITS, LINE, OWNERS_SIGHT, activation, spawn_eff
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     DueAfterTasks,
@@ -60,6 +61,7 @@ from ai_assistant.orchestration.task_scheduler import (
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.person_model import FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import FrozenJson, ScheduledTask, ToolDefinition
@@ -619,6 +621,8 @@ async def _assistants_task(world: _World, *, when: DueAt | DueAfterTasks) -> Sch
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -742,6 +746,8 @@ async def test_the_schedules_window_tells_a_rules_step_by_the_occurrence_that_sp
         TaskSpawn(
             placement=OWNERS_SCORE,
             mark=OWNERS_MARK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -784,6 +790,8 @@ def test_read_back_of_a_task_due_now() -> None:
         setting_connection=None,
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
         when=DueNow(),
         places=(CHAT,),
         instruction="check the oven",

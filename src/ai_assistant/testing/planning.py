@@ -67,8 +67,12 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
     home_may_be_written,
+    level_field_of,
     people_set_may_be_written,
     plan_record_people_sets,
+    plan_record_said,
+    say_field_of,
+    stored_said,
 )
 from ai_assistant.testing._approvals import (
     Book,
@@ -427,8 +431,9 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
 
     Raises:
         PlanningError: If the record is not a valid ``ObservationRecord``, its home is
-            one no write may carry (ADR-0386 §6), or the expectation is not a
-            non-negative integer.
+            one no write may carry (ADR-0386 §6), a say or a level it or a framed memory
+            carries is one no write may carry (ADR-0395 §2:5), or the expectation is not
+            a non-negative integer.
     """
     if not isinstance(record, ObservationRecord):
         msg = f"write_observation writes an ObservationRecord, not {type(record).__name__}"
@@ -443,6 +448,15 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
         raise PlanningError(msg) from exc
     _refuse_unwritable_home(checked.home, record=f"the observation record of {checked.episode!r}")
     _refuse_unwritable_people(checked, record=f"the observation record of {checked.episode!r}")
+    for one in plan_record_said(checked):
+        try:
+            stored_said(one)
+        except ValueError as exc:
+            msg = (
+                f"the observation record of {checked.episode!r} carries a say or a level no "
+                f"write may carry (ADR-0395 §2:5)"
+            )
+            raise PlanningError(msg) from exc
     return checked, expected
 
 
@@ -845,7 +859,18 @@ class FakePlanStore:
                 if held is None
                 else Placement.narrowest_of((held.placement, written.placement))
             )
-            stored = written.model_copy(update={"revision": self._issuer.last, "placement": score})
+            # ADR-0395 §3:5: and the say it had taken together with the one it is given, at
+            # the lower of the two levels.
+            say = written.say if held is None else say_field_of((held.say, written.say))
+            level = written.level if held is None else level_field_of((held.level, written.level))
+            stored = written.model_copy(
+                update={
+                    "revision": self._issuer.last,
+                    "placement": score,
+                    "say": say,
+                    "level": level,
+                }
+            )
             self._observations[stored.episode] = stored
             return stored.model_copy(deep=True)
 
