@@ -16,6 +16,7 @@ from sight_support import SIGHT, UNIDENTIFIED, holder, sight_of
 
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DueOnRule,
     PersonActHow,
@@ -37,6 +38,7 @@ from ai_assistant.orchestration.task_rules import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.person_model import FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 NEW_YORK = ZoneInfo("America/New_York")
 LOS_ANGELES = ZoneInfo("America/Los_Angeles")
@@ -340,6 +342,8 @@ async def _people(zone: str | None) -> FakePersonModelStore:
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return people
 
@@ -391,6 +395,8 @@ async def test_a_works_read_of_the_zone_is_bound_to_its_sight_and_the_store_is_n
         "Asia/Tokyo",
         act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     zones = _zones(withholding)
 

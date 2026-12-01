@@ -38,11 +38,12 @@ database file, restricted before the first write (ADR-0004 §4).
 * *Purge* (ADR-0126 §1, ADR-0338 §10:5): the unit is the directory, with no per-store
   list, so deleting the owner's data destroys this file with everything else, and
   nothing is registered.
-* *Upgrades* (ADR-0326, ADR-0338 §10:6): the schema is version 2
+* *Upgrades* (ADR-0326, ADR-0338 §10:6): the schema is version 3
   (:data:`PERSON_MODEL_SCHEMA_VERSION`), written as ``PRAGMA user_version`` when the
-  tables are created. A file at version 1, every earlier release's, is upgraded in place
-  when the store opens, in the transaction that prepares it (ADR-0326 §4:1, §4:3): see
-  "Scores" below. A file carrying tables under any other version is refused before
+  tables are created. A file at version 1 or 2, every earlier release's, is upgraded in
+  place when the store opens, in the transaction that prepares it (ADR-0326 §4:1, §4:3):
+  1 to 2 as "Scores" below has it, then 2 to 3 as "Says and levels" has it, so the
+  upgrades chain. A file carrying tables under any other version is refused before
   anything is written: a later version is one this code does not understand (ADR-0326
   §5:3), and no release wrote an earlier one. Every later schema change ships its upgrade
   from the version it replaces (§4:1).
@@ -59,12 +60,28 @@ owner's first profile, and the seed's change, are scored for their home's people
 derivation at the creation's instant. A score
 :func:`~ai_assistant.core.types.checked_score` refuses is a ``ValueError`` before any
 I/O. A row whose score is missing or does not read as one is corrupt, never anyone's. The
-two names ADR-0393 §8:1 reserves beside a score, the say and the level
-(:data:`~ai_assistant.memory._episode_format.SCORE_RESERVED_NAMES`), are no column of any
-table here: this build writes nothing into either. The upgrade from version 1 adds the
-columns and writes every record it holds its home's people, set by derivation with no
-instant, so none is anyone's (§4:6); a record whose person's id reads as no person's home
-is left with no score, for the read to refuse.
+upgrade from version 1 adds the columns and writes every record it holds its home's
+people, set by derivation with no instant, so none is anyone's (§4:6); a record whose
+person's id reads as no person's home is left with no score, for the read to refuse.
+
+**Says and levels** (ADR-0395 §4:1). The profile, each change and each suggestion carries
+its say and its level, in the two names ADR-0393 §8:1 reserved beside its score: each as
+its JSON text, in ``say`` and ``level`` columns of its own row, the profile's in its
+person's ``profile_say`` and ``profile_level``. A pin and a style mark carry neither.
+:meth:`SqlitePersonModelStore.set_field` and
+:meth:`SqlitePersonModelStore.record_suggestion` write the say and level they are handed,
+refused before any I/O where :func:`~ai_assistant.core.types.checked_said` refuses them,
+judged as handed (§2:5); the change an accepted field suggestion makes carries the
+suggestion's (§3:6); and the profile's are its fields' as they stand (ADR-0400 §2, §3:1):
+each field holding a value at its latest change's say and level, one holding none adding no
+one and lowering nothing, taken together and the lowest of them, set in the same step as
+every write that changes a field, so a write may raise them. A new profile and the hub's
+seed's change add no one and lower nothing (§3, a value code sets).
+No other write moves either: deciding a suggestion, and removing a pin or a mark, write
+values code sets. A row whose say or level is missing or does not read as one is corrupt,
+never anyone's. The upgrade from version 2 is ADR-0395 §4:5's one step for this store,
+of its own (:meth:`SqlitePersonModelStore._upgrade_to_said`), which writes the profile's
+from its changes as it labels them (ADR-0400 §3:2).
 
 **A store bound to a sight** (ADR-0383 §7:1). Every record here is keyed by
 ``person_id``, and that person's domain is its home (§3, §5:2): no column is added for
@@ -95,12 +112,15 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    LevelField,
     Person,
     PersonActHow,
     PersonModel,
@@ -119,16 +139,22 @@ from ai_assistant.core.types import (
     ProposedSuggestion,
     RecordHome,
     RecordHomeKind,
+    SayField,
     SightMode,
     StyleMark,
     SuggestionKind,
     SuggestionState,
+    checked_said,
     checked_score,
     describe_untrusted,
     encodable_text,
+    home_say,
     home_score,
+    level_field_of,
+    say_field_of,
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
+from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -139,6 +165,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PERSON_MODEL_SCHEMA_VERSION",
+    "SCORED_PERSON_MODEL_SCHEMA_VERSION",
     "UNSCORED_PERSON_MODEL_SCHEMA_VERSION",
     "SqlitePersonModelStore",
 ]
@@ -176,10 +203,16 @@ _SIDECARS: Final = ("-journal", "-wal", "-shm")
 #: test.
 UNSCORED_PERSON_MODEL_SCHEMA_VERSION: Final = 1
 
-#: The schema this code writes (ADR-0393 §8:1, §8:2): every record carries its score. A file
-#: at :data:`UNSCORED_PERSON_MODEL_SCHEMA_VERSION` is upgraded to it when the store opens;
-#: an earlier build, which opens version 1 alone, refuses it (ADR-0326 §5:3).
-PERSON_MODEL_SCHEMA_VERSION: Final = 2
+#: The schema ADR-0393's scores wrote (ADR-0393 §8:1, §8:2): every record carries its score,
+#: and none its say or level. A file at :data:`UNSCORED_PERSON_MODEL_SCHEMA_VERSION` is
+#: upgraded through it.
+SCORED_PERSON_MODEL_SCHEMA_VERSION: Final = 2
+
+#: The schema this code writes (ADR-0395 §4:1, §4:5): the profile, each change and each
+#: suggestion carry their say and level. A file at either earlier version is upgraded to it
+#: when the store opens; an earlier build, which opens version 2 and upgrades 1, refuses it
+#: (ADR-0326 §5:3).
+PERSON_MODEL_SCHEMA_VERSION: Final = 3
 
 #: How many times a write re-mints an id that a held record already carries before it
 #: fails as a store fault.
@@ -200,14 +233,14 @@ _SCHEMA: Final = (
     # `profile_placement` is their profile's score, the profile having no row of its own.
     "CREATE TABLE persons(seq INTEGER PRIMARY KEY AUTOINCREMENT, "
     "id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, created_at TEXT NOT NULL, "
-    "profile_placement TEXT)",
+    "profile_placement TEXT, profile_say TEXT, profile_level TEXT)",
     # One row per field that is set; a field with no row is not set (§3:1).
     "CREATE TABLE fields(person_id TEXT NOT NULL, field TEXT NOT NULL, "
     "value TEXT NOT NULL, PRIMARY KEY(person_id, field))",
     # The change log, append-only (§3:5): written by a field's write, never changed.
     "CREATE TABLE changes(seq INTEGER PRIMARY KEY AUTOINCREMENT, person_id TEXT NOT NULL, "
     "field TEXT NOT NULL, old TEXT, new TEXT, at TEXT NOT NULL, act TEXT NOT NULL, "
-    "suggestion_id TEXT, placement TEXT)",
+    "suggestion_id TEXT, placement TEXT, say TEXT, level TEXT)",
     _CHANGES_APPEND_ONLY_UPDATE,
     "CREATE TRIGGER changes_append_only_delete BEFORE DELETE ON changes "
     "WHEN (SELECT count(*) FROM persons WHERE id = OLD.person_id) > 0 "
@@ -226,7 +259,7 @@ _SCHEMA: Final = (
     "CREATE TABLE suggestions(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, "
     "person_id TEXT NOT NULL, kind TEXT NOT NULL, field TEXT, value TEXT, memory_id TEXT, "
     "proposed TEXT NOT NULL, recorded_at TEXT NOT NULL, state TEXT NOT NULL, decided_at TEXT, "
-    "placement TEXT)",
+    "placement TEXT, say TEXT, level TEXT)",
     "CREATE INDEX suggestions_by_proposal ON suggestions(person_id, kind, field, value, memory_id)",
 )
 
@@ -241,10 +274,22 @@ _SCORE_COLUMNS: Final = (
     ("suggestions", "placement", "person_id"),
 )
 
-_CHANGE_COLUMNS: Final = "person_id, field, old, new, at, act, suggestion_id, placement"
+#: Each table's say and level columns, as the upgrade from version 2 adds them (ADR-0395
+#: §4:1). Each is nullable, so a file upgraded in place and one made at version 3 hold the
+#: same tables; every write sets them, and a row holding neither is corrupt.
+_SAID_COLUMNS: Final = (
+    ("persons", "profile_say", "profile_level"),
+    ("changes", "say", "level"),
+    ("suggestions", "say", "level"),
+)
+
+_PERSON_COLUMNS: Final = "id, role, created_at, profile_placement, profile_say, profile_level"
+_CHANGE_COLUMNS: Final = "person_id, field, old, new, at, act, suggestion_id, placement, say, level"
 _PIN_COLUMNS: Final = "id, person_id, memory_id, pinned_at, act, removed_at, placement"
 _MARK_COLUMNS: Final = "id, person_id, memory_id, marked_at, removed_at, placement"
-_SUGGESTION_COLUMNS: Final = "id, person_id, proposed, recorded_at, state, decided_at, placement"
+_SUGGESTION_COLUMNS: Final = (
+    "id, person_id, proposed, recorded_at, state, decided_at, placement, say, level"
+)
 
 _WRITTEN: Final = PersonModelWriteKind.WRITTEN
 _UNCHANGED: Final = PersonModelWriteKind.UNCHANGED
@@ -424,6 +469,42 @@ def _score_from(value: object) -> Placement:
     return Placement.model_validate_json(value)
 
 
+#: How a say and a level are stored and read: each as its JSON text (ADR-0395 §4:1).
+_SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
+_LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
+
+
+def _say_from(value: object) -> SayField:
+    """A stored say, read strictly: JSON text a say field validates from.
+
+    Raises:
+        ValidationError: If it is no say, which every caller reads as a corrupt row.
+        TypeError: If it is missing or not text, read the same way, never as anyone's.
+    """
+    if not isinstance(value, str):
+        msg = f"a stored say is JSON text, got {describe_untrusted(value)}"
+        raise TypeError(msg)
+    return _SAY.validate_json(value)
+
+
+def _level_from(value: object) -> LevelField:
+    """A stored level, read strictly: JSON text a level field validates from.
+
+    Raises:
+        ValidationError: If it is no level, which every caller reads as a corrupt row.
+        TypeError: If it is missing or not text, read the same way.
+    """
+    if not isinstance(value, str):
+        msg = f"a stored level is JSON text, got {describe_untrusted(value)}"
+        raise TypeError(msg)
+    return _LEVEL.validate_json(value)
+
+
+def _said_text(say: SayField, level: LevelField) -> tuple[str, str]:
+    """A say and a level as their columns hold them."""
+    return _SAY.dump_json(say).decode(), _LEVEL.dump_json(level).decode()
+
+
 def _change_from(row: Sequence[Any]) -> ProfileChange:
     try:
         return ProfileChange(
@@ -435,6 +516,8 @@ def _change_from(row: Sequence[Any]) -> ProfileChange:
             act=PersonModelAct.model_validate_json(row[5]),
             suggestion_id=row[6],
             placement=_score_from(row[7]),
+            say=_say_from(row[8]),
+            level=_level_from(row[9]),
         )
     except (ValidationError, TypeError) as exc:
         raise _corrupt("change-log") from exc
@@ -481,16 +564,28 @@ def _suggestion_from(row: Sequence[Any]) -> PersonSuggestion:
             state=row[4],
             decided_at=row[5],
             placement=_score_from(row[6]),
+            say=_say_from(row[7]),
+            level=_level_from(row[8]),
         )
     except (ValidationError, TypeError) as exc:
         raise _corrupt("suggestion") from exc
 
 
-def _profile_from(rows: Sequence[Sequence[Any]], placement: object) -> Profile:
-    """A person's profile: their set fields' rows, and the score their person's row holds."""
+def _profile_from(rows: Sequence[Sequence[Any]], person: Sequence[Any]) -> Profile:
+    """A person's profile: their set fields' rows, and their person's row's score and say.
+
+    The person's row is read as :data:`_PERSON_COLUMNS` gives it: its score, say and level.
+    """
     try:
         fields: dict[str, object] = {ProfileField(row[0]).value: row[1] for row in rows}
-        return Profile.model_validate({**fields, "placement": _score_from(placement)})
+        return Profile.model_validate(
+            {
+                **fields,
+                "placement": _score_from(person[3]),
+                "say": _say_from(person[4]),
+                "level": _level_from(person[5]),
+            }
+        )
     except (ValidationError, ValueError, TypeError) as exc:
         raise _corrupt("field") from exc
 
@@ -509,6 +604,69 @@ def _upgraded_score(person_id: object) -> str | None:
     """
     home = _home_of(person_id)
     return None if home is None else home_score(home, at=None).model_dump_json()
+
+
+def _upgraded_said(person_id: object, *, outside: bool) -> tuple[str, str] | None:
+    """The say and level version 2's upgrade writes on a record keyed by ``person_id``.
+
+    ADR-0395 §3's last row: its home's people's say, never a stranger's, and weak where
+    ``outside`` says it rests on outside content, lowering nothing otherwise; as their
+    columns hold them. ``None`` where the id reads as no person's home, or one with no say
+    of its people, left for the read to refuse as corrupt rather than read as anyone's.
+    """
+    home = _home_of(person_id)
+    if home is None:
+        return None
+    try:
+        say = home_say(home)
+    except ValueError:
+        return None
+    return _said_text(say, weak_where(outside))
+
+
+def _fields_said(conn: sqlite3.Connection, person_id: object) -> tuple[SayField, LevelField] | None:
+    """The profile's say and level from its fields as they stand (ADR-0400 §2).
+
+    Each field holding a value counts at its latest logged change's say and level, as the
+    change log holds them in the order written; one holding none adds no one and lowers
+    nothing. Their says taken together, and the lowest of their levels.
+
+    Returns:
+        The two, or ``None`` where a field holds a value no change with a readable say
+        and level logged, which no release writes.
+    """
+    says: list[SayField] = []
+    levels: list[LevelField] = []
+    for (field,) in conn.execute(
+        "SELECT field FROM fields WHERE person_id = ?", (person_id,)
+    ).fetchall():
+        row = conn.execute(
+            "SELECT say, level FROM changes WHERE person_id = ? AND field = ? "
+            "ORDER BY seq DESC LIMIT 1",
+            (person_id, field),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            says.append(_say_from(row[0]))
+            levels.append(_level_from(row[1]))
+        except ValidationError, TypeError:
+            return None
+    return say_field_of(says), level_field_of(levels)
+
+
+def _stored_mark(proposed: object) -> bool | None:
+    """Whether a stored suggestion rests on outside content (ADR-0338 §7:9).
+
+    ``None`` where its stored proposal does not decode: no release wrote such a row, and
+    the read refuses it as corrupt.
+    """
+    if not isinstance(proposed, str):
+        return None
+    try:
+        return ProposedSuggestion.model_validate_json(proposed).rests_on_outside_content
+    except ValidationError:
+        return None
 
 
 #: What a suggestion proposes, as the four columns its equality reads: its kind, field,
@@ -654,16 +812,26 @@ class SqlitePersonModelStore:
         # that holds tables under any other version, or a label with no tables, is not
         # one any release wrote.
         if tables[0] or version != 0:
-            known = {UNSCORED_PERSON_MODEL_SCHEMA_VERSION, PERSON_MODEL_SCHEMA_VERSION}
+            known = {
+                UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
+                SCORED_PERSON_MODEL_SCHEMA_VERSION,
+                PERSON_MODEL_SCHEMA_VERSION,
+            }
             if not tables[0] or version not in known:
                 msg = (
                     f"the person-model store at {self._path!r} has schema version "
                     f"{version}; this build opens version {PERSON_MODEL_SCHEMA_VERSION} and "
-                    f"upgrades version {UNSCORED_PERSON_MODEL_SCHEMA_VERSION}"
+                    f"upgrades versions {UNSCORED_PERSON_MODEL_SCHEMA_VERSION} and "
+                    f"{SCORED_PERSON_MODEL_SCHEMA_VERSION}"
                 )
                 raise PersonModelStoreError(msg)
             if version == UNSCORED_PERSON_MODEL_SCHEMA_VERSION:
                 self._upgrade_to_scores(conn)
+            if version in {
+                UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
+                SCORED_PERSON_MODEL_SCHEMA_VERSION,
+            }:
+                self._upgrade_to_said(conn)
             return
         for statement in _SCHEMA:
             conn.execute(statement)
@@ -672,9 +840,18 @@ class SqlitePersonModelStore:
         # The owner is brought in outside any work, so their first profile and the seed's
         # change are scored for their home's people (ADR-0393 §4:3, ADR-0390 §3:4).
         first = _owners_score(created)
+        # ADR-0395 §3, a value code sets: the first profile holds no text, and the seed's
+        # zone is the hub's configuration, so each adds no one and lowers nothing.
+        said = _said_text(ADDS_NO_ONE, LOWERS_NOTHING)
         conn.execute(
-            "INSERT INTO persons(id, role, created_at, profile_placement) VALUES (?, ?, ?, ?)",
-            (OWNER_PERSON_ID, PersonRole.OWNER.value, _instant(created), first.model_dump_json()),
+            f"INSERT INTO persons({_PERSON_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608 — only constants are interpolated
+            (
+                OWNER_PERSON_ID,
+                PersonRole.OWNER.value,
+                _instant(created),
+                first.model_dump_json(),
+                *said,
+            ),
         )
         if self._seed is not None:
             self._insert_change(
@@ -687,6 +864,8 @@ class SqlitePersonModelStore:
                     at=created,
                     act=PersonModelAct(how=PersonActHow.SEED),
                     placement=first,
+                    say=ADDS_NO_ONE,
+                    level=LOWERS_NOTHING,
                 ),
             )
             conn.execute(
@@ -704,8 +883,8 @@ class SqlitePersonModelStore:
         decided ones included, is written its home's people, set by derivation with no
         instant (:func:`_upgraded_score`). The change log's guard against an update is
         lifted for this one write and put back as it was, in the same transaction. No
-        other byte moves, and nothing is written into the say or the level, which are no
-        column here (:data:`~ai_assistant.memory._episode_format.SCORE_RESERVED_NAMES`).
+        other byte moves, and nothing is written into the say or the level, which the
+        next step, :meth:`_upgrade_to_said`, adds.
         """
         conn.execute("DROP TRIGGER changes_append_only_update")
         for table, column, keyed_by in _SCORE_COLUMNS:
@@ -716,8 +895,83 @@ class SqlitePersonModelStore:
                 [(_upgraded_score(keyed), seq) for seq, keyed in rows],
             )
         conn.execute(_CHANGES_APPEND_ONLY_UPDATE)
+        conn.execute(f"PRAGMA user_version = {SCORED_PERSON_MODEL_SCHEMA_VERSION}")
+        _log.info("person_model_upgraded", version=SCORED_PERSON_MODEL_SCHEMA_VERSION)
+
+    @staticmethod
+    def _upgrade_to_said(conn: sqlite3.Connection) -> None:
+        """Version 2 to 3, in the caller's transaction (ADR-0395 §4:5, ADR-0400 §3:2).
+
+        ADR-0395 §4:5's one step for this store, a step of its own, run after
+        :meth:`_upgrade_to_scores` where the file was at 1, so the upgrades chain. The
+        profile, each change and each suggestion gain their say and level columns
+        (:data:`_SAID_COLUMNS`), and every one the file holds, decided and removed ones
+        included, is written §3's last row (:func:`_upgraded_said`): its home's people's
+        say, never a stranger's (ADR-0391 §2:4), and weak where it rests on outside
+        content, lowering nothing otherwise (:func:`~ai_assistant.memory._says_upgrade.
+        weak_where`, the memory store's rule):
+
+        - a **suggestion** by its own mark, ADR-0338 §7:9's
+          :attr:`~ai_assistant.core.types.ProposedSuggestion.rests_on_outside_content`;
+        - a **change** made by accepting a suggestion by that suggestion's mark, as the
+          change carries the suggestion's say and level (ADR-0395 §3:6); one naming a
+          suggestion whose mark cannot be read is read the lower way, never raised; every
+          other change lowers nothing;
+        - the **profile** not by §3's last row but as ADR-0400 §3:2 has it: from its fields
+          as they stand, each at its latest change as this step labels it
+          (:func:`_fields_said`), so weak where a field's present value came from such a
+          change, and adding no one and lowering nothing where it holds no value.
+
+        A pin and a style mark carry neither and do not move. A row whose person's id reads
+        as no person's home, and a suggestion whose stored proposal does not decode, are left
+        with neither, for the read to refuse as the corrupt rows they are, never given
+        anyone's say. The change log's guard against an update is lifted for this one write
+        and put back as it was, in the same transaction. No other byte moves (ADR-0326
+        §4:4). The label then advances, so an older build, which opens 2 and upgrades 1,
+        refuses the file (§5:3), and one log event gives the counts (ADR-0395 §6:3).
+        """
+        conn.execute("DROP TRIGGER changes_append_only_update")
+        for table, say_column, level_column in _SAID_COLUMNS:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {say_column} TEXT")
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {level_column} TEXT")
+        counts = SaidCounts()
+        outside: dict[str, bool | None] = {}
+        for seq, person_id, suggestion_id, proposed in conn.execute(
+            "SELECT seq, person_id, id, proposed FROM suggestions"
+        ).fetchall():
+            outside[str(suggestion_id)] = mark = _stored_mark(proposed)
+            if mark is None:
+                continue
+            said = _upgraded_said(person_id, outside=mark)
+            if said is not None:
+                conn.execute(
+                    "UPDATE suggestions SET say = ?, level = ? WHERE seq = ?", (*said, seq)
+                )
+                counts.count("suggestion", weak_where(mark))
+        for seq, person_id, suggestion_id in conn.execute(
+            "SELECT seq, person_id, suggestion_id FROM changes"
+        ).fetchall():
+            # A change an accepted suggestion made carries that suggestion's (§3:6): weak
+            # by its mark, and by a mark that cannot be read, since a level is never raised.
+            weak = suggestion_id is not None and outside.get(str(suggestion_id)) is not False
+            said = _upgraded_said(person_id, outside=weak)
+            if said is not None:
+                conn.execute("UPDATE changes SET say = ?, level = ? WHERE seq = ?", (*said, seq))
+                counts.count("change", weak_where(weak))
+        # ADR-0400 §3:2: the profile from its fields as they stand, each at its latest
+        # change as this step labelled it, in place of §3's last row.
+        for seq, person_id in conn.execute("SELECT seq, id FROM persons").fetchall():
+            fields = None if _home_of(person_id) is None else _fields_said(conn, person_id)
+            if fields is not None:
+                conn.execute(
+                    "UPDATE persons SET profile_say = ?, profile_level = ? WHERE seq = ?",
+                    (*_said_text(*fields), seq),
+                )
+                counts.count("profile", fields[1])
+        conn.execute(_CHANGES_APPEND_ONLY_UPDATE)
         conn.execute(f"PRAGMA user_version = {PERSON_MODEL_SCHEMA_VERSION}")
         _log.info("person_model_upgraded", version=PERSON_MODEL_SCHEMA_VERSION)
+        log_said(counts, store=_STORE_CODE)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -861,7 +1115,7 @@ class SqlitePersonModelStore:
     @staticmethod
     def _insert_change(conn: sqlite3.Connection, change: ProfileChange) -> None:
         conn.execute(
-            f"INSERT INTO changes({_CHANGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608 — only constants are interpolated
+            f"INSERT INTO changes({_CHANGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608 — only constants are interpolated
             (
                 change.person_id,
                 change.field.value,
@@ -871,6 +1125,7 @@ class SqlitePersonModelStore:
                 change.act.model_dump_json(),
                 change.suggestion_id,
                 change.placement.model_dump_json(),
+                *_said_text(change.say, change.level),
             ),
         )
 
@@ -967,7 +1222,7 @@ class SqlitePersonModelStore:
             if not self._holds(conn, person_id):
                 return None
             row = conn.execute(
-                "SELECT id, role, created_at, profile_placement FROM persons WHERE id = ?",
+                f"SELECT {_PERSON_COLUMNS} FROM persons WHERE id = ?",  # noqa: S608 — only constants are interpolated
                 (person_id,),
             ).fetchone()
             if row is None:  # pragma: no cover — held a statement ago, in this transaction
@@ -995,7 +1250,7 @@ class SqlitePersonModelStore:
             ).fetchall()
         return PersonModel(
             person=_person_from(row),
-            profile=_profile_from(fields, row[3]),
+            profile=_profile_from(fields, row),
             changes=tuple(_change_from(one) for one in changes),
             pins=tuple(_pin_from(one) for one in pins),
             style_marks=tuple(_mark_from(one) for one in marks),
@@ -1017,7 +1272,7 @@ class SqlitePersonModelStore:
         person, person_params = self._seen("id")
         with self._transaction("export the person model", immediate=False) as conn:
             persons = conn.execute(
-                f"SELECT id, role, created_at, profile_placement FROM persons WHERE {person} "  # noqa: S608 — module text; values bound
+                f"SELECT {_PERSON_COLUMNS} FROM persons WHERE {person} "  # noqa: S608 — module text; values bound
                 "ORDER BY seq",
                 person_params,
             ).fetchall()
@@ -1041,12 +1296,12 @@ class SqlitePersonModelStore:
                 f"SELECT {_SUGGESTION_COLUMNS} FROM suggestions WHERE {own} ORDER BY seq",  # noqa: S608 — module text; values bound
                 own_params,
             ).fetchall()
-        people = [(_person_from(row), row[3]) for row in persons]
+        people = [(_person_from(row), row) for row in persons]
         return PersonModelExport(
             persons=tuple(one for one, _ in people),
             profiles=tuple(
-                (one.id, _profile_from([row[1:] for row in fields if row[0] == one.id], score))
-                for one, score in people
+                (one.id, _profile_from([row[1:] for row in fields if row[0] == one.id], held))
+                for one, held in people
             ),
             changes=tuple(_change_from(row) for row in changes),
             pins=tuple(_pin_from(row) for row in pins),
@@ -1088,7 +1343,7 @@ class SqlitePersonModelStore:
 
     # --- the profile (§3) ----------------------------------------------------------
 
-    async def set_field(
+    async def set_field(  # noqa: PLR0913 — ADR-0395 §4:1 adds the say and the level
         self,
         person_id: str,
         field: ProfileField,
@@ -1096,28 +1351,34 @@ class SqlitePersonModelStore:
         *,
         act: PersonModelAct,
         placement: Placement,
+        say: SayField,
+        level: LevelField,
     ) -> PersonModelWrite:
         """Set or clear one field, logging its change in the same step (§3:2-§3:5).
 
         Raises:
-            ValueError: If an argument is malformed, or ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+            ValueError: If an argument is malformed, ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses, or ``say`` or
+                ``level`` one :func:`~ai_assistant.core.types.checked_said` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
+        # ADR-0395 §2:5: judged as handed, before anything is validated again or read.
+        said = checked_said(say, level)
         person = _checked(person_id, name="person_id")
         named = _checked_instance(field, ProfileField, name="field")
         written = _checked_value(value)
         made = _validated(act, PersonModelAct, name="act")
         score = checked_score(placement)
-        return await self._run(self._set_field_sync, person, named, written, made, score)
+        return await self._run(self._set_field_sync, person, named, written, made, score, said)
 
-    def _set_field_sync(
+    def _set_field_sync(  # noqa: PLR0913 — one write's every part, each named for the log
         self,
         person_id: str,
         field: ProfileField,
         value: str | None,
         act: PersonModelAct,
         score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> PersonModelWrite:
         with self._transaction("write a field") as conn:
             if not self._holds(conn, person_id):
@@ -1127,7 +1388,7 @@ class SqlitePersonModelStore:
             if (fault := _value_fault(field, value, chars=self._chars)) is not None:
                 return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault)
             return self._write_field(
-                conn, person_id, field, value, act, suggestion_id=None, score=score
+                conn, person_id, field, value, act, suggestion_id=None, score=score, said=said
             )
 
     def _write_field(  # noqa: PLR0913 — one write's every part, each named for the log
@@ -1140,11 +1401,16 @@ class SqlitePersonModelStore:
         *,
         suggestion_id: str | None,
         score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> PersonModelWrite:
         """Write the field and its change-log entry, and accept what it takes up (§8:9).
 
         The change carries ``score``, and the profile takes the meet of its score and that
-        one (ADR-0393 §4:5); each suggestion the write takes up takes the same meet.
+        one (ADR-0393 §4:5); each suggestion the write takes up takes the same meet. The
+        change carries ``said``, and the profile takes it folded in (ADR-0395 §3:5): its say
+        taken together with the change's and the lower of the two levels. Taking a
+        suggestion up writes its state and an instant, values code sets, so its say and
+        level stay as they are.
         """
         old = self._held_value(conn, person_id, field)
         at = self._now()
@@ -1163,6 +1429,8 @@ class SqlitePersonModelStore:
                 act=act,
                 suggestion_id=suggestion_id,
                 placement=score,
+                say=said[0],
+                level=said[1],
             ),
         )
         if value is None:
@@ -1176,7 +1444,29 @@ class SqlitePersonModelStore:
                 (person_id, field.value, value),
             )
         self._meet_into(conn, "persons", "profile_placement", "id", person_id, score)
+        self._profile_said_now(conn, person_id)
         return PersonModelWrite(kind=_WRITTEN)
+
+    @staticmethod
+    def _profile_said_now(conn: sqlite3.Connection, person_id: str) -> None:
+        """Set the profile's say and level from its fields as they stand (ADR-0400 §2, §3:1).
+
+        Each field that holds a value counts at its latest logged change's say and level,
+        and one that holds none adds no one and lowers nothing; the profile's are their says
+        taken together and the lowest of their levels. Run in the same step as the write
+        that changed a field, after its change is logged and its value written, so a write
+        may raise the profile's level or take someone out of its say, this record alone.
+
+        Raises:
+            PersonModelStoreError: If a field holds a value no readable change logged.
+        """
+        said = _fields_said(conn, person_id)
+        if said is None:
+            raise _corrupt("changes")
+        conn.execute(
+            "UPDATE persons SET profile_say = ?, profile_level = ? WHERE id = ?",
+            (*_said_text(*said), person_id),
+        )
 
     # --- pins (§4) -----------------------------------------------------------------
 
@@ -1335,22 +1625,35 @@ class SqlitePersonModelStore:
     # --- suggestions (§9:2, §9:5) --------------------------------------------------
 
     async def record_suggestion(
-        self, person_id: str, suggestion: ProposedSuggestion, *, placement: Placement
+        self,
+        person_id: str,
+        suggestion: ProposedSuggestion,
+        *,
+        placement: Placement,
+        say: SayField,
+        level: LevelField,
     ) -> PersonModelWrite:
         """Record a suggestion as pending, unless held, pending or dismissed (§9:2, §9:5).
 
         Raises:
-            ValueError: If an argument is malformed, or ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+            ValueError: If an argument is malformed, ``placement`` is a score
+                :func:`~ai_assistant.core.types.checked_score` refuses, or ``say`` or
+                ``level`` one :func:`~ai_assistant.core.types.checked_said` refuses.
             PersonModelStoreError: If the store cannot be read or written.
         """
+        # ADR-0395 §2:5: judged as handed, before anything is validated again or read.
+        said = checked_said(say, level)
         person = _checked(person_id, name="person_id")
         proposed = _validated(suggestion, ProposedSuggestion, name="suggestion")
         score = checked_score(placement)
-        return await self._run(self._record_sync, person, proposed, score)
+        return await self._run(self._record_sync, person, proposed, score, said)
 
     def _record_sync(
-        self, person_id: str, proposed: ProposedSuggestion, score: Placement
+        self,
+        person_id: str,
+        proposed: ProposedSuggestion,
+        score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> PersonModelWrite:
         with self._transaction("record a suggestion") as conn:
             if not self._holds(conn, person_id):
@@ -1368,8 +1671,8 @@ class SqlitePersonModelStore:
             minted = self._mint(conn, "suggestion")
             conn.execute(
                 "INSERT INTO suggestions(id, person_id, kind, field, value, memory_id, proposed, "
-                "recorded_at, state, decided_at, placement) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+                "recorded_at, state, decided_at, placement, say, level) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
                 (
                     minted,
                     person_id,
@@ -1378,6 +1681,7 @@ class SqlitePersonModelStore:
                     _instant(self._now()),
                     SuggestionState.PENDING.value,
                     score.model_dump_json(),
+                    *_said_text(*said),
                 ),
             )
             return PersonModelWrite(kind=_WRITTEN, record_id=minted)
@@ -1459,6 +1763,8 @@ class SqlitePersonModelStore:
                 act = PersonModelAct(
                     how=PersonActHow.SUGGESTION, by=by, episode_id=proposed.episode_id
                 )
+                # ADR-0395 §3:6: the change carries the suggestion's say and level, which
+                # accepting leaves as they are; accepting is no review.
                 self._write_field(
                     conn,
                     person_id,
@@ -1467,6 +1773,7 @@ class SqlitePersonModelStore:
                     act,
                     suggestion_id=found.id,
                     score=named,
+                    said=(found.say, found.level),
                 )
             else:
                 assert proposed.memory_id is not None  # noqa: S101 — the type requires it

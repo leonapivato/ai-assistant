@@ -400,7 +400,7 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
 
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=OWNERS_SCORE),
+        profile=Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(
             KeptInMind(
                 memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True
@@ -424,7 +424,10 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
     assert "Rob the Builder" not in briefing
     assert _shown(planned).kept == frozenset({"m-pin"})
 
-    hidden = replace(person, profile=Profile(name="Robin", placement=NO_ONES))
+    hidden = replace(
+        person,
+        profile=Profile(name="Robin", placement=NO_ONES, say=OWNERS_SAY, level=LOWERS_NOTHING),
+    )
     _, briefing, _ = await _planned(_deciding(person=hidden))
     assert "Robin" not in briefing, "a name is read from the profile its block keeps"
 
@@ -432,7 +435,7 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
 async def test_the_place_s_person_is_named_only_where_their_profile_is_kept() -> None:
     from ai_assistant.core.types import Profile  # noqa: PLC0415
 
-    profile = Profile(name="Robin", placement=NO_ONES)
+    profile = Profile(name="Robin", placement=NO_ONES, say=OWNERS_SAY, level=LOWERS_NOTHING)
     _, briefing, _ = await _planned(
         _deciding(person_id=None, place_name="Robin", place_profile=profile)
     )
@@ -519,7 +522,13 @@ def _person(profile_placement: Placement) -> Any:
 
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", time_zone="Asia/Tokyo", placement=profile_placement),
+        profile=Profile(
+            name="Robin",
+            time_zone="Asia/Tokyo",
+            placement=profile_placement,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         kept=(
             KeptInMind(
                 memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True

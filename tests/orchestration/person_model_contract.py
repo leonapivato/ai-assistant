@@ -26,6 +26,7 @@ import pytest
 
 from ai_assistant.core.errors import OversizedValueError, PersonModelOffError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     InputPart,
     LeftOutMemory,
@@ -49,6 +50,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.person_panel import PANEL_ACT
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -476,7 +478,11 @@ class PersonModelContract:
             pin_suggestion("m:gone"),
         ):
             await subject.people.record_suggestion(
-                OWNER_PERSON_ID, proposed, placement=OWNERS_SCORE
+                OWNER_PERSON_ID,
+                proposed,
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
 
         view = await _read(subject)
@@ -503,7 +509,11 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact(" m:diet ", "Eats no meat."), fact("m:diet", "Eats meat."))
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion(" m:diet "), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion(" m:diet "),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
 
@@ -528,6 +538,8 @@ class PersonModelContract:
                 OWNER_PERSON_ID,
                 field_suggestion(ProfileField.NAME, f"Robin {index}"),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
 
         seen: list[str] = []
@@ -836,7 +848,11 @@ class PersonModelContract:
         """§3:5: logged as an accepted suggestion, naming the episode it rests on."""
         subject = person_model_subject
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.ADDRESS, "Robin"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
 
@@ -862,7 +878,11 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."))
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion("m:diet"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion("m:diet"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
 
@@ -883,7 +903,11 @@ class PersonModelContract:
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
         await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion("m:more"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion("m:more"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
 
@@ -901,7 +925,11 @@ class PersonModelContract:
         """§9:2, §12: dismissed, it is no longer shown, and neither act can decide it again."""
         subject = person_model_subject
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Rob"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.NAME, "Rob"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
         engine = subject.engine
@@ -992,7 +1020,11 @@ class PersonModelContract:
         await _held(subject, fact("m:long", long))
         await subject.people.add_style_mark(OWNER_PERSON_ID, "m:long", placement=OWNERS_SCORE)
         await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Robin"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.NAME, "Robin"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         with pytest.raises(OversizedValueError):
@@ -1039,7 +1071,11 @@ class PersonModelContract:
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
         await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
         recorded = await subject.people.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion("m:more"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion("m:more"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
         await subject.people.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id)
@@ -1058,7 +1094,11 @@ class PersonModelContract:
         """§8:8: accepted by any route, in the same write."""
         subject = person_model_subject
         await subject.people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.ADDRESS, "Robin"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         await subject.engine.set_profile_field(

@@ -367,7 +367,13 @@ async def _seed_the_owners(world: _World) -> None:
     assert written.answer is TaskWriteAnswer.WRITTEN, written
     await hold_request(cast("Any", world.plans), "approval:own", activation="act-own")
     await world.people.set_field(
-        OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.NAME,
+        "Leo",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await world.plans.record_stop("act-stopped")
 
@@ -388,13 +394,23 @@ async def _seed_the_others(world: _World) -> None:
         world.alter("plans", "observations", "episode_id = ?", [f"activation:act-{name}"], home)
         world.alter("notifications", "notifications", "id = ?", [made["notification"]], home)
     conn = world.people._conn
-    # Sam's profile is scored for Sam's domain, as the upgrade scores a held person's.
+    # Sam's profile is scored for Sam's domain, as the upgrade scores a held person's, and
+    # adds no one and lowers nothing, as a new profile does (ADR-0395 §3).
     conn.execute(
-        "INSERT INTO persons(id, role, created_at, profile_placement) VALUES (?, 'owner', 0, ?)",
+        "INSERT INTO persons(id, role, created_at, profile_placement, profile_say, "
+        "profile_level) VALUES (?, 'owner', 0, ?, '\"adds_no_one\"', '\"lowers_nothing\"')",
         (_SAM, home_score(RecordHome.person(_SAM), at=None).model_dump_json()),
     )
     conn.commit()
-    await world.people.set_field(_SAM, ProfileField.NAME, "Sam", act=_PANEL, placement=OWNERS_SCORE)
+    await world.people.set_field(
+        _SAM,
+        ProfileField.NAME,
+        "Sam",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
     await hold_request(cast("Any", world.plans), "approval:sam", activation="act-sam", person=_SAM)
     # The helper writes the request's effect record in the owner's home; Sam's here.
     world.alter("plans", "activation_effects", "id = ?", ["effect:approval:sam"], _SAMS)

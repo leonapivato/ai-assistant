@@ -35,6 +35,7 @@ from structlog.testing import capture_logs
 
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelIdentity,
     FindingUnwritten,
@@ -57,9 +58,11 @@ from ai_assistant.core.types import (
     ProfileField,
     ReadingCertainty,
     RecordHome,
+    Say,
     SuggestionKind,
     SupportDirection,
     SupportOrigin,
+    Sureness,
 )
 from ai_assistant.orchestration.observer.prompts import (
     OBSERVER_FRAMING_PROMPT,
@@ -71,6 +74,7 @@ from ai_assistant.testing.memories import (
     said_support,
 )
 from ai_assistant.testing.person_model import FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -212,7 +216,13 @@ async def test_both_steps_are_given_the_persons_five_fields_first() -> None:
     harness = Harness()
     store = _store(harness)
     await store.set_field(
-        OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=_PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.NAME,
+        "Robin Vale",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await _three(harness)
     scout = FakeModelProvider.scripted(reply(findings=[{"claim": _CLAIM, "rests_on": ["P1"]}]))
@@ -371,7 +381,13 @@ async def test_a_restated_value_the_profile_holds_writes_nothing() -> None:
     harness = Harness()
     store = _store(harness)
     await store.set_field(
-        OWNER_PERSON_ID, ProfileField.ADDRESS, "Leo", act=_PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.ADDRESS,
+        "Leo",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await _three(harness)
     scout = FakeModelProvider.scripted(
@@ -842,6 +858,8 @@ async def test_what_the_observer_writes_is_scored_for_the_meet_of_what_it_was_wr
             "Iris",
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
             placement=no_one,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     await _three(harness)
     scout = FakeModelProvider.scripted(
@@ -871,3 +889,53 @@ async def test_what_the_observer_writes_is_scored_for_the_meet_of_what_it_was_wr
     assert created.placement.reach == wanted
     assert record.placement.reach == wanted
     assert {one.supply.reach for one in record.findings if one.supply is not None} == {wanted}
+
+
+@pytest.mark.parametrize("profile", ["as-created", "written-by-a-weak-work"])
+async def test_what_the_observer_writes_takes_the_profile_s_own_say_and_level(
+    profile: str,
+) -> None:
+    """ADR-0395 §3, a producer's row: the profile the steps were shown is a record they
+    were written from, read at its own say and level, no longer §3's last row (B2's
+    stand-in, ended here). A field suggestion and a pin suggestion each take every record
+    the attempt read taken together, at the lowest of their levels; so do the memory and
+    the observation record written from the same steps."""
+    harness = Harness()
+    store = _store(harness)
+    if profile == "written-by-a-weak-work":
+        await store.set_field(
+            OWNER_PERSON_ID,
+            ProfileField.ASSISTANT_NAME,
+            "Iris",
+            act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
+            placement=OWNERS_SCORE,
+            say=Say.owner_with_a_stranger(),
+            level=Sureness.WEAK,
+        )
+    await _three(harness)
+    scout = FakeModelProvider.scripted(
+        reply(
+            findings=[{"claim": _CLAIM, "rests_on": ["P1"]}],
+            suggestions=[{"field": "time_zone", "value": "Europe/Lisbon", "part": "P1"}],
+        )
+    )
+    commit = FakeModelProvider.scripted(_create(pin=True))
+    observer = harness.observer(scout=scout, commit=commit, person_model=store)
+
+    await observer.run()
+
+    said = {(one.proposed.kind, one.say, one.level) for one in (await _model(store)).suggestions}
+    (created,) = [one for one in await harness.memory.export() if isinstance(one, Memory)]
+    (record,) = await harness.plans.observations([address("one")])
+    if profile == "as-created":
+        # The profile adds no one and lowers nothing: the episode's own reading decides.
+        wanted = (created.say, created.level)
+        assert wanted[0] != Say.owner_with_a_stranger()
+    else:
+        wanted = (Say.owner_with_a_stranger(), Sureness.WEAK)
+        assert (created.say, created.level) == wanted
+    assert said == {
+        (SuggestionKind.FIELD, *wanted),
+        (SuggestionKind.PIN, *wanted),
+    }
+    assert (record.say, record.level) == wanted

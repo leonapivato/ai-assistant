@@ -23,6 +23,7 @@ from understanding_support import Rendered
 
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -31,6 +32,7 @@ from ai_assistant.core.types import (
     Sureness,
 )
 from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
 
@@ -74,7 +76,15 @@ _LINE: Final = (
 async def _people() -> FakePersonModelStore:
     people = FakePersonModelStore()
     for one, value in PROFILE.items():
-        await people.set_field(OWNER_PERSON_ID, one, value, act=PANEL, placement=OWNERS_SCORE)
+        await people.set_field(
+            OWNER_PERSON_ID,
+            one,
+            value,
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        )
     return people
 
 

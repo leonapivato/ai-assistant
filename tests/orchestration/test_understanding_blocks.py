@@ -203,7 +203,7 @@ def test_the_person_block_s_profile_and_pins_are_blocks_and_its_style_memories_a
     style = memory("m-style", "Likes short answers.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=OWNERS_SCORE),
+        profile=Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(KeptInMind(memory=pinned, pinned=True), KeptInMind(memory=style, pinned=False)),
     )
     assert _blocks(person=person)[1:] == (
@@ -214,7 +214,11 @@ def test_the_person_block_s_profile_and_pins_are_blocks_and_its_style_memories_a
 
 def test_the_profile_a_place_s_person_is_named_from_is_a_block() -> None:
     """ADR-0375 §6:3: in a work that is no person's, the name read from their profile."""
-    blocks = _blocks(place_profile=Profile(name="Robin", placement=OWNERS_SCORE))
+    blocks = _blocks(
+        place_profile=Profile(
+            name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+        )
+    )
     assert blocks[1:] == (Block(kind=BlockKind.PROFILE, people=OWNER),)
 
 
@@ -224,7 +228,7 @@ def test_a_memory_both_pinned_and_recalled_is_counted_as_the_pin_shows_it() -> N
     recalled = memory("m-1", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE),
+        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
     blocks = _blocks(person=person, recalled=(recalled,))

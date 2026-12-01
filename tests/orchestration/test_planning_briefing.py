@@ -195,7 +195,14 @@ def _understood(
 def _block(*kept: KeptInMind, **profile: str) -> PersonBlock:
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE, **profile),
+        profile=Profile(
+            name="Leo",
+            time_zone="Europe/Lisbon",
+            placement=OWNERS_SCORE,
+            **profile,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         kept=(KeptInMind(memory=MAREN, pinned=True), *kept),
     )
 
@@ -894,7 +901,14 @@ async def test_a_work_this_works_stop_ended_is_not_named_again() -> None:
 
 def _now(*pinned: Memory, **profile: str) -> PersonNow:
     return PersonNow(
-        profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE, **profile),
+        profile=Profile(
+            name="Leo",
+            time_zone="Europe/Lisbon",
+            placement=OWNERS_SCORE,
+            **profile,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         pinned=(MAREN, *pinned),
     )
 
@@ -1021,7 +1035,13 @@ async def test_a_pinned_memory_forgotten_is_told_only_as_forgotten() -> None:
         RoundResponse(calls=(_call("c1", "list_tasks"),)),
         still_held=frozenset(),
         person_now=PersonNow(
-            profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE)
+            profile=Profile(
+                name="Leo",
+                time_zone="Europe/Lisbon",
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            )
         ),
     )
 
@@ -1033,7 +1053,13 @@ async def test_a_pin_the_budget_leaves_out_is_not_told_as_unpinned() -> None:
     """ADR-0360 §4:1, review round 3: still reached, it is no news, pinned or unpinned."""
     given = _inputs(person=_block(KeptInMind(memory=BEACH, pinned=True)))
     left_out = PersonNow(
-        profile=Profile(name="Leo", time_zone="Europe/Lisbon", placement=OWNERS_SCORE),
+        profile=Profile(
+            name="Leo",
+            time_zone="Europe/Lisbon",
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         pinned=(MAREN,),
         reached=frozenset({MAREN.id, BEACH.id}),
     )
@@ -1051,7 +1077,13 @@ async def test_a_changed_time_zone_is_named_and_the_works_times_stay() -> None:
         _inputs(),
         RoundResponse(calls=(_call("c1", "list_tasks"),)),
         person_now=PersonNow(
-            profile=Profile(name="Leo", time_zone="Asia/Tokyo", placement=OWNERS_SCORE),
+            profile=Profile(
+                name="Leo",
+                time_zone="Asia/Tokyo",
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             pinned=(MAREN,),
         ),
     )

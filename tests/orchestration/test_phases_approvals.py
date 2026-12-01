@@ -841,6 +841,8 @@ async def test_a_set_profile_and_a_pin_each_run_under_a_ticket_naming_the_reques
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id=_DIET.id, episode_id="activation:a0"),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
@@ -1109,6 +1111,8 @@ async def test_a_worded_request_whose_memory_cannot_be_shown_is_not_written(
                 kind=SuggestionKind.PIN, memory_id=_REMEMBERED_DIET.id, episode_id="activation:a0"
             ),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     else:
         made = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)

@@ -8,12 +8,14 @@ accepted. Beside it, ``person-model-before-adr-0393.json`` is what that build re
 written by that code too.
 
 No record that build wrote carries a score, and the file is at the label ``1``. The head
-opens a copy and upgrades it in place to ``2``: it refuses nothing (ADR-0326 §5:1), drops
-nothing (§4:4), reads every record back as that build did, and gives every record, the
-profile, each change, pin, style mark and suggestion, removed and decided ones included,
-its home's people as its score, set by derivation with no instant (ADR-0393 §4:6), so none
-is anyone's. Nothing is written into the say or the level, which are no column. A build
-at the label ``1`` refuses the upgraded file (ADR-0326 §5:3).
+opens a copy and upgrades it in place through ``2`` to ``3``: it refuses nothing (ADR-0326
+§5:1), drops nothing (§4:4), reads every record back as that build did, and gives every
+record, the profile, each change, pin, style mark and suggestion, removed and decided ones
+included, its home's people as its score, set by derivation with no instant (ADR-0393
+§4:6), so none is anyone's. The say and the level the step to ``3`` writes are in columns
+of their own, never inside a score; that step's test is
+``test_person_model_store_upgrade_says.py``. A build at the label ``1`` refuses the
+upgraded file (ADR-0326 §5:3).
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory._episode_format import SCORE_RESERVED_NAMES
 from ai_assistant.memory.person_model_store import (
     PERSON_MODEL_SCHEMA_VERSION,
+    SCORED_PERSON_MODEL_SCHEMA_VERSION,
     UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
     SqlitePersonModelStore,
 )
@@ -104,12 +107,20 @@ def _previous() -> dict[str, Any]:
     return loaded
 
 
+#: What the step to ``3`` adds beside each score, taken out here and tested on its own.
+_SAID: Final = frozenset({"say", "level"})
+
+
 def _unscored(value: Any) -> Any:
-    """``value`` with every score taken out, each held to be the upgrade's."""
+    """``value`` with every score, say and level taken out, each score the upgrade's."""
     if isinstance(value, dict):
         if "placement" in value:
             assert value["placement"] == _UPGRADED.model_dump(mode="json"), value
-        return {key: _unscored(one) for key, one in value.items() if key != "placement"}
+        return {
+            key: _unscored(one)
+            for key, one in value.items()
+            if key != "placement" and key not in _SAID
+        }
     if isinstance(value, list):
         return [_unscored(one) for one in value]
     return value
@@ -164,7 +175,12 @@ async def test_every_record_is_its_home_s_people_and_none_is_anyone(legacy: Path
 
 
 async def test_the_upgrade_adds_each_score_column_and_moves_no_other_byte(legacy: Path) -> None:
-    """ADR-0326 §4:4: each table gains its score, every row its upgrade's; nothing else."""
+    """ADR-0326 §4:4: each table gains its score, every row its upgrade's; nothing else.
+
+    The step to ``3`` adds the say and level columns after the score's, on three tables;
+    they are left out here and are that step's test's.
+    """
+    widths = {table: len(_columns(legacy, table)) for table, _ in _SCORED}
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
         before = {
             table: conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()  # noqa: S608 — names are this test's constants
@@ -179,15 +195,17 @@ async def test_the_upgrade_adds_each_score_column_and_moves_no_other_byte(legacy
     upgraded = _UPGRADED.model_dump_json()
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
         for table, column in _SCORED:
-            assert _columns(legacy, table)[-1] == column
+            width = widths[table]
+            assert _columns(legacy, table)[width] == column
             after = conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()  # noqa: S608 — names are this test's constants
-            assert after == [(*row, upgraded) for row in before[table]], table
+            kept = [one[: width + 1] for one in after]
+            assert kept == [(*row, upgraded) for row in before[table]], table
         assert conn.execute("SELECT * FROM fields ORDER BY rowid").fetchall() == before["fields"]
         assert (
             sorted(conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'"))
             == triggers
         )
-    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION == 2
+    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION == SCORED_PERSON_MODEL_SCHEMA_VERSION + 1
 
 
 async def test_the_change_log_stays_append_only_after_the_upgrade(legacy: Path) -> None:
@@ -201,14 +219,21 @@ async def test_the_change_log_stays_append_only_after_the_upgrade(legacy: Path) 
         conn.execute("UPDATE changes SET new = 'x'")
 
 
-async def test_neither_reserved_name_is_written(legacy: Path) -> None:
-    """ADR-0393 §8:1: the say and the level are reserved by name, and nothing is written."""
+async def test_neither_reserved_name_is_written_into_a_score(legacy: Path) -> None:
+    """ADR-0393 §8:1, ADR-0395 §4:1: the say and the level are no part of a score.
+
+    The step to ``3`` writes them in columns of their own beside the score, on the
+    profile, the change log and the suggestions alone; a pin and a mark carry neither.
+    """
     _open(legacy).close()
 
-    for table, _ in _SCORED:
+    for table, column in _SCORED:
         columns = _columns(legacy, table)
-        assert not set(SCORE_RESERVED_NAMES) & set(columns), table
-        for score in _scores(legacy, table, columns[-1]):
+        said = table in {"persons", "changes", "suggestions"}
+        assert bool(set(SCORE_RESERVED_NAMES) & {c.removeprefix("profile_") for c in columns}) == (
+            said
+        ), table
+        for score in _scores(legacy, table, column):
             assert isinstance(score, str)
             assert not set(SCORE_RESERVED_NAMES) & set(json.loads(score)), table
 

@@ -27,6 +27,7 @@ from typer.testing import CliRunner
 
 from ai_assistant.core.config import Settings
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -37,6 +38,7 @@ from ai_assistant.core.types import (
 from ai_assistant.interfaces import cli, person_inspection
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -162,10 +164,18 @@ def test_show_renders_every_part_of_the_model_with_the_ids_its_commands_take(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.LANGUAGE, "Português"),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     asyncio.run(
-        people.record_suggestion(OWNER_PERSON_ID, pin_suggestion("m:brief"), placement=OWNERS_SCORE)
+        people.record_suggestion(
+            OWNER_PERSON_ID,
+            pin_suggestion("m:brief"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        )
     )
     _wire(monkeypatch, engine)
 
@@ -227,12 +237,24 @@ def test_a_yes_on_a_card_names_its_request_and_a_yes_to_a_question_keeps_its_wor
     engine, people, _ = _on()
     asyncio.run(
         people.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Rob", act=_QUESTION_YES, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Rob",
+            act=_QUESTION_YES,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     asyncio.run(
         people.set_field(
-            OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=_CARD_YES, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.ADDRESS,
+            "Test19",
+            act=_CARD_YES,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     _wire(monkeypatch, engine)
@@ -334,12 +356,20 @@ def test_unpin_remove_style_accept_and_dismiss_each_say_what_they_did(
     mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE))
     taken = asyncio.run(
         people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.ADDRESS, "Rob"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     declined = asyncio.run(
         people.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Bob"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.NAME, "Bob"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     assert mark.record_id is not None

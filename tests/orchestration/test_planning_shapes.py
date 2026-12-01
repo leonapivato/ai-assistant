@@ -151,6 +151,8 @@ async def test_a_suggestion_carries_its_record_s_score() -> None:
         OWNER_PERSON_ID,
         _field(ProfileField.ADDRESS, "Robin", SupportOrigin.USER_MESSAGE),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     block = await people.blocks.assemble(OWNER_PERSON_ID, supply=PERSON_BOUNDED, sight=OWNERS_SIGHT)
     assert block is not None

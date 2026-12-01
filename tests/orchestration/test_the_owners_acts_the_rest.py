@@ -52,6 +52,7 @@ from test_engine import (
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ApprovalChoice,
     ClassReach,
@@ -93,6 +94,7 @@ from ai_assistant.testing import (
     FakeTraceSink,
 )
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     import sqlite3
@@ -298,7 +300,13 @@ async def _seed_the_owners(world: _World) -> None:
         await world.memory.add(memory(one, words, said_support(rests_on), home=home))
     people = world.people
     await people.set_field(
-        OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        ProfileField.NAME,
+        "Leo",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await people.add_pin(OWNER_PERSON_ID, "m-pinned", act=_PANEL, placement=OWNERS_SCORE)
     await people.add_style_mark(OWNER_PERSON_ID, "m-own", placement=OWNERS_SCORE)
@@ -308,6 +316,8 @@ async def _seed_the_owners(world: _World) -> None:
             kind=SuggestionKind.PIN, memory_id="m-suggested", episode_id="activation:act-ask"
         ),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await _held(world, "k-own", RecordHome.owners())
     await _held(world, "k-shared", shared)
@@ -327,13 +337,23 @@ async def _seed_the_others(world: _World) -> None:
     is Sam's.
     """
     conn = world.people._conn
-    # Sam's profile is scored for Sam's domain, as the upgrade scores a held person's.
+    # Sam's profile is scored for Sam's domain, as the upgrade scores a held person's, and
+    # adds no one and lowers nothing, as a new profile does (ADR-0395 §3).
     conn.execute(
-        "INSERT INTO persons(id, role, created_at, profile_placement) VALUES (?, 'owner', 0, ?)",
+        "INSERT INTO persons(id, role, created_at, profile_placement, profile_say, "
+        "profile_level) VALUES (?, 'owner', 0, ?, '\"adds_no_one\"', '\"lowers_nothing\"')",
         (_SAM, home_score(RecordHome.person(_SAM), at=None).model_dump_json()),
     )
     conn.commit()
-    await world.people.set_field(_SAM, ProfileField.NAME, "Sam", act=_PANEL, placement=OWNERS_SCORE)
+    await world.people.set_field(
+        _SAM,
+        ProfileField.NAME,
+        "Sam",
+        act=_PANEL,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
     for one, home in (("m-sam", _SAMS), ("m-nobody", _NOBODYS)):
         await world.memory.add(memory(one, f"about {one}", said_support("activation:act-ask")))
         await world.people.add_pin(OWNER_PERSON_ID, one, act=_PANEL, placement=OWNERS_SCORE)

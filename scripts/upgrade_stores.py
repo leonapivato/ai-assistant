@@ -2554,6 +2554,8 @@ async def _write_person_model(directory: Path, moment: Moment) -> None:
     # The store stamps its own instants; ``moment`` gives each score its instant (ADR-0393
     # §4:2), so a later build reads one back.
     score = _scored(moment)
+    # ADR-0395 §4:1: a field's change and a suggestion carry their say and level, so a
+    # later build reads them back.
     panel = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
     by_a_yes = PersonModelAct(
         how=PersonActHow.APPROVAL,
@@ -2572,11 +2574,33 @@ async def _write_person_model(directory: Path, moment: Moment) -> None:
     store = _person_model(directory)
     try:
         owner = OWNER_PERSON_ID
-        await store.set_field(owner, ProfileField.NAME, "Robin Vale", act=panel, placement=score)
         await store.set_field(
-            owner, ProfileField.TIME_ZONE, "Europe/Lisbon", act=by_a_yes, placement=score
+            owner,
+            ProfileField.NAME,
+            "Robin Vale",
+            act=panel,
+            placement=score,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
-        await store.set_field(owner, ProfileField.LANGUAGE, "Português", act=panel, placement=score)
+        await store.set_field(
+            owner,
+            ProfileField.TIME_ZONE,
+            "Europe/Lisbon",
+            act=by_a_yes,
+            placement=score,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        )
+        await store.set_field(
+            owner,
+            ProfileField.LANGUAGE,
+            "Português",
+            act=panel,
+            placement=score,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        )
         removed = await store.add_pin(owner, "mem-upgrade-1", act=panel, placement=score)
         if removed.record_id is not None:
             await store.remove_pin(owner, removed.record_id, placement=score)
@@ -2585,13 +2609,17 @@ async def _write_person_model(directory: Path, moment: Moment) -> None:
         unmarked = await store.add_style_mark(owner, "mem-upgrade-4", placement=score)
         if unmarked.record_id is not None:
             await store.remove_style_mark(owner, unmarked.record_id, placement=score)
-        await store.record_suggestion(owner, field, placement=score)
+        await store.record_suggestion(
+            owner, field, placement=score, say=OWNERS_SAY, level=LOWERS_NOTHING
+        )
         dismissed = await store.record_suggestion(
             owner,
             ProposedSuggestion(
                 kind=SuggestionKind.PIN, memory_id="mem-upgrade-3", episode_id="act-upgrade-1"
             ),
             placement=score,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         if dismissed.record_id is not None:
             await store.dismiss_suggestion(owner, dismissed.record_id, placement=score)
@@ -2601,6 +2629,8 @@ async def _write_person_model(directory: Path, moment: Moment) -> None:
                 kind=SuggestionKind.PIN, memory_id="mem-upgrade-5", episode_id="act-upgrade-1"
             ),
             placement=score,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         if accepted.record_id is not None:
             await store.accept_suggestion(owner, accepted.record_id, by=owner, placement=score)

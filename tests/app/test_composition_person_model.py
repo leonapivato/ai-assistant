@@ -33,6 +33,7 @@ from ai_assistant.app.composition import (
 )
 from ai_assistant.core.config import EmbedderKind, Settings, load_settings
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ClassReach,
     DataTier,
@@ -60,6 +61,7 @@ from ai_assistant.orchestration.person_block import (
 from ai_assistant.orchestration.upkeep import RECONSIDERED, upkeep_run
 from ai_assistant.service.purge import _destroy
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -140,7 +142,13 @@ async def test_the_switch_reaches_planning_only_where_it_is_on(
     on = build_phased(tmp_path / "on", monkeypatch, person_model=True)
     try:
         written = await _store(on.engine).set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=_PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Robin Vale",
+            act=_PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert written.kind is PersonModelWriteKind.WRITTEN
         await on.say("hello")
@@ -325,6 +333,8 @@ async def test_both_ruling_paths_pick_from_the_one_store_with_the_one_factory(
             "Asia/Kolkata",
             act=_PANEL,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         through = engine._stores.people(upkeep_run(RECONSIDERED).sight)
         for picked in (await picks[0].pick_through(through), await picks[1].pick_through(through)):
@@ -360,6 +370,8 @@ async def test_a_held_record_is_reconsidered_in_the_owners_quiet_window(
                 "Asia/Kolkata",
                 act=_PANEL,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         notifications = engine._notifications
         assert notifications is not None
@@ -416,7 +428,13 @@ async def test_deleting_the_owners_data_destroys_the_store_with_the_directory(
     )
     try:
         await _store(engine).set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=_PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Robin",
+            act=_PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     finally:
         await engine.aclose()

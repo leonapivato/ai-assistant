@@ -6,6 +6,11 @@ upgrades that file to the label ``2``, which adds a score column to every table 
 record, each value its home's people set by derivation with no instant. This takes that
 column back out, holding each value to be the upgrade's, so the older test still pins what
 it pinned and nothing of the score's step.
+
+The head then upgrades it to ``3`` (ADR-0395 §4:5), which adds a say and a level column to
+the profile's row, the change log and the suggestions. Those are taken out too, each say
+held to be its home's people's, the owner's, and each level the upgrade's, weak or lowers
+nothing; ``test_person_model_store_upgrade_says.py`` pins which.
 """
 
 from __future__ import annotations
@@ -14,7 +19,14 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING, Any, Final
 
-from ai_assistant.core.types import PeopleSet, Placement, PlacementSetter
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
+    Say,
+    Sureness,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,9 +37,18 @@ UPGRADED_SCORE: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSette
 #: Each score column the upgrade adds, the profile's on its person's row.
 SCORE_COLUMNS: Final = frozenset({"placement", "profile_placement"})
 
+#: Each say and level column the step to ``3`` adds, the profile's on its person's row,
+#: and the values it may write in each (ADR-0395 §3's last row).
+SAID_COLUMNS: Final = {
+    "say": frozenset({Say.owner().model_dump_json()}),
+    "profile_say": frozenset({Say.owner().model_dump_json()}),
+    "level": frozenset({f'"{LOWERS_NOTHING.value}"', f'"{Sureness.WEAK.value}"'}),
+    "profile_level": frozenset({f'"{LOWERS_NOTHING.value}"', f'"{Sureness.WEAK.value}"'}),
+}
+
 
 def unscored(path: Path, dump: dict[str, list[tuple[Any, ...]]]) -> dict[str, list[Any]]:
-    """``dump`` with each score column taken out, each value held to be the upgrade's.
+    """``dump`` with each score, say and level column taken out, each the upgrade's.
 
     Args:
         path: The file ``dump`` was read from, whose catalogue names each table's columns.
@@ -42,9 +63,15 @@ def unscored(path: Path, dump: dict[str, list[tuple[Any, ...]]]) -> dict[str, li
         for table, rows in dump.items():
             columns = [one[1] for one in conn.execute(f"PRAGMA table_info({table})")]
             scored = [at for at, name in enumerate(columns) if name in SCORE_COLUMNS]
+            said = {
+                at: SAID_COLUMNS[name] for at, name in enumerate(columns) if name in SAID_COLUMNS
+            }
             for row in rows:
                 for at in scored:
                     assert row[at] == upgraded, (table, row)
+                for at, allowed in said.items():
+                    assert row[at] in allowed, (table, row)
+            scored = [*scored, *said]
             kept = [tuple(one for at, one in enumerate(row) if at not in scored) for row in rows]
             held[table] = sorted(kept, key=repr)
     return held

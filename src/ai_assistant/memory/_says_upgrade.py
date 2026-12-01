@@ -25,10 +25,10 @@ gives weak where §3's last row does:
 The rule restates :func:`~ai_assistant.orchestration.outside_content.is_outside_episode`,
 which ``memory`` may not import; a test pins the two together.
 
-**The story store's and the conversation store's upgrades share its rule and its event**
-(ADR-0395 §4:5, §6:3): each gives a record its home's people's say and its level by
-:func:`weak_where` over the mark it carries, and logs its counts through :func:`log_said`
-under its own store's code.
+**The story store's, the conversation store's and the person-model store's upgrades share
+its rule and its event** (ADR-0395 §4:5, §6:3): each gives a record its home's people's say
+and its level by :func:`weak_where` over the mark it carries, and logs its counts through
+:func:`log_said` under its own store's code.
 """
 
 from __future__ import annotations
@@ -314,7 +314,8 @@ def log_said(counts: SaidCounts, *, store: str = "memory") -> None:
 
     Args:
         counts: The upgrade's counts.
-        store: The store's code: ``memory``, ``stories`` or ``conversations``.
+        store: The store's code: ``memory``, ``stories``, ``conversations`` or
+            ``person_model``.
     """
     _log.info(
         "store_said_upgraded",

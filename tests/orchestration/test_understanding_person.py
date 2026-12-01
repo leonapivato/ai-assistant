@@ -22,6 +22,7 @@ from understanding_support import Rendered, TextAsStructured
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationRecall,
     BeliefBand,
@@ -52,6 +53,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.prompts import PromptTemplate
@@ -73,7 +75,14 @@ CANOE: Final = memory("m:canoe", "The canoe holds two.", said_support(when=AT, a
 
 BLOCK: Final = PersonBlock(
     person_id=OWNER_PERSON_ID,
-    profile=Profile(name="Robin Vale", address="Robin", language="English", placement=OWNERS_SCORE),
+    profile=Profile(
+        name="Robin Vale",
+        address="Robin",
+        language="English",
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    ),
     kept=(
         KeptInMind(memory=DIET, pinned=True),
         KeptInMind(memory=SISTER, pinned=True),
@@ -205,7 +214,10 @@ async def test_understanding_is_shown_the_pinned_memories_and_nothing_else_of_th
 
 async def test_a_block_with_no_pins_says_so() -> None:
     model = FakeModelProvider(_proposal())
-    block = PersonBlock(person_id=OWNER_PERSON_ID, profile=Profile(placement=OWNERS_SCORE))
+    block = PersonBlock(
+        person_id=OWNER_PERSON_ID,
+        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+    )
 
     await _understand(model, person=block)
 

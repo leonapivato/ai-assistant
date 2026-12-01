@@ -26,8 +26,15 @@ from person_model_store_contract import (
 )
 
 from ai_assistant.core.errors import PersonModelStoreError
-from ai_assistant.core.types import OWNER_PERSON_ID, PersonModelWriteKind, ProfileField, SightMode
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    PersonModelWriteKind,
+    ProfileField,
+    SightMode,
+)
 from ai_assistant.testing import DEFAULT_PROFILE_FIELD_CHARS, OWNERS_SCORE, FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -95,6 +102,8 @@ async def test_its_default_bound_is_restated_here() -> None:
         "x" * _FIELD_CHARS_DEFAULT,
         act=PANEL,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     over = await store.set_field(
         OWNER_PERSON_ID,
@@ -102,6 +111,8 @@ async def test_its_default_bound_is_restated_here() -> None:
         "y" * (_FIELD_CHARS_DEFAULT + 1),
         act=PANEL,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     assert DEFAULT_PROFILE_FIELD_CHARS == _FIELD_CHARS_DEFAULT
@@ -136,7 +147,11 @@ async def test_a_pin_whose_id_fails_to_mint_leaves_its_suggestion_pending(route:
     minting = _Minting()
     store = FakePersonModelStore(now=ticking(), new_id=minting)
     recorded = await store.record_suggestion(
-        OWNER_PERSON_ID, pin_suggestion(MEMORY), placement=OWNERS_SCORE
+        OWNER_PERSON_ID,
+        pin_suggestion(MEMORY),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert recorded.record_id is not None
     before = await store.export()
@@ -175,7 +190,11 @@ def _writes(store: FakePersonModelStore) -> dict[str, Callable[[], Awaitable[obj
         ),
         "mark": lambda: store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE),
         "suggestion": lambda: store.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion(OTHER_MEMORY), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion(OTHER_MEMORY),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     }
 

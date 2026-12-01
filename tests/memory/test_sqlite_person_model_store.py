@@ -38,6 +38,8 @@ from person_model_store_contract import (
 
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -52,6 +54,7 @@ from ai_assistant.memory.person_model_store import (
     SqlitePersonModelStore,
 )
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -179,6 +182,10 @@ async def test_the_seed_sets_the_owners_zone_and_is_logged_as_the_hubs(tmp_path:
     )
     assert change.act == PersonModelAct(how=PersonActHow.SEED)
     assert change.act.by is None
+    # ADR-0395 §3, a value code sets: the seed and the first profile add no one and lower
+    # nothing.
+    assert (change.say, change.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
+    assert (model.profile.say, model.profile.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
 
 
 async def test_no_seed_leaves_the_zone_empty_and_logs_nothing(tmp_path: Path) -> None:
@@ -198,7 +205,13 @@ async def test_the_seed_is_written_once_when_the_store_is_first_created(tmp_path
     first = _open(path, seed_time_zone="Europe/Lisbon")
     try:
         await first.set_field(
-            OWNER_PERSON_ID, ProfileField.TIME_ZONE, None, act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.TIME_ZONE,
+            None,
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         before = await first.export()
     finally:
@@ -280,19 +293,33 @@ async def test_everything_survives_a_reopen(tmp_path: Path) -> None:
     first = _open(path, seed_time_zone="Europe/Lisbon")
     try:
         await first.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Robin Vale",
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         pinned = await first.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
         assert pinned.record_id is not None
         await first.remove_pin(OWNER_PERSON_ID, pinned.record_id)
         await first.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE)
         dismissed = await first.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion(OTHER_MEMORY), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion(OTHER_MEMORY),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert dismissed.record_id is not None
         await first.dismiss_suggestion(OWNER_PERSON_ID, dismissed.record_id)
         await first.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.ADDRESS, "Robin"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         before = await first.export()
         model = await _owner(first)
@@ -305,7 +332,11 @@ async def test_everything_survives_a_reopen(tmp_path: Path) -> None:
         assert await _owner(again) == model
         # What the reopened store holds still decides: the dismissed one stops another.
         stopped = await again.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion(OTHER_MEMORY), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion(OTHER_MEMORY),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert stopped.kind is PersonModelWriteKind.UNCHANGED
     finally:
@@ -320,10 +351,20 @@ async def test_two_handles_on_one_file_share_one_store(tmp_path: Path) -> None:
         first = await one.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
         again = await other.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
         recorded = await other.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.ADDRESS, "Robin"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await one.set_field(
-            OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.ADDRESS,
+            "Robin",
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         assert first.kind is PersonModelWriteKind.WRITTEN
@@ -382,6 +423,8 @@ async def test_accepting_a_suggestion_validates_it_against_the_bound_held_now(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.NAME, "Robin Vale"),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert recorded.record_id is not None
     finally:
@@ -409,7 +452,7 @@ def test_a_new_store_writes_its_schema_version(tmp_path: Path) -> None:
     _open(path).close()
 
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == PERSON_MODEL_SCHEMA_VERSION == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == PERSON_MODEL_SCHEMA_VERSION == 3
 
 
 def test_a_path_that_cannot_be_opened_is_the_seams_error(tmp_path: Path) -> None:
@@ -461,6 +504,13 @@ _SCORE_JSON: Final = OWNERS_SCORE.model_dump_json()
         "INSERT INTO marks(id, person_id, memory_id, marked_at, placement) "
         "VALUES ('mark:x', 'person:owner', 'm', '2026-10-21T09:00:00+00:00', '\"owner\"')",
         "UPDATE persons SET profile_placement = NULL",
+        # ADR-0395 §4:1: a missing say or level, and one that does not read, are corrupt.
+        "UPDATE persons SET profile_say = NULL",
+        "UPDATE persons SET profile_level = '\"sure\"'",
+        "INSERT INTO changes(person_id, field, old, new, at, act, suggestion_id, placement, "
+        "say, level) VALUES ('person:owner', 'name', NULL, 'x', '2026-10-21T09:00:00+00:00', "
+        '\'{"how": "panel", "by": "person:owner"}\', NULL, :score, NULL, '
+        "'\"lowers_nothing\"')",
     ],
     ids=[
         "unknown-role",
@@ -471,6 +521,9 @@ _SCORE_JSON: Final = OWNERS_SCORE.model_dump_json()
         "mark-with-no-score",
         "mark-with-no-score-it-reads",
         "profile-with-no-score",
+        "profile-with-no-say",
+        "profile-with-no-level-it-reads",
+        "change-with-no-say",
     ],
 )
 async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) -> None:
@@ -513,11 +566,15 @@ async def test_a_zone_lookup_that_raises_oserror_is_an_invalid_value(
             "Europe/Lisbon",
             act=PANEL,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         suggested = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.TIME_ZONE, "Europe/Lisbon"),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         assert written.refusal is PersonModelRefusal.INVALID_VALUE
@@ -545,10 +602,20 @@ async def test_a_long_zone_name_is_an_invalid_value(tmp_path: Path, zone: str) -
         before = await store.export()
 
         written = await store.set_field(
-            OWNER_PERSON_ID, ProfileField.TIME_ZONE, zone, act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.TIME_ZONE,
+            zone,
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         suggested = await store.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.TIME_ZONE, zone), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.TIME_ZONE, zone),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         assert written.refusal is PersonModelRefusal.INVALID_VALUE
@@ -568,7 +635,11 @@ async def test_a_write_that_fails_after_its_first_statements_leaves_nothing(
     store = _open(path)
     try:
         await store.record_suggestion(
-            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Robin"), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.ADDRESS, "Robin"),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         before = await store.export()
         with contextlib.closing(sqlite3.connect(path)) as conn:
@@ -580,7 +651,13 @@ async def test_a_write_that_fails_after_its_first_statements_leaves_nothing(
 
         with pytest.raises(PersonModelStoreError, match="refused the field"):
             await store.set_field(
-                OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, placement=OWNERS_SCORE
+                OWNER_PERSON_ID,
+                ProfileField.ADDRESS,
+                "Robin",
+                act=PANEL,
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
 
         assert await store.export() == before
@@ -588,7 +665,13 @@ async def test_a_write_that_fails_after_its_first_statements_leaves_nothing(
             conn.execute("DROP TRIGGER refuse_fields")
             conn.commit()
         retried = await store.set_field(
-            OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.ADDRESS,
+            "Robin",
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert retried.kind is PersonModelWriteKind.WRITTEN
         model = await _owner(store)
@@ -605,7 +688,13 @@ async def test_the_change_log_is_append_only_on_disk(tmp_path: Path) -> None:
     store = _open(path)
     try:
         await store.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Robin Vale",
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     finally:
         store.close()
@@ -623,15 +712,41 @@ async def test_the_change_log_is_append_only_on_disk(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "call",
     [
-        lambda s: s.set_field(OWNER_PERSON_ID, "name", "Robin", act=PANEL, placement=OWNERS_SCORE),
         lambda s: s.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, 7, act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            "name",
+            "Robin",
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         lambda s: s.set_field(
-            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act="panel", placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            7,
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
+        lambda s: s.set_field(
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Robin",
+            act="panel",
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         lambda s: s.add_pin(OWNER_PERSON_ID, "memory:\ud800", act=PANEL, placement=OWNERS_SCORE),
-        lambda s: s.record_suggestion(OWNER_PERSON_ID, "a suggestion", placement=OWNERS_SCORE),
+        lambda s: s.record_suggestion(
+            OWNER_PERSON_ID,
+            "a suggestion",
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         lambda s: s.accept_suggestion(
             OWNER_PERSON_ID, "suggestion:1", by=" ", placement=OWNERS_SCORE
         ),
@@ -670,6 +785,8 @@ async def test_a_malformed_argument_is_a_value_error_before_any_read(
             "Robin",
             act=PANEL.model_copy(update={"by": ""}),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         lambda s: s.add_pin(
             OWNER_PERSON_ID,
@@ -681,11 +798,15 @@ async def test_a_malformed_argument_is_a_value_error_before_any_read(
             OWNER_PERSON_ID,
             pin_suggestion(MEMORY).model_copy(update={"episode_id": ""}),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         lambda s: s.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.NAME, "Robin").model_copy(update={"part": None}),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     ],
     ids=["blank-by", "seed-act-naming-a-person", "blank-episode", "field-without-its-part"],
@@ -729,7 +850,11 @@ async def test_an_id_a_held_record_carries_is_minted_again(tmp_path: Path) -> No
         pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
         marked = await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE)
         suggested = await store.record_suggestion(
-            OWNER_PERSON_ID, pin_suggestion(OTHER_MEMORY), placement=OWNERS_SCORE
+            OWNER_PERSON_ID,
+            pin_suggestion(OTHER_MEMORY),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     finally:
         store.close()

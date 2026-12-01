@@ -23,6 +23,7 @@ from test_engine import Harness
 from understanding_support import STATED_PROPOSAL, Rendered, recall_stage, understanding_stage
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationUnderstanding,
     ChannelContext,
@@ -51,6 +52,7 @@ from ai_assistant.orchestration.understanding import SuppliedWindow, Windows
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeModelProvider
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -213,7 +215,7 @@ async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
     plain = memory("m-2", "Eats no meat.")
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=Placement()),
+        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
         kept=(KeptInMind(memory=secret, pinned=True), KeptInMind(memory=plain, pinned=True)),
     )
     harness, model = await _deciding(secret, plain)
