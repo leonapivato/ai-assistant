@@ -1,6 +1,6 @@
 # 395. Every text carries the say and the level it was written under, set by code when it is written or arrives, and a work keeps both from what each of its models is shown
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0400 (§3:5 and §4:5, each for the profile alone: a field counts at the say and the level of the write that set its present value, and the profile at its fields' taken together and the lowest of them)
 - Date: 2026-11-29
 - Scope: decision D3 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -25,6 +25,7 @@
   takes the adversarial and the architecture review. Building it is a breaking change under golden
   rule 5.
 - **Supersedes nothing** (§8:1).
+- Partially superseded: 2026-12-01 by [ADR-0400](0400-a-profile-field-counts-at-the-write-that-set-it-and-the-profile-at-its-fields-as-they-stand.md) — §3:5, for the profile alone, in its words "gives it its say taken together with the say the write's own rule gives, and the lower of the two levels" and "and no write takes anyone out of a record's say or raises its level": a field that holds a value counts at the say and the level of its latest logged change, one that holds none adds no one and lowers nothing, and each write that changes a field gives the profile its fields' says taken together and the lowest of their levels, so a write may raise its level (ADR-0400 §2, §3:1). §4:5, for the profile alone: the person model's step writes that value from the profile's changes as it labels them, in place of §3's last row (ADR-0400 §3:2). Every other clause stands, §3:5 for every other record and §3:6 whole. This replacement takes effect on ratification of ADR-0400. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
