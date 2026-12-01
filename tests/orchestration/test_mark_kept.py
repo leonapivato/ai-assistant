@@ -359,3 +359,62 @@ async def test_a_digest_s_record_narrows_the_mark_while_its_model_still_reads_it
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+async def test_a_record_handed_again_narrower_in_a_later_part_narrows_the_mark() -> None:
+    """§3:1: one record handed in two parts under two scores is one block, the narrower;
+    the mark meets it as the second part is handed, and the count holds it once, a
+    cancelled digest's included."""
+    import asyncio  # noqa: PLC0415 — one case's clock
+
+    from test_digesting import _DEADLINE, _QUESTION, _Provider, _reply  # noqa: PLC0415
+    from test_digesting import _stage as _digesting  # noqa: PLC0415
+
+    from ai_assistant.orchestration.cut import BlockKind, people_of  # noqa: PLC0415
+    from ai_assistant.orchestration.digesting import ActivationLabels  # noqa: PLC0415
+    from ai_assistant.orchestration.phase_path import _DigestShown  # noqa: PLC0415
+    from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
+    from ai_assistant.testing.memories import memory  # noqa: PLC0415
+
+    state = _work(ANYONE)
+    handed_understanding(state, 1, (ANYONES_INPUT,))
+    calls = 0
+    both = asyncio.Event()
+
+    def delay(_messages: object) -> float:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            both.set()
+        return 60.0
+
+    stage, _ = _digesting(_Provider(lambda _: _reply(), delay=delay), part_chars=20)
+    wide = memory("m-1", "Robin's door code.")
+    assert people_of(wide) == ANYONE
+    records = (wide, memory("m-1", "Robin's door code.", placement=OWNERS_SCORE))
+
+    async def fetch() -> tuple[object, ...]:
+        return records
+
+    shown = _DigestShown(state, "result:1")
+    task = asyncio.create_task(
+        stage.digest_records(
+            fetch,  # type: ignore[arg-type]  # the memories the test holds
+            result_id="result:1",
+            question=_QUESTION,
+            labels=ActivationLabels(),
+            deadline=_DEADLINE,
+            handed_to=shown.told,
+        )
+    )
+    await both.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert state.mark == OWNER, "met with the narrower view as it was handed"
+    (event,) = await _beyond_after(state)
+    assert event["outcome"] == "beyond_the_mark"
+    assert [(one.kind, one.people) for one in shown._blocks] == [(BlockKind.MEMORY, OWNER)], (
+        "one block, counted once"
+    )

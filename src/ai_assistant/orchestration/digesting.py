@@ -346,15 +346,17 @@ class _Handed:
     def add(self, records: Iterable[_Record]) -> None:
         """Add each record a call is made with, each once, as its block, and tell of them.
 
-        Told synchronously, before the call is awaited, of the blocks it newly hands.
+        Told synchronously, before the call is awaited, of every block handed so far,
+        whenever the call hands one new or one narrower than before: a record handed
+        again under a narrower score narrows its block (:meth:`BlockList.add`).
         """
-        before = len(self.blocks.blocks)
+        before = self.blocks.blocks
         for one in records:
             kind = BlockKind.RESULT if one.kind is LabelKind.RESULT else BlockKind.MEMORY
             self.blocks.add((one.kind, one.thing), kind, one.source, fetched=self.fetched)
-        new = self.blocks.blocks[before:]
-        if new and self.told is not None:
-            self.told(new)
+        every = self.blocks.blocks
+        if every != before and self.told is not None:
+            self.told(every)
 
 
 def _pieces(record: _Record, part_chars: int) -> list[_Piece]:
@@ -596,9 +598,10 @@ class DigestingStage:
                 the record a result's attribution.
             capability: The capability of the call whose result it is, by which reading 5
                 places its people (ADR-0394 §2:1); none counts it as no one's.
-            handed_to: Told, synchronously as each call is made, of the blocks it newly
-                puts in front of the model, so a caller keeps what the model is shown as
-                it is shown, whatever comes of the digest (ADR-0394 §3:1).
+            handed_to: Told, synchronously as each call is made, of every block put in
+                front of the model so far, each record once, whenever the call hands one
+                new or narrower, so a caller keeps what the model is shown as it is
+                shown, whatever comes of the digest (ADR-0394 §3:1).
 
         Returns:
             The digest, the labels it assigned, and whether it was recorded.
@@ -644,7 +647,7 @@ class DigestingStage:
             question: The latest understanding's ``meaning``.
             labels: The activation's labels, which the digest takes its labels from.
             deadline: The instant bounding the digest, its fetch included.
-            handed_to: Told of what each call newly hands, as :meth:`digest_result`
+            handed_to: Told of what the calls have handed, as :meth:`digest_result`
                 has it.
 
         Returns:
@@ -694,7 +697,7 @@ class DigestingStage:
             question: What the digest answers.
             labels: The activation's labels, which the digest takes its labels from.
             deadline: The instant bounding the digest, its fetch included.
-            handed_to: Told of what each call newly hands, as :meth:`digest_result`
+            handed_to: Told of what the calls have handed, as :meth:`digest_result`
                 has it.
 
         Returns:

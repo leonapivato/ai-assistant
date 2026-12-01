@@ -12,7 +12,7 @@ from datetime import timedelta
 from typing import Any, Final
 
 import pytest
-from story_support import AT, OWNER_ONLY, episode, memory_of
+from story_support import AT
 from test_digesting import _DEADLINE, _QUESTION, _held, _Provider, _reply, _stage
 from understanding_support import OWNERS_SIGHT
 
@@ -29,7 +29,7 @@ from ai_assistant.orchestration.digesting import ActivationLabels
 from ai_assistant.orchestration.phase_path import digested_evidence, listings_scored
 from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind, PeerShown
 from ai_assistant.orchestration.task_scheduler import ActivationEntry, StillLive, TaskListing
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory
 
 pytestmark = pytest.mark.anyio
@@ -126,21 +126,6 @@ async def test_a_digest_whose_deadline_passed_before_its_call_was_shown_nothing(
 # --- a listing's people ---------------------------------------------------------------
 
 
-async def test_an_empty_listing_beside_one_whose_read_failed_stays_anyone_s() -> None:
-    """A listing of none is built from no record, whatever became of another's read."""
-    import asyncio  # noqa: PLC0415 — one case's clock
-
-    listing = TaskListing(listed=True, running=(_activation("a-1"),))
-    empty, unread = await listings_scored(
-        (_listed(tasks=TaskListing(listed=True)), _listed(tasks=listing)),
-        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        until=asyncio.get_running_loop().time() - 1,
-    )
-    assert empty.tasks_from == BuiltFrom(())
-    assert unread.tasks_from == BuiltFrom((NO_ONE,))
-
-
 async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown() -> None:
     """ADR-0394 §3:1: the caller holds what was handed, cancellation included."""
     import asyncio  # noqa: PLC0415 — one case's clock
@@ -153,7 +138,7 @@ async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown
 
     provider = _Provider(lambda _: _reply(), delay=delay)
     stage, _ = _stage(provider)
-    told: list[Block] = []
+    told: list[tuple[Block, ...]] = []
     task = asyncio.create_task(
         stage.digest_result(
             _held(),
@@ -161,27 +146,17 @@ async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown
             labels=ActivationLabels(),
             deadline=_DEADLINE,
             capability="search_web",
-            handed_to=told.extend,
+            handed_to=told.append,
         )
     )
     await called.wait()
-    assert _of(tuple(told)) == [(BlockKind.RESULT, ANYONE, True)], "told as the call is made"
+    assert [_of(one) for one in told] == [[(BlockKind.RESULT, ANYONE, True)]], (
+        "told as the call is made"
+    )
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert _of(tuple(told)) == [(BlockKind.RESULT, ANYONE, True)]
-
-
-async def test_an_empty_listing_is_built_from_no_record_and_reads_nothing() -> None:
-    scored = await listings_scored(
-        (_listed(tasks=TaskListing(listed=True)),),
-        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        until=None,
-    )
-    (one,) = scored
-    assert one.tasks_from == BuiltFrom(())
-    assert people_of(one.tasks_from) == ANYONE
+    assert [_of(one) for one in told] == [[(BlockKind.RESULT, ANYONE, True)]]
 
 
 def _listed(**outcome: Any) -> CallOutcome:
@@ -201,29 +176,13 @@ def _activation(activation_id: str) -> ActivationEntry:
     )
 
 
-async def test_a_listing_s_people_are_its_works_episodes_and_its_tasks() -> None:
-    held = await memory_of(episode("a-1", placement=OWNER_ONLY), episode("a-2"))
-    listing = TaskListing(listed=True, running=(_activation("a-1"), _activation("a-2")))
-    plain = _listed()
-
-    scored = await listings_scored(
-        (_listed(tasks=listing), plain),
-        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        memory=held.bound(OWNERS_SIGHT),
-        until=_far(),
-    )
-
-    first, second = scored
-    assert first.tasks_from is not None
-    assert people_of(first.tasks_from) == OWNER
-    assert second == plain
-
-
-async def test_a_task_the_store_does_not_give_back_is_no_one_s() -> None:
+def test_a_listing_that_shows_any_entry_is_no_one_s_and_an_empty_one_anyone_s() -> None:
+    """Fails closed, reading no store, until a listing hands back its reads' people
+    (#3839); a listing of none is built from no record."""
     from ai_assistant.orchestration.task_scheduler import TaskEntry  # noqa: PLC0415
 
     task = TaskEntry(
-        task_id="task:gone",
+        task_id="task:1",
         state="scheduled",
         falls_due="soon",
         instruction=None,
@@ -233,31 +192,23 @@ async def test_a_task_the_store_does_not_give_back_is_no_one_s() -> None:
         parent_text="",
         author="",
     )
-    scored = await listings_scored(
-        (_listed(tasks=TaskListing(listed=True, scheduled=(task,))),),
-        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        until=_far(),
-    )
-    (one,) = scored
-    assert one.tasks_from is not None
-    assert people_of(one.tasks_from) == NO_ONE
-
-
-async def test_a_stop_s_set_up_is_listed_and_a_listing_unread_in_time_no_one_s() -> None:
-    import asyncio  # noqa: PLC0415 — one case's clock
-
     peer = PeerShown(
         activation_id="a-peer", ended=True, set_up=StillLive(activations=(_activation("a-1"),))
     )
-    scored = await listings_scored(
-        (_listed(peer=peer),),
-        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        until=asyncio.get_running_loop().time() - 1,
+    plain = _listed()
+    empty, works, tasks, set_up, other = listings_scored(
+        (
+            _listed(tasks=TaskListing(listed=True)),
+            _listed(tasks=TaskListing(listed=True, recent=(_activation("a-1"),))),
+            _listed(tasks=TaskListing(listed=True, scheduled=(task,))),
+            _listed(peer=peer),
+            plain,
+        )
     )
-    (one,) = scored
-    assert one.tasks_from == BuiltFrom((NO_ONE,))
+    assert empty.tasks_from == BuiltFrom(())
+    assert people_of(empty.tasks_from) == ANYONE
+    assert works.tasks_from == tasks.tasks_from == set_up.tasks_from == BuiltFrom((NO_ONE,))
+    assert other == plain
 
 
 def _far() -> float:
@@ -304,54 +255,3 @@ def test_an_older_item_carries_its_message_s_score() -> None:
         placement=NO_ONES,
     )
     assert _item(message, {}).people == NO_ONE
-
-
-async def test_a_listed_work_whose_episode_is_gone_is_no_one_s() -> None:
-    """What the listing caught of it is still shown: never wider for what is not read."""
-    scored = await listings_scored(
-        (_listed(tasks=TaskListing(listed=True, recent=(_activation("a-gone"),))),),
-        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
-        until=_far(),
-    )
-    (one,) = scored
-    assert one.tasks_from == BuiltFrom((NO_ONE,))
-
-
-@pytest.mark.parametrize(("shows", "people"), [(True, OWNER), (False, ANYONE)])
-async def test_a_listing_is_built_from_the_effect_records_its_places_are_read_from(
-    shows: bool, people: PeopleSet
-) -> None:
-    """ADR-0394 §2:1: where a listed work wrote is read from its effect records, so a
-    public episode with a private message's place shown is the private record's too."""
-    from dataclasses import replace  # noqa: PLC0415 — one case's entry
-
-    from ai_assistant.core.types import ActivationEffect, ToolOutcome  # noqa: PLC0415
-
-    plans = FakePlanStore(now=lambda: AT)
-    effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
-        id="effect:a-1:1",
-        activation_id="a-1",
-        round="round:1",
-        place="telegram:chat:1",
-        claimed_at=AT,
-    )
-    await plans.claim_activation_effect(effect, match=None)
-    await plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED, position=1)
-    entry = replace(
-        _activation("a-1"), wrote_into=("telegram:chat:1",) if shows else (), status="done"
-    )
-    held = await memory_of(episode("a-1"))
-
-    scored = await listings_scored(
-        (_listed(tasks=TaskListing(listed=True, recent=(entry,))),),
-        plans=plans.bound(OWNERS_SIGHT),
-        memory=held.bound(OWNERS_SIGHT),
-        until=_far(),
-    )
-
-    (one,) = scored
-    assert one.tasks_from is not None
-    assert people_of(one.tasks_from) == people
