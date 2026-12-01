@@ -269,11 +269,18 @@ def test_an_approval_s_outcome_offered_to_the_work_that_asked_adds_no_one() -> N
     assert said_of(Ticket(request=request)) == NOTHING
 
 
-def test_a_provider_s_result_shown_raw_is_a_source_s_text_shown_by_no_rule() -> None:
+def test_a_raw_result_that_may_carry_outside_text_is_a_source_s_text_shown_by_no_rule() -> None:
     """ADR-0371 §3:6: no direct read is built, so no rule of §3 shows it (§6:1)."""
-    assert said_of(RawResult("booking_availability")) == UNRULED
+    assert said_of(RawResult("search_web")) == UNRULED
     assert Said(say=STRANGERS, level=Sureness.NONE) == UNRULED
-    assert _block(BlockKind.RESULT, RawResult("booking_availability")).said_as == "unruled"
+    assert _block(BlockKind.RESULT, RawResult("search_web")).said_as == "unruled"
+
+
+@pytest.mark.parametrize("capability", ["booking_availability", "book_stay", "note_matter"])
+def test_a_raw_result_declared_to_hold_no_outside_text_lowers_nothing(capability: str) -> None:
+    """The coordinator's ruling of 2026-12-01: ADR-0306 §2's declaration, §3's typed row."""
+    assert said_of(RawResult(capability)) == NOTHING
+    assert _block(BlockKind.RESULT, RawResult(capability)).said_as == "result"
 
 
 def test_a_raw_result_built_from_records_or_placed_by_no_ruling_is_unread() -> None:
@@ -359,7 +366,7 @@ def test_a_record_written_after_a_round_shown_a_weak_block_is_weak_and_one_befor
 
 def test_a_run_taken_in_lowers_the_work_as_its_model_is_handed_the_rendering() -> None:
     state = _work()
-    shown = _block(BlockKind.RESULT, RawResult("booking_availability"))
+    shown = _block(BlockKind.RESULT, RawResult("search_web"))
     handed_understanding(state, 1, (shown,))
     assert state.said_now() == (BOTH, Sureness.NONE)
 

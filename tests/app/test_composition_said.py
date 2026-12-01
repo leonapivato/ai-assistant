@@ -16,13 +16,20 @@ import re
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from phases_composition_support import REPLY, build_phased
+from phases_composition_support import REPLY, build_phased, wired_phases
 from structlog.testing import capture_logs
 
-from ai_assistant.core.types import Say, Sureness
+from ai_assistant.core.types import CapabilityResult, Say, Sureness
 from ai_assistant.orchestration import cut
 from ai_assistant.orchestration.authorizer import AuthorizingStage
+from ai_assistant.orchestration.cut import RAW_RESULT_CLASS, RAW_RESULT_DECLARES
+from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.person_calls import PIN, SET_PROFILE, UNPIN
 from ai_assistant.orchestration.said import SAID_COUNTED, UNRULED
+from ai_assistant.tools.booking import BOOKING_ACT, BOOKING_AVAILABILITY
+from ai_assistant.tools.forecast import FORECAST_READ
+from ai_assistant.tools.send_email import EMAIL
+from ai_assistant.tools.web_search import WEB_SEARCH
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -111,3 +118,38 @@ async def test_nothing_rendered_called_or_carded_changes_with_the_say_and_level(
     assert lowered_said == (Say.owner_with_a_stranger(), Sureness.NONE)
     assert [(one["say"], one["level"]) for one in kept_events] == [("owner", "normal")]
     assert [(one["say"], one["level"]) for one in lowered_events] == [("both", "none")]
+
+
+async def test_each_raw_result_s_declaration_is_the_capability_s_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The coordinator's ruling of 2026-12-01: a raw result lowers nothing only where its
+    capability declares it holds no outside text, or nothing planning reads (ADR-0306 §2),
+    so the table it is read from is each capability's own declaration, as the root wires
+    it, and the providers the root wires only when they are configured. A capability that
+    came to declare it may carry outside text could not keep lowering nothing."""
+    built = build_phased(tmp_path, monkeypatch)
+    try:
+        wired = await wired_phases(built.engine)._tools.all_tools()
+    finally:
+        await built.engine.aclose()
+    declared: dict[str, set[CapabilityResult]] = {}
+    for one in (
+        *wired,
+        WEB_SEARCH,
+        FORECAST_READ,
+        BOOKING_AVAILABILITY,
+        BOOKING_ACT,
+        EMAIL,
+        TEXT_CALL,
+        SET_PROFILE,
+        PIN,
+        UNPIN,
+    ):
+        declared.setdefault(str(one.capability), set()).add(one.result)
+
+    placed = {one for one in RAW_RESULT_CLASS if one in declared}
+    assert set(RAW_RESULT_DECLARES) == placed
+    assert {one: {RAW_RESULT_DECLARES[one]} for one in placed} == {
+        one: declared[one] for one in placed
+    }
