@@ -26,6 +26,7 @@ from structlog.testing import capture_logs
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.errors import ConfigurationError, ModelError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationDigest,
     ActivationUnderstanding,
@@ -132,6 +133,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.searching import DEFAULT_SEARCH_ORIGIN, FAKE_WEB_SEARCH
 
 if TYPE_CHECKING:
@@ -325,6 +327,8 @@ def _recorded_trigger(
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=parties,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -363,6 +367,8 @@ def _episode(
         occurred_at=_AT - timedelta(days=1),
         outcome=outcome,
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

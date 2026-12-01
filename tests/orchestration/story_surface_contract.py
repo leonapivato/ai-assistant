@@ -25,6 +25,7 @@ import pytest
 
 from ai_assistant.core.errors import OversizedValueError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelContext,
     ChannelIdentity,
     ControllerRule,
@@ -59,6 +60,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine, StoryStore
@@ -107,6 +109,8 @@ def episode(activation_id: str, *, running: bool = False) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=None if running else ProcessingStatus.FAILED,
             reason=None if running else ProcessingReason.PROCESSING_FAILED,
@@ -116,6 +120,8 @@ def episode(activation_id: str, *, running: bool = False) -> EpisodicMemory:
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
         if running
         else Placement(),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

@@ -160,6 +160,7 @@ from ai_assistant.core.types import (
     TicketState,
     ToolOutcome,
     labels_floor,
+    message_said,
     telegram_length,
 )
 from ai_assistant.orchestration.approval_calls import (
@@ -593,18 +594,25 @@ def _recorded(
     sender's words for a message its sender wrote, the person the link its Telegram
     account holds names, or unknown where no identified person is (§3:2), and a forward's
     original sender, claimed, for a forward (§2:7), so an absorption or a take that brings
-    these messages brings their parties.
+    these messages brings their parties. Each carries the say and level code sets from its
+    sender and any forward mark (ADR-0395 §3:1, §3:2), which it keeps wherever it joins.
     """
-    return tuple(
-        RecordedInputMessage(
-            text=one.text or "",
-            sent_at=one.sent_at,
-            position=one.message_id,
-            forwarded_from=_sender(one),
-            party=message_party(TELEGRAM_CHANNEL_TYPE, _sender(one), senders.get(one.message_id)),
-            sender=senders.get(one.message_id),
-        )
-        for one in messages
+    return tuple(_one_recorded(one, senders.get(one.message_id)) for one in messages)
+
+
+def _one_recorded(message: TelegramMessage, sender: InputSender | None) -> RecordedInputMessage:
+    """One message as an episode records it (:func:`_recorded`)."""
+    forwarded = _sender(message)
+    say, level = message_said(sender, forwarded)
+    return RecordedInputMessage(
+        text=message.text or "",
+        sent_at=message.sent_at,
+        position=message.message_id,
+        forwarded_from=forwarded,
+        party=message_party(TELEGRAM_CHANNEL_TYPE, forwarded, sender),
+        sender=sender,
+        say=say,
+        level=level,
     )
 
 

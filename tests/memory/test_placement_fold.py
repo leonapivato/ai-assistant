@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     EpisodicMemory,
@@ -54,6 +55,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory import InMemoryMemoryStore, MemoryIngestor
 from ai_assistant.testing import FakeMemoryPolicy, FakeMemoryWriter, FakeTraceSink
 from ai_assistant.testing.memories import derived_support, memory, memory_in_band
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.clock import Clock
@@ -179,6 +181,8 @@ async def _seeded(target: Memory) -> InMemoryMemoryStore:
             content="the exchange the proposal stands on",
             occurred_at=_WHEN,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     await store.add(target)

@@ -34,6 +34,7 @@ from aged_store import (
 
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     BeliefBand,
     EpisodicMemory,
     MemoryKind,
@@ -51,6 +52,7 @@ from ai_assistant.memory import health as health_module
 from ai_assistant.memory.health import MAX_K, StoreHealthReader, StoreHealthReport
 from ai_assistant.testing import FakeTraceSink
 from ai_assistant.testing.memories import memory_in_band
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -152,6 +154,8 @@ def _episode(record_id: str, content: str, *, validity: Validity | None = None) 
         occurred_at=_NOW,
         validity=validity if validity is not None else Validity(),
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_NOW),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

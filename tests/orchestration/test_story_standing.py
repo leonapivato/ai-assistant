@@ -10,6 +10,7 @@ import pytest
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
     DEFAULT_PAGE_SIZE,
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     STORY_STANDING_RECENT,
     ActivationEffect,
@@ -47,6 +48,7 @@ from ai_assistant.orchestration.story_standing import OWNER_READER, story_standi
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -70,6 +72,8 @@ def _trigger(*, outside: bool) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=None if outside else WholeTextReply(),
         parties=UNIDENTIFIED_WORDS if outside else OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -131,6 +135,8 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         ),
         placement=placement,
         processing_record=processing,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

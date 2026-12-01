@@ -44,6 +44,7 @@ from ai_assistant.orchestration.activation_state import (
 from ai_assistant.orchestration.work_facts import CHAT_ACCOUNT_KIND, LINE_ACCOUNT_KIND, started
 from ai_assistant.testing import FakeIdentityStore
 from ai_assistant.testing.parties import OWNER_SENDER, owners_facts
+from ai_assistant.testing.scores import messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -171,4 +172,6 @@ def owners_trigger(
         senders=canonical_senders(
             (*senders, *(one.sender for one in recorded if one.sender is not None))
         ),
+        say=messages_say(recorded),
+        level=messages_level(recorded),
     )

@@ -46,6 +46,7 @@ from test_stories_through_the_sight import _call as story_call
 import ai_assistant.orchestration.work_facts as work_facts_module
 from ai_assistant.core.errors import UnresolvedEvidenceError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     STORY_NOTE_MAX_CHARS,
     ActionRequest,
@@ -104,6 +105,7 @@ from ai_assistant.orchestration.task_manager import (
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.orchestration.task_scheduler import SPAWN, Spawner, spawning
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
@@ -379,7 +381,25 @@ def test_a_join_into_a_work_with_no_facts_never_widens_its_sight(
     joined = JoinedInput(
         joined_at=AT,
         channel=_LINE,
-        messages=(RecordedInputMessage(text="and Saturday", sent_at=AT),),
+        messages=(
+            RecordedInputMessage(
+                text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
     state.take_inputs((joined,), merged=("act-other",))
@@ -397,8 +417,26 @@ def _taken_from(opened: EpisodicMemory, taken: str) -> EpisodicMemory:
     joined = JoinedInput(
         joined_at=AT,
         channel=_LINE,
-        messages=(RecordedInputMessage(text="and Saturday", sent_at=AT),),
+        messages=(
+            RecordedInputMessage(
+                text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         taken_over_from=taken,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
     return opened.model_copy(
         update={"processing_record": record.model_copy(update={"joined": (joined,)})}

@@ -23,6 +23,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationRecall,
     ActivationUnderstanding,
     BeliefBand,
@@ -52,6 +53,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -120,6 +122,8 @@ def _episode() -> EpisodicMemory:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -149,6 +153,8 @@ def _episode() -> EpisodicMemory:
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

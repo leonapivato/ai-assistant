@@ -40,6 +40,7 @@ from ai_assistant.core.errors import (
     UngrantableSourceError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Attestation,
     Belief,
@@ -108,6 +109,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.wire import GRANTABLE_SCOPES, TransportError
 from ai_assistant.wire.address import sun_path_limit
 
@@ -1191,6 +1193,8 @@ def test_an_attested_episode_names_its_source_and_its_clock(output: StringIO) ->
             last_updated=LEARNED,
             attestation=ATTESTED_BY,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     cli._render_belief(episode_view(episode))
     rendered = _flat(output.getvalue())
@@ -1388,6 +1392,8 @@ async def _holding(content: str) -> FakeMemoryStore:
         content="The user asked: where is the office?",
         occurred_at=LEARNED,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await store.write_atomic(
         [

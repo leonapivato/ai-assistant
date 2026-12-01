@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     PEER_COULDNT_FINISH_LINE,
     ActivationDigest,
     ActivationEffect,
@@ -66,6 +67,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -85,6 +87,8 @@ def _trigger(parties: tuple[SupportHolder, ...] = OWNERS_WORDS, text: str = "fin
         context=ChannelContext(),
         reply=WholeTextReply() if own else None,
         parties=parties,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -151,6 +155,8 @@ def _episode(record: EpisodeProcessingRecord, *, external: bool = False) -> Epis
         occurred_at=_NOW,
         placement=_OWNER_ONLY,
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -232,11 +238,59 @@ def _joined(*parties: SupportHolder | None, relayed: bool = False) -> tuple[Join
             joined_at=_NOW,
             channel=_PLACE,
             messages=(
-                RecordedInputMessage(text="only direct", sent_at=_NOW, party=first),
-                RecordedInputMessage(text="under 400", sent_at=_NOW, party=second),
+                RecordedInputMessage(
+                    text="only direct",
+                    sent_at=_NOW,
+                    party=first,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+                RecordedInputMessage(
+                    text="under 400",
+                    sent_at=_NOW,
+                    party=second,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
             ),
             taken_over_from="act-older",
             relayed=relayed,
+            say=messages_say(
+                (
+                    RecordedInputMessage(
+                        text="only direct",
+                        sent_at=_NOW,
+                        party=first,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                    RecordedInputMessage(
+                        text="under 400",
+                        sent_at=_NOW,
+                        party=second,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
+            level=messages_level(
+                (
+                    RecordedInputMessage(
+                        text="only direct",
+                        sent_at=_NOW,
+                        party=first,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                    RecordedInputMessage(
+                        text="under 400",
+                        sent_at=_NOW,
+                        party=second,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
         ),
     )
 
@@ -705,6 +759,8 @@ def test_an_episode_with_no_processing_record_has_no_peer_view() -> None:
         content="The user asked: what is on today?",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     with pytest.raises(ValueError, match="has a processing record"):
         _peer(episode)

@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     LegacyPart,
     Memory,
     MemoryOperation,
@@ -30,6 +31,7 @@ from ai_assistant.core.types import (
     SupportHolder,
     SupportOrigin,
     home_people,
+    home_say,
     rests_on_recorded_external_content,
 )
 from ai_assistant.memory._placed_upgrade import topic_labels
@@ -174,6 +176,10 @@ def memory_from_legacy(
             "home": RecordHome.owners(),
             "content": legacy_wording(record),
             "placement": _placement(record),
+            # ADR-0395 §3's last row: the home's people's say; its level is given by
+            # the say's upgrade later in the same transaction, from its support's mark.
+            "say": home_say(RecordHome.owners()),
+            "level": LOWERS_NOTHING,
             "supports": (support,),
             "operations": tuple(operations),
         }

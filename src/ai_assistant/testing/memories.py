@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, assert_never
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     ConfirmationPart,
@@ -36,6 +37,7 @@ from ai_assistant.core.types import (
     RecordHome,
     RememberCallPart,
     RoundMessagePart,
+    Say,
     SupportDirection,
     SupportOrigin,
 )
@@ -495,7 +497,8 @@ def memory(
             An ``operations`` given here replaces the single create; the home is the
             owner's domain unless one is given, and the score anyone with no setter, as
             a test's record most often is (ADR-0393 §4:2 makes it required, and this
-            builder states it).
+            builder states it); the say the owner's and the level lowering nothing,
+            each required too (ADR-0395 §4:1), unless one is given.
 
     Returns:
         The memory.
@@ -512,6 +515,8 @@ def memory(
         "id": record_id,
         "home": RecordHome.owners(),
         "placement": Placement(),
+        "say": Say.owner(),
+        "level": LOWERS_NOTHING,
         "content": content,
         "supports": held,
         "operations": (create,),

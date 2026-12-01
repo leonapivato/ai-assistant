@@ -993,6 +993,17 @@ class MemoryStore(Protocol):
     a set :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow
     (§2:3), with nothing written.
 
+    **Every record it holds carries its say and its level** (ADR-0395 §4:1, §4:2): the
+    ``say`` and ``level`` of :class:`~ai_assistant.core.types.EpisodicMemory` and
+    :class:`~ai_assistant.core.types.Memory`, and of an episode's trigger, each joined
+    input and each recorded message, each a required field of the record :meth:`add` and
+    :meth:`write_atomic` take, so no member that mints a record can leave either out. A
+    write is refused, with nothing written, where any of them is one
+    :func:`~ai_assistant.core.types.said_may_be_written` refuses (§2:5, §3:3), or where
+    it takes anyone out of the say of the record stored at its id or raises its level
+    (:func:`~ai_assistant.core.types.said_kept`, §3:5). Nothing reads either to decide a
+    read, a call, a send or what a model is shown (§6:1).
+
     Records also carry a ``validity`` window — the valid-time axis of ADR-0045.
     ``get`` and ``search`` return only records *live at now* (both ends of the
     window enforced: past ``valid_until`` or before ``valid_from`` are hidden),
@@ -1164,7 +1175,10 @@ class MemoryStore(Protocol):
                 :func:`~ai_assistant.core.types.home_may_be_written` does not allow
                 (ADR-0383 §2:3, §4:7), or a score, an input's label, a floor or a mark
                 naming a set :func:`~ai_assistant.core.types.people_set_may_be_written`
-                does not allow (ADR-0393 §2:3) — nothing is written — or the write fails.
+                does not allow (ADR-0393 §2:3), or a say or a level
+                :func:`~ai_assistant.core.types.said_may_be_written` refuses, or one that
+                takes anyone out of a stored record's say or raises its level (ADR-0395
+                §3:5) — nothing is written — or the write fails.
             CrossHomeWriteError: ``record.id`` names a stored record of another home,
                 or the record names a record of another home this store holds, as a
                 lineage or an evidence pointer (ADR-0383 §4:6, §4:7; this Protocol's
@@ -1242,7 +1256,10 @@ class MemoryStore(Protocol):
                 does not allow (ADR-0383 §2:3, §4:7), or a score, an input's label, a
                 floor or a mark naming a set
                 :func:`~ai_assistant.core.types.people_set_may_be_written` does not
-                allow (ADR-0393 §2:3), any other backend failure, or a malformed batch
+                allow (ADR-0393 §2:3), or a say or a level
+                :func:`~ai_assistant.core.types.said_may_be_written` refuses or one that
+                takes anyone out of a stored record's say or raises its level (ADR-0395
+                §3:5), any other backend failure, or a malformed batch
                 (two writes to the same id, ADR-0046 §3). Nothing is written.
             CrossHomeWriteError: an ``UPSERT`` or ``IF_UNCHANGED`` element's id names a
                 stored record of another home, or the records the batch would leave name
@@ -2344,6 +2361,14 @@ class MemoryWriter(Protocol):
     by the store with nothing written (§2:3). A write that changes or folds a memory
     gives it the meet of the score it had and the score its own rule gives
     (:meth:`~ai_assistant.core.types.Placement.folded_with`, §4:5).
+
+    **Every memory a writer mints carries its say and its level** (ADR-0395 §4:1): the
+    proposal's memory carries both as required fields, the say and level of every record
+    it was written from taken together and the lowest of theirs (§3). A write that
+    changes or folds a memory gives it its say taken together with the say its own rule
+    gives and the lower of the two levels
+    (:func:`~ai_assistant.core.types.said_folded`, §3:5), so no write takes anyone out or
+    raises it; the store refuses one that would.
 
     **An observer's inference** (ADR-0329 §9:7) is admitted only as that clause has
     it: ``for`` and backing the claim as worded only on a memory whose other supports

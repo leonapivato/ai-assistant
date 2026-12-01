@@ -76,6 +76,8 @@ from ai_assistant.core.types import (
     record_band,
     record_people_sets,
     record_transaction_time,
+    said_kept,
+    said_may_be_written,
 )
 from ai_assistant.testing._home_guard import (
     episode_address,
@@ -122,6 +124,9 @@ def _refuse_home(record: MemoryRecord) -> None:
         raise MemoryStoreError(msg)
     if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
         msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
+        raise MemoryStoreError(msg)
+    if not said_may_be_written(record):
+        msg = "a record carries a say or a level no write may carry (ADR-0395 §2:5, §3:3)"
         raise MemoryStoreError(msg)
 
 
@@ -711,6 +716,10 @@ class FakeMemoryStore:
             and not (isinstance(record, EpisodicMemory) and episode_extends(stored, record))
         ):
             msg = "recorded processing and response are immutable unless extending an open episode"
+            raise MemoryStoreError(msg)
+        if stored is not None and not said_kept(stored, record):
+            # ADR-0395 §3:5: no write takes anyone out of a say or raises a level.
+            msg = "a write never takes anyone out of a record's say or raises its level"
             raise MemoryStoreError(msg)
         if stored is not None and stored.kind != record.kind:
             msg = (

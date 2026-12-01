@@ -22,6 +22,7 @@ from ai_assistant.core.channel_validation import sent_by_a_person
 from ai_assistant.core.config import Settings
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationStop,
     ActivationUnderstanding,
@@ -88,6 +89,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from ai_assistant.tools.web_search import WEB_SEARCH
 
 
@@ -125,7 +127,9 @@ def _place(name: str) -> ChannelIdentity:
 
 
 def _said(text: str, *, position: int | None = 1) -> RecordedInputMessage:
-    return RecordedInputMessage(text=text, sent_at=_AT, position=position)
+    return RecordedInputMessage(
+        text=text, sent_at=_AT, position=position, say=OWNERS_SAY, level=LOWERS_NOTHING
+    )
 
 
 def _episode(state: ActivationState, activation_id: str) -> EpisodicMemory:
@@ -137,6 +141,8 @@ def _episode(state: ActivationState, activation_id: str) -> EpisodicMemory:
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
         processing_record=state.open_processing(),
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -472,6 +478,8 @@ def test_the_newest_absorbs_the_older_and_brings_every_input_it_holds_naming_it(
                 channel=_place("x"),
                 messages=(_said("at eight", position=2),),
                 taken_over_from=_IDS[3],
+                say=messages_say((_said("at eight", position=2),)),
+                level=messages_level((_said("at eight", position=2),)),
             ),
         ),
         merged=(_IDS[3],),
@@ -738,7 +746,12 @@ def test_a_take_above_the_limit_is_refused_as_a_decline() -> None:
     older.take_inputs(
         (
             JoinedInput(
-                joined_at=_AT, channel=_place("a"), messages=(_said("x"),), taken_over_from=_IDS[3]
+                joined_at=_AT,
+                channel=_place("a"),
+                messages=(_said("x"),),
+                taken_over_from=_IDS[3],
+                say=messages_say((_said("x"),)),
+                level=messages_level((_said("x"),)),
             ),
         ),
         merged=(_IDS[3],),
@@ -829,7 +842,12 @@ def test_inputs_held_count_toward_the_limit() -> None:
     state.take_inputs(
         (
             JoinedInput(
-                joined_at=_AT, channel=_place("a"), messages=(_said("x"),), taken_over_from=_IDS[1]
+                joined_at=_AT,
+                channel=_place("a"),
+                messages=(_said("x"),),
+                taken_over_from=_IDS[1],
+                say=messages_say((_said("x"),)),
+                level=messages_level((_said("x"),)),
             ),
         ),
         merged=(_IDS[1],),

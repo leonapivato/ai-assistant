@@ -33,6 +33,7 @@ from understanding_support import STATED_PROPOSAL, understanding_stage
 from ai_assistant.core.errors import UnknownConversationError
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelIdentity,
     ChannelInput,
@@ -75,6 +76,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator, Sequence
@@ -157,8 +159,26 @@ def _joins(state: ActivationState, came_through: str) -> None:
             JoinedInput(
                 joined_at=_AT,
                 channel=conversation_channel(came_through),
-                messages=(RecordedInputMessage(text="and this", sent_at=_AT),),
+                messages=(
+                    RecordedInputMessage(
+                        text="and this", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                ),
                 taken_over_from="act-absorbed",
+                say=messages_say(
+                    (
+                        RecordedInputMessage(
+                            text="and this", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    )
+                ),
+                level=messages_level(
+                    (
+                        RecordedInputMessage(
+                            text="and this", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    )
+                ),
             )
         ],
         merged=["act-absorbed"],

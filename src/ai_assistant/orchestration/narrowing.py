@@ -78,6 +78,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     home_people,
+    said_folded,
 )
 from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.person_calls import NotDone
@@ -265,10 +266,15 @@ class KeepPrivateCalls:
             if held.reach.is_anyone:
                 return _not_done(_PERSONS_CHOICE, "a_persons_choice")
             return _not_done(_ALREADY_PRIVATE, "already_private")
+        say, level = said_folded(record, *state.said_now())
         await memory.write_atomic(
             [
                 MemoryWrite(
-                    record=record.model_copy(update={"placement": narrowed}),
+                    # ADR-0395 §3:5: a work's write that changes a record folds the
+                    # work's say and level into the record's, so none falls out or rises.
+                    record=record.model_copy(
+                        update={"placement": narrowed, "say": say, "level": level}
+                    ),
                     mode=MemoryWriteMode.IF_UNCHANGED,
                     expected_revision=record.revision,
                 )

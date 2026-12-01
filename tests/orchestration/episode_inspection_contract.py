@@ -12,6 +12,7 @@ import pytest
 
 from ai_assistant.core.errors import OversizedValueError, StaleEpisodeReadError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationUnderstanding,
     CallOutcomeKind,
     CallShowed,
@@ -44,6 +45,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -83,6 +85,8 @@ def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.FAILED,
             reason=ProcessingReason.PROCESSING_FAILED,
@@ -91,6 +95,8 @@ def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
         )
         if activation
         else None,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

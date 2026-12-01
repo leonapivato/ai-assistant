@@ -3711,6 +3711,135 @@ def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]
     return tuple(held)
 
 
+def record_said(record: EpisodicMemory | Memory) -> tuple[tuple[object, object], ...]:
+    """Every say and level a record the memory store holds carries (ADR-0395 §4:1, §4:2).
+
+    Its own, and on an episode with a processing record, its trigger's and each joined
+    input's, each beside its messages': each a pair a write must judge by
+    :func:`said_may_be_written` before it stores the record (§2:5). Read off the
+    instances' stored fields, so a record built round validation is judged as held.
+
+    Args:
+        record: The record a write would store.
+
+    Returns:
+        Each say and level it carries, as ``(say, level)`` pairs, its own first.
+    """
+    held: list[tuple[object, object]] = [(_stored(record, "say"), _stored(record, "level"))]
+    processing = record.processing_record if isinstance(record, EpisodicMemory) else None
+    if processing is not None:
+        inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
+            processing.trigger,
+            *processing.joined,
+        )
+        for one in inputs:
+            held.append((_stored(one, "say"), _stored(one, "level")))
+            held.extend((_stored(m, "say"), _stored(m, "level")) for m in one.messages)
+    return tuple(held)
+
+
+def _stored(instance: object, name: str) -> object:
+    """A model instance's stored field, or a value no field holds where it has none."""
+    fields = getattr(instance, "__dict__", None)
+    return fields.get(name, _UNSTORED) if type(fields) is dict else _UNSTORED
+
+
+#: What :func:`_stored` gives for a field an instance does not hold.
+_UNSTORED: Final = object()
+
+
+def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
+    """Whether a write may store ``record`` for its say and level (ADR-0395 §2:5, §3:3, §4).
+
+    Every say it carries is one :func:`say_field_may_be_written` allows, every level one
+    :func:`level_field_may_be_written` allows, and each input that records messages
+    carries their says taken together and the lowest of their levels. The one judgment
+    every memory store makes before it writes, so a record built round its validators is
+    refused as one that failed them is.
+
+    Args:
+        record: The record a write would store.
+
+    Returns:
+        Whether the write may store it.
+    """
+    if not all(
+        say_field_may_be_written(say) and level_field_may_be_written(level)
+        for say, level in record_said(record)
+    ):
+        return False
+    processing = record.processing_record if isinstance(record, EpisodicMemory) else None
+    if processing is None:
+        return True
+    inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
+        processing.trigger,
+        *processing.joined,
+    )
+    return all(
+        inputs_said_as_messages(_stored(one, "say"), _stored(one, "level"), one.messages)
+        for one in inputs
+    )
+
+
+def said_kept(stored: EpisodicMemory | Memory, record: EpisodicMemory | Memory) -> bool:
+    """Whether ``record`` keeps the say and level ``stored`` carries (ADR-0395 §3:5, §5:6).
+
+    No write takes anyone out of a stored record's say or raises its level: a write over
+    a stored record carries a say naming everyone the stored one names, and a level no
+    higher. Judged on the two records' own fields alone; an input's are fixed by the
+    episode's extension rule.
+
+    Args:
+        stored: The record the store holds at the id.
+        record: The record a write would store over it.
+
+    Returns:
+        Whether the write keeps them.
+    """
+    return says_kept(stored.say, record.say) and levels_kept(stored.level, record.level)
+
+
+def said_folded(
+    record: EpisodicMemory | Memory, say: SayField, level: LevelField
+) -> tuple[SayField, LevelField]:
+    """A stored record's say and level once a write under ``say`` and ``level`` changes it.
+
+    ADR-0395 §3:5: its say taken together with the say the write's own rule gives, and
+    the lower of the two levels, so no write takes anyone out or raises it.
+
+    Args:
+        record: The record as stored.
+        say: The say the write's own rule gives.
+        level: The level the write's own rule gives.
+
+    Returns:
+        The say and the level the changed record carries.
+    """
+    return say_field_of((record.say, say)), level_field_of((record.level, level))
+
+
+def home_say(home: RecordHome) -> Say:
+    """A record's home's people's say (ADR-0395 §3's last row, ADR-0391 §2:4).
+
+    A person's domain gives that person's say, the hub's shared things the owner's, as
+    their people are the owner (:func:`home_people`); never a stranger's.
+
+    Args:
+        home: The record's home.
+
+    Returns:
+        The say.
+
+    Raises:
+        ValueError: If the home is a group's, which no say names (§2:1), or names no id.
+    """
+    people = home_people(home)
+    if people.groups or people.is_anyone or not people.people:
+        msg = "a say names people, never a group: a group's home has no say of its people"
+        raise ValueError(msg)
+    return Say(people=people.people)
+
+
 def plan_record_people_sets(
     record: ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest,
 ) -> tuple[PeopleSet, ...]:
@@ -4206,6 +4335,137 @@ def _say_exactly(say: Say) -> tuple[tuple[str, ...], bool] | None:
     if type(stranger) is not bool:
         return None
     return people, stranger
+
+
+def say_field_of(values: Iterable[SayField]) -> SayField:
+    """The say a sequence of say fields holds, or :data:`ADDS_NO_ONE` where none holds one.
+
+    :func:`say_of`, save that a sequence in which every value adds no one, or which is
+    empty, gives :data:`ADDS_NO_ONE` rather than refusing: what a field holds for a text
+    made of parts that each add no one (ADR-0395 §3:3).
+
+    Args:
+        values: The say fields, in any order.
+
+    Returns:
+        Their says taken together, or :data:`ADDS_NO_ONE`.
+
+    Raises:
+        TypeError: If a value is neither a say nor :data:`ADDS_NO_ONE`.
+    """
+    held = tuple(values)
+    if all(one is ADDS_NO_ONE for one in held):
+        return ADDS_NO_ONE
+    return say_of(held)
+
+
+def level_field_of(values: Iterable[LevelField]) -> LevelField:
+    """The level a sequence of level fields holds, or :data:`LOWERS_NOTHING` where none does.
+
+    :func:`level_of`, save that a sequence in which every value lowers nothing, or which
+    is empty, gives :data:`LOWERS_NOTHING` rather than refusing (ADR-0395 §3:3).
+
+    Args:
+        values: The level fields, in any order.
+
+    Returns:
+        The lowest of their levels, or :data:`LOWERS_NOTHING`.
+
+    Raises:
+        TypeError: If a value is neither a level nor :data:`LOWERS_NOTHING`.
+    """
+    held = tuple(values)
+    if all(one is LOWERS_NOTHING for one in held):
+        return LOWERS_NOTHING
+    return level_of(held)
+
+
+def say_field_may_be_written(value: object) -> bool:
+    """Whether a write may carry ``value`` in a say field (ADR-0395 §2:4, §2:5).
+
+    :data:`ADDS_NO_ONE` itself, or a say :func:`say_may_be_written` allows; judged by
+    identity and exact type, so a value built round validation is refused.
+    """
+    return value is ADDS_NO_ONE or (type(value) is Say and say_may_be_written(value))
+
+
+def level_field_may_be_written(value: object) -> bool:
+    """Whether a write may carry ``value`` in a level field (ADR-0395 §2:3, §2:4).
+
+    :data:`LOWERS_NOTHING` itself, or a member of :class:`Sureness`; judged by identity
+    and exact type, so text spelling a level, or a value built round validation, is
+    refused.
+    """
+    return value is LOWERS_NOTHING or type(value) is Sureness
+
+
+def says_kept(before: SayField, after: SayField) -> bool:
+    """Whether a say field ``after`` takes out no one ``before`` held (ADR-0395 §3:5).
+
+    A say that adds no one may take any value; a say is kept where ``after`` names
+    everyone it names and holds its stranger, so ``after`` is the two taken together.
+    """
+    if before is ADDS_NO_ONE:
+        return True
+    if after is ADDS_NO_ONE or not isinstance(before, Say) or not isinstance(after, Say):
+        return False
+    return says_taken_together(before, after) == after
+
+
+def levels_kept(before: LevelField, after: LevelField) -> bool:
+    """Whether a level field ``after`` is no higher than ``before`` (ADR-0395 §3:5).
+
+    A level that lowers nothing may take any value; a level is kept where ``after`` is a
+    level no higher than it.
+    """
+    if before is LOWERS_NOTHING:
+        return True
+    if not isinstance(before, Sureness) or not isinstance(after, Sureness):
+        return False
+    return after <= before
+
+
+def sender_said(sender: InputSender | None) -> tuple[Say, Sureness]:
+    """The say and level of words whose writer is ``sender`` (ADR-0395 §3's first rows).
+
+    A sender code establishes as a person the hub admits, the owner alone in this
+    milestone (§1:2), gives that person's say at the sender's level as recorded
+    (ADR-0368 §2:6); any other, an unidentified sender, one whose links could not be
+    read, a person the hub does not admit, or none recorded, gives a stranger's say at
+    none (ADR-0368 §3:4, ADR-0374 §2:2): code does not establish them as anyone the hub
+    admits, and no say may name them (§2:5).
+
+    Args:
+        sender: Who wrote the words, as code found it, or ``None`` where none is recorded.
+
+    Returns:
+        The say and the level.
+    """
+    if sender is not None and sender.identified and sender.person == OWNER_PERSON_ID:
+        return Say.owner(), sender.level
+    return Say.a_stranger(), Sureness.NONE
+
+
+def message_said(
+    sender: InputSender | None, forwarded_from: ClaimedAuthor | None
+) -> tuple[Say, Sureness]:
+    """The say and level a recorded message carries when it arrives (ADR-0395 §3:1, §3:2).
+
+    Words a medium marks as forwarded, where no kind establishes their writer, as for every
+    forward today (ADR-0351 §4:2), carry a stranger's say at none; a message its sender
+    wrote, pasted words among them, carries its sender's (:func:`sender_said`). Code sets
+    both from what the input arrived with, never from what it says.
+
+    Args:
+        sender: Who sent it, as code found it from the account it arrived by.
+        forwarded_from: For a forward, its claimed original sender; ``None`` otherwise.
+
+    Returns:
+        The say and the level.
+    """
+    if forwarded_from is not None:
+        return Say.a_stranger(), Sureness.NONE
+    return sender_said(sender)
 
 
 class AuthorityKind(StrEnum):
@@ -5095,6 +5355,11 @@ class RecordedInputMessage(BaseModel):
         came_through: For a hub chat message, the device it came through, as the
             transcript records it (ADR-0378 §4:2, §7:1), fixed as its sender is;
             ``None`` where ``device_id`` is.
+        say: Whose say its words were written under (ADR-0395 §3, §4:2), set by code
+            when it arrives (:func:`message_said`), or by the memory store's upgrade
+            for one from before; required, with no default.
+        level: How sure the hub is of who its words come from (ADR-0395 §3, §4:2), set
+            as its say is; required, with no default.
 
     Raises:
         ValueError: If a forward carries a party other than its sender's (§2:7), or
@@ -5109,6 +5374,8 @@ class RecordedInputMessage(BaseModel):
     forwarded_from: ClaimedAuthor | None = None
     party: SupportHolder | None = None
     sender: InputSender | None = None
+    say: SayField
+    level: LevelField
     # Left out of a dump where absent, as every message but a hub chat message's is, so
     # such a record dumps exactly as it did before the two existed (ADR-0326 §4:4).
     device_id: Identifier | None = Field(default=None, exclude_if=lambda held: held is None)
@@ -5194,6 +5461,33 @@ def labels_floor(labels: Iterable[PeopleSet]) -> PeopleSet | None:
     return floor
 
 
+def inputs_said_as_messages(
+    say: object, level: object, messages: Sequence[RecordedInputMessage]
+) -> bool:
+    """Whether an input's say and level are its messages' (ADR-0395 §3:3), where it has any.
+
+    An input that records no messages holds whatever its arrival gave it; one that does
+    holds their says taken together and the lowest of their levels as a whole. Judged
+    by exact value, so a writer reads it over a record built round validation too.
+
+    Args:
+        say: The input's say field.
+        level: The input's level field.
+        messages: Its recorded messages.
+
+    Returns:
+        Whether the two agree with them.
+    """
+    if not messages:
+        return True
+    try:
+        said = say_field_of(one.say for one in messages)
+        leveled = level_field_of(one.level for one in messages)
+    except TypeError, ValueError:
+        return False
+    return said == say and leveled is level
+
+
 class RecordedChannelTrigger(BaseModel):
     """One admitted channel envelope after transient audio has been discarded.
 
@@ -5245,6 +5539,13 @@ class RecordedChannelTrigger(BaseModel):
     memory store's upgrade wrote the home's people into every trigger from before them
     (ADR-0393 §4:6, §8:1). Nothing reads them to decide anything yet.
 
+    **Its say and level** (ADR-0395 §3, §4:2): whose say its words as a whole were
+    written under and how sure the hub is of who they come from, set by code when it
+    arrives and fixed after; required, with no default. Where it records messages, they
+    are its messages' says taken together and the lowest of their levels (§3:3,
+    :func:`say_field_of`, :func:`level_field_of`). Nothing reads either to decide
+    anything yet (§6:1).
+
     **It checks no combination per channel type** (§3:2). Which payloads, reply
     shapes and options a channel accepts is checked at admission, by
     :mod:`ai_assistant.core.channel_validation`'s one dispatch table; the trigger
@@ -5276,11 +5577,22 @@ class RecordedChannelTrigger(BaseModel):
         default=(), exclude_if=lambda held: not held
     )
     labels: InputLabels = ()
+    say: SayField
+    level: LevelField
 
     @property
     def floor(self) -> PeopleSet | None:
         """The input's floor: its messages' labels' meet (ADR-0393 §5:2), or ``None``."""
         return labels_floor(self.labels)
+
+    @model_validator(mode="after")
+    def _said_as_its_messages(self) -> Self:
+        # ADR-0395 §3:3: an input recording its messages apart carries their says taken
+        # together and the lowest of their levels as a whole.
+        if not inputs_said_as_messages(self.say, self.level, self.messages):
+            msg = "an input's say and level are its messages' taken together (ADR-0395 §3:3)"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _the_devices_are_one_per_message(self) -> Self:
@@ -6941,9 +7253,15 @@ class JoinedInput(BaseModel):
     when the hub first took each in and carried with the input wherever it joins, so an
     input taken from another activation keeps the labels it arrived with.
 
+    ``say`` and ``level`` are its words' as a whole (ADR-0395 §3, §4:2): its messages'
+    says taken together and the lowest of their levels (§3:3), each message carrying the
+    say and level it arrived with, and carried with the input wherever it joins.
+    Required, with no default; nothing reads either to decide anything yet (§6:1).
+
     Raises:
         ValueError: If it carries no message, or some of its messages carry a party and
-            others none, or some record their sender and others none.
+            others none, or some record their sender and others none, or its say and
+            level are not its messages'.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -6954,11 +7272,21 @@ class JoinedInput(BaseModel):
     relayed: bool = False
     facts: WorkFacts | None = None
     labels: InputLabels = ()
+    say: SayField
+    level: LevelField
 
     @property
     def floor(self) -> PeopleSet | None:
         """The input's floor: its messages' labels' meet (ADR-0393 §5:2), or ``None``."""
         return labels_floor(self.labels)
+
+    @model_validator(mode="after")
+    def _said_as_its_messages(self) -> Self:
+        # ADR-0395 §3:3, as a trigger's.
+        if not inputs_said_as_messages(self.say, self.level, self.messages):
+            msg = "an input's say and level are its messages' taken together (ADR-0395 §3:3)"
+            raise ValueError(msg)
+        return self
 
     @property
     def senders(self) -> tuple[InputSender, ...]:
@@ -7801,6 +8129,22 @@ class EpisodicMemory(MemoryBase):
             "its work is for (§4:1) and never changed by a later write (§4:6). Required, "
             "so no write can leave it out (§5:4). Not whom its work was for: that is "
             "its processing record's facts."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the episode was written under (ADR-0395 §3, §4:1, §5:6): its "
+            "work's say at every write of it, each taken together with what it already "
+            "carried, so no write takes anyone out. Every part of the episode is read at "
+            "it (§4:2); its inputs carry their own. Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the episode comes from (ADR-0395 §3, §4:1, "
+            "§5:6): its work's level of context at every write of it, each the lower of "
+            "it and what it already carried, so it never rises. Required, with no "
+            "default."
         ),
     )
     occurred_at: UtcInstant
@@ -9427,6 +9771,22 @@ class Memory(RecordEnvelope):
             "producer's write takes the home of the episode it writes from (§4:2), and "
             "no later write changes it (§4:6). Required, so no write can leave it out "
             "(§5:4). Not whom it is about: that is ``subjects`` and ``involved``."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the memory was written under (ADR-0395 §3, §4:1): every record it "
+            "was written from taken together, for a producer's write, or the owner's for "
+            "the owner's own act; a write that changes it takes it together with its "
+            "own (§3:5), so no write takes anyone out. Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the memory comes from (ADR-0395 §3, §4:1): the "
+            "lowest of the records it was written from, for a producer's write; a write "
+            "that changes it takes the lower of it and its own (§3:5), so it never "
+            "rises. Required, with no default."
         ),
     )
     supports: tuple[MemorySupport, ...] = Field(min_length=1)

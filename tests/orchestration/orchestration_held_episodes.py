@@ -10,8 +10,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ai_assistant.core.types import EpisodicMemory, MemorySource, Placement, Provenance, RecordHome
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    EpisodicMemory,
+    MemorySource,
+    Placement,
+    Provenance,
+    RecordHome,
+)
 from ai_assistant.testing.memories import AT, HELD_EPISODE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -42,4 +50,6 @@ def held_episode(
         content=content,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
         occurred_at=at,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )

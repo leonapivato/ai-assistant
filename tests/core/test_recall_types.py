@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     RECALLED_ITEMS_MAX,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationRecall,
@@ -36,6 +37,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=1)
@@ -77,6 +79,8 @@ def _record(**overrides: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         "status": ProcessingStatus.COMPLETED,
         "reason": ProcessingReason.RETURNED,

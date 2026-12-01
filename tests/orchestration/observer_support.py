@@ -19,6 +19,7 @@ from structured_support import structured
 from ai_assistant.core.episode_encoding import episode_content
 from ai_assistant.core.reply_shapes import read_reply
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActionRequest,
     ActivationDigest,
     ActivationEffect,
@@ -78,6 +79,7 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS, line_input
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -152,6 +154,8 @@ def episode(  # noqa: PLR0913 — one knob per part of the record a case varies
         if messages
         else (OWNERS_WORDS if parties is None else parties),
         messages=line_input(messages)[1],
+        say=messages_say(line_input(messages)[1]),
+        level=messages_level(line_input(messages)[1]),
     )
     record = EpisodicMemory(
         home=RecordHome.owners(),
@@ -188,6 +192,8 @@ def episode(  # noqa: PLR0913 — one knob per part of the record a case varies
             recall=recall,
             stories_position=stories_position,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     if not frozen:
         return record

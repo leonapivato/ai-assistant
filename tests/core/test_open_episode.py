@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import episode_content, episode_extends, project_episode
 from ai_assistant.core.types import (
     ENDING_CONTROLLER_RULES,
+    LOWERS_NOTHING,
     ActivationRecall,
     ActivationUnderstanding,
     ChannelContext,
@@ -48,6 +49,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -63,6 +65,8 @@ def _trigger(*, channel: ChannelIdentity | None = None) -> RecordedChannelTrigge
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -74,6 +78,8 @@ def _speech(transcript: str | None) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -146,6 +152,8 @@ def _episode(
         outcome=outcome,
         processing_record=record,
         placement=placement,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -387,6 +395,8 @@ def test_an_episode_without_a_processing_record_neither_extends_nor_is_extended(
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert not episode_extends(bare, _episode(_open()))
     assert not episode_extends(_episode(_open()), bare)

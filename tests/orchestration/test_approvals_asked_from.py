@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelIdentity,
     ChannelInput,
     JoinedInput,
@@ -22,6 +23,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS, AskedFrom, asked_from
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import RecordedChannelTrigger
@@ -46,8 +48,26 @@ def _joined(channel: ChannelIdentity, *, taken_from: str | None = None) -> Joine
     return JoinedInput(
         joined_at=_AT,
         channel=channel,
-        messages=(RecordedInputMessage(text="and for four", sent_at=_AT),),
+        messages=(
+            RecordedInputMessage(
+                text="and for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         taken_over_from=taken_from,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
 

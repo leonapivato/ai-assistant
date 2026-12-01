@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Attestation,
     ChannelContext,
@@ -71,6 +72,7 @@ from ai_assistant.testing.memories import (
     support_with_origin,
 )
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, line_input
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
 _CHANNEL: Final = ChannelIdentity(channel_type="telegram", instance_id="line")
@@ -101,12 +103,16 @@ def _episode(
                 reply=WholeTextReply(),
                 parties=parties,
                 messages=messages,
+                say=messages_say(messages),
+                level=messages_level(messages),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(AT),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -115,6 +121,8 @@ def _forward(account: int | None) -> RecordedInputMessage:
         text="Ana works at Santa Maria.",
         sent_at=AT,
         forwarded_from=ClaimedAuthor(name="Marta", account_id=account),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -172,7 +180,10 @@ def test_a_forward_is_held_by_its_claimed_sender_and_otherwise_unknown() -> None
     assert support_holder(_outside(), _episode(_forward(None))) == SupportHolder.unknown()
     # ADR-0351 §7:1: the input as a whole is held by its one party, and by unknown where
     # it carries several, as a note beside a forward does.
-    beside = _episode(RecordedInputMessage(text="Who is she?", sent_at=AT), _forward(4242))
+    beside = _episode(
+        RecordedInputMessage(text="Who is she?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        _forward(4242),
+    )
     assert support_holder(_outside(None), beside) == SupportHolder.unknown()
     assert support_holder(_outside(None), named) == SupportHolder.source("4242", claimed=True)
 
@@ -323,6 +334,8 @@ def test_a_name_must_be_given_by_a_part_the_owner_aside() -> None:
         content="My sister Ana moved to Lisbon.",
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     named = memory(
         "m", "Ana is the user's sister", subjects=("Ana", "Bob"), involved=(OWNER_PERSON_ID,)
@@ -347,6 +360,8 @@ def test_the_person_filter_reads_subjects_and_involved_exactly() -> None:
         occurred_at=AT,
         about_person="Ana",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert not names_person(episode, "Ana")
 
@@ -437,6 +452,8 @@ def test_a_remember_call_gives_no_name() -> None:
         content="",
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     named = memory("m", "Ada likes tea", remembered_support(), subjects=("Ada",))
     assert names_not_given(named, {episode.id: episode}) == ("Ada",)

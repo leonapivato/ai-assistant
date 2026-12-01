@@ -25,7 +25,7 @@ from typing import Final
 
 import pytest
 from memory_facts_carry import without_facts
-from memory_home_carry import homed_row, scored
+from memory_home_carry import homed_row, scored, unsaid_json, unsaid_processing
 from memory_reading_side_carry import without_reading_side_processing
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
@@ -72,7 +72,7 @@ def _raw_rows(path: Path) -> dict[str, tuple[str, str, int, str | None, int]]:
     """Every row's kind, stored blob, revision, band and openness, read out of band."""
     with sqlite3.connect(path) as conn:
         return {
-            str(record_id): (str(kind), str(data), int(revision), band, int(is_open))
+            str(record_id): (str(kind), unsaid_json(str(data)), int(revision), band, int(is_open))
             for record_id, kind, data, revision, band, is_open in conn.execute(
                 "SELECT id, kind, data, revision, band, is_open FROM records"
             )
@@ -150,7 +150,9 @@ async def test_every_episode_reopens_with_no_call_entry_and_every_other_record_w
         # ADR-0368 §2's upgrade, last in the chain, adds the three facts, held by its own
         # test: what is held here is everything else.
         # And ADR-0394 §3:2's and §4:6's fields, unset, held by their own test.
-        dumped = without_reading_side_processing(without_facts(processing.model_dump(mode="json")))
+        dumped = unsaid_processing(
+            without_reading_side_processing(without_facts(processing.model_dump(mode="json")))
+        )
         assert dumped.pop("schema_version") == 12
         assert dumped.pop("call_records") == []
         assert {key: value for key, value in stored.items() if key != "schema_version"} == dumped

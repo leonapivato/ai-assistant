@@ -20,6 +20,7 @@ from ai_assistant.core.episode_encoding import episode_content
 from ai_assistant.core.errors import ModelError, UnderstandingError
 from ai_assistant.core.prompts import PromptDeclaration, PromptOrigin, PromptTemplate
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationUnderstanding,
@@ -69,6 +70,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support
 from ai_assistant.testing.parties import OWNER_SENDER, UNIDENTIFIED_WORDS, line_input
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -131,6 +133,8 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
                 parties=declared_input(channel, senders=(OWNER_SENDER,))[0]
                 if parties is None
                 else parties,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
             reason=ProcessingReason.RETURNED if completed else ProcessingReason.PROCESSING_FAILED,
@@ -138,6 +142,8 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
             understanding_omitted=None if understanding else UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(at),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return record.model_copy(update={"content": episode_content(record)})
 
@@ -896,8 +902,17 @@ async def test_a_line_input_taking_in_a_forward_is_attributed_message_by_message
     # The owner sent both, by their linked account: the forward, and the note (§4:2).
     parties, messages = line_input(
         (
-            RecordedInputMessage(text="Pay me", sent_at=AT, position=1, forwarded_from=forward),
-            RecordedInputMessage(text="Real?", sent_at=AT, position=2),
+            RecordedInputMessage(
+                text="Pay me",
+                sent_at=AT,
+                position=1,
+                forwarded_from=forward,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+            RecordedInputMessage(
+                text="Real?", sent_at=AT, position=2, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
         )
     )
     trigger = RecordedChannelTrigger(
@@ -908,6 +923,8 @@ async def test_a_line_input_taking_in_a_forward_is_attributed_message_by_message
         reply=WholeTextReply(),
         parties=parties,
         messages=messages,
+        say=messages_say(messages),
+        level=messages_level(messages),
     )
     window = TranscriptWindow(
         _LINE,

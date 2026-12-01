@@ -20,6 +20,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationRecall,
     BeliefBand,
     EpisodicMemory,
@@ -39,6 +40,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.recall import Recalled, RecallStage
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import MemoryRecord, StoryHeader, StoryMember
@@ -147,6 +149,8 @@ async def test_only_an_episode_at_its_activations_address_is_looked_up() -> None
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
         placement=Placement(),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     memory = await _memory(at_address, elsewhere, unrecorded)
 

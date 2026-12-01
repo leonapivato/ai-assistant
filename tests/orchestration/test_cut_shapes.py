@@ -17,6 +17,7 @@ from test_telegram_reader import _Line, _line_episode
 from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelIdentity,
     JoinedInput,
     MessageAuthor,
@@ -34,6 +35,7 @@ from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -186,8 +188,26 @@ def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
             JoinedInput(
                 joined_at=AT,
                 channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
-                messages=(RecordedInputMessage(text="and Saturday?", sent_at=AT),),
+                messages=(
+                    RecordedInputMessage(
+                        text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                ),
                 labels=(OWNER,),
+                say=messages_say(
+                    (
+                        RecordedInputMessage(
+                            text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    )
+                ),
+                level=messages_level(
+                    (
+                        RecordedInputMessage(
+                            text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    )
+                ),
             ),
         ),
         merged=(),
@@ -210,7 +230,11 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
     channel = line_channel(REFERENCE, CHAT)
     labelled = _line_episode(
         "act-a",
-        (RecordedInputMessage(text="Book Friday?", sent_at=AT, position=20),),
+        (
+            RecordedInputMessage(
+                text="Book Friday?", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         rounds=(("round:1", "Shall I book Friday?"),),
         channel=channel,
     )
@@ -253,7 +277,11 @@ async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_episode_
     channel = line_channel(REFERENCE, CHAT)
     unlabelled = _line_episode(
         "act-a",
-        (RecordedInputMessage(text="Book Friday?", sent_at=AT, position=20),),
+        (
+            RecordedInputMessage(
+                text="Book Friday?", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         channel=channel,
     )
     await memory.add(unlabelled.model_copy(update={"placement": OWNER_ONLY}))

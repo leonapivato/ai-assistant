@@ -26,6 +26,7 @@ from observer_support import (
 )
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationRecall,
     ActivationUnderstanding,
     BeliefBand,
@@ -78,6 +79,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 
 
 def _reader(harness: Harness) -> EpisodeReader:
@@ -102,11 +104,15 @@ async def test_each_message_is_a_part_its_origin_set_by_the_record() -> None:
         episode(
             "one",
             messages=(
-                RecordedInputMessage(text="I'm vegetarian.", sent_at=sent),
+                RecordedInputMessage(
+                    text="I'm vegetarian.", sent_at=sent, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
                 RecordedInputMessage(
                     text="Menu: lentil soup.",
                     sent_at=sent + timedelta(seconds=5),
                     forwarded_from=ClaimedAuthor(name="Cafe"),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
         )

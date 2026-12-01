@@ -26,6 +26,7 @@ from structlog.testing import capture_logs
 
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationUnderstanding,
     Attestation,
     ChannelContext,
@@ -77,6 +78,7 @@ from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -106,6 +108,8 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
         reply=WholeTextReply(),
         parties=(),
         labels=labels,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -113,8 +117,26 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
     return JoinedInput(
         joined_at=AT,
         channel=CHAT,
-        messages=(RecordedInputMessage(text="and Saturday?", sent_at=AT),),
+        messages=(
+            RecordedInputMessage(
+                text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         labels=labels,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
 

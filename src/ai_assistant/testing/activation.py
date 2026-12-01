@@ -37,9 +37,11 @@ from ai_assistant.core.types import (
     RecordedSpeechInput,
     RecordedTextInput,
     RecordHome,
+    Say,
     SpeechChannelPayload,
     StageEntry,
     StageOutcome,
+    Sureness,
     UnderstandingOmission,
     UnderstandingProducer,
     home_people,
@@ -175,6 +177,10 @@ class FakeActivation:
                 # ADR-0351 §3:1: the parties the channel's kind declares, fixed at
                 # admission (§2:8).
                 parties=declared_input(supplied.target)[0],
+                # ADR-0395 §3: an input that records no sender and no message is read as
+                # a stranger's at none, as the engine's admission reads one.
+                say=Say.a_stranger(),
+                level=Sureness.NONE,
             ),
             at=at,
             conversation_id=(
@@ -281,6 +287,9 @@ class FakeActivation:
                 set_by=PlacementSetter.DERIVED,
                 set_at=self.at,
             ),
+            # ADR-0395 §5:6: the work's say and level, from its one input.
+            say=self.trigger.say,
+            level=self.trigger.level,
             processing_record=EpisodeProcessingRecord(
                 activation_id=self.activation_id,
                 started_at=self.at,

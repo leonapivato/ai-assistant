@@ -18,6 +18,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     AuthorityKind,
     ChannelContext,
@@ -37,6 +38,7 @@ from ai_assistant.core.types import (
     senders_level,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _AT: Final = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:42")
@@ -47,7 +49,14 @@ _NO_LINK: Final = InputSender(person=None, level=Sureness.NONE)
 
 
 def _message(text: str = "hello", *, sender: InputSender | None = _OWNER) -> RecordedInputMessage:
-    return RecordedInputMessage(text=text, sent_at=_AT, party=OWNERS_WORDS[0], sender=sender)
+    return RecordedInputMessage(
+        text=text,
+        sent_at=_AT,
+        party=OWNERS_WORDS[0],
+        sender=sender,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
 
 
 def _trigger(
@@ -64,6 +73,8 @@ def _trigger(
         parties=OWNERS_WORDS,
         messages=messages,
         senders=senders,
+        say=messages_say(messages),
+        level=messages_level(messages),
     )
 
 
@@ -115,10 +126,22 @@ def test_a_trigger_with_no_messages_records_its_senders_alone() -> None:
 
 def test_a_joined_input_records_its_messages_senders() -> None:
     """ADR-0368 §2:6: each message of a joined input records its sender, or none does."""
-    joined = JoinedInput(joined_at=_AT, channel=_LINE, messages=(_message(),))
+    joined = JoinedInput(
+        joined_at=_AT,
+        channel=_LINE,
+        messages=(_message(),),
+        say=messages_say((_message(),)),
+        level=messages_level((_message(),)),
+    )
     assert joined.senders == (_OWNER,)
     with pytest.raises(ValidationError, match="all record their sender"):
-        JoinedInput(joined_at=_AT, channel=_LINE, messages=(_message(), _message(sender=None)))
+        JoinedInput(
+            joined_at=_AT,
+            channel=_LINE,
+            messages=(_message(), _message(sender=None)),
+            say=messages_say((_message(), _message(sender=None))),
+            level=messages_level((_message(), _message(sender=None))),
+        )
 
 
 # --- when the links could not be read (ADR-0374 §5, §7) ---------------------------------
@@ -167,7 +190,13 @@ def test_the_mark_is_held_alike_on_a_trigger_its_messages_and_a_join() -> None:
     assert _trigger(messages=messages, senders=(_OWNER_UNREAD,)).senders == (_OWNER_UNREAD,)
     with pytest.raises(ValidationError, match="exactly its messages"):
         _trigger(messages=messages, senders=(_OWNER,))
-    joined = JoinedInput(joined_at=_AT, channel=_LINE, messages=messages)
+    joined = JoinedInput(
+        joined_at=_AT,
+        channel=_LINE,
+        messages=messages,
+        say=messages_say(messages),
+        level=messages_level(messages),
+    )
     assert joined.senders == (_OWNER_UNREAD,)
     with pytest.raises(ValidationError, match="each person once"):
         _trigger(senders=(_OWNER, _OWNER_UNREAD))
@@ -241,8 +270,21 @@ def test_the_record_keeps_the_facts_and_its_joins_the_facts_as_they_stand() -> N
     joined = record.model_copy(
         update={
             "joined": (
-                JoinedInput(joined_at=_AT, channel=_LINE, messages=(_message(),), facts=lowered),
-                JoinedInput(joined_at=_AT, channel=_LINE, messages=(_message(sender=None),)),
+                JoinedInput(
+                    joined_at=_AT,
+                    channel=_LINE,
+                    messages=(_message(),),
+                    facts=lowered,
+                    say=messages_say((_message(),)),
+                    level=messages_level((_message(),)),
+                ),
+                JoinedInput(
+                    joined_at=_AT,
+                    channel=_LINE,
+                    messages=(_message(sender=None),),
+                    say=messages_say((_message(sender=None),)),
+                    level=messages_level((_message(sender=None),)),
+                ),
             )
         }
     )

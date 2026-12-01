@@ -652,6 +652,7 @@ class ActivationWriter:
         one (§4:3).
         """
         now = progress.captured_at
+        said = state.episode_said()
         episode = EpisodicMemory(
             id=progress.address,
             home=state.home,
@@ -667,6 +668,10 @@ class ActivationWriter:
                 derived_from_external=bool(state.derived_from_external),
             ),
             placement=_scored(state, now),
+            # ADR-0395 §5:6: the work's say and level at this write, folded with what
+            # the episode already carries, so it never rises.
+            say=said[0],
+            level=said[1],
             processing_record=state.open_processing(),
         )
         _bounded(episode, payload_limit)
@@ -682,6 +687,7 @@ class ActivationWriter:
         """The freezing revision: the record's end and what capture derives (§4:2)."""
         facts = state.facts
         now = progress.captured_at
+        said = state.episode_said()
         episode = EpisodicMemory(
             id=progress.address,
             home=state.home,
@@ -699,6 +705,9 @@ class ActivationWriter:
             # ADR-0393 §4:4: until the mark is kept, every record a work writes is scored
             # for its home's people, whatever the derivation found of its supply.
             placement=_scored(state, now),
+            # ADR-0395 §5:6: as every write of the episode, its first included.
+            say=said[0],
+            level=said[1],
             processing_record=processing,
         )
         # ADR-0284 §7:1: one rule sets every processing-record episode's search text,

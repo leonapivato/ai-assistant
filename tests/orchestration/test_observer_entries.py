@@ -32,6 +32,7 @@ from ai_assistant.core.diagnostics import DIAGNOSTIC_NOT_WRITTEN
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.reply_shapes import reply_shape_version
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DiagnosticEntry,
     DiagnosticKind,
     DiagnosticSource,
@@ -57,6 +58,7 @@ from ai_assistant.orchestration.observer.prompts import (
 from ai_assistant.orchestration.observer.replies import FramingReplyShape, ScoutReplyShape
 from ai_assistant.testing import FakeDiagnosticSink, FakeModelProvider, default_prompt
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.structured import (
     DEFAULT_STRUCTURED_MODEL,
     FakeStructuredCompleter,
@@ -460,6 +462,8 @@ async def test_an_episode_with_no_processing_record_writes_nothing() -> None:
             content="the user said they like tea",
             occurred_at=AT - timedelta(minutes=9),
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     await _three(harness)

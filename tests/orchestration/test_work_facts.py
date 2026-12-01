@@ -25,6 +25,7 @@ from structlog.testing import capture_logs
 
 from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     Account,
@@ -72,6 +73,7 @@ from ai_assistant.orchestration.work_facts import (
     work_home,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeIdentityStore
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -145,7 +147,13 @@ async def _line(
     store = _identities() if identities is None else identities
     sender = await sender_of(store, line_account(_TELEGRAM_ID), stage="telegram_reader")
     message = RecordedInputMessage(
-        text=text, sent_at=_AT, position=7, forwarded_from=forwarded_from, sender=sender
+        text=text,
+        sent_at=_AT,
+        position=7,
+        forwarded_from=forwarded_from,
+        sender=sender,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return _admitted(_LINE, text, messages=(message,))
 
@@ -458,7 +466,25 @@ async def test_a_work_whose_senders_came_by_two_connections_meets_none() -> None
     no_one = JoinedInput(
         joined_at=_AT,
         channel=_EVENT,
-        messages=(RecordedInputMessage(text="a doorbell", sent_at=_AT),),
+        messages=(
+            RecordedInputMessage(
+                text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
     assert met_connection(line.trigger, (from_the_line, no_one)) == place_of(_LINE)
@@ -499,11 +525,22 @@ def _joining(sender: InputSender | None, *, forwarded: bool = False) -> JoinedIn
         _LINE,
         messages=(
             RecordedInputMessage(
-                text="and Saturday", sent_at=_AT, forwarded_from=author, sender=sender
+                text="and Saturday",
+                sent_at=_AT,
+                forwarded_from=author,
+                sender=sender,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
     )
-    return JoinedInput(joined_at=_AT, channel=_LINE, messages=state.trigger.messages)
+    return JoinedInput(
+        joined_at=_AT,
+        channel=_LINE,
+        messages=state.trigger.messages,
+        say=messages_say(state.trigger.messages),
+        level=messages_level(state.trigger.messages),
+    )
 
 
 async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
@@ -520,7 +557,25 @@ async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
     approval = JoinedInput(
         joined_at=_AT,
         channel=THE_APPROVALS,
-        messages=(RecordedInputMessage(text="approved", sent_at=_AT),),
+        messages=(
+            RecordedInputMessage(
+                text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
     assert joined(owners, approval) == owners
     nothing = _facts(_admitted(SCHEDULE, reply=False))
@@ -699,7 +754,13 @@ async def test_a_forward_an_unidentified_sender_sent_is_no_persons_work(
 
     def sent_by(one: InputSender) -> ActivationState:
         message = RecordedInputMessage(
-            text="see this", sent_at=_AT, position=7, forwarded_from=forward, sender=one
+            text="see this",
+            sent_at=_AT,
+            position=7,
+            forwarded_from=forward,
+            sender=one,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         return _admitted(_LINE, "see this", messages=(message,))
 
@@ -839,7 +900,16 @@ async def test_another_works_facts_never_join_as_this_ones(
     def recipient() -> ActivationState:
         state = _admitted(
             _LINE,
-            messages=(RecordedInputMessage(text="hi", sent_at=_AT, position=1, sender=weak),),
+            messages=(
+                RecordedInputMessage(
+                    text="hi",
+                    sent_at=_AT,
+                    position=1,
+                    sender=weak,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
         )
         assert _facts(state).level is Sureness.WEAK
         return state
@@ -973,16 +1043,45 @@ async def test_the_mark_combines_on_a_trigger_as_on_its_messages() -> None:
     """ADR-0374 §5:2: an input's sender records the fault where any of its messages'
     does, so the trigger's senders stay exactly its messages' (ADR-0368 §2:6)."""
     messages = (
-        RecordedInputMessage(text="one", sent_at=_AT, position=1, sender=_OWNER),
-        RecordedInputMessage(text="two", sent_at=_AT, position=2, sender=_OWNER_UNREAD),
-        RecordedInputMessage(text="three", sent_at=_AT, position=3, sender=NO_LINK),
-        RecordedInputMessage(text="four", sent_at=_AT, position=4, sender=LINKS_UNREAD),
+        RecordedInputMessage(
+            text="one", sent_at=_AT, position=1, sender=_OWNER, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
+        RecordedInputMessage(
+            text="two",
+            sent_at=_AT,
+            position=2,
+            sender=_OWNER_UNREAD,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
+        RecordedInputMessage(
+            text="three",
+            sent_at=_AT,
+            position=3,
+            sender=NO_LINK,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
+        RecordedInputMessage(
+            text="four",
+            sent_at=_AT,
+            position=4,
+            sender=LINKS_UNREAD,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
     )
     state = _admitted(_LINE, "one two three four", messages=messages)
     assert state.trigger.senders == (_OWNER_UNREAD, LINKS_UNREAD)
     chat = _admitted(NewConversation(), senders=(_OWNER, NO_LINK, _OWNER_UNREAD))
     assert chat.trigger.senders == (_OWNER_UNREAD, NO_LINK)
-    joining = JoinedInput(joined_at=_AT, channel=_LINE, messages=messages)
+    joining = JoinedInput(
+        joined_at=_AT,
+        channel=_LINE,
+        messages=messages,
+        say=messages_say(messages),
+        level=messages_level(messages),
+    )
     assert joining.senders == state.trigger.senders
 
 
@@ -996,7 +1095,15 @@ async def test_a_fault_off_the_hubs_machine_is_no_ones_and_on_it_the_owners() ->
         on = _admitted(NewConversation(), senders=(_OWNER_UNREAD,))
         line = _admitted(
             _LINE,
-            messages=(RecordedInputMessage(text="hi", sent_at=_AT, sender=LINKS_UNREAD),),
+            messages=(
+                RecordedInputMessage(
+                    text="hi",
+                    sent_at=_AT,
+                    sender=LINKS_UNREAD,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
         )
         read = _admitted(NewConversation(), senders=(_OWNER,))
     assert _facts(off) == WorkFacts(

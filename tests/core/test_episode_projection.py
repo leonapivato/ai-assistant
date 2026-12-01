@@ -17,6 +17,7 @@ from ai_assistant.core.channel_validation import (
 )
 from ai_assistant.core.episode_encoding import episode_content, project_episode
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationUnderstanding,
     Capture,
     ChannelContext,
@@ -58,6 +59,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=1)
@@ -78,6 +80,8 @@ def _trigger(
             context=ChannelContext(),
             reply=None,
             parties=parties,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return RecordedChannelTrigger(
         target=_CONVERSATION,
@@ -86,6 +90,8 @@ def _trigger(
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=parties,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -102,6 +108,8 @@ def _scheduled() -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=None,
         parties=ASSISTANTS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -158,6 +166,8 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a test var
         occurred_at=_NOW,
         outcome=outcome,
         processing_record=processing,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -171,6 +181,8 @@ def _recordless(content: str = "The user asked: what is on today?") -> EpisodicM
         occurred_at=_NOW,
         outcome="Two meetings and a dentist appointment.",
         capture=Capture(modality=Modality.SPEECH),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -303,6 +315,8 @@ def test_a_users_transcript_is_their_words() -> None:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     record = _episode(trigger, understanding=(_understanding("a call to make"),))
     assert episode_content(record) == "a call to make\ncall mum"
@@ -317,6 +331,8 @@ def test_speech_with_no_words_adds_none(transcript: str | None) -> None:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     record = _episode(
         trigger, status=ProcessingStatus.FAILED, reason=ProcessingReason.TRANSCRIPTION_FAILED

@@ -81,6 +81,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     canonical_parties,
     forward_party,
+    message_said,
 )
 
 if TYPE_CHECKING:
@@ -335,21 +336,31 @@ def declared_input(
             a forward or the mark; admission refuses it.
     """
     kind = _kind(target)
-    stamped = tuple(
-        RecordedInputMessage(
-            text=one.text,
-            sent_at=one.sent_at,
-            position=one.position,
-            forwarded_from=one.forwarded_from,
-            party=message_party(kind, one.forwarded_from, one.sender),
-            sender=one.sender,
-        )
-        for one in messages
-    )
+    stamped = tuple(_stamped(kind, one) for one in messages)
     carried = [one.party for one in stamped if one.party is not None]
     return (
         _parties(target, carried, senders, carries_outside_mark=carries_outside_mark),
         stamped,
+    )
+
+
+def _stamped(kind: str, one: RecordedInputMessage) -> RecordedInputMessage:
+    """One message as admission records it: its party, its say and its level set by code.
+
+    Its party is what ``kind`` declares for it (ADR-0351 §3:1), and its say and level
+    those its sender and any forward mark give (ADR-0395 §3:1, §3:2,
+    :func:`~ai_assistant.core.types.message_said`), each whatever it arrived with.
+    """
+    say, level = message_said(one.sender, one.forwarded_from)
+    return RecordedInputMessage(
+        text=one.text,
+        sent_at=one.sent_at,
+        position=one.position,
+        forwarded_from=one.forwarded_from,
+        party=message_party(kind, one.forwarded_from, one.sender),
+        sender=one.sender,
+        say=say,
+        level=level,
     )
 
 

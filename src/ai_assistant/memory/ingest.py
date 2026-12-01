@@ -74,6 +74,7 @@ from ai_assistant.core.types import (
     names_not_given,
     part_episode,
     record_band,
+    said_folded,
     stamped_support,
 )
 from ai_assistant.memory import traces
@@ -983,7 +984,15 @@ def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Mem
     if fault is not None:
         msg = f"cannot reinforce {target.id!r}: {fault}"
         raise MemoryStoreError(msg)
-    return folded.model_copy(update={"placement": target.placement.folded_with(incoming.placement)})
+    # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels.
+    say, level = said_folded(target, incoming.say, incoming.level)
+    return folded.model_copy(
+        update={
+            "placement": target.placement.folded_with(incoming.placement),
+            "say": say,
+            "level": level,
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)

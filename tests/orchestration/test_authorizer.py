@@ -17,6 +17,7 @@ from sight_support import SIGHT, holder
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.errors import AuditError, MemoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationDigest,
     ActivationUnderstanding,
     CapabilityEffect,
@@ -101,6 +102,7 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -186,6 +188,8 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=parties,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         understanding=tuple(understanding),
         rounds=tuple(rounds),
@@ -205,6 +209,8 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         occurred_at=_AT,
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

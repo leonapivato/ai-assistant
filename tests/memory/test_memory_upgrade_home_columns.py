@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from memory_home_carry import scored_json
+from memory_home_carry import scored_json, unsaid, unsaid_json
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import OWNER_PERSON_ID, MemoryRecord, RecordHome, SightMode
@@ -38,6 +38,7 @@ from ai_assistant.memory._episode_format import (
     MEMORY_RECORD_FORMATS,
     inspect_existing,
 )
+from ai_assistant.memory._says_upgrade import provisional_said
 from ai_assistant.memory._sight import made_by
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
@@ -94,13 +95,24 @@ def _rows(path: Path) -> dict[str, tuple[object, ...]]:
     with sqlite3.connect(path) as conn:
         conn.text_factory = bytes
         return {
-            row[0].decode(): tuple(row[1:])
+            row[0].decode(): (*row[1:3], _unsaid_bytes(row[3]), *row[4:])
             for row in conn.execute(
                 "SELECT id, rowid, kind, data, expires_at, valid_until, valid_from, "
                 "about_person, revision, occurred_at, channel_type, channel_instance, "
                 "is_open, band FROM records"
             )
         }
+
+
+def _unsaid_bytes(data: object) -> object:
+    """A row's blob less ADR-0395 §4:5's say and level, which their own test holds."""
+    if not isinstance(data, bytes):
+        return data
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return unsaid_json(text).encode("utf-8")
 
 
 def _data(row: tuple[object, ...]) -> str:
@@ -237,8 +249,15 @@ async def test_every_record_reads_back_as_it_was_written(legacy: Path) -> None:
         store.close()
 
     for record_id, row in before.items():
-        stored = SqliteMemoryStore._decode(scored_json(_data(row)))
-        assert exported[record_id] == stored.model_copy(update={"revision": row[7]})
+        # ADR-0395 §4:5's say and level, which the chain on writes, are held by their own
+        # test: given here so the row decodes, and left out of the comparison.
+        held = json.loads(scored_json(_data(row)))
+        assert provisional_said(held)
+        stored = SqliteMemoryStore._decode(json.dumps(held))
+        assert exported[record_id].revision == row[7]
+        assert unsaid(exported[record_id].model_dump(mode="json", exclude={"revision"})) == (
+            unsaid(stored.model_dump(mode="json", exclude={"revision"}))
+        )
         assert fetched[record_id] == exported[record_id]
 
 

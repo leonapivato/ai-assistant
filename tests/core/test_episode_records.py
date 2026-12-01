@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.episode_encoding import check_list, encode_cursor
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelContext,
     ChannelIdentity,
     ControllerRule,
@@ -36,6 +37,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -52,6 +54,8 @@ def _processing() -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         status=ProcessingStatus.FAILED,
         reason=ProcessingReason.TRANSCRIPTION_FAILED,
@@ -73,6 +77,8 @@ def test_recorded_response_requires_nonblank_sole_outcome(outcome: str) -> None:
             occurred_at=_NOW,
             processing_record=_processing(),
             outcome=outcome,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
 
@@ -88,6 +94,8 @@ def test_a_processing_record_episode_has_a_response_or_none(outcome: str | None)
         occurred_at=_NOW,
         processing_record=_processing(),
         outcome=outcome,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert record.outcome == outcome
 
@@ -118,6 +126,8 @@ def test_the_episode_carries_no_disposition() -> None:
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         processing_record=_processing(),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert "disposition" not in EpisodicMemory.model_fields
     assert "disposition" not in record.model_dump(mode="json")
@@ -147,6 +157,8 @@ def test_absent_processing_retains_other_producer_outcomes() -> None:
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         outcome="",
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert record.processing_record is None
     assert record.outcome == ""
@@ -181,6 +193,8 @@ def test_the_trigger_checks_no_combination_per_channel_type() -> None:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=UNIDENTIFIED_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert trigger.channel == channel
 
@@ -196,6 +210,8 @@ def test_the_trigger_holds_its_channel_to_its_target() -> None:
             context=ChannelContext(),
             reply=None,
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     resolved = RecordedChannelTrigger(
         target=NewConversation(),
@@ -204,6 +220,8 @@ def test_the_trigger_holds_its_channel_to_its_target() -> None:
         context=ChannelContext(),
         reply=None,
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert resolved.channel == target
 

@@ -2985,7 +2985,15 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     before, on every episode a frame carries; and ``ControllerRule`` gains ``rerun_due``.
 #:     A peer at 148 refuses either field as extra, so a frame carrying one is invalid for
 #:     it, and cannot decode the value. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 149
+#: 150: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0395 §4, as its §9 names it: ``EpisodicMemory`` and ``Memory``, on
+#:     every memory record a frame carries, and an episode's ``RecordedChannelTrigger``,
+#:     each ``JoinedInput`` and each ``RecordedInputMessage``, gain ``say``, a ``Say`` no
+#:     frame carried before or adds no one, and ``level``, a ``Sureness`` or lowers
+#:     nothing, each required with no default. A peer at 149 refuses either field as
+#:     extra, and one at 150 a record without them, so a frame carrying a record is
+#:     invalid for the other. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 150
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

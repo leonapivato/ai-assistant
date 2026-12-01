@@ -657,6 +657,9 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "ReportedExtent",
         "RoundMessagePart",
         "RoundResponse",
+        # ADR-0395 §2:1: a say holds identity ids and whether a stranger is in it; code
+        # sets it, and it carries no text and no credential.
+        "Say",
         # ADR-0356 §5, §6:1, §13: planning's exchange, judged in the docstring above.
         "CallResult",
         "ExchangeStep",

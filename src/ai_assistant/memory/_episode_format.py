@@ -241,7 +241,7 @@ HOME_COLUMNS_RECORD_FORMAT: Final[int] = 29
 #: serves 12 to 29, refuses a file at 30, whose records it would not read (§5:3).
 SCORED_RECORD_FORMAT: Final[int] = 30
 
-#: The memory store's own label, the one this build writes. It advances to 31 for
+#: The memory store's label for ADR-0394's record. It advances to 31 for
 #: ADR-0394 §3:2's and §4:6's record, in a step of its own (§9): ``ActivationUnderstanding``,
 #: ``PlanningRound`` and ``ActivationDigest`` each gain ``shown``, a ``PeopleSet``, and the
 #: processing record gains ``rerun``, an ``ActivationRerun``: fields of ``core`` models
@@ -250,13 +250,28 @@ SCORED_RECORD_FORMAT: Final[int] = 30
 #: unchanged with every new field unset, which is what each holds until a build writes it
 #: (ADR-0394 §3:3, §4:6), and an older build, which serves 12 to 30, refuses a file at 31,
 #: whose episodes it would not read (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 31
+SHOWN_RECORD_FORMAT: Final[int] = 31
 
-#: The two names ADR-0393 §8:1 reserves beside each score and each input's label, the
-#: **say** and the **level**: this build writes nothing into either and gives neither a
-#: meaning (§8:1, ADR-0395 §4). No record this store writes carries a member of either
-#: name beside its score or its labels; a later build that fills them steps the format
-#: itself (ADR-0393 §8's note, ADR-0326).
+#: The memory store's own label, the one this build writes. It advances to 32 for
+#: ADR-0395 §4's record, in a step of its own (§4:5): ``EpisodicMemory`` and ``Memory``,
+#: and in an episode its ``RecordedChannelTrigger``, each ``JoinedInput`` and each
+#: ``RecordedInputMessage``, gain ``say``, a ``Say`` or adds no one, and ``level``, a
+#: ``Sureness`` or lowers nothing, each required (§4:1, §4:2): fields of ``core`` models
+#: the store serialises in every record (ADR-0326 §2:3), in the two names ADR-0393 §8:1
+#: reserved beside each score and label, whose reservation this step ends for this
+#: store. A file at 31 is upgraded in place: every record and every input it holds takes
+#: §3's last row, its home's people's say, never a stranger's, and weak where it is
+#: marked as resting on outside content, is an outside episode or, for an input, is
+#: outside by its parties, lowers nothing otherwise
+#: (:mod:`~ai_assistant.memory._says_upgrade`). An older build, which serves 12 to 31,
+#: refuses a file at 32, whose records it would not read (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 32
+
+#: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
+#: **say** and the **level**. ADR-0395 §4 fills them in the memory store, whose records
+#: carry both from :data:`MEMORY_RECORD_FORMAT` on, so the reservation ends here for the
+#: memory store's records; the other stores' records still write nothing under either
+#: name until their own lanes step them (ADR-0393 §8's note, ADR-0326).
 SCORE_RESERVED_NAMES: Final[tuple[str, str]] = ("say", "level")
 
 #: The memory store's labels a build opens: its own, and each it upgrades from, in
@@ -282,6 +297,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         HOME_RECORD_FORMAT,
         HOME_COLUMNS_RECORD_FORMAT,
         SCORED_RECORD_FORMAT,
+        SHOWN_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

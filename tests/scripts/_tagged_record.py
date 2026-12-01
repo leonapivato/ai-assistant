@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationRecall,
     BeliefBand,
@@ -55,6 +56,7 @@ from ai_assistant.orchestration.understanding import (
 from ai_assistant.testing import OWNERS_SCORE, default_prompt
 from ai_assistant.testing.diagnostics import FakeDiagnosticSink
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 if TYPE_CHECKING:
@@ -160,6 +162,8 @@ async def understanding_entries() -> tuple[DiagnosticEntry, ...]:
                 reply=WholeTextReply(),
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
                 senders=(InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL),),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             zone=ZoneInfo("America/New_York"),
             own_zone=True,

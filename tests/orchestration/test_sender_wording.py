@@ -29,6 +29,7 @@ from exchange_support import section, tags
 from understanding_support import OWNERS_SIGHT, Rendered
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     CallOutcomeKind,
     ChannelContext,
@@ -83,6 +84,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
     default_prompt,
 )
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 pytestmark = pytest.mark.anyio
@@ -148,7 +150,14 @@ def _line_message(
 ) -> RecordedInputMessage:
     party = OWNER if forward is None else forward_party(forward)
     return RecordedInputMessage(
-        text=WORDS, sent_at=AT, position=7, forwarded_from=forward, party=party, sender=sender
+        text=WORDS,
+        sent_at=AT,
+        position=7,
+        forwarded_from=forward,
+        party=party,
+        sender=sender,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -280,6 +289,8 @@ def _trigger(row: Row) -> RecordedChannelTrigger:
         parties=row.parties,
         messages=row.messages,
         senders=row.senders,
+        say=messages_say(row.messages),
+        level=messages_level(row.messages),
     )
 
 
@@ -699,10 +710,22 @@ async def test_a_chat_batch_of_two_senders_attributes_each_message_by_its_own_re
     )
     taken = (
         RecordedInputMessage(
-            text="Is the lake warm?", sent_at=AT, position=1, party=OWNER, sender=owners
+            text="Is the lake warm?",
+            sent_at=AT,
+            position=1,
+            party=OWNER,
+            sender=owners,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         RecordedInputMessage(
-            text="And the canoe?", sent_at=AT, position=2, party=UNKNOWN, sender=strangers
+            text="And the canoe?",
+            sent_at=AT,
+            position=2,
+            party=UNKNOWN,
+            sender=strangers,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     window = TranscriptWindow(
@@ -816,7 +839,41 @@ async def test_a_later_round_names_the_sender_of_an_input_taken_in_since() -> No
         joined_at=AT,
         channel=CHAT,
         messages=(
-            RecordedInputMessage(text="for four", sent_at=AT, position=9, party=OWNER, sender=weak),
+            RecordedInputMessage(
+                text="for four",
+                sent_at=AT,
+                position=9,
+                party=OWNER,
+                sender=weak,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="for four",
+                    sent_at=AT,
+                    position=9,
+                    party=OWNER,
+                    sender=weak,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="for four",
+                    sent_at=AT,
+                    position=9,
+                    party=OWNER,
+                    sender=weak,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
         ),
     )
     later = replace(
@@ -842,7 +899,9 @@ def _call(call_id: str, name: str) -> ProposedCall:
 
 def test_an_input_no_person_sent_names_no_sender_whatever_its_messages_record() -> None:
     """§5:6: an approval's outcome is no one's, alone and beside the owner's message."""
-    outcome = RecordedInputMessage(text="Approved.", sent_at=AT)
+    outcome = RecordedInputMessage(
+        text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+    )
     approval = channel_kinds.SentInput("approvals", (), messages=(outcome,))
     alone = channel_kinds.sender_line([approval], named=lambda _: MAREN, origin="the approvals")
     assert alone == "- The sender: no person sent it; it came from the approvals."
@@ -867,7 +926,25 @@ async def test_an_approval_taken_in_is_framed_as_no_ones_words_in_both() -> None
     approval = JoinedInput(
         joined_at=AT,
         channel=ChannelIdentity(channel_type="approvals", instance_id="approvals"),
-        messages=(RecordedInputMessage(text="Approved.", sent_at=AT),),
+        messages=(
+            RecordedInputMessage(
+                text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
     model = FakeStructuredCompleter(json.dumps({"understanding": "Asks about the canoe."}))
     stage = UnderstandingStage(
@@ -911,10 +988,22 @@ async def test_a_message_deleted_before_planning_lends_its_sender_to_no_other() 
     machine, phone = _sender(OWNER_PERSON_ID, unread=True), _sender(OWNER_PERSON_ID)
     taken = (
         RecordedInputMessage(
-            text="Lights off.", sent_at=AT, position=1, party=OWNER, sender=machine
+            text="Lights off.",
+            sent_at=AT,
+            position=1,
+            party=OWNER,
+            sender=machine,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         RecordedInputMessage(
-            text="And lock up.", sent_at=AT, position=2, party=OWNER, sender=phone
+            text="And lock up.",
+            sent_at=AT,
+            position=2,
+            party=OWNER,
+            sender=phone,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     # The trigger records the batch's one sender, as admission does: the owner, marked.

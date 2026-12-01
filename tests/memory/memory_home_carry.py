@@ -12,6 +12,11 @@ else is let through.
 
 The score's carry is stated here from ADR-0393 §4:6 itself, never by calling the store's
 upgrade, so a test of the upgrade is not a test of the upgrade against itself.
+
+The chain then runs on to ADR-0395 §4:5's upgrade, which writes a say and a level into
+every record, input and message the file holds. :func:`unsaid` and :func:`unsaid_json`
+take those away again, so an earlier test holds the rest to what its own upgrade did;
+``tests/memory/test_memory_upgrade_says.py`` tests what that upgrade writes.
 """
 
 from __future__ import annotations
@@ -110,3 +115,53 @@ def homed_row[T: tuple[object, ...]](row: T) -> T:
     data = row[1]
     assert isinstance(data, str), row
     return type(row)((row[0], homed(data), *row[2:]))
+
+
+#: The two names ADR-0395 §4:5's upgrade writes into a record, each input and each message.
+SAID_NAMES: Final = ("say", "level")
+
+
+def unsaid(stored: dict[str, Any]) -> dict[str, Any]:
+    """A decoded record less the say and the level its upgrade wrote, wherever it wrote them.
+
+    Args:
+        stored: A stored or read-back record, as a dict.
+
+    Returns:
+        A new dict, the record's, its trigger's, each joined input's and each of their
+        messages' ``say`` and ``level`` taken away.
+    """
+    held = copy.deepcopy(stored)
+    _drop_said(held)
+    processing = held.get("processing_record")
+    if isinstance(processing, dict):
+        joined = processing.get("joined") or ()
+        for one in (processing.get("trigger"), *joined):
+            if isinstance(one, dict):
+                _drop_said(one)
+                for message in one.get("messages") or ():
+                    if isinstance(message, dict):
+                        _drop_said(message)
+    return held
+
+
+def _drop_said(held: dict[str, Any]) -> None:
+    for name in SAID_NAMES:
+        held.pop(name, None)
+
+
+def unsaid_json(data: str) -> str:
+    """A stored row's JSON less the say and the level, compact as the store writes.
+
+    A row carrying no say is returned exactly as stored, byte for byte.
+    """
+    if '"say"' not in data:
+        return data
+    return json.dumps(unsaid(json.loads(data)), ensure_ascii=False, separators=(",", ":"))
+
+
+def unsaid_processing(processing: dict[str, Any]) -> dict[str, Any]:
+    """A decoded processing record less its inputs' and messages' say and level."""
+    held = unsaid({"processing_record": processing})["processing_record"]
+    assert isinstance(held, dict)
+    return held

@@ -38,6 +38,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     EpisodicMemory,
     MemoryKind,
     MemorySource,
@@ -50,6 +51,7 @@ from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.models.fastembed_embedder import FastEmbedEmbedder
 from ai_assistant.testing import FakeTraceSink
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -195,6 +197,8 @@ def _records() -> list[MemoryRecord]:
             content=text,
             occurred_at=_AT,
             provenance=observed,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         for key, text in EPISODES.items()
     ]

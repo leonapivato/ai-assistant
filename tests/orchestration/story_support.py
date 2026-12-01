@@ -10,6 +10,7 @@ from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.episode_encoding import episode_content
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelContext,
     ChannelIdentity,
     ChannelInput,
@@ -42,6 +43,7 @@ from ai_assistant.orchestration.activation_state import (
 from ai_assistant.testing import FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -141,6 +143,8 @@ def episode(  # noqa: PLR0913 — one knob per field a case varies
                 context=ChannelContext(),
                 reply=None if event else WholeTextReply(),
                 parties=declared_input(channel, senders=(OWNER_SENDER,))[0],
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.COMPLETED if frozen else None,
             reason=ProcessingReason.RETURNED if frozen else None,
@@ -150,6 +154,8 @@ def episode(  # noqa: PLR0913 — one knob per field a case varies
             ),
             stages=ended_pass(at) if frozen else (),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return record.model_copy(update={"content": episode_content(record)})
 

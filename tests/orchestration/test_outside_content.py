@@ -9,6 +9,7 @@ import pytest
 from test_authorizer import _digest, _episode, _marked_round, _version
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelIdentity,
     DigestOutcome,
     EpisodicMemory,
@@ -26,6 +27,7 @@ from ai_assistant.orchestration.outside_content import (
 )
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 
@@ -73,8 +75,38 @@ def _joined(*, relayed: bool, party: SupportHolder | None = OWNERS_WORDS[0]) -> 
     return JoinedInput(
         joined_at=_AT,
         channel=ChannelIdentity(channel_type="conversation", instance_id="c1"),
-        messages=(RecordedInputMessage(text="and the school's", sent_at=_AT, party=party),),
+        messages=(
+            RecordedInputMessage(
+                text="and the school's",
+                sent_at=_AT,
+                party=party,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+        ),
         relayed=relayed,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and the school's",
+                    sent_at=_AT,
+                    party=party,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and the school's",
+                    sent_at=_AT,
+                    party=party,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
     )
 
 

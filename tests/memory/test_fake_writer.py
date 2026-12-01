@@ -16,6 +16,7 @@ from placed_writer_contract import PlacedWriterContract, PlacedWriterFactory
 
 from ai_assistant.core.errors import MemoryStoreError, MemoryStoreStaleError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     ConflictRelation,
@@ -33,6 +34,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import FakeMemoryPolicy, FakeMemoryStore, FakeMemoryWriter
 from ai_assistant.testing.memories import derived_from, memory, sourced_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -63,6 +65,8 @@ async def _store(now: Callable[[], datetime] = _fixed_now) -> FakeMemoryStore:
             provenance=Provenance(
                 source=MemorySource.OBSERVED, confidence=0.6, last_updated=_fixed_now()
             ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     return store

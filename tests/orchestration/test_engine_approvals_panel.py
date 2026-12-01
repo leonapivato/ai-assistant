@@ -28,6 +28,7 @@ from ai_assistant.core.channel_validation import most_sureness
 from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Account,
     ApprovalCardState,
@@ -59,6 +60,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import ApprovalRequest
@@ -459,6 +461,8 @@ def _trigger() -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

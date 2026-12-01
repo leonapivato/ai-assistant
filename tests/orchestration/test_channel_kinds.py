@@ -17,6 +17,7 @@ import pytest
 
 from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ApprovalGiver,
     ChannelIdentity,
     ClaimedAuthor,
@@ -35,6 +36,7 @@ from ai_assistant.orchestration.telegram import (
     line_channel,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 10, 28, 9, tzinfo=UTC)
 
@@ -61,9 +63,15 @@ def test_the_telegram_kind_declares_what_its_table_states() -> None:
 def test_the_kind_reads_its_parties_per_input_from_cores_register() -> None:
     """ADR-0351 §3:1: the line's message is the owner's, a forward its sender's, claimed."""
     line = line_channel("conn-1", 42)
-    typed = RecordedInputMessage(text="hi", sent_at=_AT, sender=OWNER_SENDER)
+    typed = RecordedInputMessage(
+        text="hi", sent_at=_AT, sender=OWNER_SENDER, say=OWNERS_SAY, level=LOWERS_NOTHING
+    )
     forwarded = RecordedInputMessage(
-        text="see you", sent_at=_AT, forwarded_from=ClaimedAuthor(name="Sam", account_id=7)
+        text="see you",
+        sent_at=_AT,
+        forwarded_from=ClaimedAuthor(name="Sam", account_id=7),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert TELEGRAM.input_parties(line, (typed,)) == declared_input(line, (typed,))
     parties, (message,) = TELEGRAM.input_parties(line, (forwarded,))

@@ -23,6 +23,7 @@ from exchange_support import section, tag, tags
 from identity_support import recorded_facts
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationUnderstanding,
     ApprovalGiver,
@@ -95,6 +96,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 pytestmark = pytest.mark.anyio
 
@@ -143,7 +145,29 @@ def _trigger(
         reply=WholeTextReply(),
         parties=parties,
         messages=(
-            (RecordedInputMessage(text=text, sent_at=at, party=parties[0]),)
+            (
+                RecordedInputMessage(
+                    text=text, sent_at=at, party=parties[0], say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+            if parties and len(parties) == 1
+            else ()
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text=text, sent_at=at, party=parties[0], say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+            if parties and len(parties) == 1
+            else ()
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text=text, sent_at=at, party=parties[0], say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
             if parties and len(parties) == 1
             else ()
         ),
@@ -230,6 +254,8 @@ def _episode(  # noqa: PLR0913 — one knob per part a short view shows
         occurred_at=at,
         outcome=None,
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -467,7 +493,35 @@ async def test_a_short_view_shows_an_input_taken_in_where_it_was_taken() -> None
         joined_at=NOW - timedelta(hours=2),
         channel=TELEGRAM,
         messages=(
-            RecordedInputMessage(text="make it 3", sent_at=NOW - timedelta(hours=2), party=LEO),
+            RecordedInputMessage(
+                text="make it 3",
+                sent_at=NOW - timedelta(hours=2),
+                party=LEO,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="make it 3",
+                    sent_at=NOW - timedelta(hours=2),
+                    party=LEO,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="make it 3",
+                    sent_at=NOW - timedelta(hours=2),
+                    party=LEO,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
         ),
     )
     record = _booking_episode(joined=(joined,))
@@ -501,7 +555,35 @@ async def test_an_input_taken_in_between_rounds_is_shown_between_them() -> None:
         joined_at=at + timedelta(minutes=1),
         channel=TELEGRAM,
         messages=(
-            RecordedInputMessage(text="make it 3", sent_at=at + timedelta(minutes=1), party=LEO),
+            RecordedInputMessage(
+                text="make it 3",
+                sent_at=at + timedelta(minutes=1),
+                party=LEO,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="make it 3",
+                    sent_at=at + timedelta(minutes=1),
+                    party=LEO,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="make it 3",
+                    sent_at=at + timedelta(minutes=1),
+                    party=LEO,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
         ),
     )
     record = _episode(

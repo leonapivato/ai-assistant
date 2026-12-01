@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from memory_home_carry import scored_json
+from memory_home_carry import scored_json, unsaid, unsaid_json
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.types import (
@@ -48,6 +48,7 @@ from ai_assistant.memory._episode_format import (
     SCORE_RESERVED_NAMES,
     inspect_existing,
 )
+from ai_assistant.memory._says_upgrade import provisional_said
 from ai_assistant.memory._scores_upgrade import scored_record
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
@@ -113,10 +114,13 @@ async def _exported(path: Path) -> dict[str, MemoryRecord]:
 
 
 def _rows(path: Path) -> dict[str, tuple[object, ...]]:
-    """Every row's columns, read out of band."""
+    """Every row's columns, read out of band, its blob less ADR-0395 §4:5's say and level.
+
+    The chain on writes those, which :mod:`test_memory_upgrade_says` holds.
+    """
     with sqlite3.connect(path) as conn:
         return {
-            str(row[0]): tuple(row[1:])
+            str(row[0]): (*row[1:3], unsaid_json(str(row[3])), *row[4:])
             for row in conn.execute(
                 "SELECT id, rowid, kind, data, revision, home_kind, home_id, band FROM records"
             )
@@ -204,23 +208,39 @@ async def test_every_record_reads_back_whole(legacy: Path) -> None:
         store.close()
 
     for record_id, row in before.items():
-        stored = SqliteMemoryStore._decode(scored_json(str(row[2])))
-        assert exported[record_id] == stored.model_copy(update={"revision": row[3]})
+        # ADR-0395 §4:5's say and level, held by their own test: given so the row decodes,
+        # and left out of the comparison.
+        held = json.loads(scored_json(str(row[2])))
+        assert provisional_said(held)
+        stored = SqliteMemoryStore._decode(json.dumps(held))
+        assert exported[record_id].revision == row[3]
+        assert unsaid(exported[record_id].model_dump(mode="json", exclude={"revision"})) == (
+            unsaid(stored.model_dump(mode="json", exclude={"revision"}))
+        )
         assert fetched[record_id] == exported[record_id]
 
 
-async def test_the_reserved_names_are_written_into_nowhere(legacy: Path) -> None:
-    """§8:1: the say and the level are reserved beside each score and label, and nothing
-    is written into either."""
+async def test_the_reserved_names_are_filled_beside_each_score_and_label_alone(
+    legacy: Path,
+) -> None:
+    """§8:1 reserved the say and the level beside each score and label, and ADR-0395 §4:5
+    fills them in this store: on each record, its trigger and each joined input, and on no
+    score and no processing record."""
     await _exported(legacy)
 
-    for row in _rows(legacy).values():
-        record = json.loads(str(row[2]))
-        holders = [record, record["placement"]]
+    with sqlite3.connect(legacy) as conn:
+        blobs = [str(data) for (data,) in conn.execute("SELECT data FROM records")]
+    for blob in blobs:
+        record = json.loads(blob)
+        filled = [record]
+        unfilled = [record["placement"]]
         processing = record.get("processing_record")
         if processing is not None:
-            holders.extend([processing, processing["trigger"], *processing["joined"]])
-        for holder in holders:
+            filled.extend([processing["trigger"], *processing["joined"]])
+            unfilled.append(processing)
+        for holder in filled:
+            assert set(SCORE_RESERVED_NAMES) <= set(holder)
+        for holder in unfilled:
             assert not set(SCORE_RESERVED_NAMES) & set(holder)
 
 

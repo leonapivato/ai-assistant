@@ -15,6 +15,7 @@ import pytest
 from test_activation_state import _admitted
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationDigest,
     DigestOutcome,
     EvidenceItem,
@@ -68,6 +69,7 @@ from ai_assistant.testing.forecasting import (
     DEFAULT_FORECAST_ORIGIN,
     DEFAULT_FORECAST_REPORTED_AT,
 )
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import ToolCall
@@ -598,10 +600,36 @@ def test_a_taken_offers_messages_join_the_place_window_in_the_order_sent() -> No
             channel=place,
             messages=(
                 RecordedInputMessage(
-                    text=text, sent_at=at.replace(minute=minute), position=position
+                    text=text,
+                    sent_at=at.replace(minute=minute),
+                    position=position,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
             taken_over_from=came_from,
+            say=messages_say(
+                (
+                    RecordedInputMessage(
+                        text=text,
+                        sent_at=at.replace(minute=minute),
+                        position=position,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
+            level=messages_level(
+                (
+                    RecordedInputMessage(
+                        text=text,
+                        sent_at=at.replace(minute=minute),
+                        position=position,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
         )
 
     working.take_joined(
@@ -645,10 +673,40 @@ def test_a_take_in_a_later_round_lands_among_the_messages_it_came_between() -> N
             joined_at=at,
             channel=place,
             messages=tuple(
-                RecordedInputMessage(text=text, sent_at=at.replace(minute=minute), position=n)
+                RecordedInputMessage(
+                    text=text,
+                    sent_at=at.replace(minute=minute),
+                    position=n,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                )
                 for text, minute, n in messages
             ),
             taken_over_from="offering",
+            say=messages_say(
+                tuple(
+                    RecordedInputMessage(
+                        text=text,
+                        sent_at=at.replace(minute=minute),
+                        position=n,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    )
+                    for text, minute, n in messages
+                )
+            ),
+            level=messages_level(
+                tuple(
+                    RecordedInputMessage(
+                        text=text,
+                        sent_at=at.replace(minute=minute),
+                        position=n,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    )
+                    for text, minute, n in messages
+                )
+            ),
         )
 
     first = joined(("actually three bedrooms", 2, 3))
@@ -701,9 +759,33 @@ def test_a_take_follows_the_mediums_positions_where_the_clock_went_back() -> Non
                 text="actually three bedrooms",
                 sent_at=datetime(2026, 10, 21, 9, 1, tzinfo=UTC),
                 position=2,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
         taken_over_from="offering",
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="actually three bedrooms",
+                    sent_at=datetime(2026, 10, 21, 9, 1, tzinfo=UTC),
+                    position=2,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="actually three bedrooms",
+                    sent_at=datetime(2026, 10, 21, 9, 1, tzinfo=UTC),
+                    position=2,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
     )
 
     working.take_joined((correction,), place, taken={"offering"})

@@ -67,6 +67,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
@@ -177,8 +178,12 @@ async def test_a_message_in_is_answered_in_the_chat_through_the_phases() -> None
             position=40,
             party=OWNERS_WORDS[0],
             sender=owner,
+            # ADR-0395 §3's first row: the owner's say at the sender's level.
+            say=OWNERS_SAY,
+            level=Sureness.NORMAL,
         ),
     )
+    assert (trigger.say, trigger.level) == (OWNERS_SAY, Sureness.NORMAL)
     assert trigger.senders == (owner,)
     assert trigger.parties == OWNERS_WORDS
     assert input_of(episode) == "What's on today?"

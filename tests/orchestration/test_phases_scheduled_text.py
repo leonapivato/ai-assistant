@@ -23,6 +23,7 @@ from test_phases_task_scheduler import (
 )
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     CallOutcomeKind,
     MessageAuthor,
     NewMessage,
@@ -34,6 +35,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -221,6 +223,8 @@ async def test_a_tasks_work_may_reply_into_the_origin_of_an_input_it_took() -> N
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             # ADR-0368 §3: a task's work, for its person, carrying none.
             work_facts=OWNERS_FACTS.model_copy(
@@ -232,8 +236,32 @@ async def test_a_tasks_work_may_reply_into_the_origin_of_an_input_it_took() -> N
                 JoinedInput(
                     joined_at=AT,
                     channel=taken,
-                    messages=(RecordedInputMessage(text="tell me there", sent_at=AT),),
+                    messages=(
+                        RecordedInputMessage(
+                            text="tell me there", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    ),
                     taken_over_from="act-newer",
+                    say=messages_say(
+                        (
+                            RecordedInputMessage(
+                                text="tell me there",
+                                sent_at=AT,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
+                    level=messages_level(
+                        (
+                            RecordedInputMessage(
+                                text="tell me there",
+                                sent_at=AT,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
                 )
             ],
         )

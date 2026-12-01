@@ -15,6 +15,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     Belief,
     BeliefBand,
@@ -78,6 +79,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
     support_with_origin,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _LATER = AT + timedelta(days=1)
 _SOURCE = Attestation(reported_by="calendar:work", reported_at=AT)
@@ -634,6 +636,8 @@ def _episode() -> EpisodicMemory:
             last_updated=_LATER,
             derived_from_external=True,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -766,6 +770,8 @@ def test_an_attested_episodes_projection_carries_its_attestation() -> None:
             last_updated=_LATER,
             attestation=_SOURCE,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert episode_summary(episode).band is BeliefBand.ATTESTED
     assert episode_summary(episode).attestation == _SOURCE

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import episode_extends, project_episode
 from ai_assistant.core.types import (
     ENDING_CONTROLLER_RULES,
+    LOWERS_NOTHING,
     ActivationDigest,
     ActivationRecall,
     ActivationRerun,
@@ -61,6 +62,7 @@ from ai_assistant.core.types import (
     record_people_sets,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -136,6 +138,8 @@ def _processing(**fields: Any) -> EpisodeProcessingRecord:
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             **fields,
         }
@@ -168,6 +172,8 @@ def _episode(processing: EpisodeProcessingRecord) -> EpisodicMemory:
         occurred_at=_AT,
         processing_record=processing,
         placement=Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

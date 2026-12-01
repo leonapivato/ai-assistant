@@ -29,6 +29,7 @@ import pytest
 
 from ai_assistant.core.types import (
     APPROVAL_WHY_MAX_CHARS,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ApprovalCardState,
@@ -77,6 +78,7 @@ from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts, c
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -220,6 +222,8 @@ async def hold_asking_episode(
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -254,6 +258,8 @@ async def hold_asking_episode(
             occurred_at=at,
             outcome="Asked.",
             processing_record=record,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
 

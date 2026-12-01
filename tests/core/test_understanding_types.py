@@ -10,6 +10,7 @@ from pydantic import ValidationError
 import ai_assistant.core.types as core_types
 from ai_assistant.core.errors import AssistantError, UnderstandingError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationUnderstanding,
     ChannelContext,
@@ -32,6 +33,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _INPUT = UnderstandingReferent(kind="input", excerpt="book the dentist")
@@ -63,6 +65,8 @@ def _record(**overrides: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         "status": ProcessingStatus.COMPLETED,
         "reason": ProcessingReason.RETURNED,

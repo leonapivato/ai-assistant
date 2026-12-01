@@ -41,6 +41,7 @@ from ai_assistant.core.errors import (
     PlanningError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     EpisodicMemory,
     FindingUnwritten,
@@ -79,6 +80,7 @@ from ai_assistant.orchestration.observer.replies import FramingReplyShape, Scout
 from ai_assistant.orchestration.understanding import RecentEpisodes
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
 
 if TYPE_CHECKING:
@@ -372,6 +374,8 @@ async def test_an_episode_with_no_processing_record_is_skipped() -> None:
         content="the user said they like tea",
         occurred_at=AT - timedelta(minutes=9),
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await harness.hold(bare)
     await _three(harness)
@@ -1262,6 +1266,8 @@ async def test_an_episode_with_nothing_to_read_is_skipped_after_a_failed_read() 
         content="the user said they like tea",
         occurred_at=AT - timedelta(minutes=9),
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await harness.hold(bare)
     await _three(harness, text="")

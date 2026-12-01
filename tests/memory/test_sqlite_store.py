@@ -55,6 +55,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.protocols import MemoryStore
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Attestation,
     BeliefBand,
@@ -101,6 +102,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from sight_equivalence import SIGHTS
 
 if TYPE_CHECKING:
@@ -193,6 +195,8 @@ def _episode(record_id: str, content: str, *, about_person: str | None = None) -
         provenance=_provenance(),
         occurred_at=_WHEN,
         about_person=about_person,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1599,6 +1603,8 @@ def _captured_episode(record_id: str, content: str = "coffee") -> MemoryRecord:
         participants=("Alex",),
         topics=("renovation",),
         about_person="Alex",
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -2917,6 +2923,8 @@ async def test_a_confirming_instant_survives_the_stores_round_trip(
             last_updated=_WHEN,
             last_confirmed_at=confirmed_at,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     await store.add(record)
@@ -3249,7 +3257,7 @@ async def test_pre_m36_stores_are_refused_without_modification(tmp_path: Path, s
     assert db.stat().st_mode == mode
 
 
-@pytest.mark.parametrize("marker", [None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 32, 0])
+@pytest.mark.parametrize("marker", [None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 33, 0])
 def test_current_shape_with_missing_or_unsupported_marker_is_refused(
     tmp_path: Path, marker: int | None
 ) -> None:

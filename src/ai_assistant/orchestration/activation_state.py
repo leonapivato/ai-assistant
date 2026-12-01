@@ -34,13 +34,18 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedSpeechInput,
     RecordedTextInput,
+    Say,
     Sight,
     SpeechChannelPayload,
+    Sureness,
     UnderstandingOmission,
     canonical_senders,
     home_score,
     labels_floor,
+    level_field_of,
     people_meet,
+    say_field_of,
+    sender_said,
 )
 from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
 from ai_assistant.orchestration.controller import (
@@ -67,6 +72,7 @@ if TYPE_CHECKING:
         ChannelInput,
         EpisodicMemory,
         InputSender,
+        LevelField,
         Memory,
         Modality,
         PeopleSet,
@@ -78,6 +84,7 @@ if TYPE_CHECKING:
         RecordedMessageDevices,
         RecordHome,
         ReplyCapability,
+        SayField,
         ScheduledTask,
         StageEntry,
         WorkFacts,
@@ -331,6 +338,10 @@ class ActivationState:
     #: The briefing's blocks and the cut they were last counted against (the
     #: coordinator's reading 6): counted again when a join narrows the cut.
     briefing: tuple[tuple[Block, ...], PeopleSet] | None = field(default=None, init=False)
+    #: ADR-0395 §5:6: the say and level the work's episode carries as its last write
+    #: took them, each write's met with the one before; ``None`` before its first write.
+    #: Set by :meth:`episode_said` alone.
+    _episode_said: tuple[SayField, LevelField] | None = field(default=None, init=False, repr=False)
     #: The finalization reading was taken (ADR-0280 §6:2): an activation the
     #: controller never ended gains its end entry there, so for a stop it has ended
     #: from that reading on, whether or not the record carries the entry yet.
@@ -622,6 +633,58 @@ class ActivationState:
             blocks: The run's blocks.
         """
         self.run_blocks = (*self.run_blocks, blocks)
+
+    @property
+    def say(self) -> SayField:
+        """The work's say, from its inputs alone (ADR-0395 §5:1's first and last limbs).
+
+        Its inputs' says taken together: its trigger's when it started, and each joined
+        input's as it joins, so it is never narrowed and is what every record the work
+        writes takes when written (§5:6). The keeping at each rendering, the relay mark
+        and the re-run (§5:1, §5:4, §5:5) are a later build's, which makes it a fold that
+        also takes in each block a run puts in front of its model; until then nothing but
+        a join changes it. Nothing reads it to decide anything (§6:1).
+        """
+        return say_field_of((self.trigger.say, *(one.say for one in self.joined)))
+
+    @property
+    def level(self) -> LevelField:
+        """The work's level of context, from its inputs alone (ADR-0395 §5:1).
+
+        The lowest of its sureness when it started, its trigger's level, and each joined
+        input's level and the sureness its facts record when it joined (ADR-0368 §2:5),
+        so it never rises. As with :attr:`say`, lowering it with each block a run renders
+        is a later build's.
+        """
+        sureness = () if self.started_facts is None else (self.started_facts.level,)
+        return level_field_of(
+            (
+                *sureness,
+                self.trigger.level,
+                *(one.level for one in self.joined),
+                *(one.facts.level for one in self.joined if one.facts is not None),
+            )
+        )
+
+    def said_now(self) -> tuple[SayField, LevelField]:
+        """The say and level a record this work writes takes when written (ADR-0395 §5:6)."""
+        return self.say, self.level
+
+    def episode_said(self) -> tuple[SayField, LevelField]:
+        """The say and level a write of this work's episode carries (ADR-0395 §5:6).
+
+        The work's own when written (:meth:`said_now`), each met with what its episode's
+        earlier writes carried, held here: taken together with the say, the lower of the
+        two levels. So the episode carries every write's, its first included, and never
+        rises, whatever the work's own does later.
+        """
+        say, level = self.said_now()
+        held = self._episode_said
+        if held is not None:
+            say = say_field_of((held[0], say))
+            level = level_field_of((held[1], level))
+        self._episode_said = (say, level)
+        return say, level
 
     def take_cut(self, taken: TakenCut) -> None:
         """Keep the work's cut as code took it (ADR-0394 §4:1): once, and never again.
@@ -931,6 +994,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     message_devices: Sequence[RecordedMessageDevices] = (),
     task: ScheduledTask | None = None,
     labels: Sequence[PeopleSet] = (),
+    said: tuple[SayField, LevelField] | None = None,
 ) -> ActivationState:
     """Allocate capture metadata after channel validation, without making it admission policy.
 
@@ -972,6 +1036,15 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     person sent, its place's start level when it arrived, recorded on the trigger. The
     work's floor is their meet, written with the facts here and met again at each join
     (§5:3, :attr:`ActivationState.floor`). Nothing reads either to decide anything yet.
+
+    **Its say and level** (ADR-0395 §3, §4:2), set by code here from what it arrived with:
+    where it records messages, their says taken together and the lowest of their levels,
+    each message's set by :func:`~ai_assistant.core.types.message_said` at admission;
+    otherwise, for an input no person sent, ``said``, which its caller gives from the
+    rows for it (a task's occurrence, an approval's outcome); and otherwise its senders'
+    (:func:`~ai_assistant.core.types.sender_said`), or, where it has none, a stranger's at
+    none, as a source's text shown by no rule of ADR-0371 §3 is, an informational
+    event's among them.
     """
     parties, recorded = declared_input(
         input.target, messages, senders=senders, carries_outside_mark=carries_outside_mark
@@ -985,6 +1058,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
         else RecordedTextInput(text=input.payload.text)
     )
     activation_id, started_at = _metadata(clock, id_factory)
+    arrived = arrived_said(recorded, senders, said)
     state = ActivationState(
         trigger=RecordedChannelTrigger(
             target=input.target,
@@ -1003,6 +1077,8 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
             ),
             message_devices=tuple(message_devices),
             labels=tuple(labels),
+            say=arrived[0],
+            level=arrived[1],
         ),
         activation_id=activation_id,
         started_at=started_at,
@@ -1018,6 +1094,38 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.
     state._see(at="start")
     return state
+
+
+def arrived_said(
+    messages: Sequence[RecordedInputMessage],
+    senders: Sequence[InputSender],
+    said: tuple[SayField, LevelField] | None,
+) -> tuple[SayField, LevelField]:
+    """An arriving input's say and level as a whole (ADR-0395 §3, §3:3, §4:2).
+
+    Its messages' taken together where it records any; otherwise ``said``, given for an
+    input no person sent; otherwise its senders' taken together and the lowest of their
+    levels; and otherwise a stranger's at none.
+
+    Args:
+        messages: The messages it records, each carrying its own.
+        senders: Who sent an input that records no messages.
+        said: The say and level its caller gives an input no person sent.
+
+    Returns:
+        The say and the level.
+    """
+    if messages:
+        return (
+            say_field_of(one.say for one in messages),
+            level_field_of(one.level for one in messages),
+        )
+    if said is not None:
+        return said
+    if senders:
+        held = [sender_said(one) for one in senders]
+        return say_field_of(say for say, _ in held), level_field_of(level for _, level in held)
+    return Say.a_stranger(), Sureness.NONE
 
 
 def canonical_activation_id(minted: object) -> bool:

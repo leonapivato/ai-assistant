@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.episode_encoding import episode_extends
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelContext,
     ChannelIdentity,
     ControllerRule,
@@ -40,6 +41,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -58,8 +60,26 @@ def _joined(
     return JoinedInput(
         joined_at=at,
         channel=channel,
-        messages=(RecordedInputMessage(text=text, sent_at=at, position=4),),
+        messages=(
+            RecordedInputMessage(
+                text=text, sent_at=at, position=4, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         taken_over_from=taken_over_from,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text=text, sent_at=at, position=4, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text=text, sent_at=at, position=4, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
 
@@ -74,6 +94,8 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     }
     values.update(fields)
@@ -110,6 +132,8 @@ def _extends(before: EpisodeProcessingRecord, after: EpisodeProcessingRecord) ->
             occurred_at=_NOW,
             processing_record=record,
             placement=_OWNER_ONLY,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
     return episode_extends(episode(before), episode(after))
@@ -133,6 +157,8 @@ def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
         "relayed",
         "facts",
         "labels",
+        "say",
+        "level",
     }
     assert _joined().taken_over_from is None
     assert not _joined().relayed
@@ -142,7 +168,13 @@ def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
 def test_a_joined_input_carries_at_least_one_message() -> None:
     """§7:1: ``messages`` is non-empty."""
     with pytest.raises(ValidationError):
-        JoinedInput(joined_at=_NOW, channel=_CHAT, messages=())
+        JoinedInput(
+            joined_at=_NOW,
+            channel=_CHAT,
+            messages=(),
+            say=messages_say(()),
+            level=messages_level(()),
+        )
 
 
 def test_a_joined_input_is_frozen_and_closed() -> None:

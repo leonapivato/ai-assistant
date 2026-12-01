@@ -36,6 +36,7 @@ from typing import Any
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Capture,
     EpisodicMemory,
     MemorySource,
@@ -43,6 +44,7 @@ from ai_assistant.core.types import (
     Placement,
     Provenance,
     RecordHome,
+    Say,
 )
 
 _WHEN = datetime(2026, 6, 1, tzinfo=UTC)
@@ -56,6 +58,10 @@ def _provenance() -> Provenance:
     return Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN)
 
 
+#: The envelope a case does not state: the score, and ADR-0395 §4:1's say and level.
+_ENVELOPE: dict[str, Any] = {"placement": Placement(), "say": Say.owner(), "level": LOWERS_NOTHING}
+
+
 def _episode(**overrides: Any) -> EpisodicMemory:
     """An episode with no capture stated unless a case states one."""
     return EpisodicMemory(
@@ -64,7 +70,7 @@ def _episode(**overrides: Any) -> EpisodicMemory:
         content="The user asked: where did we land on the flights?",
         provenance=_provenance(),
         occurred_at=_WHEN,
-        **({"placement": Placement()} | overrides),
+        **(_ENVELOPE | overrides),
     )
 
 

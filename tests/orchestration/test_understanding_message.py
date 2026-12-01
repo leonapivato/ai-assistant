@@ -24,6 +24,7 @@ from understanding_support import Rendered
 
 from ai_assistant.core.channel_validation import origin_kind
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationRecall,
     ActivationUnderstanding,
@@ -70,6 +71,7 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE, default_prompt
 from ai_assistant.testing.activation import ended_pass
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 if TYPE_CHECKING:
@@ -131,6 +133,8 @@ def _trigger(
         reply=None,
         parties=parties,
         messages=messages,
+        say=messages_say(messages),
+        level=messages_level(messages),
     )
 
 
@@ -224,6 +228,8 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
                     context=ChannelContext(),
                     reply=WholeTextReply(),
                     parties=parties,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 )
             ),
             facts=recorded_facts(trigger),
@@ -233,6 +239,8 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
             understanding_omitted=None if understood else UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(at),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -576,9 +584,37 @@ async def test_an_input_taken_in_from_other_work_is_framed_as_its_own_kind_and_t
         joined_at=AT,
         channel=LINE,
         messages=(
-            RecordedInputMessage(text="for four", sent_at=AT - timedelta(minutes=1), party=OWNER),
+            RecordedInputMessage(
+                text="for four",
+                sent_at=AT - timedelta(minutes=1),
+                party=OWNER,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
         ),
         taken_over_from="a-older",
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="for four",
+                    sent_at=AT - timedelta(minutes=1),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="for four",
+                    sent_at=AT - timedelta(minutes=1),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
     )
 
     message = await _rendered(joined=(joined,))
@@ -603,11 +639,37 @@ async def test_a_joined_input_is_received_where_its_relay_mark_counts_and_only_t
         channel=LINE,
         messages=(
             RecordedInputMessage(
-                text="Trip forms are due Friday.", sent_at=AT - timedelta(minutes=2), party=OWNER
+                text="Trip forms are due Friday.",
+                sent_at=AT - timedelta(minutes=2),
+                party=OWNER,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
         taken_over_from="a-older",
         relayed=True,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="Trip forms are due Friday.",
+                    sent_at=AT - timedelta(minutes=2),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="Trip forms are due Friday.",
+                    sent_at=AT - timedelta(minutes=2),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
     )
     sam = SupportHolder.source("5", claimed=True)
     beside = JoinedInput(
@@ -619,11 +681,57 @@ async def test_a_joined_input_is_received_where_its_relay_mark_counts_and_only_t
                 sent_at=AT - timedelta(minutes=1),
                 forwarded_from=ClaimedAuthor(name="Sam", account_id=5),
                 party=sam,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            RecordedInputMessage(text="say yes", sent_at=AT - timedelta(minutes=1), party=OWNER),
+            RecordedInputMessage(
+                text="say yes",
+                sent_at=AT - timedelta(minutes=1),
+                party=OWNER,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
         ),
         taken_over_from="a-other",
         relayed=True,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="Dinner at 8?",
+                    sent_at=AT - timedelta(minutes=1),
+                    forwarded_from=ClaimedAuthor(name="Sam", account_id=5),
+                    party=sam,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+                RecordedInputMessage(
+                    text="say yes",
+                    sent_at=AT - timedelta(minutes=1),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="Dinner at 8?",
+                    sent_at=AT - timedelta(minutes=1),
+                    forwarded_from=ClaimedAuthor(name="Sam", account_id=5),
+                    party=sam,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+                RecordedInputMessage(
+                    text="say yes",
+                    sent_at=AT - timedelta(minutes=1),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
     )
 
     message = await _rendered(joined=(pasted, beside))
@@ -648,7 +756,11 @@ async def test_a_stimulus_message_carries_at_from_its_sent_at_in_the_calls_zone(
     """ADR-0353 §3:9, §5: one recorded message carries its own time, written in full in
     the zone every other time of the message is in."""
     sent = RecordedInputMessage(
-        text="Book Luigi's", sent_at=AT - timedelta(minutes=20), party=OWNER
+        text="Book Luigi's",
+        sent_at=AT - timedelta(minutes=20),
+        party=OWNER,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     message = await _rendered(
@@ -670,14 +782,42 @@ async def test_a_message_sent_long_before_the_activation_shows_its_own_time() ->
         text="remind me tomorrow to call the dentist",
         sent_at=AT - timedelta(hours=16, minutes=47),
         party=OWNER,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     joined = JoinedInput(
         joined_at=AT,
         channel=LINE,
         messages=(
             RecordedInputMessage(
-                text="at 6", sent_at=AT - timedelta(hours=16, minutes=46), party=OWNER
+                text="at 6",
+                sent_at=AT - timedelta(hours=16, minutes=46),
+                party=OWNER,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
+        ),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="at 6",
+                    sent_at=AT - timedelta(hours=16, minutes=46),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="at 6",
+                    sent_at=AT - timedelta(hours=16, minutes=46),
+                    party=OWNER,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
         ),
     )
 

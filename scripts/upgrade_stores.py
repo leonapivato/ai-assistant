@@ -59,6 +59,7 @@ from ai_assistant.app.composition import (
 from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
@@ -221,6 +222,7 @@ from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.service.enrolment import ENROLMENTS_FILENAME, EnrolmentStore
 from ai_assistant.testing import with_phase_declaration
 from ai_assistant.testing.activation import ended_pass
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from ai_assistant.tools.booking import (
     CHARGED_AMOUNT_KEY,
     CHARGED_CURRENCY_KEY,
@@ -523,6 +525,8 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
                 senders=(_SENDER,),
                 # ADR-0393 §5:2: its message's label, so a later build reads one back.
                 labels=(PeopleSet.owner(),),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             # ADR-0393 §5:3: the work's floor, its input's label.
             floor=PeopleSet.owner(),
@@ -533,6 +537,8 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
             # ADR-0368 §2:1 to §2:3: the three facts, so a later build reads them back.
             facts=_OWNERS_FACTS,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -593,6 +599,8 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
@@ -613,8 +621,34 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                     channel=_CHANNEL,
                     messages=(
                         RecordedInputMessage(
-                            text="Actually, Saturday", sent_at=joined_at, party=_OWNER
+                            text="Actually, Saturday",
+                            sent_at=joined_at,
+                            party=_OWNER,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
                         ),
+                    ),
+                    say=messages_say(
+                        (
+                            RecordedInputMessage(
+                                text="Actually, Saturday",
+                                sent_at=joined_at,
+                                party=_OWNER,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
+                    level=messages_level(
+                        (
+                            RecordedInputMessage(
+                                text="Actually, Saturday",
+                                sent_at=joined_at,
+                                party=_OWNER,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
                     ),
                 ),
                 JoinedInput(
@@ -622,10 +656,39 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                     channel=_LINE,
                     messages=(
                         RecordedInputMessage(
-                            text="for four", sent_at=joined_at, position=12, party=_OWNER
+                            text="for four",
+                            sent_at=joined_at,
+                            position=12,
+                            party=_OWNER,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
                         ),
                     ),
                     taken_over_from="act-upgrade-line",
+                    say=messages_say(
+                        (
+                            RecordedInputMessage(
+                                text="for four",
+                                sent_at=joined_at,
+                                position=12,
+                                party=_OWNER,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
+                    level=messages_level(
+                        (
+                            RecordedInputMessage(
+                                text="for four",
+                                sent_at=joined_at,
+                                position=12,
+                                party=_OWNER,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
                 ),
                 # ADR-0349 §7:7: an absorbed activation brings every input it holds, each
                 # naming it, so this one's second input stands beside its first.
@@ -633,12 +696,42 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                     joined_at=joined_at,
                     channel=_CHANNEL,
                     messages=(
-                        RecordedInputMessage(text="at seven", sent_at=joined_at, party=_OWNER),
+                        RecordedInputMessage(
+                            text="at seven",
+                            sent_at=joined_at,
+                            party=_OWNER,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
+                        ),
                     ),
                     taken_over_from="act-upgrade-line",
+                    say=messages_say(
+                        (
+                            RecordedInputMessage(
+                                text="at seven",
+                                sent_at=joined_at,
+                                party=_OWNER,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
+                    level=messages_level(
+                        (
+                            RecordedInputMessage(
+                                text="at seven",
+                                sent_at=joined_at,
+                                party=_OWNER,
+                                say=OWNERS_SAY,
+                                level=LOWERS_NOTHING,
+                            ),
+                        )
+                    ),
                 ),
             ),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -669,6 +762,8 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.INTERRUPTED,
             reason=ProcessingReason.STOPPED,
@@ -676,6 +771,8 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
             stages=(_stage(ControllerStage.END, ControllerRule.STOPPED, ended),),
             taken_over_by="act-upgrade-2",
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -713,6 +810,10 @@ def _memory_record(
                 set_by=PlacementSetter.DERIVED,
                 set_at=support.added_at,
             ),
+            # ADR-0395 §4:1: a remembered statement the owner's act wrote, at the owner's
+            # say, lowering nothing (§3).
+            "say": OWNERS_SAY,
+            "level": LOWERS_NOTHING,
             **envelope,
             "id": record_id,
             "content": content,
@@ -812,6 +913,8 @@ async def _write_memory(directory: Path, moment: Moment) -> None:
                 provenance=_provenance(moment),
                 occurred_at=moment.ago(days=2),
                 placement=_scored(moment),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         )
         await store.add(episode)

@@ -37,6 +37,7 @@ from ai_assistant.core.errors import (
     UnresolvedEvidenceError,
 )
 from ai_assistant.core.protocols import MemoryStore
+from ai_assistant.core.types import LOWERS_NOTHING
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.cancellation import held_at_its_first_await, settle
 from ai_assistant.testing.memories import (
@@ -47,6 +48,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -79,6 +81,7 @@ from ai_assistant.core.types import (
     EvidenceItem,
     JoinedInput,
     LabelKind,
+    LevelField,
     Memory,
     MemoryKind,
     MemoryMark,
@@ -112,6 +115,7 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    Say,
     ShownRecord,
     ShownRecordKind,
     ShownText,
@@ -123,6 +127,7 @@ from ai_assistant.core.types import (
     StoryMember,
     StoryMemberKind,
     SupportHolder,
+    Sureness,
     TrackRecordEntry,
     UnclearPoint,
     UnderstandingOmission,
@@ -341,6 +346,8 @@ def _episode(
         content=content,
         provenance=_provenance(source=source, last_updated=last_updated),
         occurred_at=occurred_at,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -417,6 +424,8 @@ def _episodic(record_id: str, content: str) -> EpisodicMemory:
         content=content,
         provenance=_provenance(),
         occurred_at=_REVISED,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1020,12 +1029,16 @@ def _activation_episode(record_id: str, *, completed: bool = True) -> EpisodicMe
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
             reason=ProcessingReason.RETURNED if completed else ProcessingReason.PROCESSING_FAILED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_OCCURRED),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1115,8 +1128,12 @@ def _open_episode(
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1350,8 +1367,26 @@ def _joined_from(episode: str) -> EpisodicMemory:
     joined = JoinedInput(
         joined_at=_OCCURRED,
         channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
-        messages=(RecordedInputMessage(text="and for four", sent_at=_OCCURRED),),
+        messages=(
+            RecordedInputMessage(
+                text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         taken_over_from=episode.removeprefix("activation:"),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
     record = merged.processing_record.model_copy(update={"joined": (joined,)})
     return merged.model_copy(update={"processing_record": record})
@@ -1395,8 +1430,26 @@ def _taken_over(opened: EpisodicMemory, lineage: str, episode: str) -> EpisodicM
     joined = JoinedInput(
         joined_at=_OCCURRED,
         channel=_CONVERSATION_A,
-        messages=(RecordedInputMessage(text="and for four", sent_at=_OCCURRED),),
+        messages=(
+            RecordedInputMessage(
+                text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         taken_over_from=activation,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
     return _revised(opened, processing={"joined": (joined,)})
 
@@ -2297,8 +2350,26 @@ class MemoryStoreContract:
             JoinedInput(
                 joined_at=_OCCURRED,
                 channel=channel,
-                messages=(RecordedInputMessage(text=text, sent_at=_OCCURRED),),
+                messages=(
+                    RecordedInputMessage(
+                        text=text, sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                ),
                 taken_over_from=taken,
+                say=messages_say(
+                    (
+                        RecordedInputMessage(
+                            text=text, sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    )
+                ),
+                level=messages_level(
+                    (
+                        RecordedInputMessage(
+                            text=text, sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        ),
+                    )
+                ),
             )
             for channel, text, taken in (
                 (place, "and for four", None),
@@ -5085,6 +5156,91 @@ class MemoryStoreContract:
         held = {record.id: record.placement for record in await store.export()}
         assert held == scores
 
+    # --- ADR-0395 §2:5, §3:5, §4:1: every say and level is one a write may carry -------
+
+    @pytest.mark.parametrize(
+        ("say", "level"),
+        [
+            (Say(people=("person:sam",)), LOWERS_NOTHING),
+            (Say(people=(OWNER_PERSON_ID, "person:sam")), Sureness.WEAK),
+            ({"people": [OWNER_PERSON_ID], "stranger": False}, LOWERS_NOTHING),
+            (Say.owner(), "weak"),
+        ],
+        ids=["another-person", "the-owner-and-another", "a-mapping", "text-for-a-level"],
+    )
+    async def test_a_say_or_a_level_no_write_may_carry_is_refused(
+        self, store: MemoryStore, say: object, level: object
+    ) -> None:
+        """ADR-0395 §2:5: a say naming anyone but the owner, or a field built round its
+        type's validation, is refused by ``add`` and by a batch, with nothing written, an
+        episode's and a memory's alike."""
+        for record in (_semantic("t", "distinctive"), _episode("e", "distinctive episode")):
+            refused = record.model_construct(**{**dict(record), "say": say, "level": level})
+            with pytest.raises(MemoryStoreError):
+                await store.add(refused)
+            with pytest.raises(MemoryStoreError):
+                await store.write_atomic([MemoryWrite(record=refused)])
+
+        assert await store.export() == []
+
+    @pytest.mark.parametrize(
+        ("held", "written"),
+        [
+            ((Say.owner_with_a_stranger(), Sureness.WEAK), (Say.owner(), Sureness.WEAK)),
+            ((Say.owner(), Sureness.WEAK), (Say.owner(), Sureness.NORMAL)),
+            ((Say.owner(), Sureness.WEAK), (Say.owner(), LOWERS_NOTHING)),
+        ],
+        ids=["takes-out-the-stranger", "raises-the-level", "drops-the-level"],
+    )
+    async def test_no_write_takes_anyone_out_of_a_say_or_raises_a_level(
+        self,
+        store: MemoryStore,
+        held: tuple[Say, LevelField],
+        written: tuple[Say, LevelField],
+    ) -> None:
+        """ADR-0395 §3:5: a write over a stored record that takes anyone out of its say or
+        raises its level is refused, by ``add`` and by a batch, and the record stands."""
+        stored = _semantic("t", "distinctive").model_copy(update={"say": held[0], "level": held[1]})
+        await store.add(stored)
+        current = await store.get("t")
+        assert current is not None
+        before = await store.export()
+        lowered = current.model_copy(update={"say": written[0], "level": written[1]})
+
+        with pytest.raises(MemoryStoreError):
+            await store.add(lowered)
+        with pytest.raises(MemoryStoreError):
+            await store.write_atomic(
+                [
+                    MemoryWrite(
+                        record=lowered,
+                        mode=MemoryWriteMode.IF_UNCHANGED,
+                        expected_revision=current.revision,
+                    )
+                ]
+            )
+
+        assert await store.export() == before
+
+    async def test_a_write_that_widens_a_say_and_lowers_a_level_is_kept(
+        self, store: MemoryStore
+    ) -> None:
+        """ADR-0395 §3:5: a fold's result, the says taken together and the lower level."""
+        await store.add(
+            _semantic("t", "distinctive").model_copy(
+                update={"say": Say.owner(), "level": Sureness.NORMAL}
+            )
+        )
+        current = await store.get("t")
+        assert current is not None
+        await store.add(
+            current.model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
+        )
+
+        read = await store.get("t")
+        assert read is not None
+        assert (read.say, read.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+
     # --- ADR-0394 §3:2, §4:6: each run's shown, and the re-run --------------------------
 
     @pytest.mark.parametrize("run", ["understanding", "round", "digest"])
@@ -5274,8 +5430,32 @@ class MemoryStoreContract:
             joined = JoinedInput(
                 joined_at=_OCCURRED,
                 channel=place,
-                messages=(RecordedInputMessage(text="and for four", sent_at=_OCCURRED),),
+                messages=(
+                    RecordedInputMessage(
+                        text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                ),
                 taken_over_from=taken,
+                say=messages_say(
+                    (
+                        RecordedInputMessage(
+                            text="and for four",
+                            sent_at=_OCCURRED,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
+                        ),
+                    )
+                ),
+                level=messages_level(
+                    (
+                        RecordedInputMessage(
+                            text="and for four",
+                            sent_at=_OCCURRED,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
+                        ),
+                    )
+                ),
             )
             assert merged.processing_record is not None
             record = merged.processing_record.model_copy(update={"joined": (joined,)})

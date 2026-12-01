@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWNER_PERSON_ID,
     ConfirmationPart,
@@ -73,6 +74,7 @@ from ai_assistant.core.types import (
     EvidenceItemPart,
     InputPart,
     LabelKind,
+    LevelField,
     Memory,
     MemoryKind,
     MemoryOperationKind,
@@ -85,9 +87,12 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     RoundMessagePart,
+    Say,
+    SayField,
     StoryMember,
     StoryMemberKind,
     SupportOrigin,
+    Sureness,
     ToolOutcome,
     input_support_origin,
     origin_is_outside,
@@ -415,6 +420,24 @@ class Hint:
         }
 
 
+def story_record_said(outside: bool) -> tuple[SayField, LevelField]:
+    """The say and level a story's summary or note read by the observer counts at.
+
+    ADR-0395 §3's last row: neither carries its own yet, so each is read as a record from
+    before its say and level could be recorded, its home's people's say, the owner's, and
+    weak where it is marked as resting on outside content, lowers nothing otherwise. The
+    lane that gives the story store's records their say and level replaces this with a
+    read of them.
+
+    Args:
+        outside: Whether the summary or note is marked as resting on outside content.
+
+    Returns:
+        The say and the level.
+    """
+    return Say.owner(), Sureness.WEAK if outside else LOWERS_NOTHING
+
+
 @dataclass(frozen=True, slots=True)
 class Reading:
     """Everything the observer read for one leaving episode (ADR-0346 §2).
@@ -431,6 +454,9 @@ class Reading:
         hints: Its candidates.
         supplied: The placement of every record read, for the meet a write takes
             (ADR-0329 §12:6).
+        said: The say and level of every record read, for those a write takes: their
+            says taken together and the lowest of their levels (ADR-0395 §3, a
+            producer's row).
     """
 
     leaving: ReadEpisode
@@ -442,6 +468,7 @@ class Reading:
     notes: tuple[ReadNote, ...] = ()
     hints: tuple[Hint, ...] = ()
     supplied: tuple[Placement, ...] = ()
+    said: tuple[tuple[SayField, LevelField], ...] = ()
     _parts: dict[str, ReadPart] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -827,6 +854,13 @@ class EpisodeReader:
         # whoever wrote it (ADR-0304 §4:1), so what is written over it inherits that reach.
         supplied.extend(_OWNER_ONLY for one in stories if one.summary is not None)
         supplied.extend(_OWNER_ONLY for one in notes if one.text is not None)
+        # ADR-0395 §3: what a producer writes takes the say and level of every record it
+        # was written from; a story or a note carries none yet, and is read at §3's last
+        # row (:func:`story_record_said`).
+        said = [(leaving.say, leaving.level), *((one.say, one.level) for one in earlier_records)]
+        said.extend((one.then.say, one.then.level) for one in memories if one.then is not None)
+        said.extend(story_record_said(one.outside) for one in stories if one.summary is not None)
+        said.extend(story_record_said(one.outside) for one in notes if one.text is not None)
         return Reading(
             leaving=read_leaving,
             understood=_understood(processing, handles, read_leaving),
@@ -839,6 +873,7 @@ class EpisodeReader:
             notes=notes,
             hints=hints,
             supplied=tuple(supplied),
+            said=tuple(said),
         )
 
     async def _story(self, handle: str, story_id: str, position: int | None) -> ReadStory:

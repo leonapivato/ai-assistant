@@ -57,6 +57,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     DEFAULT_PAGE_SIZE,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
     ActivationEnding,
@@ -103,6 +104,7 @@ from ai_assistant.core.types import (
     RecordedInvocation,
     RecordHome,
     RememberCallPart,
+    Say,
     SendOutcome,
     Sight,
     SourceGrant,
@@ -120,6 +122,7 @@ from ai_assistant.core.types import (
     SupportDirection,
     SupportOrigin,
     SupportPart,
+    Sureness,
     TextChannelPayload,
     WholeTextReply,
     approval_choice,
@@ -278,7 +281,6 @@ if TYPE_CHECKING:
         StoryStanding,
         StorySummaryView,
         StoryView,
-        Sureness,
         ThingKey,
         ToolDefinition,
         TranscriptPage,
@@ -2825,6 +2827,10 @@ class FakeAssistantEngine:
             id=record_id,
             content=content,
             placement=Placement() if placement is None else placement,
+            # ADR-0395 §3: a seeded record, read at the owner's say, weak where it rests
+            # on outside content.
+            say=Say.owner(),
+            level=Sureness.WEAK if rests_on_outside_content else LOWERS_NOTHING,
             supports=(support,),
             operations=(
                 MemoryOperation(
@@ -2876,6 +2882,8 @@ class FakeAssistantEngine:
                     source=MemorySource.OBSERVED, confidence=0.9, last_updated=occurred_at
                 ),
                 placement=Placement() if placement is None else placement,
+                say=Say.owner(),
+                level=LOWERS_NOTHING,
             )
         )
         self.beliefs_held[record_id] = held

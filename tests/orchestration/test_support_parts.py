@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final
 from story_support import episode
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActionRequest,
     ActivationDigest,
     ActivationEffect,
@@ -66,6 +67,7 @@ from ai_assistant.testing.memories import (
     message_support,
     remembered_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -181,7 +183,13 @@ def test_each_part_of_one_episode_reads_as_itself() -> None:
     record = _held(
         record,
         trigger=trigger.model_copy(
-            update={"messages": (RecordedInputMessage(text="moved to Boston", sent_at=AT),)}
+            update={
+                "messages": (
+                    RecordedInputMessage(
+                        text="moved to Boston", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                )
+            }
         ),
     )
     episodes = {record.id: record}
@@ -254,7 +262,12 @@ def test_each_position_of_an_indexed_collection_reads_as_its_own_part() -> None:
     record = _held(
         record,
         trigger=trigger.model_copy(
-            update={"messages": tuple(RecordedInputMessage(text=t, sent_at=AT) for t in texts)}
+            update={
+                "messages": tuple(
+                    RecordedInputMessage(text=t, sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING)
+                    for t in texts
+                )
+            }
         ),
     )
     episodes = {record.id: record}
@@ -333,6 +346,8 @@ def test_an_episode_recorded_without_a_processing_record_holds_only_its_input() 
         content="The user asked: is it in Boston?",
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     episodes = {bare.id: bare}
 

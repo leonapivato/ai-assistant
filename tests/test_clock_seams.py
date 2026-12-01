@@ -67,6 +67,7 @@ from ai_assistant.core.errors import (
     TraceStoreError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     CapabilityEffect,
@@ -217,6 +218,7 @@ from ai_assistant.testing import (
     source_grant,
 )
 from ai_assistant.testing.memories import HELD_EPISODE, memory
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.tools.builtin import CurrentTime
 
 if TYPE_CHECKING:
@@ -274,6 +276,8 @@ async def _held_episode(store: InMemoryMemoryStore | FakeMemoryStore) -> None:
                 source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AWARE
             ),
             occurred_at=_AWARE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
 

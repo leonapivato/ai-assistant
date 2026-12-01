@@ -55,6 +55,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.protocols import MemoryPolicy
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DataTier,
     EpisodicMemory,
     Memory,
@@ -74,6 +75,7 @@ from ai_assistant.core.types import (
     origin_standing,
 )
 from ai_assistant.testing.memories import memory, remembered_support, support_with_origin
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -139,6 +141,8 @@ def _conflict(record_id: str, origin: SupportOrigin | None) -> MemoryRecord:
             content=record_id,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_WHEN),
             occurred_at=_WHEN,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return _record(record_id, origin)
 
