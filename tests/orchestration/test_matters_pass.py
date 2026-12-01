@@ -22,6 +22,7 @@ from structured_support import structured
 from ai_assistant.core.errors import ModelContentFilterError
 from ai_assistant.core.reply_shapes import reply_schema
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationUnderstanding,
     Message,
     Placement,
@@ -52,6 +53,7 @@ from ai_assistant.orchestration.matters_pass import (
 )
 from ai_assistant.orchestration.story_tidy_up import STORY_TIDY_UP_PROMPT
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -134,7 +136,12 @@ async def _story(stories: FakeStoryStore, *activations: str) -> str:
 async def _raise(stories: FakeStoryStore, story_id: str, flag: StoryFlag) -> StoryFlagName:
     """A tidy-up's version of ``story_id``'s summary raising ``flag``, and the flag's name."""
     note = await stories.append_note(
-        story_id, "Camping at Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        story_id,
+        "Camping at Riverside.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert note.note is not None
     state = await stories.current_summary(story_id)
@@ -147,6 +154,8 @@ async def _raise(stories: FakeStoryStore, story_id: str, flag: StoryFlag) -> Sto
             flags=(flag,),
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -286,6 +295,8 @@ async def test_a_story_a_run_mints_is_scored_for_the_meet_of_what_it_was_shown(
         "Camping at Riverside.",
         author=StoryNoteAuthor.OWNER,
         placement=score("note"),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     state = await stories.current_summary(other.story_id)
     assert state is not None
@@ -296,6 +307,8 @@ async def test_a_story_a_run_mints_is_scored_for_the_meet_of_what_it_was_shown(
             flags=(StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=trip.story_id),),
             outside=False,
             placement=score("summary"),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -346,6 +359,8 @@ async def test_a_decision_is_met_with_the_version_that_raised_its_flag(kind: Sto
             flags=(flag,),
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -443,6 +458,8 @@ async def _note(
         written_during=during,
         outside=outside,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert written.note is not None
     return written.note.note_id
@@ -708,6 +725,8 @@ async def test_the_summary_and_the_notes_are_attributed_by_their_records() -> No
             flags=(_TWO,),
             outside=True,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )

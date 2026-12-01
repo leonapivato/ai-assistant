@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedTextInput,
     RecordHome,
+    Say,
     StoryActor,
     StoryChange,
     StoryMember,
@@ -55,12 +56,11 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
 )
 from ai_assistant.orchestration.payloads import canonical_payload
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine, StoryStore
@@ -378,7 +378,11 @@ class StorySurfaceContract:
     async def test_a_note_the_owner_adds_is_pending_on_the_summary(
         self, story_surface: StorySurfaceSubject
     ) -> None:
-        """§8:3: written by ``owner``, recording no activation, unmarked, and pending."""
+        """§8:3: written by ``owner``, recording no activation, unmarked, and pending.
+
+        A record the owner's own act writes outside any work carries the owner's say and
+        lowers nothing (ADR-0395 §3).
+        """
         subject = story_surface
         await _seeded(subject, "a1")
         story_id = await _created(subject, act("a1"))
@@ -389,6 +393,7 @@ class StorySurfaceContract:
         assert note.author is StoryNoteAuthor.OWNER
         assert note.written_during is None
         assert not note.outside
+        assert (note.say, note.level) == (Say.owner(), LOWERS_NOTHING)
         assert note.text == "Leaning against Saturday"
         summary = await subject.engine.story_summary(story_id)
         assert summary is not None
@@ -464,6 +469,8 @@ class StorySurfaceContract:
             written_during="a1",
             outside=True,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         own = await subject.engine.add_story_note(story_id, "No Fridays")
         assert from_email.note is not None
@@ -481,6 +488,8 @@ class StorySurfaceContract:
                 took_in_episodes=("a1", "a2"),
                 outside=True,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )
@@ -491,6 +500,8 @@ class StorySurfaceContract:
             author=StoryNoteAuthor.PLANNING,
             written_during="a2",
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert later.note is not None
         summary = await subject.engine.story_summary(story_id)
@@ -534,6 +545,8 @@ class StorySurfaceContract:
                 took_in_episodes=("a1", "a2"),
                 outside=True,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )
@@ -608,6 +621,8 @@ class StorySurfaceContract:
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert during.note is not None
         assert await subject.memory.delete("activation:a1")
@@ -659,6 +674,8 @@ class StorySurfaceContract:
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         own = await subject.engine.add_story_note(source, "No Fridays")
         elsewhere = await subject.engine.add_story_note(target, "Canoe booked")

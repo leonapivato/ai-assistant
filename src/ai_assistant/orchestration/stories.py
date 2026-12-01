@@ -40,6 +40,8 @@ from typing import TYPE_CHECKING, Final
 from ai_assistant.core.episode_encoding import summary_of
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     EpisodicMemory,
     Placement,
@@ -51,6 +53,8 @@ from ai_assistant.core.types import (
     StorySummaryView,
     StorySummaryViewNote,
     StoryView,
+    level_field_of,
+    say_field_of,
 )
 from ai_assistant.orchestration.payloads import canonical_payload, check_payload
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
@@ -59,7 +63,13 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
     from ai_assistant.core.protocols import MemoryStore, StoryStore
-    from ai_assistant.core.types import RecordHome, StoryNote, StorySummaryState
+    from ai_assistant.core.types import (
+        LevelField,
+        RecordHome,
+        SayField,
+        StoryNote,
+        StorySummaryState,
+    )
     from ai_assistant.orchestration.bound_stores import Bound
 
 
@@ -94,6 +104,42 @@ async def summary_score(state: StorySummaryState, stories: Bound[StoryStore]) ->
             if one.version == summary.version
         )
     return Placement.narrowest_of(scores)
+
+
+async def summary_said(
+    state: StorySummaryState, stories: Bound[StoryStore]
+) -> tuple[SayField, LevelField]:
+    """The say and level of what a reader of ``state`` is shown of a story's summary.
+
+    ADR-0395 §3, §4:1: a summary is the text of the version that wrote it, which carries
+    its say and level; a kept summary carries neither of its own, and a story carries
+    neither (§4:1). So a producer shown a story's summary takes that version's, read by
+    its number through ``stories``, the store bound to the producer's sight, as
+    :func:`summary_score` reads its score. A story with no summary, or one whose version
+    the read does not give back, shows nothing that carries one: adds no one, lowers
+    nothing.
+
+    Args:
+        state: The story's summary state, as the producer read it.
+        stories: The story store bound to the producer's sight.
+
+    Returns:
+        The version's say and level.
+
+    Raises:
+        StoryStoreError: If the store cannot be read.
+    """
+    summary = state.summary
+    if summary is None:
+        return ADDS_NO_ONE, LOWERS_NOTHING
+    page = await stories.summary_versions(state.story.story_id, cursor=summary.version - 1, limit=1)
+    held = [
+        one for one in (() if page is None else page.versions) if one.version == summary.version
+    ]
+    return (
+        say_field_of(one.say for one in held),
+        level_field_of(one.level for one in held),
+    )
 
 
 def episode_address(activation_id: str) -> str:

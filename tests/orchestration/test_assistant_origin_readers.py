@@ -156,7 +156,10 @@ def test_the_matters_pass_and_the_tidy_up_attribute_it_and_never_show_it_as_the_
         placement=OWNERS_SCORE,
     ).rendering("E1", {})
     tidied = story_tidy_up._Episode(
-        activation_id="step", projection=projection, placement=OWNERS_SCORE
+        activation_id="step",
+        projection=projection,
+        placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, LOWERS_NOTHING),
     ).rendering("E1")
 
     for rendered in (passed, tidied):

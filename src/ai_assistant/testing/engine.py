@@ -136,6 +136,7 @@ from ai_assistant.core.types import (
     encodable_text,
     episode_view,
     home_score,
+    message_said,
     named_domain,
     owners_act_may_name,
     person_model_lists,
@@ -215,7 +216,7 @@ from ai_assistant.orchestration.stories import (
 )
 from ai_assistant.orchestration.story_standing import OWNER_READER
 from ai_assistant.orchestration.story_standing import story_standing as standing_of
-from ai_assistant.orchestration.work_facts import source_home
+from ai_assistant.orchestration.work_facts import chat_sender_of, source_home
 from ai_assistant.testing.activation import FakeActivation
 from ai_assistant.testing.connections import FakeConnectionProvisioner
 from ai_assistant.testing.conversations import FakeConversationStore
@@ -1118,6 +1119,9 @@ class FakeAssistantEngine:
             written,
             author=StoryNoteAuthor.OWNER,
             placement=home_score(home, at=_AT),
+            # The owner's own act: the owner's say, lowering nothing (ADR-0395 §3).
+            say=Say.owner(),
+            level=LOWERS_NOTHING,
         )
         return self._checked(outcome, "add_story_note")
 
@@ -2092,9 +2096,21 @@ class FakeAssistantEngine:
         label = await place_acts.start_level_now(
             self.place_settings, place_of(conversation_channel(named))
         )
+        # ADR-0395 §3:1: its say and level, from its sender as it arrives, by the rule and
+        # over the links the engine reads them by.
+        sender = await chat_sender_of(
+            self.identities, sent.device_id, through, stage="write_message"
+        )
+        say, level = message_said(sender, None)
         receipt = await self.chat.append_message(
             named,
-            sent.as_new_message(home=home, placement=score_of(label, at=_AT), came_through=through),
+            sent.as_new_message(
+                home=home,
+                placement=score_of(label, at=_AT),
+                say=say,
+                level=level,
+                came_through=through,
+            ),
         )
         # The reader is told after the record, as the engine tells it (ADR-0293 §6:1),
         # a repeat included: the message it repeats may still be waiting.
@@ -2228,6 +2244,10 @@ class FakeAssistantEngine:
             # its message is scored for that home's people (ADR-0393 §4:4).
             home=RecordHome.owners(),
             placement=home_score(RecordHome.owners(), at=_AT),
+            # A message the work sends takes its say and level (ADR-0395 §5:6): the
+            # fake's work is the owner's, lowering nothing.
+            say=Say.owner(),
+            level=LOWERS_NOTHING,
             text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
             cut_off=len(text) > TRANSCRIPT_MESSAGE_MAX_CHARS,
         )

@@ -48,6 +48,7 @@ from ai_assistant.core.errors import (
     UnknownConversationError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ChannelIdentity,
     ChatChanges,
@@ -67,6 +68,8 @@ from ai_assistant.core.types import (
     ProcessingReason,
     ProcessingStatus,
     RecordHome,
+    Say,
+    Sureness,
     TranscriptMessage,
     TranscriptPage,
     home_score,
@@ -89,8 +92,10 @@ if TYPE_CHECKING:
         ChatDevice,
         Conversation,
         DeviceConversation,
+        LevelField,
         MemoryRecord,
         MessageReceipt,
+        SayField,
         UserMessage,
     )
     from ai_assistant.orchestration.bound_stores import Bound
@@ -425,6 +430,21 @@ WIDEST_SCORE: Final = Placement(
     reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_WIDEST_AT
 )
 
+#: The widest say a message can be recorded with (ADR-0395 §2:5, §4:1): of the three a
+#: write may carry, the one whose record costs the most, so a message is measured before
+#: the write that records it sets its say, as it is at :data:`WIDEST_SCORE`.
+WIDEST_SAY: Final[Say] = max(
+    (Say.owner(), Say.a_stranger(), Say.owner_with_a_stranger()),
+    key=lambda one: len(one.model_dump_json()),
+)
+
+#: The widest level a message can be recorded with (ADR-0395 §2:3, §2:4): lowers nothing,
+#: whose stored form is longer than any level's.
+WIDEST_LEVEL: Final[LevelField] = max(
+    (LOWERS_NOTHING, *Sureness),
+    key=lambda one: len(one.value),
+)
+
 
 def _widest_records(
     conversation_id: str, message: NewMessage
@@ -443,6 +463,8 @@ def _widest_records(
         author=message.author,
         home=message.home,
         placement=message.placement,
+        say=message.say,
+        level=message.level,
         text=message.text,
         # As wide as the reply the message names, and below the probe's own position,
         # which a recorded message's reference always is.
@@ -483,15 +505,22 @@ def check_message_fits(
     canonical fake engine. ``came_through`` is the device the message would record it
     came through (ADR-0378 §4:2), which the record carries; ``None`` for the device it
     is written from. ``home`` is the home the message would be written in (ADR-0386
-    §4:2), which the record carries too; its score is measured at the widest a write can
-    record (ADR-0393 §4:2), since the transcript write fixes it only once it is checked.
+    §4:2), which the record carries too; its score, say and level are measured at the
+    widest a write can record (ADR-0393 §4:2, ADR-0395 §4:1), since the transcript write
+    fixes them only once it is checked.
 
     Raises:
         OversizedValueError: If any of the three would exceed ``max_bytes``.
     """
     page, changes, chunk = _widest_records(
         conversation_id,
-        message.as_new_message(home=home, placement=WIDEST_SCORE, came_through=came_through),
+        message.as_new_message(
+            home=home,
+            placement=WIDEST_SCORE,
+            say=WIDEST_SAY,
+            level=WIDEST_LEVEL,
+            came_through=came_through,
+        ),
     )
     check_payload(
         page,
@@ -1074,13 +1103,15 @@ class ConversationLifecycle:
         """
         return await conversations.device_changes(device_id, after=after, limit=limit)
 
-    async def write(  # noqa: PLR0913 — ADR-0393 §5:1 adds the score its write fixed
+    async def write(  # noqa: PLR0913 — ADR-0393 §5:1 and ADR-0395 §3:1 add what its write fixed
         self,
         conversation_id: str,
         message: UserMessage,
         *,
         home: RecordHome,
         placement: Placement,
+        say: SayField,
+        level: LevelField,
         came_through: str,
         conversations: Bound[ConversationStore],
     ) -> MessageReceipt:
@@ -1092,7 +1123,9 @@ class ConversationLifecycle:
         request's connecting device, which the engine alone supplies (ADR-0378 §4:2),
         ``home`` the home it lands in, which the engine sets by ADR-0383 §4, and
         ``placement`` its score, its audience label as the engine fixed it at this write
-        (ADR-0393 §5:1), which every later reader reads.
+        (ADR-0393 §5:1), which every later reader reads; ``say`` and ``level`` its
+        sender's, as the engine found the sender at this write (ADR-0395 §3:1), which the
+        input that takes it in records for it.
 
         Written through ``conversations``, the store the engine bound to the owner's
         sight for the call (ADR-0385 §3:1): a conversation the sight does not see is
@@ -1102,7 +1135,9 @@ class ConversationLifecycle:
         """
         return await conversations.append_message(
             conversation_id,
-            message.as_new_message(home=home, placement=placement, came_through=came_through),
+            message.as_new_message(
+                home=home, placement=placement, say=say, level=level, came_through=came_through
+            ),
         )
 
     async def delete_message(

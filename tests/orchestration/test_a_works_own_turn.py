@@ -68,6 +68,7 @@ from ai_assistant.orchestration.conversations import (
 from ai_assistant.orchestration.task_manager import PlaceLists
 from ai_assistant.orchestration.work_facts import chat_account
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeIdentityStore,
@@ -76,7 +77,6 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator, Sequence
@@ -184,7 +184,12 @@ def _running(state: ActivationState) -> Iterator[ActivationState]:
 
 def _reply(text: str = "the answer") -> NewMessage:
     return NewMessage(
-        author=MessageAuthor.ASSISTANT, text=text, home=RecordHome.owners(), placement=OWNERS_SCORE
+        author=MessageAuthor.ASSISTANT,
+        text=text,
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

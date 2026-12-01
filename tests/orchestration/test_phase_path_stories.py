@@ -27,6 +27,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.errors import PlanningError, StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     ActivationEffect,
     ActivationUnderstanding,
@@ -47,7 +48,13 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, Unbound
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
 from ai_assistant.orchestration.phase_path import StoryReads
 from ai_assistant.orchestration.story_links import StoryCandidates
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakePlanStore,
+    FakeStoryStore,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -99,6 +106,8 @@ class _World:
             took_in_episodes=state.pending_episodes,
             outside=outside,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         written = await self.stories.write_summary(story_id, draft, as_of=state.as_of)
         assert written.refusal is None
@@ -111,6 +120,8 @@ class _World:
             written_during="earlier",
             outside=outside,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert written.refusal is None
 

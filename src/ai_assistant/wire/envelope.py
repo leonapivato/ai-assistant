@@ -2993,7 +2993,16 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     nothing, each required with no default. A peer at 149 refuses either field as
 #:     extra, and one at 150 a record without them, so a frame carrying a record is
 #:     invalid for the other. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 150
+#: 151: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0395 §4, as its §9 names it, for the story and conversation stores:
+#:     ``StoryNote`` and ``StorySummaryVersion``, on every note page, summary state, version
+#:     page and story export a frame carries, and ``TranscriptMessage`` (so
+#:     ``ExportedMessage``), on every transcript page, change and conversation export, gain
+#:     ``say`` and ``level``, each required with no default, and ``ConversationExport``'s
+#:     ``schema_version`` moves to 10. A peer at 150 refuses either field as extra, and one
+#:     at 151 a record without them, so a frame carrying one is invalid for the other. The
+#:     method set does not move.
+PROTOCOL_VERSION: Final[int] = 151
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

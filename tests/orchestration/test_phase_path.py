@@ -59,6 +59,7 @@ from ai_assistant.orchestration.story_calls import TIDY_STORY_CAPABILITY
 from ai_assistant.orchestration.supplied_records import SuppliedRecords
 from ai_assistant.orchestration.understanding import TranscriptWindow, _channel_items
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeForecaster,
@@ -69,7 +70,7 @@ from ai_assistant.testing.forecasting import (
     DEFAULT_FORECAST_ORIGIN,
     DEFAULT_FORECAST_REPORTED_AT,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import messages_level, messages_say
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import ToolCall
@@ -89,6 +90,8 @@ def _message(position: int, author: MessageAuthor, text: str) -> TranscriptMessa
         message_id=f"m-{position}" if user else None,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

@@ -28,6 +28,7 @@ import pytest
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChatDevice,
     DeletedMessage,
     DeviceAccess,
@@ -44,7 +45,7 @@ from ai_assistant.memory._episode_format import (
     inspect_existing,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -72,8 +73,9 @@ def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
 
     Each table's columns are the ones the previous release wrote, so a column the
     upgrade adds is not among them: ``effect_id``, ``came_through``, which the next
-    label's upgrade adds and sets (ADR-0378 §8:2), and a conversation's and a message's
-    home, which the one after adds and sets (ADR-0383 §5:1).
+    label's upgrade adds and sets (ADR-0378 §8:2), a conversation's and a message's
+    home, which the one after adds and sets (ADR-0383 §5:1), and a message's score, say
+    and level, which later labels add and set (ADR-0393 §4:6, ADR-0395 §4:5).
     """
     with sqlite3.connect(path) as conn:
         held: dict[str, list[tuple[Any, ...]]] = {}
@@ -81,7 +83,16 @@ def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
             columns = [
                 str(row[1])
                 for row in conn.execute(f"PRAGMA table_info({table})")
-                if row[1] not in {"effect_id", "came_through", "home_kind", "home_id", "placement"}
+                if row[1]
+                not in {
+                    "effect_id",
+                    "came_through",
+                    "home_kind",
+                    "home_id",
+                    "placement",
+                    "say",
+                    "level",
+                }
             ]
             held[table] = conn.execute(
                 f"SELECT {', '.join(columns)} FROM {table} ORDER BY {key}"  # noqa: S608 — names read from the file's own schema
@@ -233,6 +244,8 @@ async def test_a_claimed_message_round_trips_through_the_upgraded_file(legacy: P
             effect_id="e-1",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         written = await store.append_message("conv-kept", claimed)
         again = await store.append_message("conv-kept", claimed)

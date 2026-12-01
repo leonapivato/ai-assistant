@@ -17,6 +17,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores, owners_sight
 
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActionRequest,
     BeliefBand,
     CallShowed,
@@ -71,7 +72,7 @@ from ai_assistant.orchestration.planning import (
     PlaceAuthor,
     offered_tools,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory, said_support
 
 if TYPE_CHECKING:
@@ -213,6 +214,8 @@ def _message(position: int, author: MessageAuthor, text: str) -> TranscriptMessa
         message_id=f"m{position}" if author is MessageAuthor.USER else None,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

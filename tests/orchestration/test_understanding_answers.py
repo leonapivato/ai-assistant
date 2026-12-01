@@ -23,6 +23,7 @@ from story_support import AT, CONVERSATION, episode
 from understanding_support import Rendered, TextAsStructured
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationRecall,
     AskedCall,
     BeliefBand,
@@ -53,6 +54,7 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeModelProvider,
     default_prompt,
@@ -146,6 +148,8 @@ def _message(
         message_id=f"m-{position}" if author is MessageAuthor.USER else None,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

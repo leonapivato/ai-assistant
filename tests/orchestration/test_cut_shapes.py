@@ -34,8 +34,7 @@ from ai_assistant.orchestration.matters import entry_of
 from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -73,6 +72,8 @@ async def _summarised(stories: FakeStoryStore) -> str:
                 lines=(StorySummaryLine(text=f"A trip, version {version}."),),
                 outside=False,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )
@@ -83,6 +84,8 @@ async def _summarised(stories: FakeStoryStore) -> str:
         author=StoryNoteAuthor.PLANNING,
         written_during="a-1",
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return trip
 
@@ -140,6 +143,8 @@ async def test_the_score_is_the_version_s_that_wrote_the_summary_of_many() -> No
                 lines=(StorySummaryLine(text=f"A trip, version {version}."),),
                 outside=False,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )

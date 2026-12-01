@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     RecordHome,
     RoundMessagePart,
     RoundResponse,
+    Say,
     StoryActor,
     StoryMember,
     StoryMemberKind,
@@ -59,6 +60,7 @@ from ai_assistant.core.types import (
     StorySummaryDraft,
     StorySummaryLine,
     SupportOrigin,
+    Sureness,
     UnclearPoint,
     UnderstandingProducer,
     UnderstandingReferent,
@@ -76,10 +78,9 @@ from ai_assistant.orchestration.planning import (
     PlanningInputs,
     PlanningStage,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
 
 
 def _reader(harness: Harness) -> EpisodeReader:
@@ -197,6 +198,8 @@ async def _note(
         written_during="writer",
         outside=outside,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert written.note is not None
     return str(written.note.note_id)
@@ -439,7 +442,11 @@ async def _story_with_two_summaries(harness: Harness) -> tuple[str, int]:
         await harness.stories.write_summary(
             story_id,
             StorySummaryDraft(
-                lines=(StorySummaryLine(text=text),), outside=False, placement=OWNERS_SCORE
+                lines=(StorySummaryLine(text=text),),
+                outside=False,
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )
@@ -453,6 +460,8 @@ async def _story_with_two_summaries(harness: Harness) -> tuple[str, int]:
             lines=(StorySummaryLine(text="A trip to Lisbon, in June."),),
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -486,6 +495,75 @@ async def test_a_story_is_shown_with_its_summary_at_the_episodes_position() -> N
     assert Placement.narrowest_of(placed.supplied).reach == PeopleSet.owner()
     (gone,) = unplaced.stories
     assert gone.rendered() == {"story": "S1", "held": False}, "no position, so no summary"
+
+
+async def test_a_story_and_a_note_are_read_at_their_own_say_and_level() -> None:
+    """ADR-0395 §3's producer row, §4:1: what the observer writes takes every record it
+    was written from, a story's summary at the say and level of the version that wrote
+    it, the one at the episode's position, and a note at its own; neither is shown."""
+    harness = Harness()
+    created = await harness.stories.create(
+        [StoryMember(kind=StoryMemberKind.ACTIVATION, id="trip")],
+        home=RecordHome.owners(),
+        actor=StoryActor.OWNER,
+        placement=OWNERS_SCORE,
+    )
+    story_id = created.story_id
+    assert story_id is not None
+    between = 0
+    for text, say, level in (
+        ("A trip to Lisbon.", Say.a_stranger(), Sureness.WEAK),
+        ("A trip to Lisbon, in June.", OWNERS_SAY, LOWERS_NOTHING),
+    ):
+        state = await harness.stories.current_summary(story_id)
+        assert state is not None
+        await harness.stories.write_summary(
+            story_id,
+            StorySummaryDraft(
+                lines=(StorySummaryLine(text=text),),
+                outside=False,
+                placement=OWNERS_SCORE,
+                say=say,
+                level=level,
+            ),
+            as_of=state.as_of,
+        )
+        if say == Say.a_stranger():
+            between = await harness.stories.position()
+    noted = await harness.stories.append_note(
+        story_id,
+        "Forwarded: the hotel's terms.",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="writer",
+        outside=False,
+        placement=OWNERS_SCORE,
+        say=Say.owner_with_a_stranger(),
+        level=Sureness.NONE,
+    )
+    assert noted.note is not None
+    await harness.hold(
+        episode(
+            "one",
+            at=AT - timedelta(minutes=3),
+            rounds=(said("r1", "Noted."),),
+            labels=(
+                _label("S1", LabelKind.STORY, story_id),
+                _label("N1", LabelKind.NOTE, str(noted.note.note_id)),
+            ),
+            stories_position=between,
+        ),
+    )
+
+    reading = await _read(harness, "one")
+
+    (story,) = reading.stories
+    (note,) = reading.notes
+    assert story.said == (Say.a_stranger(), Sureness.WEAK), "the version at the position"
+    assert note.said == (Say.owner_with_a_stranger(), Sureness.NONE)
+    assert story.said in reading.said
+    assert note.said in reading.said
+    assert "said" not in story.rendered()
+    assert set(note.rendered()) == {"note", "text", "outside"}
 
 
 async def test_the_understanding_is_rendered_with_its_referents_by_label() -> None:

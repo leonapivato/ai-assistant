@@ -75,10 +75,9 @@ from ai_assistant.orchestration.cut import (
 )
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.story_links import ShortView
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -137,6 +136,8 @@ def _note(placement: Placement) -> StoryNote:
         outside=False,
         written_at=AT,
         placement=placement,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -151,6 +152,8 @@ def _transcript(position: int, placement: Placement) -> TranscriptMessage:
         message_id=f"m-{position}",
         home=RecordHome.owners(),
         placement=placement,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

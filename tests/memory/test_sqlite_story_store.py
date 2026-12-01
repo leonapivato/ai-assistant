@@ -48,6 +48,7 @@ from story_store_contract import (
 
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     RecordHome,
     Sight,
     SightMode,
@@ -66,7 +67,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory import SqliteStoryStore
 from ai_assistant.memory.story_store import _SCHEMA
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from sight_equivalence import SIGHTS
 
 if TYPE_CHECKING:
@@ -347,7 +348,7 @@ async def test_a_schema_one_file_is_migrated_with_every_activation_member_pendin
         store.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 9
     finally:
         check.close()
 
@@ -524,6 +525,8 @@ async def test_a_backend_failure_on_a_first_note_rolls_the_whole_create_back(
                 author=StoryNoteAuthor.PLANNING,
                 written_during="d",
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             for text in ("First.", "Second.")
         ]
@@ -754,7 +757,7 @@ async def test_a_schema_two_file_is_migrated_and_its_lines_stand_unchanged(
         store.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 9
     finally:
         check.close()
 
@@ -904,7 +907,7 @@ async def test_a_schema_three_file_keeps_every_note_and_summary_and_drops_what_a
         store.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 9
         indexes = {row[0] for row in check.execute("SELECT name FROM sqlite_master")}
         assert {"notes_resting", "log_member", "pages"}.isdisjoint(indexes)
         with pytest.raises(sqlite3.DatabaseError, match="never rewritten"):
@@ -1130,7 +1133,7 @@ async def test_a_schema_four_file_is_migrated_and_carries_a_note_logged(
         reopened.close()
     check = sqlite3.connect(path)
     try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 9
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
             check.execute("UPDATE log SET note = 9")
     finally:

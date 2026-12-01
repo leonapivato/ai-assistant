@@ -17,6 +17,7 @@ from exchange_support import reported, section, tags
 from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ApprovalGiver,
     ApprovalRequest,
@@ -76,6 +77,7 @@ from ai_assistant.orchestration.renames import Void, current_arguments, translat
 from ai_assistant.orchestration.story_calls import LINK_STORY
 from ai_assistant.testing import (
     OWNERS_MARK,
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
@@ -463,6 +465,8 @@ async def test_search_connections_finds_an_unshown_conversation_and_labels_it() 
             text="the trip to Porto in June",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     await store.append_message(
@@ -472,6 +476,8 @@ async def test_search_connections_finds_an_unshown_conversation_and_labels_it() 
             text="the dentist on Tuesday",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     search = ConnectionSearch(

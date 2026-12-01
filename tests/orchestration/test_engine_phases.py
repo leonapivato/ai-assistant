@@ -57,6 +57,8 @@ from ai_assistant.core.errors import (
     PlanningError,
 )
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationDigest,
     ActivationEffect,
@@ -190,6 +192,7 @@ from ai_assistant.permissions.policy import (
     ThresholdActionPolicy,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeDiagnosticSink,
@@ -1348,6 +1351,28 @@ async def test_the_round_limit_writes_couldnt_finish_after_earlier_messages() ->
     assert await _last_ended(harness, conversation) is ActivationEnding.COULDNT_FINISH
 
 
+async def test_a_rounds_message_carries_the_works_say_and_couldnt_finish_adds_no_one() -> None:
+    """ADR-0395 §3, §5:6: a message the work sends carries the work's say and level when
+    written, here its input's; the fixed *couldn't finish* message, text the code ships
+    listing values it sets, adds no one and lowers nothing."""
+    refused = [
+        RoundResponse(calls=(text_call("Trying.", call_id=f"t{n}"), _call(f"c{n}", "nowhere")))
+        for n in (1, 2, 3)
+    ]
+    harness = _harness(FakeToolCallingCompleter.scripted(*refused))
+    conversation = await _conversation(harness)
+
+    await _say(harness, conversation, "do the impossible")
+    await _settled(harness, conversation)
+
+    messages = await _messages(harness, conversation)
+    said, *rounds, ending = messages
+    assert said.author is MessageAuthor.USER
+    assert [(one.say, one.level) for one in rounds] == [(said.say, said.level)] * 3
+    assert ending.text == COULDNT_FINISH
+    assert (ending.say, ending.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
+
+
 async def test_a_planning_round_that_fails_writes_couldnt_finish() -> None:
     """ADR-0293 §10:2: a pass that raised ends with the fixed message."""
     harness = _harness(FakeToolCallingCompleter.scripted())
@@ -2351,6 +2376,8 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
         message_id="m-0",
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await store.append_message(conversation, old)
     await store.take_in(conversation, positions=[1], activation_id=_OLD_PATH)
@@ -2361,6 +2388,8 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
             text="Old reply.",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 
@@ -2561,11 +2590,18 @@ async def _story_harness(
             took_in_episodes=state.pending_episodes,
             outside=outside,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
     await stories.append_note(
-        trip, "Next: check the dog policy.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip,
+        "Next: check the dog policy.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     understanding = FakeModelProvider(
         reply=json.dumps({"understanding": "the user asks about the trip"} | {"belongs_to": ["S1"]})
@@ -2668,7 +2704,11 @@ async def test_a_marked_story_summary_reaches_the_first_ruling() -> None:
     await stories.write_summary(
         trip,
         StorySummaryDraft(
-            lines=(StorySummaryLine(text="A reply came."),), outside=True, placement=OWNERS_SCORE
+            lines=(StorySummaryLine(text="A reply came."),),
+            outside=True,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -2767,7 +2807,12 @@ async def test_a_later_round_is_handed_the_story_views_its_work_was_first_shown(
 
     assert (await stages[ControllerStage.PLANNING].run(given)).outcome is StageOutcome.DONE
     await stories.append_note(
-        trip, "Written meanwhile.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip,
+        "Written meanwhile.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert (await stages[ControllerStage.PLANNING].run(given)).outcome is StageOutcome.DONE
 
@@ -2891,7 +2936,12 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
     assert trip is not None
     if note is StoryNoteAuthor.OWNER:
         await stories.append_note(
-            trip, "I prefer the morning.", author=note, placement=OWNERS_SCORE
+            trip,
+            "I prefer the morning.",
+            author=note,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     elif note is StoryNoteAuthor.PLANNING:
         await stories.append_note(
@@ -2901,6 +2951,8 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
             written_during="past",
             outside=True,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     completer = _look_and_remember()
 
@@ -3323,7 +3375,14 @@ async def _labelled_stories(
     ]
     trip, dog = (str(one.story_id) for one in made)
     notes = [
-        await stories.append_note(story, text, author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE)
+        await stories.append_note(
+            story,
+            text,
+            author=StoryNoteAuthor.OWNER,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        )
         for story, text in ((trip, "On the trip."), (dog, "On the dog."))
     ]
     on_trip, on_dog = (int(one.note.note_id) for one in notes if one.note is not None)
@@ -3729,6 +3788,8 @@ async def _page_read(
         written_during="past",
         outside=outside,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     path = _phases(completer, stories=stories, look_ups=True)(harness)
     working = path.begin(

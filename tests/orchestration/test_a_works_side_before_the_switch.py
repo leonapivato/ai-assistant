@@ -104,8 +104,13 @@ from ai_assistant.orchestration.task_manager import (
 )
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.orchestration.task_scheduler import SPAWN, Spawner, spawning
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakePlanStore,
+    FakeStoryStore,
+)
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
@@ -215,8 +220,9 @@ async def test_the_owners_start_is_one_create_carrying_its_notes(mode: SightMode
     activation with the hub's mark; nothing of the story is read back after it; the
     story holds its notes, in the owner's home, as when they were two writes."""
     world = await _Start(mode).seed()
-    with owners_work():
+    with owners_work() as work:
         result = await world.calls.run(_start())
+        said = work.said_now()
 
     assert result.outcome is ToolOutcome.SUCCEEDED
     assert world.after_the_create() == []
@@ -234,6 +240,9 @@ async def test_the_owners_start_is_one_create_carrying_its_notes(mode: SightMode
             written_during=WORK_ACTIVATION,
             outside=False,
             placement=score,
+            # ADR-0395 §5:6: each takes the work's say and level when written.
+            say=said[0],
+            level=said[1],
         )
         for text in ("A trip.", "Waiting on Sam.")
     )

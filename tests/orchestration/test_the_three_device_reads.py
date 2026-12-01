@@ -38,6 +38,7 @@ from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     CHAT_SNAPSHOT_ENTRIES,
     HUB_REQUESTING_DEVICE,
+    LOWERS_NOTHING,
     ChatChanges,
     ChatDevice,
     ChatStreamChunk,
@@ -56,7 +57,7 @@ from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
-from ai_assistant.testing import OWNERS_SCORE, FakeTraceSink
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping, Sequence
@@ -193,7 +194,11 @@ async def _seed(world: _World) -> None:
     await world.chat.append_message(
         _SHARED,
         _said("m-shared", "the hall light").as_new_message(
-            home=RecordHome.shared(), came_through="phone", placement=OWNERS_SCORE
+            home=RecordHome.shared(),
+            came_through="phone",
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     assert (await engine.start_conversation()).id == _GONE

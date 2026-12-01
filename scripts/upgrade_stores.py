@@ -1245,10 +1245,17 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
             "The appointment moved to Thursday.",
             author=StoryNoteAuthor.PLANNING,
             placement=score,
+            say=OWNERS_SAY,
+            level=Sureness.NORMAL,
             written_during="act-upgrade-2",
         )
         await store.append_note(
-            story, "Ask about the bill.", author=StoryNoteAuthor.OWNER, placement=score
+            story,
+            "Ask about the bill.",
+            author=StoryNoteAuthor.OWNER,
+            placement=score,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         # Two summaries, so the first is one a later write replaced, which this build
         # keeps (ADR-0347 §2) and a later build's upgrade check reads back.
@@ -1264,6 +1271,9 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
                     lines=tuple(StorySummaryLine(text=text) for text in lines),
                     outside=outside,
                     placement=score,
+                    # ADR-0395 §4:1: a run's say and level, so a later build reads them back.
+                    say=OWNERS_SAY,
+                    level=Sureness.WEAK if outside else LOWERS_NOTHING,
                 ),
                 as_of=state.as_of,
             )
@@ -2091,6 +2101,8 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
                 author=MessageAuthor.USER,
                 home=RecordHome.owners(),
                 placement=score,
+                say=OWNERS_SAY,
+                level=Sureness.NORMAL,
                 text="When is the dentist?",
                 device_id="phone",
                 message_id="phone-msg-1",
@@ -2102,6 +2114,8 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
                 author=MessageAuthor.ASSISTANT,
                 home=RecordHome.owners(),
                 placement=score,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
                 text="Thursday at nine.",
                 replies_to=1,
                 options=("Thanks", "Move it"),
@@ -2113,6 +2127,8 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
                 author=MessageAuthor.USER,
                 home=RecordHome.owners(),
                 placement=score,
+                say=OWNERS_SAY,
+                level=Sureness.NORMAL,
                 text="Thanks",
                 device_id="phone",
                 message_id="phone-msg-2",
@@ -2128,6 +2144,8 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
                 author=MessageAuthor.USER,
                 home=RecordHome.owners(),
                 placement=score,
+                say=OWNERS_SAY,
+                level=Sureness.NORMAL,
                 text="Never mind.",
                 device_id="phone",
                 message_id="phone-msg-3",

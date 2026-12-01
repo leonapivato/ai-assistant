@@ -19,6 +19,7 @@ from ai_assistant.core.config import Settings
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ChatDevice,
     ChatStreamChunk,
@@ -37,7 +38,7 @@ from ai_assistant.core.types import (
     UserMessage,
 )
 from ai_assistant.interfaces import cli
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire import (
     ConnectionClosedError,
     OverlayIdentityUnavailableError,
@@ -376,6 +377,8 @@ async def test_chat_offers_both_to_a_device_that_only_writes_or_only_reads(
             text="the secret plan",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 
@@ -455,6 +458,8 @@ async def test_a_reply_names_the_message_it_replies_to(output: StringIO) -> None
             text="Booked Lakeside.",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 
@@ -608,6 +613,8 @@ async def test_the_assistants_message_is_shown_as_it_arrives(output: StringIO) -
                 text="Pinecrest is free.",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         await _until(output, "Pinecrest is free.")
@@ -910,6 +917,8 @@ async def test_reading_taken_away_before_the_snapshot_shows_nothing(output: Stri
             text="the secret plan",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 
@@ -1163,6 +1172,8 @@ async def test_a_conversation_shows_its_devices_state_and_messages(output: Strin
             cut_off=True,
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     await engine.write_message(

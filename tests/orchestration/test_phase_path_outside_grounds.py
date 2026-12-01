@@ -25,6 +25,7 @@ from test_planning import _recorded_trigger
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationDigest,
     ActivationRecall,
     BeliefBand,
@@ -55,6 +56,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.recall import Recalled
 from ai_assistant.orchestration.understanding import Fetched, TranscriptWindow
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeStoryStore,
@@ -270,7 +272,11 @@ async def test_a_story_view_names_its_summary_note_and_moment_once_each_every_ro
     await stories.write_summary(
         trip,
         StorySummaryDraft(
-            lines=(StorySummaryLine(text="A reply came."),), outside=True, placement=OWNERS_SCORE
+            lines=(StorySummaryLine(text="A reply came."),),
+            outside=True,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -281,6 +287,8 @@ async def test_a_story_view_names_its_summary_note_and_moment_once_each_every_ro
         written_during="report",
         outside=True,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     note = written.note
     assert note is not None
@@ -350,6 +358,8 @@ async def test_a_story_read_names_the_marked_note_its_view_shows_once() -> None:
         written_during="past",
         outside=True,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     note = written.note
     assert note is not None

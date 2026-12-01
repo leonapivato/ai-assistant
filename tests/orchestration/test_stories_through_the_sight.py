@@ -30,6 +30,7 @@ from structlog.testing import capture_logs
 from understanding_support import bound_stores
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     InputSender,
@@ -72,7 +73,13 @@ from ai_assistant.orchestration.story_calls import (
 )
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakePlanStore,
+    FakeStoryStore,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -128,7 +135,12 @@ class _World:
         assert made.story_id is not None
         self.trip = made.story_id
         await self.stories.append_note(
-            self.trip, _NOTE, author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+            self.trip,
+            _NOTE,
+            author=StoryNoteAuthor.OWNER,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
     async def candidates_of(self, sight: Sight) -> Any:

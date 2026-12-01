@@ -96,15 +96,25 @@ own, not its conversation's. No write changes one: deleting a message keeps its 
 the marker's row, as it keeps its home, though the marker a read gives back carries
 neither. A score :func:`~ai_assistant.core.types.checked_score` refuses is refused with
 ``ValueError`` before any I/O, as a home is. A row whose score is missing or does not read
-as one is corrupt, never anyone's. The two names ADR-0393 §8:1 reserves beside a score,
-the say and the level
-(:data:`~ai_assistant.memory._episode_format.SCORE_RESERVED_NAMES`), are no column of
-any table here: this build writes nothing into either. A file written before the column,
-at the label 16, is upgraded in place when the store opens (ADR-0326 §4:1): the column is
-added, every conversation and every message it holds, a deleted message's marker
-included, is written its home's people, set by derivation with no instant, so none is
-anyone's (ADR-0393 §4:6), and the label advances to 17, which an older build refuses
-(§5:3).
+as one is corrupt, never anyone's. A file written before the column, at the label 16, is
+upgraded in place when the store opens (ADR-0326 §4:1): the column is added, every
+conversation and every message it holds, a deleted message's marker included, is written
+its home's people, set by derivation with no instant, so none is anyone's (ADR-0393 §4:6),
+and the label advances to 17, which an older build refuses (§5:3).
+
+**Each message carries its say and its level** (ADR-0395 §3, §4:1), in the two names
+ADR-0393 §8:1 reserved beside the score
+(:data:`~ai_assistant.memory._episode_format.SCORE_RESERVED_NAMES`), whose reservation
+ends here for this store: the ``say`` and ``level`` columns of its own row, each holding
+its JSON text. A conversation carries neither. ``append_message`` writes the ones its
+message carries, refused first with ``ValueError`` where
+:func:`~ai_assistant.core.types.checked_said` refuses them, and no write changes either;
+a marker a read gives back carries neither. A row whose say or level is missing or does
+not read as one is corrupt. A file written before the columns, at the label 17, is
+upgraded in place when the store opens: the columns are added, every message it holds is
+written its home's people's say, never a stranger's, and a level that lowers nothing, no
+message carrying a mark of outside content (ADR-0395 §3's last row, §4:5), one count
+event is logged (§6:3), and the label advances to 18, which an older build refuses.
 
 **A reply stays in its home** (ADR-0383 §4:7, "a reply"). Inside ``append_message``'s
 transaction, after every other answer, a message replying to a message of another home,
@@ -187,12 +197,14 @@ from ai_assistant.core.types import (
     DevicesChangedChange,
     ExportedMessage,
     Identifier,
+    LevelField,
     MessageAddedChange,
     MessageAuthor,
     MessageDeletedChange,
     MessageReceipt,
     Placement,
     RecordHome,
+    SayField,
     ScoreSightMode,
     SendOutcome,
     SightMode,
@@ -204,8 +216,10 @@ from ai_assistant.core.types import (
     checked_score,
     describe_untrusted,
     home_may_be_written,
+    home_say,
     home_score,
     seen_by_score,
+    stored_said,
 )
 from ai_assistant.memory._episode_format import (
     CAME_THROUGH_CONVERSATION_RECORD_FORMAT,
@@ -214,10 +228,12 @@ from ai_assistant.memory._episode_format import (
     CONVERSATION_RECORD_FORMATS,
     DELETION_HOMES_CONVERSATION_RECORD_FORMAT,
     HOMED_CONVERSATION_RECORD_FORMAT,
+    SCORED_CONVERSATION_RECORD_FORMAT,
     inspect_existing,
     stored_format,
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
+from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
 from ai_assistant.memory._score_sight import (
     count_additions,
     holds_with_sql,
@@ -458,6 +474,19 @@ _SCORE_COLUMN: Final = "placement TEXT"
 #: table). No device row, change or bookkeeping row carries one.
 _SCORED_TABLES: Final = ("conversations", "messages")
 
+#: ADR-0395 §4:1's two columns, the say and the level, each as its JSON text, on the
+#: ``messages`` table alone: a conversation carries neither. Held apart from the ``CREATE
+#: TABLE`` statements as :data:`_SCORE_COLUMN` is: :meth:`SqliteConversationStore.
+#: _upgrade_to_said` adds them to a table that lacks them, a fresh file's and one written
+#: before them alike, and writes §3's last row into every row a file held before them.
+#: Nullable, as SQLite adds a column only so; a row with none, or one that does not read
+#: as a say or a level, is a corrupt row, never anyone's.
+_SAID_COLUMNS: Final = ("say TEXT", "level TEXT")
+
+#: How the upgrade's count event names a message (ADR-0395 §6:3): a code the log's
+#: redaction does not mask, as ``message`` and ``transcript`` are among its key parts.
+_SAID_KIND: Final = "chat_entry"
+
 #: The table whose ``conversation_deleted`` rows carry ADR-0389 §3:1's home, as
 #: :data:`_HOME_COLUMNS`: the home of the conversation the deletion is of, which outlives
 #: the conversation's row. Held apart from :data:`_CHAT_SCHEMA` as :data:`_HOME_COLUMNS`
@@ -522,7 +551,7 @@ _DEVICE_CHANGES_SQL: Final = (
     "SELECT c.seq, c.kind, c.conversation_id, c.position, c.devices, "
     "m.conversation_id, m.position, m.author, m.written_at, m.text, m.replies_to, "
     "m.options, m.cut_off, m.device_id, m.message_id, m.deleted, m.came_through, "
-    "m.home_kind, m.home_id, m.placement, "
+    "m.home_kind, m.home_id, m.placement, m.say, m.level, "
     "(SELECT COALESCE(p.devices, X'') FROM chat_changes p "
     "WHERE p.conversation_id IS c.conversation_id "
     "AND p.kind IN ('conversation_started', 'devices_changed') AND p.seq < c.seq "
@@ -936,8 +965,8 @@ def _message_from(row: Sequence[Any]) -> TranscriptMessage | DeletedMessage:
 
     The columns are ``conversation_id, position, author, written_at, text,
     replies_to, options, cut_off, device_id, message_id, deleted, came_through,
-    home_kind, home_id, placement``. A marker carries no home and no score (ADR-0293
-    §5:12), and its row's are not read.
+    home_kind, home_id, placement, say, level``. A marker carries no home, no score, no
+    say and no level (ADR-0293 §5:12), and its row's are not read.
 
     Raises:
         ConversationStoreError: If the stored row does not decode.
@@ -960,6 +989,8 @@ def _message_from(row: Sequence[Any]) -> TranscriptMessage | DeletedMessage:
             came_through=row[11],
             home=_home_from(row[12], row[13]),
             placement=_placement_from(row[14]),
+            say=_say_from(row[15]),
+            level=_level_from(row[16]),
         )
     except (ValidationError, ValueError, TypeError, OverflowError) as exc:
         msg = f"a stored message could not be decoded: {exc}"
@@ -981,8 +1012,40 @@ def _placement_from(value: object) -> Placement:
     return Placement.model_validate_json(value)
 
 
+def _say_from(value: object) -> SayField:
+    """Rebuild a stored say from its column (ADR-0395 §4:1).
+
+    A row with none, or one that does not read as a say, is not read as anyone's: it
+    raises, as any other corrupt row does.
+
+    Raises:
+        ValueError: If the column holds no say's JSON text.
+    """
+    if type(value) is not str:
+        msg = f"a stored message carries no say: {describe_untrusted(value)}"
+        raise ValueError(msg)
+    return _SAY.validate_json(value)
+
+
+def _level_from(value: object) -> LevelField:
+    """Rebuild a stored level from its column (ADR-0395 §4:1), refusing none as corrupt.
+
+    Raises:
+        ValueError: If the column holds no level's JSON text.
+    """
+    if type(value) is not str:
+        msg = f"a stored message carries no level: {describe_untrusted(value)}"
+        raise ValueError(msg)
+    return _LEVEL.validate_json(value)
+
+
+#: How a message's say and level are stored and read: each as its JSON text, in a column
+#: of its own (ADR-0395 §4:1).
+_SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
+_LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
+
 #: How many columns :func:`_message_from` reads.
-_MESSAGE_COLUMNS: Final = 15
+_MESSAGE_COLUMNS: Final = 17
 
 
 def _exported_from(row: Sequence[Any]) -> ExportedMessage:
@@ -1318,6 +1381,7 @@ class SqliteConversationStore:
             self._upgrade_to_homes(conn, existing_format)
             self._upgrade_to_deletion_homes(conn, existing_format)
             self._upgrade_to_scores(conn, existing_format)
+            self._upgrade_to_said(conn, existing_format)
             conn.execute(_EFFECT_INDEX)
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS conversations_activity "
@@ -1582,7 +1646,7 @@ class SqliteConversationStore:
             present = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")}
             if _SCORE_COLUMN.split(" ")[0] not in present:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {_SCORE_COLUMN}")
-        if found is None or found >= CONVERSATION_RECORD_FORMAT:
+        if found is None or found >= SCORED_CONVERSATION_RECORD_FORMAT:
             return
         for table in _SCORED_TABLES:
             homes = conn.execute(
@@ -1597,7 +1661,63 @@ class SqliteConversationStore:
                     "WHERE home_kind IS ? AND home_id IS ?",
                     (home_score(home, at=None).model_dump_json(), kind, home_id),
                 )
+        conn.execute(
+            "UPDATE episode_record_format SET version = ?", (SCORED_CONVERSATION_RECORD_FORMAT,)
+        )
+
+    @staticmethod
+    def _upgrade_to_said(conn: sqlite3.Connection, found: int | None) -> None:
+        """Upgrade a file at an earlier label to ADR-0395 §4's, in place (ADR-0326 §4:1).
+
+        ADR-0395 §4:5's one step for this store, a step of its own. Runs inside
+        :meth:`_setup`'s ``BEGIN IMMEDIATE``, after :meth:`_upgrade_to_scores` has carried
+        a file to 17 and every message row holds a home, so the upgrades chain (§4:5), and
+        it completes or rolls back with the transaction (§4:3). The ``messages`` table
+        gains :data:`_SAID_COLUMNS` where it lacks them, read from ``PRAGMA table_info`` as
+        the earlier upgrades read their columns, so a fresh file gains them here too and
+        there is one shape. Every message a file held before them, a deleted message's
+        marker included, is written §3's last row: its own home's people's say, never a
+        stranger's (ADR-0391 §2:4), and a level that lowers nothing, since no message
+        carries a mark of resting on outside content or the parties it is outside by
+        (:func:`~ai_assistant.memory._says_upgrade.weak_where`, the memory store's rule,
+        over a mark no message holds). A row whose home does not read as one, or is a
+        group's, is left with neither, for the decoder to refuse as the corrupt row it is,
+        never given anyone's say. No other byte moves (§4:4): no conversation, device,
+        change or bookkeeping row gains either. The label then advances, so an older
+        build, which reads 12 to 17, refuses the file (§5:3), and one log event gives the
+        counts (§6:3).
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        present = {str(row[1]) for row in conn.execute("PRAGMA table_info(messages)")}
+        for column in _SAID_COLUMNS:
+            if column.split(" ")[0] not in present:
+                conn.execute(f"ALTER TABLE messages ADD COLUMN {column}")
+        if found is None or found >= CONVERSATION_RECORD_FORMAT:
+            return
+        counts = SaidCounts()
+        level = weak_where(False)
+        stored_level = _LEVEL.dump_json(level).decode()
+        homes = conn.execute("SELECT DISTINCT home_kind, home_id FROM messages").fetchall()
+        for kind, home_id in homes:
+            home = stored_home(kind, home_id)
+            if home is None:
+                continue
+            try:
+                say = _SAY.dump_json(home_say(home)).decode()
+            except ValueError:
+                continue
+            written = conn.execute(
+                "UPDATE messages SET say = ?, level = ? WHERE home_kind IS ? AND home_id IS ?",
+                (say, stored_level, kind, home_id),
+            ).rowcount
+            for _ in range(written):
+                counts.count(_SAID_KIND, level)
         conn.execute("UPDATE episode_record_format SET version = ?", (CONVERSATION_RECORD_FORMAT,))
+        log_said(counts, store=_STORE_CODE)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -2755,7 +2875,7 @@ class SqliteConversationStore:
                 "export transcripts",
                 "SELECT m.conversation_id, m.position, m.author, m.written_at, m.text, "  # noqa: S608 — module text; values bound
                 "m.replies_to, m.options, m.cut_off, m.device_id, m.message_id, m.deleted, "
-                "m.came_through, m.home_kind, m.home_id, m.placement, m.effect_id "
+                "m.came_through, m.home_kind, m.home_id, m.placement, m.say, m.level, m.effect_id "
                 "FROM messages m JOIN conversations c ON c.id = m.conversation_id "
                 f"WHERE c.deleted_at IS NULL AND m.deleted = 0 AND {held} AND {own} "
                 "ORDER BY m.conversation_id ASC, m.position ASC",
@@ -2773,17 +2893,19 @@ class SqliteConversationStore:
         record it, a device removed concurrently either wrote before the removal or
         not at all, and a reply is compared with the home the store holds for what
         it replies to as it writes (ADR-0383 §4:7).
-        The message's home and score are checked first, before the lock and any I/O
-        (ADR-0386 §6:2, ADR-0393 §2:3), and written with it.
+        The message's home, score, say and level are checked first, before the lock and
+        any I/O (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0395 §2:5), and written with it.
 
         Raises:
-            ValueError: If the message's home or score is one no write may carry.
+            ValueError: If the message's home, score, say or level is one no write may
+                carry.
             UnknownConversationError: If the id names nothing or names a stamped
                 conversation.
             ConversationStoreError: If the store cannot be written.
         """
         _checked_home(message.home)
         checked_score(message.placement)
+        stored_said(message)
         async with self._lock:
             return await _run_to_completion(self._append_message_sync, conversation_id, message)
 
@@ -2851,8 +2973,8 @@ class SqliteConversationStore:
             conn.execute(
                 "INSERT INTO messages(conversation_id, position, author, written_at, text, "
                 "replies_to, options, cut_off, device_id, message_id, deleted, came_through, "
-                "effect_id, home_kind, home_id, placement) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+                "effect_id, home_kind, home_id, placement, say, level) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     conversation_id,
                     position,
@@ -2869,6 +2991,8 @@ class SqliteConversationStore:
                     recorded.home.kind.value,
                     recorded.home.id,
                     recorded.placement.model_dump_json(),
+                    _SAY.dump_json(recorded.say).decode(),
+                    _LEVEL.dump_json(recorded.level).decode(),
                 ),
             )
             self._record_change(conn, "message_added", conversation_id, position=position)
@@ -3149,7 +3273,7 @@ class SqliteConversationStore:
             columns = (
                 "SELECT conversation_id, position, author, written_at, text, replies_to, "
                 "options, cut_off, device_id, message_id, deleted, came_through, home_kind, "
-                "home_id, placement FROM messages "
+                "home_id, placement, say, level FROM messages "
             )
             # Bound and withholding, a message or marker it does not hold is not on the
             # page, and the page is the last `limit` of those it holds (ADR-0383 §7:2).
@@ -3241,7 +3365,8 @@ class SqliteConversationStore:
                 "SELECT c.seq, c.kind, c.conversation_id, c.position, c.devices, "  # noqa: S608 — module text; values bound
                 "m.conversation_id, m.position, m.author, m.written_at, m.text, m.replies_to, "
                 "m.options, m.cut_off, m.device_id, m.message_id, m.deleted, m.came_through, "
-                "m.home_kind, m.home_id, m.placement, v.home_kind, v.home_id, c.home_kind, "
+                "m.home_kind, m.home_id, m.placement, m.say, m.level, v.home_kind, v.home_id, "
+                "c.home_kind, "
                 "c.home_id "
                 "FROM chat_changes c LEFT JOIN messages m "
                 "ON c.kind IN ('message_added', 'message_deleted') "
@@ -3303,8 +3428,8 @@ class SqliteConversationStore:
         if kind == "devices_changed":
             return None
         if kind == "conversation_deleted":
-            return stored_home(row[22], row[23])
-        conversation = stored_home(row[20], row[21])
+            return stored_home(row[24], row[25])
+        conversation = stored_home(row[22], row[23])
         if kind in {"message_added", "message_deleted"}:
             return self._deciding(conversation, row[17:19])
         return conversation
@@ -3554,7 +3679,7 @@ class SqliteConversationStore:
                 "read untaken messages",
                 "SELECT m.conversation_id, m.position, m.author, m.written_at, m.text, "  # noqa: S608 — module text; values bound
                 "m.replies_to, m.options, m.cut_off, m.device_id, m.message_id, m.deleted, "
-                "m.came_through, m.home_kind, m.home_id, m.placement "
+                "m.came_through, m.home_kind, m.home_id, m.placement, m.say, m.level "
                 f"FROM messages m WHERE m.conversation_id = ? AND m.deleted = 0 AND {held} "
                 "AND m.author = ? AND NOT EXISTS (SELECT 1 FROM taken_in t WHERE "
                 "t.conversation_id = m.conversation_id AND t.position = m.position) "
@@ -3850,7 +3975,8 @@ class SqliteConversationStore:
             "read a conversation's snapshot at a change",
             "SELECT conversation_id, position, author, written_at, text, replies_to, "  # noqa: S608 — module text; values bound
             "options, cut_off, device_id, message_id, deleted, came_through, home_kind, home_id, "
-            f"placement FROM messages WHERE conversation_id = ? AND position <= ? AND {held} "
+            f"placement, say, level FROM messages WHERE conversation_id = ? AND position <= ? "
+            f"AND {held} "
             "ORDER BY position DESC LIMIT ?",
             (conversation_id, recorded, *params, CHAT_SNAPSHOT_ENTRIES),
         )

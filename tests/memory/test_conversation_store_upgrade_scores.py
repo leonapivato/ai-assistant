@@ -33,9 +33,11 @@ from typing import Any, Final
 
 import pytest
 from pydantic import BaseModel
+from said_carry import unsaid, unsaid_tables
 
 from ai_assistant.core.errors import ConversationStoreError, IncompatibleStateError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MessageAuthor,
     NewMessage,
     PeopleSet,
@@ -53,7 +55,7 @@ from ai_assistant.memory._episode_format import (
     inspect_existing,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -173,13 +175,14 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every score the upgrade's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 17
-    # The export's label moves with its shape (ADR-0039 §10): 8 then, 9 for the score.
+    assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 18
+    # The export's label moves with its shape (ADR-0039 §10): 8 then, 9 for the score, and
+    # 10 for ADR-0395's say and level, which ``said_carry`` takes back out.
     exported = head["export"]
     assert isinstance(exported, dict)
-    assert exported["schema_version"] == 9
+    assert exported["schema_version"] == 10
     head["export"] = {**exported, "schema_version": 8}
-    assert _unscored(head) == json.loads(_READ_BACK.read_text())
+    assert _unscored(unsaid(head)) == json.loads(_READ_BACK.read_text())
 
 
 async def test_the_upgrade_writes_each_row_s_home_s_people_and_moves_nothing_else(
@@ -190,7 +193,8 @@ async def test_the_upgrade_writes_each_row_s_home_s_people_and_moves_nothing_els
     no device, change or bookkeeping row moves."""
     before = _tables(legacy)
     _open(legacy).close()
-    after = _tables(legacy)
+    # ADR-0395 §4:5's step, chained after this one, is taken back out (``said_carry``).
+    after = unsaid_tables(_tables(legacy))
 
     assert set(after) - {"episode_record_format"} == set(before) - {"episode_record_format"}
     for name, (columns, rows) in before.items():
@@ -218,10 +222,12 @@ async def test_no_record_from_before_is_anyone_s(legacy: Path) -> None:
 
 
 async def test_the_reserved_names_are_written_into_nowhere(legacy: Path) -> None:
-    """ADR-0393 §8:1: the say and the level are reserved by name alone: no column holds
-    either, and no score names either."""
+    """ADR-0393 §8:1: this step writes nothing under the say or the level: no column it
+    adds holds either, and no score names either. The head chains ADR-0395 §4:5's step
+    after it, which ends the reservation for this store's messages: every say and level
+    the file then holds is that step's (``said_carry``)."""
     _open(legacy).close()
-    for name, (columns, rows) in _tables(legacy).items():
+    for name, (columns, rows) in unsaid_tables(_tables(legacy)).items():
         assert not set(SCORE_RESERVED_NAMES) & set(columns), name
         if _SCORE in columns:
             at = columns.index(_SCORE)
@@ -312,6 +318,8 @@ async def test_writes_after_the_upgrade_carry_their_scores(legacy: Path) -> None
                 home=RecordHome.shared(),
                 placement=Placement(),
                 text="Noted again.",
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         assert receipt.position is not None

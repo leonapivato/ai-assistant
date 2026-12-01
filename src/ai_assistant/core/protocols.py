@@ -176,6 +176,7 @@ if TYPE_CHECKING:
         Identifier,
         Identity,
         IdentityExport,
+        LevelField,
         LineMaking,
         LineParts,
         LineRemoval,
@@ -238,6 +239,7 @@ if TYPE_CHECKING:
         RemoveLineResult,
         RoundResponse,
         RulePush,
+        SayField,
         ScheduledDue,
         ScheduledTask,
         ScheduledTaskCancel,
@@ -7155,6 +7157,18 @@ class ConversationStore(Protocol):
     with ``ValueError`` before any I/O, as a home is. The store reads no score to decide
     anything.
 
+    **Each message carries its say and its level** (ADR-0395 §3, §4:1), as required
+    fields of the ``NewMessage`` :meth:`append_message` is handed, which gains no argument
+    for them; a conversation carries neither. The caller sets both when the message is
+    written or arrives (§3:1), never a model, and the store records them as handed and
+    never changes them: a reply takes nothing from the message it replies to, and a
+    repeat records nothing. Every read that gives back a message gives both, and a deleted
+    message's marker carries neither. A say or a level
+    :func:`~ai_assistant.core.types.checked_said` refuses, a say naming anyone but the
+    owner among them (§2:5), is a malformed argument, refused by :meth:`append_message`
+    with ``ValueError`` before any I/O, as a score is. The store reads neither to decide
+    anything (§6:1).
+
     **The unknown-id refusal is the narrower
     :class:`~ai_assistant.core.errors.UnknownConversationError`** (ADR-0076 §2),
     a subclass, so the sentence above stays true as written and every existing
@@ -7658,14 +7672,17 @@ class ConversationStore(Protocol):
            A message of another home than its conversation is not refused for it;
         6. otherwise records the message at the next position, stamped with the
            store's clock, with its ``effect_id`` where it carries one and its
-           ``home`` (ADR-0386 §4:2) and its ``placement`` (ADR-0393 §4:2), records a
-           ``MessageAddedChange``, and answers ``RECORDED`` with the position, which is
-           *received* (§4:4). The change carries the message as a device reads it, its
-           home and its score included, with no effect id.
+           ``home`` (ADR-0386 §4:2), its ``placement`` (ADR-0393 §4:2) and its ``say``
+           and ``level`` (ADR-0395 §4:1), records a ``MessageAddedChange``, and
+           answers ``RECORDED`` with the position, which is *received* (§4:4). The
+           change carries the message as a device reads it, its home, its score, its
+           say and its level included, with no effect id.
 
-        **A home or a score no write may carry is refused first**, with ``ValueError``
-        before any I/O, so not even an unknown conversation is reported for it
-        (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0283 §6:3). The message's home is the
+        **A home, a score, a say or a level no write may carry is refused first**, with
+        ``ValueError`` before any I/O, so not even an unknown conversation is reported
+        for it (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0395 §2:5, ADR-0283 §6:3). The
+        message's say and level are the caller's, set by ADR-0395 §3, and recorded as
+        handed. The message's home is the
         caller's, set by ADR-0383 §4, and its score too, set by ADR-0393 §4:3 and §5:1,
         recorded met with the score of the standing message it replies to, where it
         replies to one (ADR-0390 §5:5); a deleted message bounds nothing. A repeat records
@@ -7689,9 +7706,11 @@ class ConversationStore(Protocol):
 
         Raises:
             ValueError: If ``message.home`` is one
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow, or
+                :func:`~ai_assistant.core.types.home_may_be_written` does not allow,
                 ``message.placement`` one :func:`~ai_assistant.core.types.checked_score`
-                refuses, refused before any I/O (ADR-0386 §6:2, ADR-0393 §2:3).
+                refuses, or ``message.say`` or ``message.level`` one
+                :func:`~ai_assistant.core.types.checked_said` refuses, refused before any
+                I/O (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0395 §2:5).
             UnknownConversationError: If the id names nothing or names a
                 conversation stamped deleted — refused, never created (ADR-0293
                 §2:2: a conversation is never created as a side effect of a
@@ -8308,6 +8327,24 @@ class StoryStore(Protocol):
     (§2:3), is a malformed argument, refused with ``ValueError`` before any check or
     write, as a home is. The store reads no score to decide anything.
 
+    **Each note and summary version carries its say and its level** (ADR-0395 §3, §4:1):
+    whose say it was written under and how sure the hub is of who it comes from. A story
+    carries neither, and no more does a log line or a kept summary: a log line carries
+    those of the record it logs, the note a ``note_moved_out`` or ``note_moved_in`` line
+    names and, for every other line, none, a change to a story being identities code sets;
+    a kept summary is its version's text. Every member that mints a note or a version
+    takes both as required inputs: :meth:`append_note` as arguments, :meth:`create` in each
+    first note, and :meth:`write_summary` in its draft, each set by its caller by §3 and
+    never by a model. The store records a note's as it is handed them, and a version's
+    folded with those of each of its own records the version is written from, as it meets
+    their scores (§3's producer row): each note it takes in, each other story's version
+    its run read, and the version it replaces, their says taken together and the lowest
+    of their levels. A note carried by a merge, a split or a move keeps its own, and no
+    write changes a note's or a version's after it is written (§3:1). A say or a level
+    :func:`~ai_assistant.core.types.checked_said` refuses, a say naming anyone but the
+    owner among them (§2:5), is a malformed argument, refused with ``ValueError`` before
+    any check or write, as a score is. The store reads neither to decide anything (§6:1).
+
     **A write stays in its home** (ADR-0383 §4:7). A write naming a story of another
     home than the story it mints or writes to is refused ``another_home``, naming that
     story, and writes nothing: a :meth:`create`, :meth:`link` or :meth:`split` naming a
@@ -8497,10 +8534,12 @@ class StoryStore(Protocol):
             ValueError: If an argument is malformed, including an activation member
                 named by a create answering a flag (ADR-0302 §4:3), a note
                 ``append_note`` would refuse with ``ValueError``, a ``home``
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow, and
-                a score, the story's or a note's,
-                :func:`~ai_assistant.core.types.checked_score` refuses, each refused
-                before any check or write (ADR-0386 §6:2, ADR-0393 §2:3).
+                :func:`~ai_assistant.core.types.home_may_be_written` does not allow, a
+                score, the story's or a note's,
+                :func:`~ai_assistant.core.types.checked_score` refuses, and a note's say
+                or level :func:`~ai_assistant.core.types.checked_said` refuses, each
+                refused before any check or write (ADR-0386 §6:2, ADR-0393 §2:3,
+                ADR-0395 §2:5).
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -8889,27 +8928,33 @@ class StoryStore(Protocol):
 
     # --- the notes and the summary (ADR-0300 §3, ADR-0304 §2) -----------------
 
-    async def append_note(  # noqa: PLR0913 — ADR-0393 §4:2 adds the score as a keyword
+    async def append_note(  # noqa: PLR0913 — ADR-0393 §4:2 and ADR-0395 §4:1 add keywords
         self,
         story_id: Identifier,
         text: str,
         *,
         author: StoryNoteAuthor,
         placement: Placement,
+        say: SayField,
+        level: LevelField,
         written_during: Identifier | None = None,
         outside: bool = False,
     ) -> StoryNoteOutcome:
         """Write a note to a story, pending there (ADR-0303 §2, §4:7).
 
         The note is stamped with the store's clock and an identity the store
-        assigns, and carries ``placement``, the score the caller sets by ADR-0393 §4:3.
-        The tidy-up writes no note (§2:1), so nothing writes one as ``tidy_up``.
+        assigns, and carries ``placement``, the score the caller sets by ADR-0393 §4:3,
+        and ``say`` and ``level``, which the caller sets by ADR-0395 §3. The tidy-up
+        writes no note (§2:1), so nothing writes one as ``tidy_up``.
 
         Args:
             story_id: The story the note is for.
             text: The note's text, non-blank, within ``STORY_NOTE_MAX_CHARS``.
             author: ``planning`` or ``owner``.
             placement: The note's score (ADR-0393 §4:2). Required, with no default.
+            say: The note's say (ADR-0395 §4:1): the writing work's when written, or
+                the owner's for the owner's own note. Required, with no default.
+            level: The note's level, set as its say is. Required, with no default.
             written_during: The activation the note was written during; ``None``
                 exactly for ``owner``.
             outside: The note's mark, as the hub's record of what that activation
@@ -8921,9 +8966,10 @@ class StoryStore(Protocol):
 
         Raises:
             ValueError: If an argument is malformed, including an author of
-                ``tidy_up``, an activation or a mark the author does not admit, and a
+                ``tidy_up``, an activation or a mark the author does not admit, a
                 ``placement`` :func:`~ai_assistant.core.types.checked_score` refuses
-                (ADR-0393 §2:3).
+                (ADR-0393 §2:3), and a ``say`` or ``level``
+                :func:`~ai_assistant.core.types.checked_said` refuses (ADR-0395 §2:5).
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -8953,7 +8999,9 @@ class StoryStore(Protocol):
         ``placement``, the score the caller's rule gives it, and the scores of the store's
         own records it is written from: each note it takes in, each summary version the
         draft names as read, and the story's current version, the one it replaces, where
-        there is one.
+        there is one. **Its say and level** (ADR-0395 §3) are the draft's, folded with
+        those of the same records: their says taken together and the lowest of their
+        levels.
 
         Args:
             story_id: The story whose summary is written.
@@ -8980,8 +9028,10 @@ class StoryStore(Protocol):
             ValueError: If an argument is malformed, including an ``as_of`` the
                 store has not reached, a flag naming the story written, a summary
                 version read naming the story written or a version that story's log
-                does not hold, and a draft's ``placement``
-                :func:`~ai_assistant.core.types.checked_score` refuses (ADR-0393 §2:3).
+                does not hold, a draft's ``placement``
+                :func:`~ai_assistant.core.types.checked_score` refuses (ADR-0393 §2:3),
+                and a draft's ``say`` or ``level``
+                :func:`~ai_assistant.core.types.checked_said` refuses (ADR-0395 §2:5).
             StoryStoreError: If the store cannot be read or written.
         """
         ...

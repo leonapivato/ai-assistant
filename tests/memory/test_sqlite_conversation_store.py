@@ -36,6 +36,7 @@ from ai_assistant.core.errors import (
     UnknownConversationError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChatDevice,
     DeletedMessage,
     DeviceAccess,
@@ -54,7 +55,7 @@ from ai_assistant.memory import conversation_store
 from ai_assistant.memory._episode_format import CONVERSATION_RECORD_FORMAT
 from ai_assistant.memory._home_columns import stored_home
 from ai_assistant.memory.conversation_store import SqliteConversationStore, _run_to_completion
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.cancellation import (
     ResourceLog,
     SuspendedMidWrite,
@@ -1368,6 +1369,8 @@ async def test_a_stored_conversation_or_message_with_no_home_is_no_ones(
                 text="Hello.",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         raw = sqlite3.connect(path, isolation_level=None)
@@ -1406,6 +1409,8 @@ async def test_a_home_is_kept_as_its_kind_and_its_identifier(tmp_path: Path) -> 
                 text="Hello.",
                 home=RecordHome.shared(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
     finally:
@@ -1437,7 +1442,7 @@ _INCOMPATIBLE_SHAPES: dict[str, str] = {
     "format9": "UPDATE episode_record_format SET version = 9",
     "format10": "UPDATE episode_record_format SET version = 10",
     "format11": "UPDATE episode_record_format SET version = 11",
-    "newer": "UPDATE episode_record_format SET version = 18",
+    "newer": "UPDATE episode_record_format SET version = 19",
     "malformed": "ALTER TABLE episode_record_format RENAME COLUMN version TO invalid",
 }
 
@@ -1519,6 +1524,8 @@ def _said(text: str, message_id: str) -> NewMessage:
         message_id=message_id,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1693,6 +1700,8 @@ async def test_a_corrupt_chat_row_is_a_store_fault_on_the_read(
                     effect_id="e-1",
                     home=RecordHome.owners(),
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
         }
@@ -1722,6 +1731,8 @@ async def test_a_claim_survives_a_reopen_and_its_deletion(tmp_path: Path) -> Non
                 effect_id="e-1",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         await store.append_message(
@@ -1732,6 +1743,8 @@ async def test_a_claim_survives_a_reopen_and_its_deletion(tmp_path: Path) -> Non
                 effect_id="e-2",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         assert await store.delete_message(conversation, 2) is True
@@ -1953,6 +1966,8 @@ async def test_a_devices_page_is_filled_across_batches_in_one_reading(
                     text="x",
                     home=RecordHome.owners(),
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             )
             await store.append_message(mine, _said(str(index), f"m-{index}"))
@@ -2021,6 +2036,8 @@ async def test_a_reply_is_compared_with_the_home_its_targets_row_keeps(
             message_id="m-1",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await store.append_message(conversation, said)
         if deleted:
@@ -2073,6 +2090,8 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
                     text=text,
                     home=RecordHome.owners(),
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             )
         raw = sqlite3.connect(path, isolation_level=None)
@@ -2210,6 +2229,8 @@ async def test_a_bound_stores_claim_read_validates_nothing_it_does_not_hold() ->
                 effect_id="effect-1",
                 home=RecordHome.shared(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         store._conn.execute("UPDATE messages SET author = 'user' WHERE effect_id = 'effect-1'")
@@ -2271,6 +2292,8 @@ async def test_a_counted_awaiting_list_is_counted_from_its_own_reading(tmp_path:
                 message_id="m-1",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         listing = store._fetch
@@ -2324,6 +2347,8 @@ async def test_a_conversation_with_no_home_is_held_by_no_message_scored_anyone()
             message_id="m-1",
             home=RecordHome.owners(),
             placement=Placement(),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await store.append_message("lost", said)
         bound = store.bound(SIGHTS["unidentified-senders-work"])

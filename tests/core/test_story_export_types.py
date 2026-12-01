@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ExportedStory,
     RecordHome,
     StoryActor,
@@ -30,7 +31,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryVersion,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 _AT = datetime(2026, 11, 26, 12, tzinfo=UTC)
 
@@ -73,11 +74,19 @@ def _whole(story_id: str = "story:one") -> ExportedStory:
                 outside=False,
                 written_at=_AT,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
         versions=(
             StorySummaryVersion(
-                version=4, written_at=_AT, took_in_notes=(3,), outside=False, placement=OWNERS_SCORE
+                version=4,
+                written_at=_AT,
+                took_in_notes=(3,),
+                outside=False,
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
         summaries=(
@@ -112,7 +121,14 @@ def test_an_exported_story_carries_no_summary_its_own_versions_did_not_write() -
 
 def test_a_version_with_no_kept_summary_is_carried() -> None:
     """ADR-0347 §5:1: a version written before every summary was kept has no text."""
-    version = StorySummaryVersion(version=1, written_at=_AT, outside=False, placement=OWNERS_SCORE)
+    version = StorySummaryVersion(
+        version=1,
+        written_at=_AT,
+        outside=False,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
     assert ExportedStory(story=_header(), versions=(version,)).summaries == ()
 
 

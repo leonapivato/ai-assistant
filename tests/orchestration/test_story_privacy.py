@@ -13,10 +13,10 @@ from typing import Any, Final
 
 from story_support import AT, episode
 
-from ai_assistant.core.types import StoryNote, StoryNoteAuthor
+from ai_assistant.core.types import LOWERS_NOTHING, StoryNote, StoryNoteAuthor
 from ai_assistant.orchestration import story_privacy
 from ai_assistant.orchestration.story_privacy import SummaryVisibility, activation_of
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 
 def _note(note_id: int, **fields: Any) -> StoryNote:
@@ -28,6 +28,8 @@ def _note(note_id: int, **fields: Any) -> StoryNote:
         "outside": False,
         "written_at": AT,
         "placement": OWNERS_SCORE,
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return StoryNote.model_validate(values | fields)
 

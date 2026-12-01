@@ -41,6 +41,8 @@ from ai_assistant.core.errors import ConversationStoreError, UnknownConversation
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
     CHAT_SNAPSHOT_ENTRIES,
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
     ChatDevice,
     ConversationDeletedChange,
@@ -59,14 +61,16 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     RecordHome,
+    Say,
     ScoreSightMode,
     SendOutcome,
     Sight,
     SightMode,
     SightReader,
+    Sureness,
     TranscriptMessage,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.cancellation import held_at_its_first_await, settle
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
@@ -118,6 +122,8 @@ def _said(
         replies_to=replies_to,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -141,6 +147,8 @@ def _answered(
         effect_id=effect_id,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -162,9 +170,17 @@ def _homed(
             replies_to=replies_to,
             home=home,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return NewMessage(
-        author=author, text="Across.", replies_to=replies_to, home=home, placement=OWNERS_SCORE
+        author=author,
+        text="Across.",
+        replies_to=replies_to,
+        home=home,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1245,6 +1261,105 @@ class ConversationStoreContract:
             )
         assert await store.recent() == []
 
+    # --- the say and the level (ADR-0395 §3, §4:1) ---------------------------
+
+    async def test_a_message_carries_the_say_and_level_it_is_handed_to_every_read(
+        self, store: ConversationStore
+    ) -> None:
+        """§4:1, §3:1: each message's say and level are those its ``NewMessage`` carried,
+        recorded as handed and never changed: the transcript, the change stream, the
+        reader's intake and the export all give them; a reply takes nothing from the
+        message it replies to, and a repeat records nothing."""
+        conversation_id = await _chat(store)
+        forwarded = _said("Fwd.", message_id="m-1").model_copy(
+            update={"say": Say.a_stranger(), "level": Sureness.NONE}
+        )
+        await store.append_message(conversation_id, forwarded)
+        await store.append_message(
+            conversation_id,
+            _answered("Read it.").model_copy(
+                update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE}
+            ),
+        )
+        reply = _said("Thanks.", message_id="m-2", replies_to=2).model_copy(
+            update={"say": OWNERS_SAY, "level": Sureness.NORMAL}
+        )
+        await store.append_message(conversation_id, reply)
+        again = await store.append_message(
+            conversation_id, forwarded.model_copy(update={"say": OWNERS_SAY})
+        )
+        assert again.outcome is SendOutcome.REPEATED
+        expected = [
+            (Say.a_stranger(), Sureness.NONE),
+            (Say.owner_with_a_stranger(), Sureness.NONE),
+            (OWNERS_SAY, Sureness.NORMAL),
+        ]
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        held = [(one.say, one.level) for one in page.entries if isinstance(one, TranscriptMessage)]
+        assert held == expected
+        added = [
+            (one.message.say, one.message.level)
+            for one in await _all_changes(store)
+            if isinstance(one, MessageAddedChange)
+        ]
+        assert added == expected
+        waiting = await store.untaken_messages(conversation_id)
+        assert [(one.say, one.level) for one in waiting] == [expected[0], expected[2]]
+        assert [(one.say, one.level) for one in (await store.export()).messages] == expected
+
+    @pytest.mark.parametrize(
+        ("say", "level"),
+        [
+            (Say(people=("person:other",)), LOWERS_NOTHING),
+            (Say(people=(OWNER_PERSON_ID, "person:other")), Sureness.NORMAL),
+            (PeopleSet.owner(), LOWERS_NOTHING),
+            (OWNERS_SAY, "weak"),
+            (OWNERS_SAY, None),
+            (None, LOWERS_NOTHING),
+        ],
+        ids=[
+            "another-person",
+            "the-owner-and-another",
+            "a-people-set",
+            "text",
+            "no-level",
+            "no-say",
+        ],
+    )
+    async def test_a_say_or_level_no_write_may_carry_is_refused_before_any_write(
+        self, store: ConversationStore, say: object, level: object
+    ) -> None:
+        """§2:5, §4:1: ``append_message`` refuses a say naming anyone but the owner, a
+        people set, a level spelled as text, and none at all, with ``ValueError``, writing
+        nothing, a message built round validation among them."""
+        conversation_id = await _chat(store)
+        before = await _all_changes(store)
+        fields = {
+            **dict(_said("Nope.", message_id="m-1")),
+            "say": say,
+            "level": level,
+        }
+        built_round = NewMessage.model_construct(
+            **{name: value for name, value in fields.items() if value is not None}
+        )
+        with pytest.raises(ValueError, match="no write may carry"):
+            await store.append_message(conversation_id, built_round)
+        assert await _all_changes(store) == before
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        assert page.entries == ()
+
+    async def test_a_message_without_a_say_or_level_does_not_validate(self) -> None:
+        """§4:1: the say and the level are required, with no default, on ``NewMessage``."""
+        with pytest.raises(ValidationError):
+            NewMessage(  # type: ignore[call-arg]
+                author=MessageAuthor.ASSISTANT,
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+                text="Unsaid.",
+            )
+
     # --- identity and lifecycle ---------------------------------------------
 
     async def test_start_mints_a_fresh_conversation_that_has_no_turn_yet(
@@ -2073,7 +2188,7 @@ class ConversationStoreContract:
 
         assert [one.id for one in exported.conversations] == [second.id, first.id]
         assert exported.conversations[1].last_turn_at == _NOW + _MINUTE
-        assert exported.schema_version == 9
+        assert exported.schema_version == 10
         assert set(exported.model_dump()) == {
             "schema_version",
             "exported_at",
@@ -2153,6 +2268,8 @@ class ConversationStoreContract:
                 message_id="m-1",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             TranscriptMessage(
                 conversation_id=conversation,
@@ -2163,6 +2280,8 @@ class ConversationStoreContract:
                 replies_to=1,
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
 
@@ -2198,6 +2317,8 @@ class ConversationStoreContract:
             came_through="gateway",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await store.append_message(conversation, named)
         await store.append_message(conversation, _said("from itself", message_id="m-2"))
@@ -3395,9 +3516,16 @@ class ConversationStoreContract:
             message_id="phone-1",
             home=home,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         answered = NewMessage(
-            author=MessageAuthor.ASSISTANT, text="Warm enough.", home=home, placement=OWNERS_SCORE
+            author=MessageAuthor.ASSISTANT,
+            text="Warm enough.",
+            home=home,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         await store.append_message(conversation, said)
         await store.append_message(conversation, answered)
@@ -3457,7 +3585,12 @@ class ConversationStoreContract:
         conversation = await _chat(store)
         before = await _all_changes(store)
         refused = NewMessage(
-            author=MessageAuthor.ASSISTANT, text="Not here.", home=home, placement=OWNERS_SCORE
+            author=MessageAuthor.ASSISTANT,
+            text="Not here.",
+            home=home,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
         with pytest.raises(ValueError, match="home"):
@@ -3599,6 +3732,8 @@ class ConversationStoreContract:
                     text=text,
                     home=RecordHome.shared(),
                     placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             )
 
@@ -4839,6 +4974,8 @@ def _shared_answer(text: str, *, effect_id: str | None = None) -> NewMessage:
         effect_id=effect_id,
         home=RecordHome.shared(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

@@ -1,0 +1,160 @@
+"""ADR-0395 §3, §4:1 at the hub chat's transcript: one decision for a message's say and level.
+
+A message a person says is given its say and level as it arrives, at the transcript write,
+from its sender as the links then read it (``message_said``), and the conversation store
+keeps them on the stored message. The input that takes it in records exactly those: the
+stored message and the recorded one carry the same, decided once, whatever the links read
+by the time the reader takes it in. A message the work sends carries the work's say and
+level when written (§5:6). Nothing reads either to decide what a pass is shown (§6:1).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final
+
+from identity_support import owners_identities
+from phases_support import hold_start_waits
+from test_chat_reader import _answered, _conversation, _episodes, _harness, _messages, _said
+
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    InputSender,
+    MessageAuthor,
+    RecordHome,
+    Say,
+    Sureness,
+    TranscriptMessage,
+)
+from ai_assistant.orchestration.conversations import WIDEST_LEVEL, WIDEST_SAY
+from ai_assistant.orchestration.engine import _chat_recorded
+from ai_assistant.orchestration.work_facts import chat_account
+from ai_assistant.testing import OWNERS_SCORE
+
+if TYPE_CHECKING:
+    import pytest
+
+    from ai_assistant.testing import FakeIdentityStore
+
+#: The device the chat reader's harness writes from.
+_PHONE: Final = "phone"
+
+
+async def _lower(store: FakeIdentityStore, level: Sureness) -> None:
+    account = chat_account(_PHONE)
+    assert account is not None
+    link = await store.find_link(account)
+    assert link is not None
+    await store.lower(link.id, level, by=OWNER_PERSON_ID)
+
+
+async def test_the_stored_message_and_the_recorded_one_carry_the_same() -> None:
+    """§3's first row: the owner's message is the owner's say at its sender's level, on
+    the transcript and on the input that takes it in alike."""
+    harness = _harness()
+    conversation = await _conversation(harness)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
+    written = await _answered(harness, conversation, 1)
+
+    (stored,) = [one for one in written if one.author is MessageAuthor.USER]
+    assert stored.say == Say.owner()
+    assert isinstance(stored.level, Sureness)
+    (episode,) = await _episodes(harness.memory)
+    processing = episode.processing_record
+    assert processing is not None
+    (sender,) = processing.trigger.senders
+    assert stored.level == sender.level
+    assert (processing.trigger.say, processing.trigger.level) == (stored.say, stored.level)
+
+
+async def test_a_message_from_a_device_no_link_ties_is_a_strangers_at_none() -> None:
+    """§3's second row: a message whose writer code does not establish carries a
+    stranger's say at none, stored and recorded alike."""
+    harness = _harness(identities=None)
+    conversation = await _conversation(harness)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
+    written = await _answered(harness, conversation, 1)
+
+    (stored,) = [one for one in written if one.author is MessageAuthor.USER]
+    assert (stored.say, stored.level) == (Say.a_stranger(), Sureness.NONE)
+    (episode,) = await _episodes(harness.memory)
+    processing = episode.processing_record
+    assert processing is not None
+    assert (processing.trigger.say, processing.trigger.level) == (Say.a_stranger(), Sureness.NONE)
+
+
+async def test_the_decision_is_made_once_as_the_message_arrives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§3:1: fixed when it arrives. A link lowered after the write and before the reader
+    takes the message in changes neither the stored message's level nor the recorded
+    one's: the input records what the transcript holds."""
+    identities = owners_identities()
+    harness = _harness(identities=identities)
+    conversation = await _conversation(harness)
+    over = hold_start_waits(harness, monkeypatch)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
+    (waiting,) = await harness.conversation_store.untaken_messages(conversation)
+    await _lower(identities, Sureness.WEAK)
+    over.set()
+    await _answered(harness, conversation, 1)
+
+    assert waiting.level is not Sureness.WEAK
+    (episode,) = await _episodes(harness.memory)
+    processing = episode.processing_record
+    assert processing is not None
+    (sender,) = processing.trigger.senders
+    assert sender.level is Sureness.WEAK, "the links read at take-in record the sender"
+    assert (processing.trigger.say, processing.trigger.level) == (waiting.say, waiting.level)
+
+
+async def test_the_works_reply_carries_the_works_say_and_level_when_written() -> None:
+    """§5:6: a message a work sends takes the work's say and level when written: here the
+    owner's at the level its input arrived at."""
+    harness = _harness()
+    conversation = await _conversation(harness)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
+    written = await _answered(harness, conversation, 1)
+
+    (said,) = [one for one in written if one.author is MessageAuthor.USER]
+    (reply,) = [one for one in written if one.author is MessageAuthor.ASSISTANT]
+    assert (reply.say, reply.level) == (said.say, said.level)
+    stored = await _messages(harness.conversation_store, conversation)
+    assert [(one.say, one.level) for one in stored] == [(said.say, said.level)] * 2
+
+
+def test_the_recorded_message_takes_the_stored_messages_say_and_level() -> None:
+    """§3:1, §4:2: the message an input holding it records carries exactly the say and
+    level the transcript holds, never one decided again from the sender read at take-in:
+    here the stored message's, though its sender as read now is the owner at normal."""
+    stored = TranscriptMessage(
+        conversation_id="c-1",
+        position=1,
+        written_at=datetime(2026, 11, 30, 9, tzinfo=UTC),
+        author=MessageAuthor.USER,
+        home=RecordHome.owners(),
+        placement=OWNERS_SCORE,
+        say=Say.a_stranger(),
+        level=Sureness.NONE,
+        text="hi",
+        device_id=_PHONE,
+        message_id="m-1",
+    )
+    recorded = _chat_recorded(stored, InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL))
+
+    assert (recorded.say, recorded.level) == (Say.a_stranger(), Sureness.NONE)
+    assert recorded.sender == InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+
+
+def test_a_message_is_measured_at_the_widest_say_and_level_a_write_carries() -> None:
+    """§4:1: a message is fitted before the write that records it sets its say and level,
+    so it is measured at the widest of each a write may carry, never a narrower one."""
+    says = (Say.owner(), Say.a_stranger(), Say.owner_with_a_stranger())
+    assert len(WIDEST_SAY.model_dump_json()) == max(len(one.model_dump_json()) for one in says)
+    levels = (*Sureness, LOWERS_NOTHING)
+    assert len(str(WIDEST_LEVEL.value)) == max(len(str(one.value)) for one in levels)

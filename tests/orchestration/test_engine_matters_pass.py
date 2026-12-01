@@ -20,6 +20,7 @@ from test_engine import Harness
 
 from ai_assistant.core.errors import ConfigurationError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     RecordHome,
     StoryActor,
     StoryChange,
@@ -37,6 +38,7 @@ from ai_assistant.orchestration.matters_pass import (
     MattersPassReport,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -80,7 +82,12 @@ async def test_it_runs_the_pass_and_answers_its_report() -> None:
     trip = created.story_id
     assert trip is not None
     note = await stories.append_note(
-        trip, "Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip,
+        "Riverside.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert note.note is not None
     state = await stories.current_summary(trip)
@@ -93,6 +100,8 @@ async def test_it_runs_the_pass_and_answers_its_report() -> None:
             flags=(StoryFlag(kind=StoryFlagKind.TWO_MATTERS),),
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -118,7 +127,12 @@ async def _flagged(stories: FakeStoryStore, home: RecordHome, activation_id: str
     story_id = created.story_id
     assert story_id is not None
     note = await stories.append_note(
-        story_id, "Riverside.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        story_id,
+        "Riverside.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert note.note is not None
     state = await stories.current_summary(story_id)
@@ -131,6 +145,8 @@ async def _flagged(stories: FakeStoryStore, home: RecordHome, activation_id: str
             flags=(StoryFlag(kind=StoryFlagKind.TWO_MATTERS),),
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )

@@ -49,9 +49,16 @@ from playwright.async_api import expect
 
 from ai_assistant.core.config import Settings
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
-from ai_assistant.core.types import ChatDevice, DeviceAccess, MessageAuthor, NewMessage, RecordHome
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    ChatDevice,
+    DeviceAccess,
+    MessageAuthor,
+    NewMessage,
+    RecordHome,
+)
 from ai_assistant.interfaces.gateway.server import Gateway, packaged_bundle
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -628,6 +635,8 @@ async def _seeded(door: Door, *, written: str | None = None) -> str:
                 message_id="m-1",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
     await door.page.goto(f"{DOOR_ORIGIN}/")

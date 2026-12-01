@@ -30,6 +30,7 @@ from test_planning_stories import _short, _story
 
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     CallShowed,
     EpisodeProcessingRecord,
     EpisodicMemory,
@@ -66,7 +67,7 @@ from ai_assistant.orchestration.planning import (
     call_showed,
     full_view_parts,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
 
 
@@ -979,6 +980,8 @@ def _dentist_now(version: int, line: str, notes: int) -> StorySummaryState:
                 outside=False,
                 written_at=_AT,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             for one in range(1, notes + 1)
         ),

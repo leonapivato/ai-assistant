@@ -13,8 +13,13 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.protocols import StoryStore
-from ai_assistant.core.types import STORY_NOTE_MAX_CHARS, StoryFirstNote, StoryNoteAuthor
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    STORY_NOTE_MAX_CHARS,
+    StoryFirstNote,
+    StoryNoteAuthor,
+)
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 
 def test_it_carries_exactly_what_append_note_takes_beside_the_story() -> None:
@@ -31,11 +36,23 @@ def test_it_carries_exactly_what_append_note_takes_beside_the_story() -> None:
 
 
 def test_its_defaults_are_append_notes_so_a_planning_note_names_its_activation() -> None:
-    note = StoryFirstNote(text="Booked.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE)
+    note = StoryFirstNote(
+        text="Booked.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+    )
     assert note.written_during is None
     assert note.outside is False
     with pytest.raises(ValidationError):
-        StoryFirstNote(text="Booked.", author=StoryNoteAuthor.PLANNING, placement=OWNERS_SCORE)
+        StoryFirstNote(
+            text="Booked.",
+            author=StoryNoteAuthor.PLANNING,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        )
 
 
 @pytest.mark.parametrize(
@@ -70,10 +87,15 @@ def test_a_note_its_fields_or_its_author_do_not_admit_is_refused(fields: dict[st
 
 
 def test_a_note_with_no_score_is_refused() -> None:
-    """ADR-0393 §4:2: the score is required, with no default."""
+    """ADR-0393 §4:2: the score is required, with no default; and ADR-0395 §4:1: so are
+    the say and the level."""
     with pytest.raises(ValidationError) as refused:
         StoryFirstNote.model_validate({"text": "Note.", "author": "owner"})
-    assert [error["loc"] for error in refused.value.errors()] == [("placement",)]
+    assert [error["loc"] for error in refused.value.errors()] == [
+        ("placement",),
+        ("say",),
+        ("level",),
+    ]
 
 
 def test_it_is_frozen_and_round_trips_through_its_json() -> None:
@@ -83,6 +105,8 @@ def test_it_is_frozen_and_round_trips_through_its_json() -> None:
         written_during="a1",
         outside=True,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     with pytest.raises(ValidationError):
         note.text = "Changed."
@@ -92,6 +116,11 @@ def test_it_is_frozen_and_round_trips_through_its_json() -> None:
 def test_a_tidy_up_note_is_a_value_the_store_refuses_and_not_the_model() -> None:
     """The model admits the author; ``create`` refuses it, as ``append_note`` does."""
     note = StoryFirstNote(
-        text="Note.", author=StoryNoteAuthor.TIDY_UP, written_during="a1", placement=OWNERS_SCORE
+        text="Note.",
+        author=StoryNoteAuthor.TIDY_UP,
+        written_during="a1",
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert note.author is StoryNoteAuthor.TIDY_UP

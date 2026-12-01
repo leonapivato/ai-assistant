@@ -65,12 +65,18 @@ from ai_assistant.orchestration.understanding import (
     WindowsStage,
     fetch_held,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeModelProvider, default_prompt
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakeModelProvider,
+    default_prompt,
+)
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support
 from ai_assistant.testing.parties import OWNER_SENDER, UNIDENTIFIED_WORDS, line_input
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import messages_level, messages_say
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -592,6 +598,8 @@ def _message(position: int, text: str, author: MessageAuthor) -> TranscriptMessa
         message_id=f"m-{position}" if user else None,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

@@ -21,6 +21,7 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ChannelContext,
     ChannelIdentity,
@@ -58,6 +59,7 @@ from ai_assistant.orchestration.conversations import (
     episodes_on_place,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
@@ -842,7 +844,11 @@ async def _summarised(stories: FakeStoryStore, story_id: str, text: str) -> int:
     outcome = await stories.write_summary(
         story_id,
         StorySummaryDraft(
-            lines=(StorySummaryLine(text=text),), outside=False, placement=OWNERS_SCORE
+            lines=(StorySummaryLine(text=text),),
+            outside=False,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=read.as_of,
     )

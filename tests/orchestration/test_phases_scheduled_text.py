@@ -34,8 +34,7 @@ from ai_assistant.core.types import (
     WorkAuthority,
 )
 from ai_assistant.orchestration.chat import COULDNT_FINISH
-from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -161,6 +160,8 @@ async def test_a_tasks_text_into_a_shown_conversation_its_task_does_not_suggest_
                 text="Good morning.",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         conversation = await open_conversation(harness)

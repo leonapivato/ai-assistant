@@ -190,9 +190,11 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
         FrozenJson,
+        LevelField,
         Placement,
         ProposedCall,
         RecordHome,
+        SayField,
         StoryHeader,
         StoryOutcome,
         ToolCall,
@@ -836,14 +838,20 @@ def _first_notes(value: object) -> tuple[str, ...]:
 
 
 def _planning_notes(
-    notes: Sequence[str], activation: str, *, outside: bool, placement: Placement
+    notes: Sequence[str],
+    activation: str,
+    *,
+    outside: bool,
+    placement: Placement,
+    said: tuple[SayField, LevelField],
 ) -> tuple[StoryFirstNote, ...]:
     """A start's first notes as its one create writes them (ADR-0388 §3:1, §3:3).
 
     Each by ``planning``, written during this activation, with the hub's mark, as
     :meth:`~ai_assistant.core.protocols.StoryStore.append_note` wrote them when the start
-    was two writes (ADR-0303 §4:7, §9:3), and with ``placement``, the score the work's
-    writes carry (ADR-0393 §4:4).
+    was two writes (ADR-0303 §4:7, §9:3), with ``placement``, the score the work's
+    writes carry (ADR-0393 §4:4), and with ``said``, the work's say and level when
+    written (ADR-0395 §5:6).
 
     Raises:
         StartUnfinishedError: If a note is one the store would refuse, before anything
@@ -858,6 +866,8 @@ def _planning_notes(
                 written_during=activation,
                 outside=outside,
                 placement=placement,
+                say=said[0],
+                level=said[1],
             )
             for note in notes
         )
@@ -1043,7 +1053,9 @@ class StoryCalls:
             placement=score,
             actor=StoryActor.PLANNING,
             trigger=activation,
-            notes=_planning_notes(notes, activation, outside=outside, placement=score),
+            notes=_planning_notes(
+                notes, activation, outside=outside, placement=score, said=self._said()
+            ),
         )
         if created.story_id is None:
             raise _refused("the story store refused the start")
@@ -1082,12 +1094,16 @@ class StoryCalls:
         header = await self._current_header(held, _text(parameters, STORY_ARGUMENT))
         note = _text(parameters, NOTE_ARGUMENT)
         activation = self._activation(parameters)
+        say, level = self._said()
         written = await held.stories.append_note(
             str(header.story_id),
             note,
             author=StoryNoteAuthor.PLANNING,
             # ADR-0393 §4:4: the note takes its story's home, and its people as its score.
             placement=self._score(header.home),
+            # ADR-0395 §5:6: a note the work writes takes its say and level when written.
+            say=say,
+            level=level,
             written_during=activation,
             outside=self._mark(parameters),
         )
@@ -1290,11 +1306,15 @@ class StoryCalls:
             raise _store_refused(created)
         try:
             for note in notes:
+                # ADR-0395 §5:6: each note takes the work's say and level when written.
+                say, level = self._said()
                 written = await held.stories.append_note(
                     str(created.story_id),
                     str(note),
                     author=StoryNoteAuthor.PLANNING,
                     placement=score,
+                    say=say,
+                    level=level,
                     written_during=activation,
                     outside=outside,
                 )
@@ -1391,6 +1411,21 @@ class StoryCalls:
         return [one for one in dict.fromkeys(named) if one in wanted]
 
     # --- the parts ---
+
+    @staticmethod
+    def _said() -> tuple[SayField, LevelField]:
+        """The say and level a record this work writes now carries (ADR-0395 §5:6).
+
+        The work's own when written, as its state holds them: fixed on the record (§3:1).
+        """
+        state = active_state()
+        if state is None:
+            raise _NotDone(
+                ToolFailureKind.INTERNAL,
+                "no work is running, so a record has no say to be written with",
+                reason="no_work",
+            )
+        return state.said_now()
 
     @staticmethod
     def _score(home: RecordHome) -> Placement:
