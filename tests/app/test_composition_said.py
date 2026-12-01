@@ -116,8 +116,8 @@ async def test_nothing_rendered_called_or_carded_changes_with_the_say_and_level(
     assert lowered == kept
     assert kept_said == (Say.owner(), Sureness.NORMAL)
     assert lowered_said == (Say.owner_with_a_stranger(), Sureness.NONE)
-    assert [(one["say"], one["level"]) for one in kept_events] == [("owner", "normal")]
-    assert [(one["say"], one["level"]) for one in lowered_events] == [("both", "none")]
+    assert [(one["say"], one["context_level"]) for one in kept_events] == [("owner", "normal")]
+    assert [(one["say"], one["context_level"]) for one in lowered_events] == [("both", "none")]
 
 
 async def test_each_raw_result_s_declaration_is_the_capability_s_own(
