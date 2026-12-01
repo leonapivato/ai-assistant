@@ -1764,6 +1764,7 @@ class StoryReads:
             if summary is None or not scored
             else await summary_score(stories, story_id, summary.version, until=until),
             standing_from=standing_from,
+            header_score=state.story.placement.reach,
         )
 
     @staticmethod

@@ -254,6 +254,9 @@ from ai_assistant.orchestration.cut import (
     BuiltFrom,
     CutMode,
     RawResult,
+    kept_back,
+    people_of,
+    run_decided,
 )
 from ai_assistant.orchestration.matters import (
     STOP_ACTIVATION_CAPABILITY,
@@ -753,6 +756,9 @@ class PlanningStory:
             been written.
         standing_from: What ``standing`` is built from: the score of each episode and
             effect record it was read from (ADR-0394 §2:1); ``None`` where none is shown.
+        header_score: The score of the story's own record (ADR-0393 §4:1), which decides
+            whether the matter is shown at all where the mode decides (ADR-0394 §2:3);
+            ``None`` where it was not carried, decided as no one's.
     """
 
     story_id: str
@@ -774,6 +780,7 @@ class PlanningStory:
     summary_version: int | None = None
     summary_score: PeopleSet | None = None
     standing_from: BuiltFrom | None = None
+    header_score: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2704,15 +2711,27 @@ class _Request:
         # How many messages the stimulus section renders of the trigger's input, which
         # the sender line counts (ADR-0375 §5).
         self._trigger_count = 1
+        # ADR-0394 §2:3: where the mode decides, the cut each block is decided against
+        # before it renders; ``None`` decides none, so every block renders as the counting
+        # mode renders it. Read as the work stands for the round (R2c-1a).
+        self._deciding: PeopleSet | None = inputs.cut if inputs.cut_mode is CutMode.DECIDE else None
+        self._fetching = False
         person = inputs.person
+        # ADR-0375 §6:3: the name of the person whose place it is is read from their
+        # profile, so it is named only where that profile's block is kept.
+        place_profile = inputs.place_profile
+        place_named = place_profile is None or self._keeps(BlockKind.PROFILE, place_profile)
         # ADR-0366 §8:4: no person's label is the same in every work by rule, so none is
         # minted ahead of the rest: each person takes the next ``P`` label where the
         # briefing first names them (§8:5 rules nothing of the order).
+        # ADR-0394 §2:3: the person's name is read from their profile, so only where its
+        # block is kept.
+        named = person is not None and self._keeps(BlockKind.PROFILE, person.profile)
         self._naming = _Naming(
             person_id=inputs.person_id if person is None else person.person_id,
-            name=None if person is None else person.profile.value(ProfileField.NAME),
+            name=person.profile.value(ProfileField.NAME) if named and person else None,
             book=book,
-            place_name=None if person is not None else inputs.place_name,
+            place_name=None if person is not None or not place_named else inputs.place_name,
         )
         # The connections whose entries this request shows, and the places it named by
         # ``where`` (ADR-0364 §3:5).
@@ -2738,6 +2757,7 @@ class _Request:
         # recorded so while ``_fetching`` is on (§2:4).
         self.blocks = BlockList()
         self._fetching = False
+        self.kept_back: dict[object, BlockKind] = {}
         self._reads_stories = False
         # Each earlier work's view as rendered, by its activation, which the news compares
         # to what the exchange showed (ADR-0356 §5:5).
@@ -2775,6 +2795,7 @@ class _Request:
                 item.episode_id is None
                 or item.author in _NOT_AN_EXCHANGE
                 or self._relayed_item(item)
+                or not self._item_kept(item)
             ):
                 continue
             texts = self._in_place.setdefault(item.episode_id, _PlaceTexts())
@@ -2782,14 +2803,46 @@ class _Request:
 
     def _hold(
         self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool | None = None
-    ) -> None:
-        """Record the block a section renders from ``source``, a fetch's within a result.
+    ) -> bool:
+        """Decide the block a section would render from ``source``, and record it if kept.
+
+        Where the mode decides, a block below the work's cut is kept back (ADR-0394 §2:3):
+        it is not recorded, and the section renders nothing of it; ``False`` says so,
+        before anything of it is rendered or labelled. A work's own input and what a
+        fetch returned are never kept back by the cut (:func:`kept_back`). In the
+        counting mode every block is kept.
 
         One record rendered both as a fetch returned it and elsewhere is two blocks, each
         counted as what it is (ADR-0394 §2:4).
+
+        Returns:
+            Whether the section renders it.
         """
         held = self._fetching if fetched is None else fetched
+        cut = self._deciding
+        if cut is not None:
+            block = Block(kind=kind, people=people_of(source), fetched=held)
+            if kept_back(block, cut):
+                self.kept_back[(key, held)] = kind
+                return False
         self.blocks.add((key, held), kind, source, fetched=held)
+        return True
+
+    @property
+    def deciding(self) -> bool:
+        """Whether this request decides its blocks against the work's cut (§2:3)."""
+        return self._deciding is not None
+
+    def _keeps(self, kind: BlockKind, source: BlockSource) -> bool:
+        """Whether a block of ``source`` would be kept, deciding it and recording nothing.
+
+        For a record whose rendering is decided before the section that holds it, as the
+        place window's items are (ADR-0394 §2:3).
+        """
+        cut = self._deciding
+        return cut is None or not kept_back(
+            Block(kind=kind, people=people_of(source), fetched=self._fetching), cut
+        )
 
     # --- times ---
 
@@ -2874,20 +2927,30 @@ class _Request:
     def shown_now(self) -> NewsShown:
         """What the briefing just rendered showed of what the news reports on (§5:5)."""
         inputs = self._inputs
+        person = inputs.person
+        # ADR-0394 §2:3: what was shown, each record kept where the mode decides.
+        running = self._running_shown()
+        profile = (
+            person.profile
+            if person is not None and self._keeps(BlockKind.PROFILE, person.profile)
+            else None
+        )
         return NewsShown(
-            offers=frozenset(one.activation_id for one in inputs.offers),
+            offers=frozenset(one.activation_id for one in inputs.offers) & running,
             earlier_work=dict(self._peers_rendered),
             understanding=None if inputs.understanding is None else inputs.understanding.version,
-            items=frozenset(inputs.place.items),
+            items=frozenset(item for item in inputs.place.items if self._item_kept(item)),
             evidence=len(inputs.evidence),
-            stories=frozenset(one.story_id for one in self._stories_held()),
+            stories=frozenset(
+                one.story_id for one in self._stories_held() if self._header_kept(one.header_score)
+            ),
             memories=frozenset(self._memories),
             matters=dict(self._matters),
-            running=self._running_shown(),
+            running=running,
             kept=frozenset()
-            if inputs.person is None
-            else frozenset(one.id for one in inputs.person.pinned),
-            profile=_profile_of(None if inputs.person is None else inputs.person.profile),
+            if person is None
+            else frozenset(one.id for one in person.pinned if self._keeps(BlockKind.MEMORY, one)),
+            profile=_profile_of(profile),
             zone=self._zone.key,
             connections=frozenset(self._entries),
             connection_states=dict(self._states),
@@ -2897,12 +2960,26 @@ class _Request:
     def _running_shown(self) -> frozenset[str]:
         """The activations the concurrent stimuli section shows, by id."""
         inputs = self._inputs
+        # ADR-0394 §2:3: what was shown, each work kept by the cut where the mode decides;
+        # a running work kept back is shown by none of its views.
+        left_out = {
+            one.activation_id for one in inputs.running if not self._keeps(BlockKind.WORK, one)
+        }
         return frozenset(
             {
                 *(one.activation_id for one in inputs.running),
-                *(one.activation_id for one in inputs.offers),
-                *(one.activation_id for one in inputs.waiting),
+                *(
+                    one.activation_id
+                    for one in inputs.offers
+                    if self._keeps(BlockKind.WORK, _built(one.built_from))
+                ),
+                *(
+                    one.activation_id
+                    for one in inputs.waiting
+                    if self._keeps(BlockKind.WORK, _built(one.built_from))
+                ),
             }
+            - left_out
         )
 
     def _stories_held(self) -> tuple[PlanningStory, ...]:
@@ -3202,15 +3279,24 @@ class _Request:
             if understanding is None
             else self._understood_lines(understanding)
         )
-        if self._inputs.tickets:
-            # ADR-0361 §5:1, ADR-0356 §15: a ticket renders in the input that holds it.
-            lines.append(_TICKETS_HELD)
-            lines.extend(f"  {self.ticket(one)}" for one in self._inputs.tickets)
+        # ADR-0361 §5:1, ADR-0356 §15: a ticket renders in the input that holds it.
+        lines.extend(self._tickets(self._inputs.tickets))
         return lines
 
+    def _tickets(self, tickets: Sequence[Ticket]) -> list[str]:
+        """``tickets`` under their heading, each one kept (ADR-0394 §2:3); none, nothing."""
+        shown = [
+            f"  {self.ticket(one)}"
+            for one in tickets
+            if self._hold(("ticket", one.request_id), BlockKind.TICKET, one)
+        ]
+        return [_TICKETS_HELD, *shown] if shown else []
+
     def ticket(self, one: Ticket) -> str:
-        """A ticket under its A label, with its call's exact line (ADR-0361 §5:1-§5:2)."""
-        self._hold(("ticket", one.request_id), BlockKind.TICKET, one)
+        """A ticket under its A label, with its call's exact line (ADR-0361 §5:1-§5:2).
+
+        Its block is decided by the caller, before this renders it.
+        """
         request = one.request
         call = request.call
         attributes = [
@@ -3236,17 +3322,19 @@ class _Request:
             for one in self._inputs.tickets
             if self._book.held(LabelKind.APPROVED_ACTION, one.request_id) is None
         ]
-        if not fresh:
-            return []
-        return [_TICKETS_HELD, *(f"  {self.ticket(one)}" for one in fresh)]
+        return self._tickets(fresh)
 
     def _understood_lines(self, understanding: ActivationUnderstanding) -> list[str]:
         """One understanding's ``understanding`` tag, ``unclear`` containers and belonging line."""
         belongs = [
-            self._book.label(LabelKind.STORY, one.id)
-            if one.kind is StoryMemberKind.STORY
-            else self._book.label(LabelKind.EPISODE, episode_address(one.id))
+            label
             for one in understanding.story_links
+            if (
+                label := self._cited(LabelKind.STORY, one.id)
+                if one.kind is StoryMemberKind.STORY
+                else self._cited(LabelKind.EPISODE, episode_address(one.id))
+            )
+            is not None
         ]
         cites = [
             label
@@ -3267,8 +3355,9 @@ class _Request:
             )
         if belongs:
             lines.append(f"- Belongs to: {', '.join(belongs)}.")
-        else:
+        elif not understanding.story_links:
             lines.append("- Belongs to: nothing yet; it starts something new.")
+        # Where every belonging is kept back, nothing is said of them (ADR-0394 §2:3).
         return lines
 
     def _referent(self, referent: UnderstandingReferent) -> str | None:
@@ -3290,12 +3379,23 @@ class _Request:
             return self._book.held(LabelKind.EPISODE, referent.id)
         kind = kinds.get(referent.kind)
         if kind is not None and referent.id is not None:
-            return self._book.label(kind, referent.id)
+            return self._cited(kind, referent.id)
         if referent.kind == "channel_item" and referent.id is not None:
             found = self._by_referent.get(referent.id)
             if found is not None and found[0].episode_id is not None:
-                return self._book.label(LabelKind.EPISODE, found[0].episode_id)
+                return self._cited(LabelKind.EPISODE, found[0].episode_id)
         return None
+
+    def _cited(self, kind: LabelKind, thing: str) -> str | None:
+        """The label understanding cites ``thing`` by.
+
+        Where the mode decides, only a label something this exchange rendered already
+        holds, so a record kept back, or never put in front, takes none (ADR-0394 §2:3):
+        the understanding is rendered after every section it can cite.
+        """
+        if self._deciding is not None:
+            return self._book.held(kind, thing)
+        return self._book.label(kind, thing)
 
     # --- the situation (ADR-0353 §6, ADR-0356 §3:2, ADR-0357 §2:13) ---
 
@@ -3647,9 +3747,14 @@ class _Request:
         ``withheld`` withholds its words whatever else holds, its links kept: an older
         history's relayed input (ADR-0358 §9:3).
         """
-        if not item.is_input and item.people is not None:
-            # An item that came with the input is the input's block; any other, its own.
-            self._hold(("item", item), BlockKind.MESSAGE, item.people)
+        if (
+            not item.is_input
+            and item.people is not None
+            and not self._hold(("item", item), BlockKind.MESSAGE, item.people)
+        ):
+            # An item that came with the input is the input's block; any other, its own,
+            # and one below the cut is not shown (ADR-0394 §2:3).
+            return []
         attributes = [("from", self._item_writer(item))]
         if item.at is not None:
             attributes.append(("at", self._at(item.at)))
@@ -3668,6 +3773,10 @@ class _Request:
             # ADR-0356 §3:6: someone else's words, and a relayed input's, are withheld.
             return [_tag("message", [*attributes, ("withheld", "yes")], None)]
         return [_tag("message", attributes, item.text)]
+
+    def _item_kept(self, item: PlaceItem) -> bool:
+        """Whether the place window shows ``item``: the input's always, any other if kept."""
+        return item.is_input or item.people is None or self._keeps(BlockKind.MESSAGE, item.people)
 
     def _item_writer(self, item: PlaceItem) -> str:
         """Who wrote a place-window item: by its record (ADR-0353 §3:2, §4).
@@ -3764,30 +3873,22 @@ class _Request:
         lines: list[str] = []
         done: set[str] = set()
         for entry in inputs.running:
-            tags = [self._entry_input(one) for one in _entry_inputs(entry)]
-            offered = offers.get(entry.activation_id)
-            self._hold_running(entry, offered)
             lines.extend(
-                self._running_container(
-                    entry.activation_id,
-                    entry.channel,
-                    entry.arrived_at,
-                    acted=entry.acted,
-                    outside=entry.outside,
-                    tags=tags,
-                    offer=offered,
-                    waited=entry.activation_id in waited,
+                self._running_entry(
+                    entry, offers.get(entry.activation_id), waited=entry.activation_id in waited
                 )
             )
+            # A work kept back is not shown by another of its views either.
             done.add(entry.activation_id)
         for one in inputs.offers:
             if one.activation_id not in done:
                 lines.extend(self._offer_lines(one))
                 done.add(one.activation_id)
         for shown in inputs.waiting:
-            if shown.activation_id in done:
+            if shown.activation_id in done or not self._hold(
+                ("work", shown.activation_id), BlockKind.WORK, _built(shown.built_from)
+            ):
                 continue
-            self._hold(("work", shown.activation_id), BlockKind.WORK, _built(shown.built_from))
             tag = (
                 _withheld_tag(_words_tag(shown.parties), self._naming.parties(shown.parties))
                 if shown.input is None
@@ -3863,8 +3964,12 @@ class _Request:
         return _container("stimulus", attributes, held)
 
     def _offer_lines(self, one: OfferShown) -> list[str]:
-        """An offer open to this work, as a concurrent stimulus marked offered (§7:19)."""
-        self._hold_offer(one)
+        """An offer open to this work, as a concurrent stimulus marked offered (§7:19).
+
+        Nothing where its block is kept back (ADR-0394 §2:3).
+        """
+        if not self._hold_offer(one):
+            return []
         who = self._naming.speaker
         tag = (
             _withheld_tag("said", who)
@@ -3881,15 +3986,37 @@ class _Request:
             [tag, _tag("understood", [("from", _SYSTEM)], one.meaning)],
         )
 
-    def _hold_running(self, entry: InProgressEntry, offered: OfferShown | None) -> None:
-        """Record a running work's block, and its offer's where it offers this work one."""
-        self._hold(("work", entry.activation_id), BlockKind.WORK, entry)
-        if offered is not None:
-            self._hold_offer(offered)
+    def _running_entry(
+        self, entry: InProgressEntry, offered: OfferShown | None, *, waited: bool
+    ) -> list[str]:
+        """One running work, with the offer it makes this work; none where kept back.
 
-    def _hold_offer(self, one: OfferShown) -> None:
-        """Record an offer's block: the offering work's, as reading 3 has it."""
-        self._hold(("offer", one.activation_id), BlockKind.WORK, _built(one.built_from))
+        ADR-0394 §2:3: a running work below the cut is not shown, and an offer below it
+        is not shown with the work.
+        """
+        if not self._hold_running(entry):
+            return []
+        if offered is not None and not self._hold_offer(offered):
+            offered = None
+        tags = [self._entry_input(one) for one in _entry_inputs(entry)]
+        return self._running_container(
+            entry.activation_id,
+            entry.channel,
+            entry.arrived_at,
+            acted=entry.acted,
+            outside=entry.outside,
+            tags=tags,
+            offer=offered,
+            waited=waited,
+        )
+
+    def _hold_running(self, entry: InProgressEntry) -> bool:
+        """Decide a running work's block; an offer it makes is decided apart."""
+        return self._hold(("work", entry.activation_id), BlockKind.WORK, entry)
+
+    def _hold_offer(self, one: OfferShown) -> bool:
+        """Decide an offer's block: the offering work's, as reading 3 has it."""
+        return self._hold(("offer", one.activation_id), BlockKind.WORK, _built(one.built_from))
 
     def _entry_input(self, one: EntryInput) -> str:
         """One input of a concurrent stimulus: its brief, or the empty marker (§2:7)."""
@@ -3912,7 +4039,9 @@ class _Request:
                 ]
             return [f"{_NOT_HELD}: no profile or kept memory is read for this stimulus."]
         profile = person.profile
-        self._hold(("profile", person.person_id), BlockKind.PROFILE, profile)
+        if not self._hold(("profile", person.person_id), BlockKind.PROFILE, profile):
+            # ADR-0394 §2:3: a profile below the cut is not read for the work, as none is.
+            return [f"{_NOT_HELD}: no profile or kept memory is read for this stimulus."]
         name = profile.value(ProfileField.NAME)
         assistant = profile.value(ProfileField.ASSISTANT_NAME)
         who = _line(self._naming.who)
@@ -3950,10 +4079,7 @@ class _Request:
             f"- These fields are {who}'s current choice, and outweigh any memory stating "
             "another value for them.",
         ]
-        for one in person.kept:
-            # ADR-0338 §6:1: the slot's budget bounds its wordings, so each is shown whole.
-            kept = ("pinned", "yes") if one.pinned else ("preference", "yes")
-            lines.append(f"- {self._memory(one.memory, whole=True, extra=(kept,))}")
+        lines.extend(self._kept_in_mind(person))
         if not person.kept:
             lines.append(f"- {_upper(who)} keeps nothing in mind for the system yet.")
         if person.left_out:
@@ -3962,13 +4088,31 @@ class _Request:
                 f"- {person.left_out} more {memories} {who} keeps in mind, left out to keep "
                 "this short."
             )
-        for suggestion in person.suggestions:
-            lines.append(f"- {self._suggestion(suggestion)}")
+        lines.extend(
+            f"- {said}"
+            for suggestion in person.suggestions
+            if (said := self._suggestion(suggestion)) is not None
+        )
         return lines
 
-    def _suggestion(self, one: ShownSuggestion) -> str:
-        """A pending suggestion, marked as one and never as the person's profile (§7:3)."""
-        self._hold(
+    def _kept_in_mind(self, person: PersonBlock) -> list[str]:
+        """The memories the person keeps in mind, each kept one (ADR-0394 §2:3)."""
+        lines: list[str] = []
+        for one in person.kept:
+            # ADR-0338 §6:1: the slot's budget bounds its wordings, so each is shown whole.
+            kept = ("pinned", "yes") if one.pinned else ("preference", "yes")
+            shown = self._memory(one.memory, whole=True, extra=(kept,))
+            if shown is not None:
+                lines.append(f"- {shown}")
+        return lines
+
+    def _suggestion(self, one: ShownSuggestion) -> str | None:
+        """A pending suggestion, marked as one and never as the person's profile (§7:3).
+
+        ``None`` where its block, or the memory it suggests pinning, is kept back
+        (ADR-0394 §2:3).
+        """
+        if not self._hold(
             ("suggestion", one.id)
             if one.id is not None
             else (
@@ -3981,7 +4125,8 @@ class _Request:
             ),
             BlockKind.SUGGESTION,
             PeopleSet.no_one() if one.score is None else one.score,
-        )
+        ):
+            return None
         noticed = self._at(one.recorded_at)
         if one.field is not None:
             return (
@@ -4049,31 +4194,50 @@ class _Request:
         person = inputs.person
         kept = frozenset() if person is None else person.memory_ids
         lines: list[str] = []
+        left_out = False
         for record in inputs.recalled:
             if record.id in window or record.id in kept or record.id in self._rendered:
                 continue
-            if isinstance(record, EpisodicMemory):
-                processing = record.processing_record
-                if processing is not None and processing.is_open:
-                    continue
-                stories = [
-                    self._book.label(LabelKind.STORY, story)
-                    for story in inputs.recalled_stories.get(record.id, ())
-                ]
-                extra = (("in_matters", " ".join(stories)),) if stories else ()
-                lines.extend(self._episode(record, in_place=None, extra=extra))
-            elif not record.rests_on_outside_content:
-                lines.append(self._memory(record))
+            shown = self._recalled_one(record)
+            if shown is None:
+                left_out = True
+            else:
+                lines.extend(shown)
         for one in inputs.evidence:
             if one.result_id is None:
                 lines.extend(self._evidence_lines(one))
         if lines:
             return lines
-        if inputs.recalled:
+        if inputs.recalled and not left_out:
             return [f"{_NOTHING_SHOWN}: everything recall found is already shown above."]
         return [
             f"{_NOTHING_SHOWN}: no memory was recalled for this stimulus that can be shown here."
         ]
+
+    def _recalled_one(self, record: EpisodicMemory | Memory) -> list[str] | None:
+        """One record recall found, as the section shows it; ``None`` where kept back.
+
+        An open episode and a memory resting on outside content show nothing, and are
+        not kept back (ADR-0394 §2:3).
+        """
+        if isinstance(record, EpisodicMemory):
+            processing = record.processing_record
+            if processing is not None and processing.is_open:
+                return []
+            if not self._keeps(BlockKind.EPISODE, record):
+                # Left out before any of its matters takes a label.
+                return None
+            stories = [
+                label
+                for story in self._inputs.recalled_stories.get(record.id, ())
+                if (label := self._matter_named(story)) is not None
+            ]
+            extra = (("in_matters", " ".join(stories)),) if stories else ()
+            return self._episode(record, in_place=None, extra=extra)
+        if record.rests_on_outside_content:
+            return []
+        tag = self._memory(record)
+        return None if tag is None else [tag]
 
     # --- matters (ADR-0307 §6:1, ADR-0356 §3:2) ---
 
@@ -4096,6 +4260,74 @@ class _Request:
             return lines
         return [f"{_NOTHING_SHOWN}: this stimulus belongs to no matter yet, and none was cited."]
 
+    def _matter_named(self, story_id: str) -> str | None:
+        """A matter's label where another section names it, as a recalled episode does.
+
+        Where the mode decides, only a matter this request shows, its own record kept
+        (ADR-0394 §2:3): one never put in front takes no label.
+        """
+        if self._deciding is None:
+            return self._book.label(LabelKind.STORY, story_id)
+        given = self._inputs.stories
+        views: tuple[PlanningStory | ShortView, ...] = (
+            () if given is None or given.unreadable else (*given.stories, *given.cited)
+        )
+        if any(one.story_id == story_id and self._header_kept(one.header_score) for one in views):
+            return self._book.label(LabelKind.STORY, story_id)
+        return None
+
+    def _header_kept(self, score: PeopleSet | None) -> bool:
+        """Whether a matter's own record is kept, decided and not recorded (ADR-0394 §2:3).
+
+        ``None``, a header whose score was not carried, is decided as no one's.
+        """
+        return self._keeps(BlockKind.MATTER, _scored(score))
+
+    def _shown_note(self, note: StoryNote) -> bool:
+        """Whether ``note`` is one a matter shows, which what is seen of it records."""
+        return self._keeps(BlockKind.NOTE, note)
+
+    def _story_whole(self, one: PlanningStory) -> bool:
+        """Whether nothing of a matter's view is kept back, so its count of changes shows.
+
+        Always so where the mode counts (ADR-0394 §2:3).
+        """
+        if self._deciding is None:
+            return True
+        summary = (
+            not one.written
+            or one.withheld
+            or self._keeps(BlockKind.SUMMARY, _scored(one.summary_score))
+        )
+        notes = one.notes_withheld or all(
+            self._shown_note(note) for note in (*one.notes, *(one.older or ()))
+        )
+        episodes = all(
+            record.id in self._rendered or self._keeps(BlockKind.EPISODE, record)
+            for record in (*one.newer, *one.latest)
+        )
+        inherited = all(self._short_whole(view) for view in one.inherited)
+        standing = one.standing is None or self._keeps(
+            BlockKind.STANDING, _built(one.standing_from)
+        )
+        return summary and notes and episodes and inherited and standing
+
+    def _short_whole(self, view: ShortView) -> bool:
+        """Whether nothing of a short view is kept back (ADR-0394 §2:3)."""
+        return (
+            self._header_kept(view.header_score)
+            and (
+                not view.written
+                or view.withheld
+                or self._keeps(BlockKind.SUMMARY, _scored(view.summary_score))
+            )
+            and (view.notes_withheld or all(self._shown_note(note) for note in view.notes))
+            and all(
+                record.id in self._rendered or self._keeps(BlockKind.EPISODE, record)
+                for record in view.episodes
+            )
+        )
+
     def _seen(self, story_id: str, seen: MatterSeen) -> None:
         """Note what a matter was shown as, which the news later compares against."""
         self._matters[story_id] = seen
@@ -4107,41 +4339,56 @@ class _Request:
         pass (§6:3-§6:4). On a pass that may not be shown a note, nothing about the notes
         renders (ADR-0305 §4).
         """
-        label = self._book.label(LabelKind.STORY, one.story_id)
-        attributes = [
-            ("label", label),
-            ("last_tidied", "never" if one.tidied_at is None else self._at(one.tidied_at)),
-            ("changes_since", str(one.changes)),
-        ]
-        tags = [self._summary_tag(one.written, one.withheld, one.lines, one.outside)]
-        if one.written and not one.withheld:
-            self._hold(
+        if not self._header_kept(one.header_score):
+            # ADR-0394 §2:3: a matter whose own record is below the cut is not shown.
+            return []
+        # Where the mode decides, the store's count of changes is shown only where nothing
+        # of the matter's view is kept back, since it counts every one (ADR-0394 §2:3).
+        whole = self._story_whole(one)
+        if (
+            one.written
+            and not one.withheld
+            and not self._hold(
                 ("summary", one.story_id, one.summary_version),
                 BlockKind.SUMMARY,
                 _scored(one.summary_score),
             )
+        ):
+            # ADR-0304 §4:2, kept by ADR-0394 §5: a summary that may not be shown is
+            # withheld, and the view says so.
+            one = replace(one, lines=(), outside=False, withheld=True)
+        label = self._book.label(LabelKind.STORY, one.story_id)
+        attributes = [
+            ("label", label),
+            ("last_tidied", "never" if one.tidied_at is None else self._at(one.tidied_at)),
+        ]
+        if whole:
+            attributes.append(("changes_since", str(one.changes)))
+        tags = [self._summary_tag(one.written, one.withheld, one.lines, one.outside)]
         # ADR-0358 §11:2: the summary version it was first shown at.
         self.summaries_shown.setdefault(one.story_id, None if one.withheld else one.summary_version)
         if not one.notes_withheld:
             tags.extend(self._notes_of(one, attributes))
-        for record in one.newer:
-            tags.append(self._episode_text(record, ("since_tidied", "yes")))
         newer = {record.id for record in one.newer}
-        for record in one.latest:
-            if record.id not in newer:
-                tags.append(self._episode_text(record))
+        episodes = [
+            *(self._episode_text(record, ("since_tidied", "yes")) for record in one.newer),
+            *(self._episode_text(record) for record in one.latest if record.id not in newer),
+        ]
+        tags.extend(one for one in episodes if one is not None)
         for view in one.inherited:
-            tags.append("\n".join(self._short(view, inherited=True)))
+            if inherited := self._short(view, inherited=True):
+                tags.append("\n".join(inherited))
         lines = _container("matter", attributes, tags)
-        if one.standing is not None:
-            self._hold(("standing", one.story_id), BlockKind.STANDING, _built(one.standing_from))
+        if one.standing is not None and self._hold(
+            ("standing", one.story_id), BlockKind.STANDING, _built(one.standing_from)
+        ):
             lines.extend(self._standing(label, one.standing))
         self._seen(
             one.story_id,
             MatterSeen(
                 summary=tuple(line.text for line in one.lines),
                 written=one.written,
-                notes=frozenset(int(note.note_id) for note in one.notes),
+                notes=frozenset(int(note.note_id) for note in one.notes if self._shown_note(note)),
                 merged_into=None if one.standing is None else one.standing.story.merged_into,
                 written_at=one.tidied_at,
                 version=one.summary_version,
@@ -4157,12 +4404,16 @@ class _Request:
         where a story read is offered, and not on a read's own view, which lists them, a
         page at a time (#2893, #2944).
         """
-        tags = [self._note(note) for note in one.notes]
+        tags = [tag for note in one.notes if (tag := self._note(note)) is not None]
         if one.older is None:
             if one.tidied_at is not None and self._reads_stories:
                 attributes.append(("older_notes", "read the story to see them by their labels"))
             return tags
-        tags.extend(self._note(note, older=True) for note in one.older)
+        older = [tag for note in one.older if (tag := self._note(note, older=True)) is not None]
+        tags.extend(older)
+        if one.older and not older:
+            # Every older note on the page kept back: the page is not shown (ADR-0394 §2:3).
+            return tags
         if one.older_more:
             attributes.append(("more_older", _more_older(one.older_more, one.older_page + 1)))
         elif not one.older:
@@ -4188,9 +4439,13 @@ class _Request:
             self.shown.marked = True
         return _tag("summary", attributes, "\n".join(line.text for line in lines))
 
-    def _note(self, note: StoryNote, *, older: bool = False) -> str:
-        """A matter's note under its label, by who wrote it and its mark, never its text."""
-        self._hold(("note", note.note_id), BlockKind.NOTE, note)
+    def _note(self, note: StoryNote, *, older: bool = False) -> str | None:
+        """A matter's note under its label, by who wrote it and its mark, never its text.
+
+        ``None``, with no label taken, where its block is kept back (ADR-0394 §2:3).
+        """
+        if not self._hold(("note", note.note_id), BlockKind.NOTE, note):
+            return None
         writer = self._naming.speaker if note.author is StoryNoteAuthor.OWNER else _SYSTEM
         attributes = [
             ("label", self._book.label(LabelKind.NOTE, str(note.note_id))),
@@ -4207,27 +4462,40 @@ class _Request:
         return _tag("note", attributes, note.text)
 
     def _short(self, view: ShortView, *, inherited: bool = False) -> list[str]:
-        """A story's short view (ADR-0300 §6:2), under the same minimum (ADR-0304 §4)."""
-        attributes = [("label", self._book.label(LabelKind.STORY, view.story_id))]
-        if inherited:
-            attributes.append(("inherited", "yes"))
-        tags = [self._summary_tag(view.written, view.withheld, view.lines, view.outside)]
-        if view.written and not view.withheld:
-            self._hold(
+        """A story's short view (ADR-0300 §6:2), under the same minimum (ADR-0304 §4).
+
+        Where the mode decides, none where its story's own record is below the cut; a
+        summary below it is withheld, as ADR-0304 §4:2 renders one, and each note and
+        episode below it is left out (ADR-0394 §2:3).
+        """
+        if not self._header_kept(view.header_score):
+            return []
+        if (
+            view.written
+            and not view.withheld
+            and not self._hold(
                 ("summary", view.story_id, view.summary_version),
                 BlockKind.SUMMARY,
                 _scored(view.summary_score),
             )
+        ):
+            view = replace(view, lines=(), outside=False, withheld=True)
+        attributes = [("label", self._book.label(LabelKind.STORY, view.story_id))]
+        if inherited:
+            attributes.append(("inherited", "yes"))
+        tags = [self._summary_tag(view.written, view.withheld, view.lines, view.outside)]
         self.summaries_shown.setdefault(
             view.story_id, None if view.withheld else view.summary_version
         )
         if not view.notes_withheld:
-            tags.extend(self._note(note) for note in view.notes)
-        tags.extend(self._episode_text(record) for record in view.episodes)
+            tags.extend(tag for note in view.notes if (tag := self._note(note)) is not None)
+        tags.extend(
+            tag for record in view.episodes if (tag := self._episode_text(record)) is not None
+        )
         # A short view shows its newest notes alone; the store's read beside the briefing,
         # where there is one, holds every pending note, so a note moved in is told too.
         state = self._inputs.matters_now.get(view.story_id)
-        shown = frozenset(int(note.note_id) for note in view.notes)
+        shown = frozenset(int(note.note_id) for note in view.notes if self._shown_note(note))
         self._matters.setdefault(
             view.story_id,
             MatterSeen(
@@ -4288,12 +4556,16 @@ class _Request:
 
     # --- an episode's short view (ADR-0356 §9) ---
 
-    def _episode_text(self, record: EpisodicMemory, *extra: tuple[str, str]) -> str:
-        """An episode inside a container: its short view, or a pointer where shown already."""
-        label = self._book.label(LabelKind.EPISODE, record.id)
+    def _episode_text(self, record: EpisodicMemory, *extra: tuple[str, str]) -> str | None:
+        """An episode inside a container: its short view, or a pointer where shown already.
+
+        ``None`` where its block is kept back (ADR-0394 §2:3).
+        """
         if record.id in self._rendered:
+            label = self._book.label(LabelKind.EPISODE, record.id)
             return _tag("episode", [("label", label), *extra, ("shown", "above")], None)
-        return "\n".join(self._episode(record, in_place=None, extra=extra))
+        lines = self._episode(record, in_place=None, extra=extra)
+        return "\n".join(lines) if lines else None
 
     def _episode(
         self,
@@ -4307,9 +4579,11 @@ class _Request:
         Rendered from its projection alone, under the reader's audience (§9:5), with the
         episode window's pending candidates beside it (ADR-0329 §6:9).
         """
+        if not self._hold(record.id, BlockKind.EPISODE, record):
+            # ADR-0394 §2:3: an episode is one record with one score, kept or left out whole.
+            return []
         label = self._book.label(LabelKind.EPISODE, record.id)
         self._rendered.add(record.id)
-        self._hold(record.id, BlockKind.EPISODE, record)
         window = {one.id for one in self._inputs.episodes}
         projection = project_episode(
             record,
@@ -4336,8 +4610,9 @@ class _Request:
     # --- earlier work (ADR-0349 §7:10, §7:27) ---
 
     def _peer_shown(self, one: PeerShown) -> list[str]:
-        """One activation's finished work, rendered and noted as shown."""
-        self._hold(("work", one.activation_id), BlockKind.WORK, _built(one.built_from))
+        """One activation's finished work, rendered and noted as shown; none kept back."""
+        if not self._hold(("work", one.activation_id), BlockKind.WORK, _built(one.built_from)):
+            return []
         lines = self._peer(one)
         self._peers_rendered[one.activation_id] = "\n".join(lines)
         return lines
@@ -4445,8 +4720,10 @@ class _Request:
 
     def _memory(
         self, record: Memory, *, whole: bool = False, extra: Sequence[tuple[str, str]] = ()
-    ) -> str:
+    ) -> str | None:
         """A memory not resting on outside content, as a ``memory`` tag under its label.
+
+        ``None``, with no label taken, where its block is kept back (ADR-0394 §2:3).
 
         ADR-0328 §15:5's label, as attributes: its kind by its band, its standing, its age,
         its evidence where its standing is inference, its reading certainty where that is
@@ -4454,10 +4731,11 @@ class _Request:
         on it (ADR-0329 §6:6); ADR-0345 §12:3-§12:4's holders, and a memory of what the
         system said, said so.
         """
+        if not self._hold(record.id, BlockKind.MEMORY, record):
+            return None
         who = self._naming.who
         label = self._book.label(LabelKind.MEMORY, record.id)
         self._memories.add(record.id)
-        self._hold(record.id, BlockKind.MEMORY, record)
         said = MemoryMark.ASSISTANT_STATEMENT in record.marks
         if said:
             kind = f"what the system itself said, never what {who} said or a source reported"
@@ -4563,12 +4841,14 @@ class _Request:
         """One digest's evidence, each item an ``evidence`` tag marked outside (ADR-0308 §5)."""
         # Reading 1: a digest's people are the meet of what it read; a result's digest is
         # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept.
-        self._hold(
+        if not self._hold(
             ("evidence", one),
             BlockKind.EVIDENCE,
             _built(one.built_from),
             fetched=one.result_id is not None,
-        )
+        ):
+            # ADR-0394 §2:3: evidence below the cut is not shown.
+            return []
         source = (
             _RECALL_DIGEST
             if one.result_id is None
@@ -4782,14 +5062,7 @@ class _Request:
         for closed in sorted(shown.offers - open_now):
             label = self._book.label(LabelKind.EPISODE, episode_address(closed))
             news.append(f"- The offer of {label} is no longer open.")
-        for peer in inputs.earlier_work:
-            lines = self._peer(peer)
-            rendered = "\n".join(lines)
-            if shown.earlier_work.get(peer.activation_id) != rendered:
-                self._hold(("work", peer.activation_id), BlockKind.WORK, _built(peer.built_from))
-                news.append("- Finished work newly read:")
-                news.extend(lines)
-            self._peers_rendered[peer.activation_id] = rendered
+        news.extend(self._earlier_work_news(shown))
         understanding = inputs.understanding
         if understanding is not None and understanding.version != shown.understanding:
             # A stimulus taken in, with its meaning (ADR-0332 §3:12).
@@ -4814,6 +5087,22 @@ class _Request:
         news.extend(rest)
         return news
 
+    def _earlier_work_news(self, shown: NewsShown) -> list[str]:
+        """Each finished work whose view is not what the exchange showed of it (§5:5)."""
+        news: list[str] = []
+        for peer in self._inputs.earlier_work:
+            if not self._keeps(BlockKind.WORK, _built(peer.built_from)):
+                # ADR-0394 §2:3: a finished work below the cut is not read, nor labelled.
+                continue
+            lines = self._peer(peer)
+            rendered = "\n".join(lines)
+            if shown.earlier_work.get(peer.activation_id) != rendered:
+                self._hold(("work", peer.activation_id), BlockKind.WORK, _built(peer.built_from))
+                news.append("- Finished work newly read:")
+                news.extend(lines)
+            self._peers_rendered[peer.activation_id] = rendered
+        return news
+
     def _works_changed(self, shown: NewsShown) -> list[str]:
         """Other works newly running, and works shown running that have ended (ADR-0360 §3).
 
@@ -4836,8 +5125,12 @@ class _Request:
             for entry in inputs.running
             if entry.activation_id not in shown.running and entry.activation_id not in named
         ]
+        told = False
         for entry in started:
-            self._hold(("work", entry.activation_id), BlockKind.WORK, entry)
+            if not self._hold(("work", entry.activation_id), BlockKind.WORK, entry):
+                # ADR-0394 §2:3: a work below the cut is not shown starting.
+                continue
+            told = True
             tags = [self._entry_input(one) for one in _entry_inputs(entry)]
             meaning = inputs.meanings.get(entry.activation_id)
             if meaning is not None:
@@ -4857,7 +5150,7 @@ class _Request:
                     waited=False,
                 )
             )
-        if started and inputs.running_more:
+        if told and inputs.running_more:
             lines.append(
                 f"- {inputs.running_more} more are running, older than those, and are not shown."
             )
@@ -4906,10 +5199,15 @@ class _Request:
         before = dict(shown.profile)
         before.update((name, value) for name, value in own_fields.items() if name in before)
         kept = (shown.kept | own_pinned) - own_unpinned
-        for name, value in _profile_of(person.profile):
-            if name not in before or before[name] == value:
-                continue
-            self._hold(("profile", "now"), BlockKind.PROFILE, person.profile)
+        changed = [
+            (name, value)
+            for name, value in _profile_of(person.profile)
+            if name in before and before[name] != value
+        ]
+        if changed and not self._hold(("profile", "now"), BlockKind.PROFILE, person.profile):
+            # ADR-0394 §2:3: a profile below the cut is not read, nor its changes.
+            changed = []
+        for name, value in changed:
             said = name.replace("_", " ")
             if name == ProfileField.TIME_ZONE.value:
                 zone = _line(shown.zone or self._zone.key)
@@ -4928,7 +5226,8 @@ class _Request:
             if memory.id in kept:
                 continue
             pinned = self._memory(memory, whole=True, extra=(("pinned", "yes"),))
-            lines.append(f"- Now pinned: {pinned}")
+            if pinned is not None:
+                lines.append(f"- Now pinned: {pinned}")
         # A memory the store no longer holds is told as forgotten, not unpinned (§4:5).
         held = self._inputs.still_held
         forgotten = frozenset() if held is None else shown.memories - held
@@ -5058,9 +5357,10 @@ class _Request:
         merged = state.story.merged_into
         if merged is not None and seen.merged_into is None:
             # ADR-0359 §2:4, §5:3: named by its label where the pass may be shown it.
+            # Where the mode decides, only by a label it holds (ADR-0394 §2:3).
             into = (
                 self._book.label(LabelKind.STORY, merged)
-                if visible
+                if visible and self._deciding is None
                 else self._book.held(LabelKind.STORY, merged)
             )
             said.append(
@@ -5080,31 +5380,50 @@ class _Request:
             rewritten = summary.written_at != seen.written_at
         else:
             rewritten = visible and texts != seen.summary
-        if rewritten and visible and texts and summary is not None and not summary.outside:
-            self._hold(
+        if (
+            rewritten
+            and visible
+            and texts
+            and summary is not None
+            and not summary.outside
+            and self._hold(
                 ("summary", state.story.story_id, summary.version),
                 BlockKind.SUMMARY,
                 _scored(self._inputs.matters_now_scores.get(state.story.story_id)),
             )
+        ):
+            # A rewritten summary below the cut is said to be rewritten with no line of
+            # it, as a withheld one is (ADR-0304 §4:2, ADR-0394 §2:3).
             said.append(
                 f"its summary was rewritten, and now begins: {_line(texts[0]).rstrip(' .')}"
             )
         elif rewritten:
             said.append("its summary was rewritten")
-        pending = frozenset(int(note.note_id) for note in state.pending_notes)
         members = self._inputs.matter_members.get(state.story.story_id)
         said.extend(
             self._notes_changed(seen, state, rewritten=rewritten, members=members, merged=merged)
         )
+        shown = texts if summary is None or self._summary_kept(state) else ()
         return said, MatterSeen(
-            summary=texts,
+            summary=shown,
             written=summary is not None,
-            notes=pending if visible else seen.notes,
+            notes=frozenset(
+                int(note.note_id) for note in state.pending_notes if self._shown_note(note)
+            )
+            if visible
+            else seen.notes,
             notes_as="all" if visible else seen.notes_as,
             merged_into=merged,
             written_at=None if summary is None else summary.written_at,
             version=None if summary is None else summary.version,
             members=members if members is not None else seen.members,
+        )
+
+    def _summary_kept(self, state: StorySummaryState) -> bool:
+        """Whether a matter's summary as now held is kept, decided and not recorded."""
+        return self._keeps(
+            BlockKind.SUMMARY,
+            _scored(self._inputs.matters_now_scores.get(state.story.story_id)),
         )
 
     def _notes_changed(
@@ -5135,6 +5454,8 @@ class _Request:
                 note
                 for note in state.pending_notes
                 if note.written_during != self._inputs.activation_id
+                # ADR-0394 §2:3: counted over the notes the cut keeps alone.
+                and self._shown_note(note)
                 and (
                     int(note.note_id) not in seen.notes
                     if seen.notes_as == "all"
@@ -5398,20 +5719,31 @@ class _Request:
         """
         shown: dict[str, object] = {
             "page": found.page,
-            "episodes": [self._found_episode(one) for one in found.episodes] or _NONE_FOUND,
+            "episodes": [
+                found_one
+                for one in found.episodes
+                if (found_one := self._found_episode(one)) is not None
+            ]
+            or _NONE_FOUND,
         }
         if found.more:
             shown["more"] = _next_page(found.page)
         return shown
 
-    def _found_episode(self, one: EpisodeShown) -> dict[str, object]:
-        """One episode a look-up found, as its short view, with the matters it is in."""
-        shown: dict[str, object] = {"episode": self._shown_episode(one.record)}
+    def _found_episode(self, one: EpisodeShown) -> dict[str, object] | None:
+        """One episode a look-up found, as its short view, with the matters it is in.
+
+        ``None`` where the episode is left out (ADR-0394 §2:3, §2:4).
+        """
+        episode = self._shown_episode(one.record)
+        if episode is None:
+            return None
+        shown: dict[str, object] = {"episode": episode}
         if one.matters:
             shown["in_matters"] = [self._matter(matter) for matter in one.matters]
         return shown
 
-    def _shown_episode(self, record: EpisodicMemory) -> str:
+    def _shown_episode(self, record: EpisodicMemory) -> str | None:
         """An episode a look-up shows: its short view, as short-term memory shows one.
 
         ADR-0358 §7:2, §9:2: through the one rendering of another episode, the short view
@@ -5501,7 +5833,11 @@ class _Request:
                 _NO_OLDER
             )
         if history.episodes:
-            shown["episodes"] = [self._shown_episode(record) for record in history.episodes]
+            shown["episodes"] = [
+                episode
+                for record in history.episodes
+                if (episode := self._shown_episode(record)) is not None
+            ]
         if history.more:
             shown["more"] = _next_page(history.page)
         return shown
@@ -5677,7 +6013,9 @@ class _Request:
                 memory = read.memories.get(record.id)
                 if memory is None or memory.rests_on_outside_content:
                     continue
-                shown.append({"memory": self._memory(memory), "shown": _AS_HELD_NOW})
+                again = self._memory(memory)
+                if again is not None:
+                    shown.append({"memory": again, "shown": _AS_HELD_NOW})
             elif record.kind is ShownRecordKind.STORY:
                 story = read.stories.get(record.id)
                 if story is not None:
@@ -5746,9 +6084,9 @@ class _Request:
     def _searched(self, outcome: CallOutcome) -> dict[str, object]:
         """A memory search's result: its records not outside, and where the rest went."""
         records = [
-            self._memory(record)
+            tag
             for record in outcome.records or ()
-            if not record.rests_on_outside_content
+            if not record.rests_on_outside_content and (tag := self._memory(record)) is not None
         ]
         shown: dict[str, object] = {"remembered": records or _NONE_FOUND}
         if outcome.digested:
@@ -5762,9 +6100,9 @@ class _Request:
             shown["similar_memories"] = _SIMILAR_UNREAD
             return shown
         similar = [
-            self._memory(record)
+            tag
             for record in candidate.similar
-            if not record.rests_on_outside_content
+            if not record.rests_on_outside_content and (tag := self._memory(record)) is not None
         ]
         shown["similar_memories"] = similar or _NONE_FOUND
         return shown
@@ -6882,6 +7220,9 @@ class PlanningStage:
             )
             instruction = None
             number = work.number + 1
+        if request.deciding:
+            # ADR-0394 §2:3: what the round's cut kept from its rendering, by kind alone.
+            run_decided(request.kept_back.values(), stage="planning")
         round_id = self._new_id()
         told = inputs.handed
         response = await self._responded(

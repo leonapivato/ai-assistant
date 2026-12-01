@@ -87,6 +87,7 @@ __all__ = [
     "CUT_COUNTED",
     "RAW_RESULT_CLASS",
     "RUN_COUNTED",
+    "RUN_DECIDED",
     "Block",
     "BlockKind",
     "BlockList",
@@ -111,6 +112,7 @@ __all__ = [
     "people_kind",
     "people_of",
     "run_counted",
+    "run_decided",
     "take_cut",
 ]
 
@@ -120,6 +122,10 @@ _log = structlog.get_logger(__name__)
 CUT_COUNTED: Final = "reading_cut_counted"
 #: §6:3's event at each later run, and at a first run of a work with no sender (§2:2).
 RUN_COUNTED: Final = "reading_run_counted"
+
+#: The event a run writes where the mode decides: how many blocks its cut kept back from
+#: it, by kind (ADR-0394 §2:3), in codes and numbers alone (§6:4).
+RUN_DECIDED: Final = "reading_run_decided"
 
 #: How many stories one cut reads, at most, walking its links' story members: a walk
 #: that would read more is not read on, and narrows the cut as one that could not be.
@@ -762,6 +768,25 @@ def run_counted(  # noqa: PLR0913 — the run's blocks, its bound and which, the
         kept=_by_kind(blocks, bound, fetches=fetches),
         reader=sight.reader.value,
         bounds=list(sight.codes),
+    )
+
+
+def run_decided(kept_back: Iterable[BlockKind], *, stage: str) -> None:
+    """Write the deciding mode's event at a run: what its cut kept back, by kind.
+
+    Every kind named, its count of blocks left out of the run's rendering (ADR-0394
+    §2:3); no record, no person and no identifier (§6:4). Pairs of a kind's code and its
+    count, as :func:`run_counted`'s are.
+
+    Args:
+        kept_back: The kind of each block kept back, once each.
+        stage: The stage of the run.
+    """
+    kept = Counter(kind.value for kind in kept_back)
+    _log.info(
+        RUN_DECIDED,
+        stage=stage,
+        kept_back=tuple((kind.value, kept.get(kind.value, 0)) for kind in BlockKind),
     )
 
 

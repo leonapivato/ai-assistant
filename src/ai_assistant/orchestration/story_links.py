@@ -151,6 +151,9 @@ class ShortView:
             not be read, and ``None`` where none has been written or the view was read
             for planning (:meth:`StoryCandidates.short_views`), whose blocks this build
             does not count.
+        header_score: The score of the story's own record (ADR-0393 §4:1), by which
+            planning's deciding filter shows the view at all (ADR-0394 §2:3); ``None``
+            where it was not carried.
     """
 
     story_id: str
@@ -163,6 +166,7 @@ class ShortView:
     written: bool = False
     summary_version: int | None = None
     summary_score: PeopleSet | None = None
+    header_score: PeopleSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +206,7 @@ class _Read:
     written: bool
     summary_version: int | None = None
     summary_score: PeopleSet | None = None
+    header_score: PeopleSet | None = None
 
     def addresses(self) -> list[str]:
         """The episodes this view's choice of episodes reads, in link order."""
@@ -243,6 +248,7 @@ class _Read:
             written=self.written,
             summary_version=self.summary_version,
             summary_score=self.summary_score,
+            header_score=self.header_score,
         )
 
 
@@ -487,6 +493,7 @@ class StoryCandidates:
             summary_score=None
             if summary is None or not scored
             else await summary_score(stories, story_id, summary.version, until=until),
+            header_score=state.story.placement.reach,
         )
 
     async def _members(
