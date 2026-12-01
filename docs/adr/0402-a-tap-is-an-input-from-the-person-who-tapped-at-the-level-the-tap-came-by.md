@@ -1,6 +1,6 @@
 # 402. A tap is an input from the person who tapped, at the level the tap came by
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0403 (§4:1, whole: a request that ends expired starts no work and makes no input)
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800), its authority half.
 - Authorization: the owner's words, verbatim, on 2026-12-01, walking #3869's second question. The
@@ -14,6 +14,7 @@
 - **Partially supersedes** ADR-0361 (§6:1, §6:4), ADR-0364 (§9:4), ADR-0368 (§2:2, §3's table,
   §4:1, §7's table), ADR-0382 (§3:1, §3:3, §4:3 to §4:5), ADR-0392 (§6:5), ADR-0395 (§3's table,
   §3:3), ADR-0397 (§2:4, §6:6) and ADR-0398 (§5:3), each for a tap's outcome alone (§7).
+- Partially superseded: 2026-12-01 by [ADR-0403](0403-an-expired-card-starts-no-work-and-its-card-alone-says-it-expired.md) — §4:1, whole ("An expiry stays as built"): a request that ends expired starts no activation and makes no input, so there is no expiry's input or work to carry a level or an authority (ADR-0403 §2:1). §9's item for the owner, whether an expiry's work should lower later works, is settled by the owner's ruling ADR-0403 records. Every other clause stands. This replacement takes effect on ratification of ADR-0403. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

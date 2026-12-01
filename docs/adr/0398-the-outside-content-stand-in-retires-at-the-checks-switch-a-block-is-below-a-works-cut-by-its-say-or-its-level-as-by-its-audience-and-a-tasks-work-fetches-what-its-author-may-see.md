@@ -1,6 +1,6 @@
 # 398. The outside-content stand-in retires at the check's switch, a block is below a work's cut by its say or its level as by its audience, and a task's work fetches what its author may see
 
-- Status: Partially superseded by ADR-0402 (§5:3's last limb, for an outcome a tap made: its work's say and level are ADR-0402 §2:3's and its calls are checked as any work's)
+- Status: Partially superseded by ADR-0402 (§5:3's last limb, for an outcome a tap made: its work's say and level are ADR-0402 §2:3's and its calls are checked as any work's) and ADR-0403 (§5:3's last limb, as ADR-0402 left it for an expiry: an expiry starts no work)
 - Date: 2026-11-29
 - Scope: decision D5 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -27,6 +27,7 @@
   golden rule 5.
 - **Supersedes nothing** (§8:1).
 - Partially superseded: 2026-12-01 by [ADR-0402](0402-a-tap-is-an-input-from-the-person-who-tapped-at-the-level-the-tap-came-by.md) — §5:3's last limb, "an approval's work's say and level are its request's (ADR-0395 §3), and its calls are checked as ADR-0382 and ADR-0392 §6:5 have them", for the work an approval's outcome a person's tap made, approving or denying, starts: its say and level are ADR-0402 §2:3's and its calls are checked as any work's whose facts give it authority (ADR-0402 §2:5). §5:3's first limb, that such a work stays one with no sender for ADR-0394 §2:2 and §2:4, and every other clause stand. This replacement takes effect on ratification of ADR-0402. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-01 by [ADR-0403](0403-an-expired-card-starts-no-work-and-its-card-alone-says-it-expired.md) — §5:3's last limb, as ADR-0402 left it for the work an expiry started: an expiry starts no work, so it reaches none (ADR-0403 §2:1). §5:3's first limb and every other clause stand. This replacement takes effect on ratification of ADR-0403. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

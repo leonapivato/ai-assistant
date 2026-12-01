@@ -1,6 +1,6 @@
 # 396. A message into a place, an email and a card are sends, each checked last against its work's mark, and a send beyond the mark asks on its call's one card
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0403 (§5:5's last limb, for an expiry: an expiry starts no work, so no message tells it)
 - Date: 2026-11-29
 - Scope: the second contract decision of milestone 23's audience half, "Every place has an audience,
   and sends are checked" (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798),
@@ -25,6 +25,7 @@
   check of every send reads and asks, so it takes the adversarial and the architecture review.
   Building it changes nothing in `core` beyond what ADR-0393 §11 names (§11:1).
 - **Supersedes nothing** (§10:1).
+- Partially superseded: 2026-12-01 by [ADR-0403](0403-an-expired-card-starts-no-work-and-its-card-alone-says-it-expired.md) — §5:5, in "and the approval's work's message telling the outcome is checked against that work's mark as every send", for an expiry alone: an expiry starts no work, so no such message is written (ADR-0403 §2:1). That a no or an expiry grants no ticket, sends nothing and leaves the mark and every score as they were stands, as does every other clause. This replacement takes effect on ratification of ADR-0403. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
