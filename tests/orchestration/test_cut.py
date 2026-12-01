@@ -66,6 +66,7 @@ from ai_assistant.orchestration.cut import (
     TakenCut,
     below,
     counted_run,
+    handed_understanding,
     kept_back,
     people_kind,
     people_of,
@@ -523,6 +524,8 @@ async def _run(  # noqa: PLR0913 — the work, its version, its blocks, two stor
     sight = state.sight
     assert sight is not None
     held = memory or FakeMemoryStore(now=lambda: AT)
+    # As the engine does: the blocks kept as the model is handed them (§3:1), then counted.
+    handed_understanding(state, version.version, blocks)
     with capture_logs() as logs:
         await counted_run(
             state,

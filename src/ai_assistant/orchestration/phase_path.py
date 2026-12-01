@@ -6200,10 +6200,11 @@ class PhasePath:
                 for one in working.labels.labels
                 if one.kind is LabelKind.PLACE and takes_text(one.id)
             ),
-            # ADR-0396 §4:2: no build keeps a work's mark yet, so none is handed in, and the
-            # check of a send reads the home's people of the records the work writes
-            # (ADR-0393 §4:4). The reading decision's keeping hands the mark in here.
-            mark=None,
+            # ADR-0396 §4:2, ADR-0394 §3:3: the mark the work carries as the round is
+            # authorized, kept on its state and already met with this round's own blocks
+            # (§3:1); a work with no floor carries none, and the check of a send then reads
+            # the home's people of the records the work writes (ADR-0393 §4:4).
+            mark=None if state is None else state.mark,
             writes_for=None if state is None else home_people(state.home),
             # ADR-0396 §2:1: the connections whose kind reaches the addresses a call names,
             # from the work's Connections section, which lists every account registered.

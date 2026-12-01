@@ -265,7 +265,7 @@ from ai_assistant.orchestration.conversations import (
     fit_changes,
     fit_transcript,
 )
-from ai_assistant.orchestration.cut import Block, CutMode, counted_run
+from ai_assistant.orchestration.cut import Block, CutMode, counted_run, handed_understanding
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.device_checks import DeviceChecks, device_changes
 from ai_assistant.orchestration.disclosure import (
@@ -9710,13 +9710,18 @@ class Engine:
                     person=person,
                     place_profile=None if named is None else named[1],
                 )
+                version = 1 if state is None else state.next_understanding_version()
+                if state is not None:
+                    # ADR-0394 §3:1: the mark meets the run's blocks as its model is handed
+                    # its rendering, whether or not the run then records a version.
+                    handed_understanding(state, version, blocks)
                 understood = await self._understanding.understand(
                     input.text,
                     channel=input.channel,
                     window=windows.channel,
                     audience=working.supply,
                     episodes=fetched.episodes,
-                    version=1 if state is None else state.next_understanding_version(),
+                    version=version,
                     now=self._clock,
                     deadline=deadline,
                     recall=None if recalled is None else recalled.result,

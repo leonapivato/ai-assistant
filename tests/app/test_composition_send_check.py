@@ -3,9 +3,9 @@
 The root fixes the mode at :data:`~ai_assistant.app.composition.SEND_CHECK_MODE`, which this
 build sets to counting, and constructs the authorizer with it; the engine attaches each
 place's audience as its kind declares it. A reply into the owner's own chat, set to anyone
-included, writes no count: its audience is its kind's, the owner, and the owner's work
-carries no mark, so the check reads the home's people of its records, the owner (§4:2, §4's
-closing note).
+included, writes no count: its audience is its kind's, the owner, and every mark the
+owner's work carries takes in the owner (§4:2, §4's closing note), a chat set to anyone's
+first turn carrying anyone (ADR-0394 §3:3).
 
 **Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
 it built.
@@ -58,8 +58,8 @@ async def test_a_reply_into_the_owners_chat_set_to_anyone_writes_no_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§4's closing note, §9:2: the round is handed its message's audience, its place's
-    kind's and never its start level, no mark, and the home's people of the owner's
-    records; the reply is sent as today, and nothing is counted."""
+    kind's and never its start level, the mark its work keeps, and the home's people of the
+    owner's records; the reply is sent as today, and nothing is counted."""
     handed: list[RoundToAuthorize] = []
     authorize = AuthorizingStage.authorize
 
@@ -84,7 +84,10 @@ async def test_a_reply_into_the_owners_chat_set_to_anyone_writes_no_count(
     assert answered == [REPLY]
     texts: list[Any] = [one for given in handed for one in given.call_messages]
     assert [one.audience for one in texts] == [PeopleSet.owner()]
-    assert all(given.mark is None for given in handed)
+    # ADR-0394 §3:3: a first turn in a chat set to anyone, shown nothing narrower, carries
+    # its floor, anyone, as its mark.
+    assert handed
+    assert all(given.mark == PeopleSet.anyone() for given in handed)
     assert all(given.writes_for == PeopleSet.owner() for given in handed)
     assert all(given.card_line == PeopleSet.owner() for given in handed)
     assert logs, "the turn's logs are captured"
