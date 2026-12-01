@@ -783,3 +783,78 @@ async def test_a_whole_channel_of_the_largest_page_is_read_whole() -> None:
     assert older.readable
     assert [one.id for one in older.episodes] == ["activation:999", "activation:998"]
     assert older.more
+
+
+# --- ADR-0394 §2:4: pages made over the records kept ------------------------------------
+
+
+def _owners_only(record: EpisodicMemory) -> EpisodicMemory:
+    from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
+
+    return record.model_copy(update={"placement": OWNERS_SCORE})
+
+
+async def test_a_search_s_pages_are_cut_from_the_episodes_kept() -> None:
+    """A floor's keeping leaves episodes out before the pages are cut, so a kept episode
+    past a page of kept-back ones is on the first page, and more follow only if kept."""
+    records = [
+        _scored(_owners_only(_episode("activation:0")), 0.9),
+        _scored(_owners_only(_episode("activation:1")), 0.9),
+        _scored(_episode("activation:2"), 0.9),
+    ]
+    store = _Memory(bands={BeliefBand.ASSERTED: records})
+
+    found = await _reads(store).search(
+        "x",
+        1,
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        owner_records=True,
+        keeps=lambda people: people.is_anyone,
+    )
+
+    assert [one.record.id for one in found.episodes] == ["activation:2"]
+    assert not found.more
+
+
+async def test_an_older_history_s_earlier_episodes_are_paged_from_those_kept() -> None:
+    channel = [
+        _episode("activation:0"),
+        _owners_only(_episode("activation:1")),
+        _episode("activation:2"),
+        _episode("activation:3"),
+    ]
+    store = _Memory(channel=channel)
+    source = OlderSource(channel=LINE, episodes=frozenset({"activation:3"}))
+
+    older = await _reads(store).older(
+        source, 1, sight=OWNERS_SIGHT, audience=BOUNDED, keeps=lambda people: people.is_anyone
+    )
+
+    assert [one.id for one in older.episodes] == ["activation:2", "activation:0"]
+    assert not older.more
+
+
+async def test_a_look_up_scope_s_keeping_reaches_the_search_it_runs() -> None:
+    """The phases open the scope with the work's keeping; the look-up reads by it."""
+    records = [
+        _scored(_owners_only(_episode("activation:0")), 0.9),
+        _scored(_episode("activation:1"), 0.9),
+    ]
+    look_ups = LookUps(
+        stores=bound_stores(FakeMemoryStore()),
+        views=None,
+        search_limit=5,
+        episodes=_reads(_Memory(bands={BeliefBand.ASSERTED: records})),
+    )
+    with LookUps.scope(
+        audience=BOUNDED,
+        owner_records=True,
+        sight=owners_sight,
+        keeps=lambda people: people.is_anyone,
+    ) as scope:
+        await look_ups.run(_call(SEARCH_EPISODES, decision="d1", query="dentist"))
+
+    found = scope.found["d1"]
+    assert isinstance(found, EpisodesFound)
+    assert [one.record.id for one in found.episodes] == ["activation:1"]
