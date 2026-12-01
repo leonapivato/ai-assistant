@@ -45,6 +45,7 @@ from test_telegram_reader import (
 
 from ai_assistant.core.errors import ConversationStoreError, MemoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     CallOutcomeKind,
     ChatDevice,
@@ -77,6 +78,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, MutableMapping, Sequence
@@ -265,7 +267,15 @@ async def _line_window(mode: SightMode, sight: Sight) -> tuple[TranscriptWindow,
     await memory.add(
         _calling_episode(
             "act-ask",
-            (RecordedInputMessage(text="Book the table", sent_at=AT, position=20),),
+            (
+                RecordedInputMessage(
+                    text="Book the table",
+                    sent_at=AT,
+                    position=20,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             channel=channel,
             rounds=(("round:1", ("call-1", "call-2")),),
             entries=(

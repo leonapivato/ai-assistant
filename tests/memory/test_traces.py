@@ -32,6 +32,7 @@ from ai_assistant.core.errors import (
     UnresolvedEvidenceError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     BeliefBand,
     ConflictRelation,
     EpisodicMemory,
@@ -64,6 +65,7 @@ from ai_assistant.testing.memories import (
     remembered_support,
     said_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -191,6 +193,8 @@ def _episode(record_id: str, content: str) -> EpisodicMemory:
         content=content,
         occurred_at=_WHEN,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

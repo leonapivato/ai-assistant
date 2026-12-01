@@ -17,6 +17,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationRecall,
     BeliefBand,
     ChannelContext,
@@ -48,6 +49,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.wire.codec import encode_projection, project
 
 _AT: Final = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
@@ -83,6 +85,8 @@ def _episode(
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -102,6 +106,8 @@ def _episode(
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

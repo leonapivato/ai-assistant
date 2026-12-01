@@ -432,6 +432,10 @@ def _checked(proposed: _FramedMemory, context: _Context) -> Framed:
             involved=involved,
             validity=Validity(valid_until=proposed.valid_until),
             placement=Placement(),
+            # ADR-0395 §3: a placeholder, the leaving episode's; the write sets both from
+            # every record the attempt read, as it sets the score.
+            say=view.leaving.say,
+            level=view.leaving.level,
         )
     except ValidationError as exc:
         msg = f"it is not a memory: {exc.error_count()} errors"
@@ -681,5 +685,8 @@ def _approved(read: ReadPart, context: _Context) -> Framed:
         subjects=() if annotations is None else given(annotations.subjects),
         involved=() if annotations is None else given(annotations.involved),
         placement=Placement(),
+        # ADR-0395 §3: a placeholder, as :func:`_checked`'s.
+        say=context.view.leaving.say,
+        level=context.view.leaving.level,
     )
     return Framed(memory=memory, texts={read.part: read.text})

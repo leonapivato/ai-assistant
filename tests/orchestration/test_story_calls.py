@@ -29,6 +29,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     ActionRequest,
     CapabilityEffect,
@@ -123,6 +124,7 @@ from ai_assistant.testing import (
     FakeToolInvoker,
     default_prompt,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -164,6 +166,8 @@ def _episode(episode_id: str) -> EpisodicMemory:
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         occurred_at=_AT - timedelta(days=1),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

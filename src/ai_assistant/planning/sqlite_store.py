@@ -63,16 +63,19 @@ from pydantic import BaseModel, ValidationError
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     ActivationEffectClaim,
     ApprovalOutcomePush,
     ApprovalRequest,
     ApprovalRequestWrite,
     ApprovalWriteAnswer,
+    Memory,
     ObservationRecord,
     PeopleSet,
     PlanExport,
     RecordHome,
+    Say,
     ScheduledTask,
     ScheduledTaskAuthor,
     ScheduledTaskWrite,
@@ -1969,7 +1972,7 @@ class SqlitePlanStore:
             )
             decide_observation_home(held, record)
             stored = stamped(kept_score(held, record), self._last_issued(conn) + 1)
-            data = stored.model_dump_json()
+            data = _observation_json(stored)
             conn.execute(
                 "INSERT INTO meta(key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -3489,6 +3492,65 @@ def _respelled_findings(what: str, key: object, record: dict[str, Any]) -> None:
             _respelled_reach(what, key, placement)
 
 
+# --- a framed memory's say and level, kept out of plans.db (ADR-0395 §4) ---------------
+#
+# An observation record's findings hold each memory framing kept, a ``Memory``, which
+# carries its say and level from ADR-0395 §4 on. ``plans.db`` keeps the shape the previous
+# release wrote, and its version does not move: a framed memory is written without either
+# and read back with §3's last row, read from the memory itself. Nothing is lost that is
+# stored: the observer sets each memory's say and level at its write from what that
+# attempt read, never from a framed memory's. This translation is temporary: the lane
+# that steps the plan store for the say and the level (milestone 23's B4) removes it,
+# with the plan store's own format step, and stores both.
+
+#: Each framed memory's two fields the translation keeps out of the stored blob.
+_FRAMED_UNSTORED: Final = {
+    "findings": {"__all__": {"framed": {"__all__": {"memory": {"say", "level"}}}}}
+}
+
+
+def _observation_json(record: ObservationRecord) -> str:
+    """``record`` as ``plans.db`` stores it: every framed memory without its say and level."""
+    return record.model_dump_json(exclude=_FRAMED_UNSTORED)
+
+
+def _observation_from_json(data: str) -> ObservationRecord:
+    """An observation record as ``plans.db`` stores it, each framed memory given §3's last row.
+
+    A framed memory stored without a say and a level, as every one is, takes the owner's
+    say, as every observation record is the owner's (ADR-0383 §5:1), and weak where it
+    rests on outside content (ADR-0328 §7:6), lowers nothing otherwise (ADR-0395 §3's last
+    row). One stored with them keeps them.
+
+    Raises:
+        ValidationError: If the blob, so given them, does not validate.
+    """
+    try:
+        held = json.loads(data)
+    except ValueError:
+        return ObservationRecord.model_validate_json(data)
+    findings = held.get("findings") if isinstance(held, dict) else None
+    for finding in findings if isinstance(findings, list) else ():
+        framed = finding.get("framed") if isinstance(finding, dict) else None
+        for one in framed if isinstance(framed, list) else ():
+            memory = one.get("memory") if isinstance(one, dict) else None
+            if isinstance(memory, dict) and "say" not in memory and "level" not in memory:
+                _given_last_row(memory)
+    return ObservationRecord.model_validate_json(json.dumps(held))
+
+
+def _given_last_row(memory: dict[str, Any]) -> None:
+    """Write §3's last row into a framed memory stored without its say and level, in place."""
+    memory["say"] = Say.owner().model_dump(mode="json")
+    memory["level"] = LOWERS_NOTHING.value
+    try:
+        outside = Memory.model_validate_json(json.dumps(memory)).rests_on_outside_content
+    except ValidationError:
+        return  # the record's own validation refuses it, as before
+    if outside:
+        memory["level"] = Sureness.WEAK.value
+
+
 def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
     """Decode one observation record and refuse a blob that disagrees with its columns.
 
@@ -3507,7 +3569,7 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        record = ObservationRecord.model_validate_json(str(row[3]))
+        record = _observation_from_json(str(row[3]))
     except ValidationError as exc:
         msg = f"the plan store holds an observation record that no longer validates: {exc}"
         raise PlanningError(msg) from exc

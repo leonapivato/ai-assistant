@@ -23,6 +23,7 @@ from test_engine import AT
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ChannelIdentity,
     ChannelInput,
@@ -44,6 +45,7 @@ from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.matters import held_inputs
 from ai_assistant.orchestration.place_acts import audience_of, start_level_now
 from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlaceSettingsStore
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     import pytest
@@ -102,9 +104,27 @@ def _joined(label: PeopleSet) -> JoinedInput:
     return JoinedInput(
         joined_at=_AT + timedelta(seconds=5),
         channel=_CHAT,
-        messages=(RecordedInputMessage(text="for four", sent_at=_AT),),
+        messages=(
+            RecordedInputMessage(
+                text="for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         taken_over_from="act-0",
         labels=(label,),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
 
@@ -378,7 +398,11 @@ def test_an_absorbed_work_brings_every_input_with_the_labels_it_recorded() -> No
         id_factory=lambda: _OLDER,
         labels=(_OWNER,),
     )
-    older.input_messages = (RecordedInputMessage(text="Book Riverside", sent_at=_AT),)
+    older.input_messages = (
+        RecordedInputMessage(
+            text="Book Riverside", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
+    )
     older.take_inputs([_joined(_ANYONE)], merged=["act-0"])
     newer = admit_channel(
         ChannelInput(target=_CHAT, payload=TextChannelPayload(text="for four")),

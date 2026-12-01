@@ -82,6 +82,7 @@ from ai_assistant.core.types import (
     record_band,
     record_people_sets,
     record_transaction_time,
+    said_may_be_written,
 )
 from ai_assistant.memory import traces
 from ai_assistant.memory._calls_upgrade import called_episode
@@ -110,13 +111,18 @@ from ai_assistant.memory._episode_format import (
     SCHEDULED_RECORD_FORMAT,
     SCORED_RECORD_FORMAT,
     SHOWED_RECORD_FORMAT,
+    SHOWN_RECORD_FORMAT,
     TAKEN_OVER_RECORD_FORMAT,
     UNDERSTOOD_RECORD_FORMAT,
     UNREAD_RECORD_FORMAT,
     inspect_existing,
     stored_format,
 )
-from ai_assistant.memory._episode_guard import is_open, refuse_episode_change
+from ai_assistant.memory._episode_guard import (
+    is_open,
+    refuse_episode_change,
+    refuse_said_change,
+)
 from ai_assistant.memory._facts_upgrade import facts_episode
 from ai_assistant.memory._home_guard import (
     episode_address,
@@ -128,6 +134,13 @@ from ai_assistant.memory._home_guard import (
 from ai_assistant.memory._legacy import LEGACY_KINDS, memory_from_legacy
 from ai_assistant.memory._parties_upgrade import parties_episode
 from ai_assistant.memory._placed_upgrade import placed_memory
+from ai_assistant.memory._says_upgrade import (
+    SaidCounts,
+    log_said,
+    provisional_said,
+    said_levels,
+    with_levels,
+)
 from ai_assistant.memory._scores_upgrade import scored_record
 from ai_assistant.memory._sight import (
     count_given,
@@ -322,6 +335,9 @@ def _refuse_people(record: MemoryRecord) -> None:
     """
     if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
         msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
+        raise MemoryStoreError(msg)
+    if not said_may_be_written(record):
+        msg = "a record carries a say or a level no write may carry (ADR-0395 §2:5, §3:3)"
         raise MemoryStoreError(msg)
 
 
@@ -737,8 +753,9 @@ class SqliteMemoryStore:
 
         Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``. :meth:`_write_homes` comes
         first, so every upgrade that decodes a stored record reads it with the home this
-        build requires, and :meth:`_write_scores` next, so it reads it with the score;
-        each step after them carries a file one label on.
+        build requires, :meth:`_write_scores` next, so it reads it with the score, and
+        :meth:`_write_says` next, so it reads it with the say and the level; each step
+        after them carries a file one label on.
 
         Args:
             conn: The connection, inside :meth:`_setup`'s transaction.
@@ -747,6 +764,7 @@ class SqliteMemoryStore:
         """
         self._write_homes(conn, found)
         self._write_scores(conn, found)
+        self._write_says(conn, found)
         self._upgrade_to_memories(conn, found)
         self._upgrade_to_joined(conn, found)
         self._upgrade_to_pinned(conn, found)
@@ -766,6 +784,7 @@ class SqliteMemoryStore:
         self._upgrade_to_home_columns(conn, found)
         self._upgrade_to_scored(conn, found)
         self._upgrade_to_shown(conn, found)
+        self._upgrade_to_said(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -1988,9 +2007,113 @@ class SqliteMemoryStore:
             found: The label the file held when it was opened; ``None`` for a fresh
                 store, which is already written at the new label.
         """
+        if found is None or found >= SHOWN_RECORD_FORMAT:
+            return
+        conn.execute("UPDATE episode_record_format SET version = ?", (SHOWN_RECORD_FORMAT,))
+
+    @classmethod
+    def _write_says(cls, conn: sqlite3.Connection, found: int | None) -> None:
+        """Write the first step of ADR-0395 §4:5's upgrade into every stored record.
+
+        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
+        :data:`MEMORY_RECORD_FORMAT`, after :meth:`_write_scores` and ahead of every
+        earlier upgrade in the chain, so one that decodes a stored record reads it with
+        the say and level this build requires: every episode and memory, and every input
+        and message an episode holds, takes its home's people's say and lowers nothing
+        (:func:`~ai_assistant.memory._says_upgrade.provisional_said`).
+        :meth:`_upgrade_to_said` then gives weak where §3's last row does, in the same
+        transaction. Nothing else in the row moves, and a row this cannot read is left
+        as it is for the decoder to refuse.
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
         if found is None or found >= MEMORY_RECORD_FORMAT:
             return
+        cls._rewrite_rows(conn, provisional_said)
+
+    @classmethod
+    def _rewrite_rows(
+        cls, conn: sqlite3.Connection, rewrite: Callable[[dict[str, Any]], bool]
+    ) -> None:
+        """Rewrite each stored episode and memory ``rewrite`` changes, a page at a time."""
+        factory = conn.text_factory
+        conn.text_factory = bytes
+        try:
+            query = (
+                "SELECT rowid, data FROM records WHERE kind IN (?, ?) {after}ORDER BY rowid LIMIT ?"
+            )
+            kinds = (MemoryKind.EPISODIC.value, MemoryKind.MEMORY.value)
+            rows = conn.execute(query.format(after=""), (*kinds, _BACKFILL_CHUNK)).fetchall()
+            while rows:
+                written = [
+                    (payload, rowid)
+                    for rowid, data in rows
+                    if (payload := cls._rewritten_payload(data, rewrite)) is not None
+                ]
+                conn.executemany("UPDATE records SET data = ? WHERE rowid = ?", written)
+                rows = conn.execute(
+                    query.format(after="AND rowid > ? "),
+                    (*kinds, int(rows[-1][0]), _BACKFILL_CHUNK),
+                ).fetchall()
+        finally:
+            conn.text_factory = factory
+
+    @staticmethod
+    def _rewritten_payload(data: object, rewrite: Callable[[dict[str, Any]], bool]) -> str | None:
+        """One stored payload as ``rewrite`` leaves it, or ``None`` to leave it as stored."""
+        try:
+            text = data.decode("utf-8") if isinstance(data, bytes) else str(data)
+            record = json.loads(text)
+        except UnicodeDecodeError, ValueError:
+            return None
+        if not isinstance(record, dict) or not rewrite(record):
+            return None
+        written = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        try:
+            written.encode("utf-8")
+        except UnicodeEncodeError:
+            # A lone surrogate its JSON escaped: kept escaped, as the score's upgrade does.
+            return json.dumps(record, separators=(",", ":"))
+        return written
+
+    def _upgrade_to_said(self, conn: sqlite3.Connection, found: int | None) -> None:
+        """Give weak where §3's last row does, and move the label to ADR-0395 §4's record.
+
+        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, so every row
+        it reads is one the chain has carried to this build's record (ADR-0326 §4:5),
+        :meth:`_write_says` having written its say and lowers nothing; it completes or
+        rolls back with the transaction (§4:3). Each episode and memory is decoded and
+        its level, and each of its inputs' and messages', becomes weak where it is
+        marked as resting on outside content, is an outside episode, or, for an input,
+        is outside by its parties (:func:`~ai_assistant.memory._says_upgrade.said_levels`);
+        only those fields move. A row the decoder refuses is left as it is, for every
+        later read to refuse as before. One log event gives the counts (§6:3).
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= MEMORY_RECORD_FORMAT:
+            return
+        counts = SaidCounts()
+
+        def leveled(stored: dict[str, Any]) -> bool:
+            try:
+                record = self._decode(json.dumps(stored))
+            except MemoryStoreError:
+                return False
+            levels = said_levels(record)
+            counts.counted(levels, episode=isinstance(record, EpisodicMemory))
+            with_levels(stored, levels)
+            return True
+
+        self._rewrite_rows(conn, leveled)
         conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
+        log_said(counts)
 
     @classmethod
     def _upgrade_to_home_columns(cls, conn: sqlite3.Connection, found: int | None) -> None:
@@ -2563,6 +2686,7 @@ class SqliteMemoryStore:
         if row is not None:
             stored = self._decode(str(row[2]))
             refuse_episode_change(stored, record)
+            refuse_said_change(stored, record)
             refuse_home_change(stored, record)
         # One stamp per write that stores a row, taken from the issuer inside the
         # caller's transaction (ADR-0219 §1). Taken on both branches and after the

@@ -25,6 +25,7 @@ from task_support import seams as task_seams
 from test_engine import AT
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ApprovalGiver,
@@ -67,6 +68,7 @@ from ai_assistant.testing import (
     FakeWebSearcher,
 )
 from ai_assistant.testing.memories import memory, remembered_support, said_support
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -685,8 +687,32 @@ def test_a_message_into_a_taken_place_gone_since_goes_nowhere(
             JoinedInput(
                 joined_at=AT,
                 channel=taken,
-                messages=(RecordedInputMessage(text="only two bedrooms", sent_at=AT),),
+                messages=(
+                    RecordedInputMessage(
+                        text="only two bedrooms", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                ),
                 taken_over_from="act-newer",
+                say=messages_say(
+                    (
+                        RecordedInputMessage(
+                            text="only two bedrooms",
+                            sent_at=AT,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
+                        ),
+                    )
+                ),
+                level=messages_level(
+                    (
+                        RecordedInputMessage(
+                            text="only two bedrooms",
+                            sent_at=AT,
+                            say=OWNERS_SAY,
+                            level=LOWERS_NOTHING,
+                        ),
+                    )
+                ),
             )
         ],
     )

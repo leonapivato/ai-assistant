@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from ai_assistant.core.errors import MemoryStoreError, MemoryStoreStaleError
 from ai_assistant.core.protocols import MemoryStore
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     EpisodicMemory,
     MemoryKind,
     MemoryRecord,
@@ -26,6 +27,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory import InMemoryMemoryStore
 from ai_assistant.memory._walk import mint_position
 from ai_assistant.testing.memories import memory, remembered_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,6 +61,8 @@ def _episode(record_id: str, content: str) -> MemoryRecord:
         content=content,
         provenance=_provenance(),
         occurred_at=_WHEN,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

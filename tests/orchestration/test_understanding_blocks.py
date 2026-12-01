@@ -13,6 +13,7 @@ from typing import Final
 from story_support import AT, OWNER_ONLY, episode
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelContext,
     ChannelContextItem,
@@ -44,6 +45,7 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 ANYONE: Final = PeopleSet.anyone()
 OWNER: Final = PeopleSet.owner()
@@ -62,6 +64,8 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
         reply=WholeTextReply(),
         parties=(),
         labels=labels,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -109,8 +113,26 @@ def test_the_work_s_own_inputs_are_one_block_each() -> None:
     joined = JoinedInput(
         joined_at=AT,
         channel=CHAT,
-        messages=(RecordedInputMessage(text="and Saturday?", sent_at=AT),),
+        messages=(
+            RecordedInputMessage(
+                text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         labels=(OWNER,),
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
     assert _blocks(trigger=_trigger(ANYONE), joined=(joined,)) == (
         Block(kind=BlockKind.INPUT, people=ANYONE),

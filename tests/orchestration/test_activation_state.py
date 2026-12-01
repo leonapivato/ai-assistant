@@ -17,6 +17,7 @@ from ai_assistant.core.errors import (
     UnderstandingError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationDigest,
     ActivationUnderstanding,
@@ -61,6 +62,7 @@ from ai_assistant.orchestration.activation_state import (
     terminal_status,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT = datetime(2026, 9, 20, tzinfo=UTC)
 _ID = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
@@ -94,6 +96,8 @@ def test_admission_records_the_parties_each_kind_declares() -> None:
         position=1,
         party=SupportHolder.person("sam"),
         sender=OWNER_SENDER,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     forward = RecordedInputMessage(
         text="Ana moved to Porto.",
@@ -101,6 +105,8 @@ def test_admission_records_the_parties_each_kind_declares() -> None:
         position=2,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=77),
         sender=OWNER_SENDER,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     def admitted(target: ChannelTarget, **extra: object) -> RecordedChannelTrigger:

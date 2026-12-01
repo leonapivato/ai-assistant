@@ -32,7 +32,7 @@ from typing import Any, Final
 
 import pytest
 from memory_facts_carry import episode_without_facts
-from memory_home_carry import homed_row, scored
+from memory_home_carry import homed_row, scored, unsaid_json
 
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.types import (
@@ -111,7 +111,7 @@ def _raw_rows(path: Path) -> dict[str, tuple[str, str, int, str | None, int]]:
     """Every row's kind, stored blob, revision, band and openness, read out of band."""
     with sqlite3.connect(path) as conn:
         return {
-            str(record_id): (str(kind), str(data), int(revision), band, int(is_open))
+            str(record_id): (str(kind), unsaid_json(str(data)), int(revision), band, int(is_open))
             for record_id, kind, data, revision, band, is_open in conn.execute(
                 "SELECT id, kind, data, revision, band, is_open FROM records"
             )

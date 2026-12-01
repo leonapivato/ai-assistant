@@ -29,6 +29,7 @@ import pytest
 from ai_assistant.core.errors import OversizedValueError, UnknownConversationError
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ActivationStop,
     ChannelContext,
@@ -66,6 +67,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -153,6 +155,8 @@ def conversation_episode(
                 context=ChannelContext(),
                 reply=None,
                 parties=OWNERS_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=status,
             reason=reason,
@@ -162,6 +166,8 @@ def conversation_episode(
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
         if running
         else Placement(),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

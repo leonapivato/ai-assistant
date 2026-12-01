@@ -26,11 +26,12 @@ from typing import Any
 
 import pytest
 from memory_continuing_carry import carried, continues_recorded
-from memory_home_carry import homed_row, scored
+from memory_home_carry import homed_row, scored, unsaid_json
 from memory_parties_carry import origin_recorded, parties_carried
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ControllerRule,
     ControllerStage,
     EpisodeProcessingRecord,
@@ -54,6 +55,7 @@ from ai_assistant.memory._episode_format import (
 )
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 pytestmark = pytest.mark.integration
 
@@ -78,7 +80,7 @@ def _raw_rows(path: Path) -> dict[str, tuple[str, str, int]]:
     """Every row's kind, stored blob and revision, read out of band."""
     with sqlite3.connect(path) as conn:
         return {
-            str(record_id): (str(kind), str(data), int(revision))
+            str(record_id): (str(kind), unsaid_json(str(data)), int(revision))
             for record_id, kind, data, revision in conn.execute(
                 "SELECT id, kind, data, revision FROM records"
             )
@@ -238,7 +240,31 @@ async def test_an_upgraded_open_episode_takes_a_join_and_freezes(legacy: Path) -
         joined = JoinedInput(
             joined_at=joined_at,
             channel=record.trigger.target,  # type: ignore[arg-type]  # a channel identity here
-            messages=(RecordedInputMessage(text="and four people", sent_at=joined_at),),
+            messages=(
+                RecordedInputMessage(
+                    text="and four people", sent_at=joined_at, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            ),
+            say=messages_say(
+                (
+                    RecordedInputMessage(
+                        text="and four people",
+                        sent_at=joined_at,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
+            level=messages_level(
+                (
+                    RecordedInputMessage(
+                        text="and four people",
+                        sent_at=joined_at,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
         )
         extended = stored.model_copy(
             update={"processing_record": record.model_copy(update={"joined": (joined,)})}

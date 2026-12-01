@@ -34,6 +34,7 @@ import pytest
 
 from ai_assistant.core.errors import ModelError, UnresolvedEvidenceError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ConflictRelation,
     DataTier,
     EpisodicMemory,
@@ -61,6 +62,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import derived_from, memory, remembered_support, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -111,6 +113,8 @@ async def _plant_episode(store: MemoryStore) -> None:
             content="the exchange the proposals cite",
             occurred_at=_WHEN,
             provenance=_prov(),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
 

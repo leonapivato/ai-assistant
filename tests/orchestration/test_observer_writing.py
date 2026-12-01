@@ -24,12 +24,14 @@ from ai_assistant.core.errors import (
     UnresolvedEvidenceError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     BeliefBand,
     FindingUnwritten,
     FramedMemory,
     FramedState,
     InputPart,
+    LevelField,
     Memory,
     MemoryChange,
     MemoryDecisionKind,
@@ -51,12 +53,16 @@ from ai_assistant.core.types import (
     PlacementSetter,
     ProposedNarrowing,
     ReadingCertainty,
+    Say,
+    SayField,
     SupportDirection,
     SupportHolder,
     SupportOrigin,
+    Sureness,
 )
 from ai_assistant.orchestration.observer.writing import FindingWriter, WriteLimits, outcome_of
 from ai_assistant.testing.memories import memory, memory_in_band, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -110,6 +116,7 @@ async def _write(  # noqa: PLR0913 — the writer's seams, each a case's to set
     *,
     place: Callable[[PlacementView], Awaitable[MemoryPlacement]] | None = None,
     supply: Placement | None = None,
+    said: tuple[tuple[SayField, LevelField], ...] = ((OWNERS_SAY, LOWERS_NOTHING),),
     narrowing: ProposedNarrowing | None = None,
     record: _Record | None = None,
     stale_retries: int = 2,
@@ -118,6 +125,7 @@ async def _write(  # noqa: PLR0913 — the writer's seams, each a case's to set
         framed,
         texts=_TEXTS,
         supply=supply or Placement(),
+        said=said,
         narrowing=narrowing,
         place=place or _never,
         progress=record or _Record(),
@@ -1577,3 +1585,32 @@ async def test_a_restatement_left_unwritten_is_not_taken_as_landed() -> None:
     assert operations["m-window"] == (MemoryOperationKind.ADD_SUPPORT,)
     window = (await harness.memory.get_history(["m-window"]))["m-window"]
     assert window.support_at(framed.memory.supports[0].points_at) is not None
+
+
+# --- ADR-0395 §3: the say and level a memory is written with ----------------------------
+
+
+#: What an attempt read, as the stage gives the writer it: the leaving episode, a
+#: stranger's forward at none, and a memory read at the owner's at weak.
+_READ: Final = ((OWNERS_SAY, Sureness.NORMAL), (Say.a_stranger(), Sureness.NONE))
+
+
+@pytest.mark.parametrize("resumed", [False, True], ids=["unresumed", "resumed"])
+async def test_a_memory_takes_the_say_and_level_of_what_its_attempt_read(*, resumed: bool) -> None:
+    """A producer's row: every record it was written from taken together, and the lowest
+    of theirs; never what the framed memory carried, which ``plans.db`` does not keep, so
+    a resumed attempt writes what an unresumed one does (§16:4)."""
+    harness = Harness()
+    await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
+    (framed,) = _framed(_SEAT)
+    carried = framed.memory.model_copy(update={"say": OWNERS_SAY, "level": Sureness.STRONG})
+    framed = framed.model_copy(update={"memory": carried})
+    if resumed:
+        framed = framed.model_copy(update={"state": FramedState.PROPOSING})
+
+    written = await _write(harness, (framed,), said=_READ)
+
+    (write,) = written.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)

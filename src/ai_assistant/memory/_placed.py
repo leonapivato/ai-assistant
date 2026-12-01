@@ -67,6 +67,7 @@ from ai_assistant.core.types import (
     SupportOrigin,
     origin_standing,
     part_episode,
+    said_folded,
     standing_rank,
 )
 from ai_assistant.memory._operations import applied_operation
@@ -734,6 +735,12 @@ def _narrowed(write: _Write, folds: Sequence[str], proposed: Memory) -> None:
         )
 
 
+def _said_into(after: Memory, proposed: Memory) -> Memory:
+    """``after`` with the proposal's say and level folded into its own (ADR-0395 §3:5)."""
+    say, level = said_folded(after, proposed.say, proposed.level)
+    return after.model_copy(update={"say": say, "level": level})
+
+
 def placed_write(
     proposal: MemoryUpdateProposal,
     named: Mapping[str, Memory],
@@ -804,8 +811,12 @@ def placed_write(
     _narrowed(write, () if install else folds, proposed)
     _resolved(write, placement, backing)
     _refuse_assistant_backing(named, write)
+    # ADR-0395 §3:5: every memory the write changes takes its say together with the
+    # proposal's and the lower of the two levels, so none falls out of it or rises.
     changed = {
-        memory_id: after for memory_id, after in write.records.items() if after != named[memory_id]
+        memory_id: _said_into(after, proposed)
+        for memory_id, after in write.records.items()
+        if after != named[memory_id]
     }
     return PlacedWrite(
         installed=None if landing is None else _installed(landing, retired),

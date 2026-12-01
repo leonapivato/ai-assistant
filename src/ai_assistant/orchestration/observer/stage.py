@@ -157,12 +157,14 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.reply_shapes import reply_shape_version
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     RETIRING_OPERATIONS,
     EpisodicMemory,
     FindingOutcome,
     FindingUnwritten,
     FramedMemory,
     LabelBounds,
+    LevelField,
     MemoryOperationKind,
     ObservationAttempt,
     ObservationAttemptEnd,
@@ -176,6 +178,8 @@ from ai_assistant.core.types import (
     ProposedSuggestion,
     RecordHome,
     ReplyFailure,
+    Say,
+    SayField,
     Sight,
     SightMode,
     SuggestionKind,
@@ -419,7 +423,9 @@ class _Attempt:
     no processing record. ``supplied`` is the score of every record the attempt read: the
     episode's reading and each stored memory a placement call was shown, with what was
     read to show it; the record it writes is scored for their meet (ADR-0393 §4:3),
-    whether or not a finding carries them.
+    whether or not a finding carries them. ``said`` is the say and level of every record
+    the attempt read, which each memory it writes takes with those of the stored memories
+    it is placed against (ADR-0395 §3, a producer's row).
     """
 
     record: ObservationRecord
@@ -428,6 +434,7 @@ class _Attempt:
     calls: list[ObserverCall] = field(default_factory=list)
     diagnosed: Diagnosed | None = None
     supplied: list[Placement] = field(default_factory=list)
+    said: list[tuple[SayField, LevelField]] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -997,6 +1004,11 @@ class Observer:
         # person's fields, the profile they are read from.
         supplied = (*reading.supplied, *(() if person is None else (person.profile.placement,)))
         attempt.supplied.extend(supplied)
+        # ADR-0395 §3: and the say and level of each, the profile's at §3's last row
+        # until the person model carries its own (:func:`_profile_said`).
+        attempt.said.extend(reading.said)
+        if person is not None:
+            attempt.said.append(_profile_said())
         findings = attempt.record.findings
         unknown = any(one.outcome is None and one.supply is None for one in findings)
         if not findings or unknown:
@@ -1275,6 +1287,7 @@ class Observer:
             records,
             texts={one: read.text for one in finding.rests_on if (read := reading.at(one))},
             supply=finding.supply or Placement(),
+            said=tuple(attempt.said),
             narrowing=None if annotations is None else annotations.narrowing,
             place=place,
             progress=progress,
@@ -1728,6 +1741,17 @@ def _person_write_score(
     return Placement.narrowest_of(
         (home_score(_domain(person), at=at), person.profile.placement, *written_from)
     )
+
+
+def _profile_said() -> tuple[SayField, LevelField]:
+    """The say and level the person's profile counts at, as a record the observer read.
+
+    ADR-0395 §3's last row: the profile carries none yet, so it is read as a record from
+    before its say and level could be recorded, the owner's say, lowering nothing, as no
+    mark says it rests on outside content. The lane that gives the person model's records
+    their say and level replaces this with a read of the profile's own.
+    """
+    return Say.owner(), LOWERS_NOTHING
 
 
 def _domain(person: PersonFields) -> RecordHome:

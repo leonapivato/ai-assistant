@@ -20,6 +20,7 @@ import pytest
 
 from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ApprovalGiver,
     ApprovalTap,
@@ -42,6 +43,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.work_facts import check_runs_for, started, tap_runs_for
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="chat-1")
@@ -91,6 +93,8 @@ _OCCURRENCE: Final = RecordedChannelTrigger(
     context=ChannelContext(),
     reply=WholeTextReply(),
     parties=declared_input(SCHEDULE, ())[0],
+    say=OWNERS_SAY,
+    level=LOWERS_NOTHING,
 )
 
 

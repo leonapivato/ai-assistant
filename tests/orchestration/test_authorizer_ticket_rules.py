@@ -18,6 +18,7 @@ from sight_support import SIGHT, holder
 from test_tool_descriptions_build import _old_email
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ActivationEffect,
@@ -90,6 +91,7 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
@@ -171,6 +173,8 @@ def _episode(activation_id: str) -> EpisodicMemory:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     return EpisodicMemory(
@@ -181,6 +185,8 @@ def _episode(activation_id: str) -> EpisodicMemory:
         occurred_at=_AT,
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=record,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

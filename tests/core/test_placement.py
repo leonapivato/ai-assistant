@@ -327,6 +327,10 @@ def _stored_episode(*, withheld: bool) -> dict[str, object]:
         "id": "e1",
         "kind": "episodic",
         "home": {"kind": "person", "id": "person:owner"},
+        # ADR-0395 §4:1's say and level, required since: stated, as the memory store's
+        # upgrade writes them before this record is decoded.
+        "say": {"people": ["person:owner"]},
+        "level": "lowers_nothing",
         "content": "the user asked about a guarded belief",
         "occurred_at": _EARLIER,
         "provenance": {

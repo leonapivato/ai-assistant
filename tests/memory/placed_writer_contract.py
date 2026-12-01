@@ -40,6 +40,7 @@ from ai_assistant.core.errors import (
     MemoryStoreStaleError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Attestation,
     ChannelContext,
@@ -108,6 +109,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.parties import line_input
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
@@ -163,6 +165,8 @@ def _episode(name: str, text: str = "") -> EpisodicMemory:
         content=text or f"what was said in {name}",
         occurred_at=_SAID_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -176,6 +180,8 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
                 text="Ana works at Santa Maria Hospital.",
                 sent_at=_SAID_AT,
                 forwarded_from=ClaimedAuthor(name="someone", account_id=account),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
     )
@@ -198,12 +204,16 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
                 reply=WholeTextReply(),
                 parties=parties,
                 messages=messages,
+                say=messages_say(messages),
+                level=messages_level(messages),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_SAID_AT),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -233,12 +243,16 @@ def _scheduled(name: str) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=parties,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_SAID_AT),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -257,7 +271,10 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
     """
     said = texts or (f"what was said in {name}",)
     parties, messages = line_input(
-        tuple(RecordedInputMessage(text=one, sent_at=_SAID_AT) for one in said)
+        tuple(
+            RecordedInputMessage(text=one, sent_at=_SAID_AT, say=OWNERS_SAY, level=LOWERS_NOTHING)
+            for one in said
+        )
     )
     if by is not None:
         parties = (by,)
@@ -281,12 +298,16 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
                 reply=WholeTextReply(),
                 parties=parties,
                 messages=messages,
+                say=messages_say(messages),
+                level=messages_level(messages),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_SAID_AT),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

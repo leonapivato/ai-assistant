@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from ai_assistant.core.episode_encoding import episode_extends
 from ai_assistant.core.errors import MemoryStoreError
-from ai_assistant.core.types import EpisodicMemory
+from ai_assistant.core.types import EpisodicMemory, said_kept
 from ai_assistant.memory._channel_reads import channel_of
 
 if TYPE_CHECKING:
@@ -69,4 +69,20 @@ def refuse_episode_change(stored: MemoryRecord, record: MemoryRecord) -> None:
         raise MemoryStoreError(msg)
     if channel_of(stored) not in (None, channel_of(record)):
         msg = "an episode's channel is immutable: once written, it never changes"
+        raise MemoryStoreError(msg)
+
+
+def refuse_said_change(stored: MemoryRecord, record: MemoryRecord) -> None:
+    """Refuse a write of ``record`` over ``stored`` that lowers its say or raises its level.
+
+    ADR-0395 §3:5, §5:6: no write takes anyone out of a stored record's say or raises
+    its level (:func:`~ai_assistant.core.types.said_kept`), whatever else it changes,
+    judged before anything is written.
+
+    Raises:
+        MemoryStoreError: The write takes someone out of the stored record's say, or
+            raises its level.
+    """
+    if not said_kept(stored, record):
+        msg = "a write never takes anyone out of a record's say or raises its level"
         raise MemoryStoreError(msg)

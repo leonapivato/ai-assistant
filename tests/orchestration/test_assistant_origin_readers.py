@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationUnderstanding,
     ChannelContext,
@@ -40,6 +41,7 @@ from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT = datetime(2026, 10, 25, 8, tzinfo=UTC)
 _SCHEDULE = ChannelIdentity(channel_type="task_scheduler", instance_id="schedule")
@@ -68,6 +70,8 @@ def _scheduled_episode() -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=ASSISTANTS_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
@@ -89,6 +93,8 @@ def _scheduled_episode() -> EpisodicMemory:
                 ),
             ),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

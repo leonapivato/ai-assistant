@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelContext,
     EpisodeProcessingRecord,
     EpisodicMemory,
@@ -37,6 +38,7 @@ from ai_assistant.testing.parties import (
     OWNERS_FACTS,
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore
@@ -92,6 +94,8 @@ def conversation_episode(
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             # ADR-0368 §2: the owner's own message's work, as admission records it.
             facts=OWNERS_FACTS,
@@ -100,6 +104,8 @@ def conversation_episode(
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(occurred_at),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return record.model_copy(update=fields) if fields else record
 

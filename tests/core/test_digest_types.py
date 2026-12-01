@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.episode_encoding import episode_extends, project_episode
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationDigest,
     ChannelContext,
     ControllerRule,
@@ -45,6 +46,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -78,6 +80,8 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     }
     values.update(fields)
@@ -113,6 +117,8 @@ def _episode(record: EpisodeProcessingRecord) -> EpisodicMemory:
         occurred_at=_NOW,
         processing_record=record,
         placement=_OWNER_ONLY,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

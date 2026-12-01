@@ -23,6 +23,7 @@ from sight_support import holder, in_a_work
 
 from ai_assistant.core.errors import MemoryStoreStaleError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     CheckedFor,
@@ -68,6 +69,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.testing import FakeToolCallingCompleter, default_prompt
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.memory import FakeMemoryStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -266,8 +268,12 @@ async def test_a_memory_scored_for_anyone_is_narrowed_to_its_homes_people_propos
         reach=home_people(RecordHome.owners()), set_by=PlacementSetter.PROPOSED, set_at=AT
     )
     assert after.placement.reach == OWNER
-    assert after.model_dump(exclude={"placement", "revision"}) == before.model_dump(
-        exclude={"placement", "revision"}
+    # ADR-0395 §3:5: the work's write folds its say and level, the owner's at the hub
+    # chat's level, into the memory's, which lowered nothing.
+    assert (before.say, before.level) == (OWNERS_SAY, LOWERS_NOTHING)
+    assert (after.say, after.level) == (OWNERS_SAY, Sureness.NORMAL)
+    assert after.model_dump(exclude={"placement", "revision", "say", "level"}) == (
+        before.model_dump(exclude={"placement", "revision", "say", "level"})
     )
 
 

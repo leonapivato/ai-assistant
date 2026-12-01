@@ -19,6 +19,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     EpisodicMemory,
     MemoryRecord,
     MemorySource,
@@ -27,6 +28,7 @@ from ai_assistant.core.types import (
     RecordHome,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -67,6 +69,8 @@ def _records() -> tuple[MemoryRecord, ...]:
         content="the house wifi was reset",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return episode, memory("m1", "The user is vegetarian.")
 

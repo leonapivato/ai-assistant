@@ -160,8 +160,16 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_scored(
         "approval_requests": {one.id: one for one in export.approval_requests},
     }
     for table, (_, kind) in _TABLES.items():
-        expected = {key: kind.model_validate(scored(blob)) for key, blob in before[table].items()}
+        expected = {key: _decoded(kind, scored(blob)) for key, blob in before[table].items()}
         assert read[table] == expected, table
+
+
+def _decoded(kind: type[Any], blob: dict[str, Any]) -> object:
+    """A blob as the store decodes it: an observation's framed memories, stored without a
+    say and a level, take ADR-0395 §3's last row at the store's edge."""
+    if kind is ObservationRecord:
+        return sqlite_store._observation_from_json(json.dumps(blob))
+    return kind.model_validate(blob)
 
 
 async def test_no_record_from_before_is_anyone_s(legacy: Path) -> None:

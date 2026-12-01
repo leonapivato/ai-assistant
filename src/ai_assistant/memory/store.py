@@ -55,9 +55,14 @@ from ai_assistant.core.types import (
     record_band,
     record_people_sets,
     record_transaction_time,
+    said_may_be_written,
 )
 from ai_assistant.memory._channel_reads import channel_of, check_channel_page
-from ai_assistant.memory._episode_guard import is_open, refuse_episode_change
+from ai_assistant.memory._episode_guard import (
+    is_open,
+    refuse_episode_change,
+    refuse_said_change,
+)
 from ai_assistant.memory._home_guard import (
     episode_address,
     named_records,
@@ -184,6 +189,9 @@ def _refuse_home(record: MemoryRecord) -> None:
         raise MemoryStoreError(msg)
     if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
         msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
+        raise MemoryStoreError(msg)
+    if not said_may_be_written(record):
+        msg = "a record carries a say or a level no write may carry (ADR-0395 §2:5, §3:3)"
         raise MemoryStoreError(msg)
 
 
@@ -465,6 +473,7 @@ class InMemoryMemoryStore:
         if stored is None:
             return
         refuse_episode_change(stored, record)
+        refuse_said_change(stored, record)
         if stored.kind != record.kind:
             msg = (
                 f"cannot write {record.id!r} as a {record.kind} record: "

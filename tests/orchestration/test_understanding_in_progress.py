@@ -25,6 +25,7 @@ from understanding_support import OWNERS_SIGHT, Rendered, TextAsStructured, boun
 
 from ai_assistant.core.reply_shapes import read_reply
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ChannelContext,
@@ -51,6 +52,7 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, FakeStoryStore, default_prompt
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -77,6 +79,8 @@ def _message(text: str, *, seconds: int = 0, position: int | None = None) -> Rec
         sent_at=_AT + timedelta(seconds=seconds),
         position=position,
         party=SupportHolder.person(OWNER_PERSON_ID),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -149,6 +153,8 @@ async def test_each_taken_in_input_renders_with_the_input_apart_and_dated() -> N
             channel=_THERE,
             messages=(_message("for four", seconds=8, position=7),),
             taken_over_from=_SATURDAY,
+            say=messages_say((_message("for four", seconds=8, position=7),)),
+            level=messages_level((_message("for four", seconds=8, position=7),)),
         ),
     )
 

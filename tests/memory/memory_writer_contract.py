@@ -184,6 +184,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.protocols import MemoryWriter
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     ConflictRelation,
@@ -236,6 +237,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
@@ -455,6 +457,8 @@ def _episodic(record_id: str, content: str) -> MemoryRecord:
         content=content,
         occurred_at=_WHEN,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

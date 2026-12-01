@@ -36,6 +36,7 @@ from ai_assistant.core.protocols import (
     SpendLedger,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     Belief,
     BeliefBand,
@@ -109,6 +110,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1440,6 +1442,8 @@ def _episode_record(
         occurred_at=AT,
         expires_at=expires_at,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -1742,6 +1746,8 @@ async def test_the_batch_shows_gone_where_the_singles_would() -> None:
             occurred_at=AT,
             validity=Validity(valid_from=AT + timedelta(days=1)),
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     await harness.memory.add(

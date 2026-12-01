@@ -15,6 +15,7 @@ from memory_policy_contract import MemoryPolicyContract
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     ConflictRelation,
@@ -41,6 +42,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryPolicy
@@ -123,6 +125,8 @@ def _episodic(
             last_updated=_WHEN,
             evidence=evidence,
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

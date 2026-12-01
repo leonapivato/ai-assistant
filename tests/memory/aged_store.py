@@ -61,6 +61,7 @@ from random import Random
 from typing import TYPE_CHECKING, Protocol, cast
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     EpisodicMemory,
     MemoryKind,
@@ -74,6 +75,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory.sqlite_store import _VEC_KNN_MAX_K
 from ai_assistant.testing.memories import memory, remembered_support, sourced_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -689,6 +691,8 @@ def _materialise(draft: Draft) -> MemoryRecord:
             provenance=provenance,
             occurred_at=provenance.last_updated,
             validity=draft.validity,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     when = provenance.last_updated
     support = (

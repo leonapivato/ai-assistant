@@ -14,6 +14,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationUnderstanding,
     Attestation,
@@ -62,6 +63,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -146,6 +148,8 @@ def _text_trigger(
         parties=declared_input(channel, senders=(OWNER_SENDER,))[0]
         if parties == "admitted"
         else parties,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -173,6 +177,8 @@ def _episode(
         provenance=_provenance(MemorySource.OBSERVED),
         placement=Placement() if placement is None else placement,
         processing_record=processing,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -534,6 +540,8 @@ async def test_another_episodes_excerpt_is_its_input_text_or_its_content() -> No
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     records = (
         _episode("typed", processing=_processing(_text_trigger("Book the dentist."))),

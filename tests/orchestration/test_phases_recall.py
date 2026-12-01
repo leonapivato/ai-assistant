@@ -28,6 +28,7 @@ from understanding_support import (
 )
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ChannelIdentity,
     ChannelInput,
@@ -57,6 +58,7 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
@@ -287,6 +289,8 @@ async def test_an_event_recalls_under_a_bounded_audience() -> None:
         content=text,
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     harness = _harness(
         await _seeded(episode),
@@ -416,6 +420,8 @@ async def test_an_episode_the_window_holds_is_not_recalled() -> None:
         content=text,
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     fact = memory_record("fact-eco", text, remembered_support(when=AT, added_at=AT))
     model = FakeModelProvider(STATED_PROPOSAL)

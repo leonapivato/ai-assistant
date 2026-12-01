@@ -56,6 +56,7 @@ import structlog
 
 from ai_assistant.core.errors import MemoryStoreError, PersonModelStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MemoryChange,
     MemoryOperation,
     MemoryOperationKind,
@@ -65,8 +66,10 @@ from ai_assistant.core.types import (
     ProfileField,
     ReadingCertainty,
     RecordHome,
+    Say,
     SupportDirection,
     SupportOrigin,
+    said_folded,
 )
 from ai_assistant.orchestration.work_facts import held_senders, persons_work
 
@@ -269,8 +272,12 @@ class PinConfirmations:
                 _log.info("observer_pins", stage="pin", result="not_written", reason="another_home")
                 continue
             now = self._now()
+            # ADR-0395 §3:5: the write folds the pin's say and level into the memory's; a
+            # pin carries none yet, and counts at §3's last row, the owner's say,
+            # lowering nothing, until the person model's records carry their own.
+            say, level = said_folded(current, Say.owner(), LOWERS_NOTHING)
             change = MemoryChange(
-                memory=current,
+                memory=current.model_copy(update={"say": say, "level": level}),
                 operation=MemoryOperation(
                     kind=MemoryOperationKind.ADD_SUPPORT,
                     cites=part,

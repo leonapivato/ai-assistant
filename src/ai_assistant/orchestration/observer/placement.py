@@ -60,6 +60,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError, model_va
 
 from ai_assistant.core.types import (
     EpisodicMemory,
+    LevelField,
     Memory,
     MemoryKind,
     MemoryPlacement,
@@ -70,6 +71,7 @@ from ai_assistant.core.types import (
     PlacedRelation,
     Placement,
     Role,
+    SayField,
     origin_is_outside,
 )
 from ai_assistant.orchestration.episode_reads import without_open_episodes
@@ -207,6 +209,8 @@ class Retrieved:
             or ``None`` where the part no longer resolves.
         supplied: The placement of every episode read to show those supports, which the
             write placed against it takes the meet of (ADR-0329 §12:6).
+        said: The say and level of every episode read to show those supports, which the
+            write placed against it takes as records it was written from (ADR-0395 §3).
     """
 
     handle: str
@@ -214,6 +218,7 @@ class Retrieved:
     questions: dict[str, str] = field(default_factory=dict)
     recent: tuple[tuple[MemorySupport, str | None], ...] = ()
     supplied: tuple[Placement, ...] = ()
+    said: tuple[tuple[SayField, LevelField], ...] = ()
 
     def rendered(self) -> dict[str, FrozenJson]:
         """The compact form, computed from the stored record and never by a model."""
@@ -422,6 +427,9 @@ async def compacted(
                 memory=one,
                 questions=questions,
                 supplied=tuple(episodes[key].placement for key in read if key in episodes),
+                said=tuple(
+                    (episodes[key].say, episodes[key].level) for key in read if key in episodes
+                ),
                 recent=tuple(
                     (
                         support,

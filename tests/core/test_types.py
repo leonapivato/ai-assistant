@@ -10,6 +10,7 @@ import pytest
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     DataTier,
@@ -39,6 +40,7 @@ from ai_assistant.core.types import (
     rests_on_recorded_external_content,
 )
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _WHEN = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = datetime(2026, 6, 1, tzinfo=UTC)
@@ -643,6 +645,8 @@ def test_naive_occurred_at_is_refused() -> None:
             content="c",
             provenance=prov,
             occurred_at=datetime(2026, 1, 2),  # noqa: DTZ001 — a naive value is the subject
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
 
 
@@ -669,6 +673,8 @@ def test_previously_unvalidated_fields_convert_an_aware_value_to_utc() -> None:
         content="c",
         provenance=Provenance(source=MemorySource.INFERRED, confidence=0.4, last_updated=berlin),
         occurred_at=berlin,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     assert record.occurred_at == datetime(2026, 1, 2, 9, tzinfo=UTC)
@@ -709,6 +715,8 @@ def test_discriminated_union_resolves_by_kind(
         "content": "c",
         "provenance": {"source": "inferred", "confidence": 0.4, "last_updated": _WHEN},
         "placement": {"reach": {"kind": "anyone"}},
+        "say": {"people": ["person:owner"]},
+        "level": "lowers_nothing",
         **payload,
     }
     if fields["provenance"] is None:
@@ -1119,6 +1127,8 @@ def test_every_ex_list_field_is_an_immutable_tuple_that_round_trips() -> None:
         provenance=prov,
         occurred_at=_WHEN,
         participants=("a", "b"),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     proposal = MemoryUpdateProposal(proposed=_semantic("3"), rationale="r", conflicts=("x", "y"))
 

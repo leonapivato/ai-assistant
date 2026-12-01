@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     BeliefBand,
     EpisodicMemory,
     Memory,
@@ -42,6 +43,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory import InMemoryMemoryStore, MemoryIngestor
 from ai_assistant.testing import FakeMemoryPolicy, FakeMemoryWriter, FakeTraceSink
 from ai_assistant.testing.memories import derived_support, memory, message_support, said_support
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.clock import Clock
@@ -118,6 +120,8 @@ async def _seeded(*memories: Memory, now: Clock = _fixed_now) -> InMemoryMemoryS
             provenance=Provenance(
                 source=MemorySource.OBSERVED, confidence=0.6, last_updated=_TARGET_ADDED
             ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     for one in memories:

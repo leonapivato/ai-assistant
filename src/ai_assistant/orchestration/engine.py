@@ -88,7 +88,9 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
     DEFAULT_PAGE_SIZE,
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEnding,
     ActivationRecall,
@@ -144,6 +146,7 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     ReplyCapability,
+    Say,
     Sight,
     SpokenAudioFormat,
     SpokenRendering,
@@ -158,6 +161,7 @@ from ai_assistant.core.types import (
     StoryRefusal,
     StoryRefusalReason,
     SupportPart,
+    Sureness,
     TextChannelPayload,
     ThingKey,
     ThingKind,
@@ -175,12 +179,14 @@ from ai_assistant.core.types import (
     episode_view,
     home_people,
     home_score,
+    message_said,
     named_domain,
     owners_act_may_name,
     part_episode,
     person_model_lists,
     profile_field,
     profile_value,
+    said_folded,
     score_of,
     secret_value,
     start_level_arguments,
@@ -306,6 +312,7 @@ from ai_assistant.orchestration.phase_path import (
     failing_stage,
     place_named,
 )
+from ai_assistant.orchestration.plan_said import request_said, task_said
 from ai_assistant.orchestration.planning import (
     ConnectionShown,
     PlaceAuthor,
@@ -455,8 +462,8 @@ if TYPE_CHECKING:
         StoryStanding,
         StorySummaryView,
         StoryView,
-        Sureness,
         ToolDefinition,
+        TranscriptMessage,
         TranscriptPage,
         UserMessage,
         WithdrawLoweringResult,
@@ -3257,6 +3264,9 @@ class Engine:
             id_factory=self._activation_id_factory,
             stage_limit=self._stage_record_limit,
             labels=labels,
+            # ADR-0395 §3: a source's report shown by no rule of ADR-0371 §3, a stranger's
+            # say at none.
+            said=(Say.a_stranger(), Sureness.NONE),
         )
         projection = replace(projection, capture_report=state.reserved_report)
         target = accepted.target
@@ -4668,10 +4678,15 @@ class Engine:
         if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
             return standing
         acted = Placement(reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self._placed_at())
+        # ADR-0395 §3:5: the owner's own act writes the owner's say and lowers nothing,
+        # folded into the record's.
+        say, level = said_folded(record, Say.owner(), LOWERS_NOTHING)
         await memory.write_atomic(
             [
                 MemoryWrite(
-                    record=record.model_copy(update={"placement": acted}),
+                    record=record.model_copy(
+                        update={"placement": acted, "say": say, "level": level}
+                    ),
                     mode=MemoryWriteMode.IF_UNCHANGED,
                     expected_revision=record.revision,
                 )
@@ -7664,19 +7679,7 @@ class Engine:
             # device it was written from holds (ADR-0366 §4:1), and its sender's words
             # (ADR-0351 §3:2).
             state.input_messages = tuple(
-                RecordedInputMessage(
-                    text=one.text,
-                    sent_at=one.written_at,
-                    position=one.position,
-                    party=message_party(
-                        "conversation", None, sender := taken.senders.get(one.position)
-                    ),
-                    sender=sender,
-                    # ADR-0378 §7:1: carried into any input that holds it.
-                    device_id=one.device_id,
-                    came_through=one.came_through,
-                )
-                for one in taken.messages
+                _chat_recorded(one, taken.senders.get(one.position)) for one in taken.messages
             )
             users = all(one.author is MessageAuthor.USER for one in taken.messages)
             state.standing = input_standing(
@@ -8336,13 +8339,22 @@ class Engine:
             id_factory=lambda: activation_id,
             stage_limit=self._stage_record_limit,
             labels=(label,),
+            # ADR-0395 §3's row for an approval's outcome as its own work's input: its
+            # request's say and level (§4:3).
+            said=request_said(request),
         )
         state.meant_for = str(request.activation_id)
         # ADR-0382 §2:2, ADR-0387 §2:2: where its request was asked, as code read it from the
         # asking activation, kept for the work: each place one of its own.
         state.asked_places = brings.asked.places
         # ADR-0349 §7:21: what a take of its offer brings, the input as the hub stated it.
-        state.input_messages = (RecordedInputMessage(text=text, sent_at=self._now()),)
+        # ADR-0395 §3:2: offered to the work that asked, the outcome adds no one and
+        # lowers nothing.
+        state.input_messages = (
+            RecordedInputMessage(
+                text=text, sent_at=self._now(), say=ADDS_NO_ONE, level=LOWERS_NOTHING
+            ),
+        )
         self._approval_inputs[activation_id] = request
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
         work = self._activation_task(
@@ -8940,6 +8952,8 @@ class Engine:
             task=task,
             # ADR-0393 §5:2: the schedule's start level when the occurrence arrived.
             labels=(label,),
+            # ADR-0395 §3:2: its instruction's say and level.
+            said=task_said(task),
         )
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
         work = self._activation_task(
@@ -10453,6 +10467,28 @@ async def approval_panel(  # noqa: PLR0913 — the store, the reader, and one kn
         pending_total=sum(1 for one in held if card_state(one, now=now) == "pending"),
     )
     return fit_approval_panel(panel, max_bytes=max_bytes)
+
+
+def _chat_recorded(message: TranscriptMessage, sender: InputSender | None) -> RecordedInputMessage:
+    """A hub chat message as an input holding it records it (ADR-0349 §5:3, §7:5).
+
+    Its sender, by the link the device it was written from holds (ADR-0366 §4:1), and its
+    sender's words (ADR-0351 §3:2); its two devices, carried into any input that holds it
+    (ADR-0378 §7:1); and its sender's say and level, pasted words among them (ADR-0395
+    §3:1).
+    """
+    say, level = message_said(sender, None)
+    return RecordedInputMessage(
+        text=message.text,
+        sent_at=message.written_at,
+        position=message.position,
+        party=message_party("conversation", None, sender),
+        sender=sender,
+        device_id=message.device_id,
+        came_through=message.came_through,
+        say=say,
+        level=level,
+    )
 
 
 def fit_approval_panel(panel: ApprovalPanel, *, max_bytes: int) -> ApprovalPanel:

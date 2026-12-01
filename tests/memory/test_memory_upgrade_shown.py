@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from memory_home_carry import unsaid, unsaid_json
 
 from ai_assistant.core.errors import IncompatibleStateError
 from ai_assistant.core.types import (
@@ -43,6 +44,7 @@ from ai_assistant.memory._episode_format import (
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
     SCORED_RECORD_FORMAT,
+    SHOWN_RECORD_FORMAT,
     inspect_existing,
 )
 from ai_assistant.models import HashingEmbedder
@@ -142,7 +144,12 @@ async def test_the_file_is_upgraded_in_place_by_its_label_alone(legacy: Path) ->
 
     assert _label(legacy) == MEMORY_RECORD_FORMAT
     assert set(exported) == _IDS
-    assert _raw_rows(legacy) == before
+    # The chain on to ADR-0395 §4:5 writes each row's say and level, which their own test
+    # holds; less those, no byte moves.
+    after = _raw_rows(legacy)
+    assert {key: (*row[:2], unsaid_json(str(row[2])), *row[3:]) for key, row in after.items()} == (
+        before
+    )
 
 
 async def test_every_record_reads_back_whole_with_every_new_field_unset(legacy: Path) -> None:
@@ -156,7 +163,7 @@ async def test_every_record_reads_back_whole_with_every_new_field_unset(legacy: 
         record = exported[record_id]
         stored: dict[str, Any] = json.loads(str(row[2]))
         stored.pop("revision", None)
-        read = record.model_dump(mode="json", exclude={"revision"})
+        read = unsaid(record.model_dump(mode="json", exclude={"revision"}))
         processing = read.get("processing_record")
         if processing is not None:
             assert processing.pop("rerun") is None
@@ -219,7 +226,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
 def test_a_fresh_store_is_written_at_the_new_label(tmp_path: Path) -> None:
     path = tmp_path / "memory.db"
     _open(path).close()
-    assert _label(path) == MEMORY_RECORD_FORMAT == SCORED_RECORD_FORMAT + 1
+    assert _label(path) == SHOWN_RECORD_FORMAT + 1 == SCORED_RECORD_FORMAT + 2
 
 
 async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:

@@ -12,6 +12,7 @@ import pytest
 
 from ai_assistant.core.errors import MemoryStoreError, MemoryStoreStaleError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     BeliefBand,
     ConflictRelation,
@@ -61,6 +62,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -107,6 +109,8 @@ async def _plant_episodes(store: MemoryStore, *episode_ids: str) -> None:
                 content=f"the exchange {episode_id} records",
                 occurred_at=_WHEN,
                 provenance=_prov(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         )
 

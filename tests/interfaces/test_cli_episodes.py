@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from ai_assistant.core.config import Settings
 from ai_assistant.core.errors import StaleEpisodeReadError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationRecall,
     ActivationUnderstanding,
     BeliefBand,
@@ -56,6 +57,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -100,6 +102,8 @@ def _record(
                     context=ChannelContext(),
                     reply=None,
                     parties=UNIDENTIFIED_WORDS,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
                 status=ProcessingStatus.COMPLETED,
                 reason=ProcessingReason.RETURNED,
@@ -109,6 +113,8 @@ def _record(
                 stages=ended_pass(_AT),
             )
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -882,6 +888,8 @@ def _open_record(record_id: str, **fields: object) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             **fields,
         }
@@ -895,6 +903,8 @@ def _open_record(record_id: str, **fields: object) -> EpisodicMemory:
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=processing,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

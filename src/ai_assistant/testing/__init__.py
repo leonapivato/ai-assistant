@@ -116,7 +116,13 @@ from ai_assistant.testing.reads import (
     FakeSourceReadTrail,
     source_read_record,
 )
-from ai_assistant.testing.scores import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing.scores import (
+    OWNERS_MARK,
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    messages_level,
+    messages_say,
+)
 from ai_assistant.testing.searching import (
     DEFAULT_MAX_RESULT_CHARS,
     DEFAULT_MAX_RESULTS,
@@ -218,6 +224,7 @@ __all__ = [
     "MAX_ROWS_EXCLUSIVE",
     "OTHER_INSTALLATION",
     "OWNERS_MARK",
+    "OWNERS_SAY",
     "OWNERS_SCORE",
     "REPORTED_FAILURE",
     "RESERVED_KIND",
@@ -304,6 +311,8 @@ __all__ = [
     "flag_combinations",
     "forecast_day",
     "invoker_over",
+    "messages_level",
+    "messages_say",
     "prompt_from",
     "revocation_of",
     "source_grant",

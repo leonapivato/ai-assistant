@@ -22,6 +22,7 @@ import pytest
 
 from ai_assistant.core.errors import OversizedValueError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActionRequest,
     ActivationEffect,
     ActivationUnderstanding,
@@ -54,6 +55,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -157,6 +159,8 @@ async def _hold(
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -175,6 +179,8 @@ async def _hold(
             occurred_at=at,
             outcome="Noted.",
             processing_record=record,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     return episode

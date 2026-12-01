@@ -40,6 +40,7 @@ from telegram_support import (
 )
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Account,
     ActivationEffect,
@@ -62,6 +63,7 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordHome,
     RequestedCall,
+    Say,
     SupportHolder,
     Sureness,
     TelegramCallKind,
@@ -110,6 +112,7 @@ from ai_assistant.testing import (
     FakeTelegramIntakeRecord,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 from ai_assistant.testing.telegram import GET_UPDATES, SEND_MESSAGE
 
 if TYPE_CHECKING:
@@ -336,7 +339,13 @@ async def test_a_text_from_the_owner_is_one_input_taken_in_and_then_confirmed() 
     # that, no one's identified.
     assert taken.recorded == (
         RecordedInputMessage(
-            text="What's on tomorrow?", sent_at=AT, position=55, party=SupportHolder.unknown()
+            text="What's on tomorrow?",
+            sent_at=AT,
+            position=55,
+            party=SupportHolder.unknown(),
+            # ADR-0395 §3's second row: no sender established yet, a stranger's at none.
+            say=Say.a_stranger(),
+            level=Sureness.NONE,
         ),
     )
     assert replace(taken, senders={55: OWNER_SENDER}).recorded == (
@@ -346,6 +355,9 @@ async def test_a_text_from_the_owner_is_one_input_taken_in_and_then_confirmed() 
             position=55,
             party=OWNERS_WORDS[0],
             sender=OWNER_SENDER,
+            # ADR-0395 §3's first row: the owner's say at the sender's level.
+            say=OWNERS_SAY,
+            level=OWNER_SENDER.level,
         ),
     )
     assert line.marked == [(10,)], "taken in by its activation as it was admitted"
@@ -660,7 +672,15 @@ async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_qu
     await memory.add(
         _line_episode(
             "act-a",
-            (RecordedInputMessage(text="Book Friday?", sent_at=AT, position=20),),
+            (
+                RecordedInputMessage(
+                    text="Book Friday?",
+                    sent_at=AT,
+                    position=20,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             rounds=(("round:1", "Shall I book Friday?"),),
             channel=channel,
         )
@@ -670,7 +690,15 @@ async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_qu
         await memory.add(
             _line_episode(
                 f"act-{elsewhere.instance_id}",
-                (RecordedInputMessage(text="elsewhere", sent_at=AT, position=5),),
+                (
+                    RecordedInputMessage(
+                        text="elsewhere",
+                        sent_at=AT,
+                        position=5,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                ),
                 channel=elsewhere,
             )
         )
@@ -714,7 +742,11 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
     channel = line_channel(REFERENCE, CHAT)
     earlier = _line_episode(
         "act-a",
-        (RecordedInputMessage(text="book Riverside", sent_at=AT, position=20),),
+        (
+            RecordedInputMessage(
+                text="book Riverside", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         channel=channel,
     )
     processing = earlier.processing_record
@@ -723,13 +755,61 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
         JoinedInput(
             joined_at=AT,
             channel=channel,
-            messages=(RecordedInputMessage(text="actually Saturday", sent_at=AT, position=21),),
+            messages=(
+                RecordedInputMessage(
+                    text="actually Saturday",
+                    sent_at=AT,
+                    position=21,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
+            say=messages_say(
+                (
+                    RecordedInputMessage(
+                        text="actually Saturday",
+                        sent_at=AT,
+                        position=21,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
+            level=messages_level(
+                (
+                    RecordedInputMessage(
+                        text="actually Saturday",
+                        sent_at=AT,
+                        position=21,
+                        say=OWNERS_SAY,
+                        level=LOWERS_NOTHING,
+                    ),
+                )
+            ),
         ),
         JoinedInput(
             joined_at=AT,
             channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
-            messages=(RecordedInputMessage(text="for two", sent_at=AT, position=3),),
+            messages=(
+                RecordedInputMessage(
+                    text="for two", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            ),
             taken_over_from="act-z",
+            say=messages_say(
+                (
+                    RecordedInputMessage(
+                        text="for two", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                )
+            ),
+            level=messages_level(
+                (
+                    RecordedInputMessage(
+                        text="for two", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    ),
+                )
+            ),
         ),
     )
     await memory.add(
@@ -793,7 +873,15 @@ async def test_a_reply_to_the_last_part_of_a_long_message_finds_its_question_who
     await memory.add(
         _line_episode(
             "act-long",
-            (RecordedInputMessage(text="Tell me everything.", sent_at=AT, position=20),),
+            (
+                RecordedInputMessage(
+                    text="Tell me everything.",
+                    sent_at=AT,
+                    position=20,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             rounds=(("round:1", long_text),),
             channel=channel,
         )
@@ -919,7 +1007,15 @@ async def test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text()
     await memory.add(
         _line_episode(
             "act-old",
-            (RecordedInputMessage(text="Book Friday?", sent_at=AT, position=10),),
+            (
+                RecordedInputMessage(
+                    text="Book Friday?",
+                    sent_at=AT,
+                    position=10,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             rounds=(("round:1", "Shall I book Friday?"),),
             channel=channel,
         )
@@ -927,7 +1023,15 @@ async def test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text()
     await memory.add(
         _calling_episode(
             "act-new",
-            (RecordedInputMessage(text="And Saturday?", sent_at=AT, position=20),),
+            (
+                RecordedInputMessage(
+                    text="And Saturday?",
+                    sent_at=AT,
+                    position=20,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             channel=channel,
             rounds=(("round:1", ("call-1",)),),
             entries=(_sent("round:1", "call-1", "Saturday is free too.", went=channel),),
@@ -961,7 +1065,15 @@ async def test_a_rounds_messages_are_its_calls_sent_into_the_line_in_the_rounds_
     await memory.add(
         _calling_episode(
             "act-a",
-            (RecordedInputMessage(text="Plan Saturday", sent_at=AT, position=20),),
+            (
+                RecordedInputMessage(
+                    text="Plan Saturday",
+                    sent_at=AT,
+                    position=20,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             channel=channel,
             rounds=(("round:1", ("call-1", "call-2", "call-3", "call-4")),),
             entries=(
@@ -1001,7 +1113,15 @@ async def test_a_round_whose_messages_and_entries_do_not_pair_shows_none_of_them
     await memory.add(
         _calling_episode(
             "act-a",
-            (RecordedInputMessage(text="Plan Saturday", sent_at=AT, position=20),),
+            (
+                RecordedInputMessage(
+                    text="Plan Saturday",
+                    sent_at=AT,
+                    position=20,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            ),
             channel=channel,
             rounds=(("round:1", ("call-1", "call-2")), ("round:2", ("call-3",))),
             entries=(
@@ -1608,7 +1728,11 @@ async def test_the_lines_window_shows_a_card_as_its_asking_activations_message()
     channel = line.seams.channel
     asking = _calling_episode(
         "act-ask",
-        (RecordedInputMessage(text="Book the table", sent_at=AT, position=20),),
+        (
+            RecordedInputMessage(
+                text="Book the table", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         channel=channel,
         rounds=(("round:1", ("call-1", "call-2")),),
         entries=(
@@ -1655,7 +1779,11 @@ async def test_the_lines_window_shows_a_card_the_hub_chat_asked_for_and_nothing_
     card_words = dict(line.fake.messages)[card.position or 0]
     asking = _calling_episode(
         "act-ask",
-        (RecordedInputMessage(text="Book the table", sent_at=AT, position=3),),
+        (
+            RecordedInputMessage(
+                text="Book the table", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         channel=_CONVERSATION,
         rounds=(("round:1", ("call-1",)),),
         entries=(
@@ -1821,7 +1949,11 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
     await memory.add(
         _calling_episode(
             "act-ask",
-            (RecordedInputMessage(text="Book both", sent_at=AT, position=3),),
+            (
+                RecordedInputMessage(
+                    text="Book both", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            ),
             channel=_CONVERSATION,
             rounds=(("round:1", ("call-1", "call-2")),),
             entries=tuple(entries),

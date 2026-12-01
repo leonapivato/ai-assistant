@@ -37,6 +37,7 @@ from ai_assistant.core.errors import (
     MemoryStoreError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Attestation,
     BeliefBand,
@@ -65,6 +66,7 @@ from ai_assistant.memory.reembed import (
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
 from ai_assistant.testing.memories import memory, memory_in_band
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -445,6 +447,8 @@ async def test_the_instant_column_survives_a_re_embed(tmp_path: Path) -> None:
         participants=("Alex",),
         topics=("renovation",),
         about_person="Alex",
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await _seed(store, [episode, _record("other", "espresso")])
 

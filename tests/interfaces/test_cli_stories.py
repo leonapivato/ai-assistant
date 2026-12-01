@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from ai_assistant.core.config import Settings
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     STORY_STANDING_RECENT,
     STORY_SUMMARY_CAP_CHARS,
@@ -71,6 +72,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.wire.errors import ProtocolError
 
 if TYPE_CHECKING:
@@ -92,6 +94,8 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
         context=ChannelContext(),
         reply=None,
         parties=UNIDENTIFIED_WORDS,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     if open_:
         processing = EpisodeProcessingRecord(
@@ -108,6 +112,8 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
                 reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
             ),
             processing_record=processing,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return EpisodicMemory(
         placement=Placement(),
@@ -126,6 +132,8 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_AT),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -138,6 +146,8 @@ def _bare_episode(record_id: str) -> EpisodicMemory:
         content="captured",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.episode_encoding import episode_extends
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelContext,
     ChannelIdentity,
     EpisodeProcessingRecord,
@@ -34,12 +35,14 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    Say,
     SemanticMemory,
     labels_floor,
     people_set_may_be_written,
     record_people_sets,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _AT = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
 _LATER = _AT + timedelta(hours=1)
@@ -146,6 +149,8 @@ def _episode(**fields: Any) -> dict[str, Any]:
         "content": "The user asked about the flights.",
         "occurred_at": _AT,
         "provenance": Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
+        "say": Say.owner(),
+        "level": LOWERS_NOTHING,
         **fields,
     }
 
@@ -200,6 +205,8 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
         reply=None,
         parties=None,
         labels=labels,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -207,8 +214,26 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
     return JoinedInput(
         joined_at=_LATER,
         channel=_CHANNEL,
-        messages=(RecordedInputMessage(text="for four", sent_at=_LATER),),
+        messages=(
+            RecordedInputMessage(
+                text="for four", sent_at=_LATER, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
         labels=labels,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="for four", sent_at=_LATER, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="for four", sent_at=_LATER, say=OWNERS_SAY, level=LOWERS_NOTHING
+                ),
+            )
+        ),
     )
 
 

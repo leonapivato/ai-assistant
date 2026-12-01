@@ -20,6 +20,7 @@ from reader_contract import GatedRead, ReaderContract, assert_conforms, declared
 
 from ai_assistant.core.errors import ReaderError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Attestation,
     EpisodicMemory,
     MemorySource,
@@ -32,6 +33,7 @@ from ai_assistant.core.types import (
     SourceProposal,
 )
 from ai_assistant.testing import DEFAULT_READER_NAME, FakeReader, attested_proposal
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -529,6 +531,8 @@ def test_an_episodic_proposal_is_unconstructable() -> None:
             last_updated=_LATER,
             attestation=Attestation(reported_by="calendar", reported_at=_WHEN),
         ),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     with pytest.raises(ValueError, match=r"(?i)semantic"):

@@ -21,6 +21,7 @@ from understanding_support import FAKE_RECALL_THRESHOLD, RECALL_BUDGET, RECALL_L
 
 import ai_assistant.orchestration.work_facts as work_facts_module
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelIdentity,
     ChannelInput,
@@ -58,6 +59,7 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, MutableMapping, Sequence
@@ -99,9 +101,19 @@ def _joining(sender: InputSender) -> JoinedInput:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: _ID,
-        messages=(RecordedInputMessage(text="and Saturday", sent_at=AT, sender=sender),),
+        messages=(
+            RecordedInputMessage(
+                text="and Saturday", sent_at=AT, sender=sender, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+        ),
     )
-    return JoinedInput(joined_at=AT, channel=_LINE, messages=line.trigger.messages)
+    return JoinedInput(
+        joined_at=AT,
+        channel=_LINE,
+        messages=line.trigger.messages,
+        say=messages_say(line.trigger.messages),
+        level=messages_level(line.trigger.messages),
+    )
 
 
 def _sight(state: ActivationState) -> Sight:

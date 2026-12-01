@@ -15,6 +15,7 @@ from typing import Final
 from rich.console import Console
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     AuthorityKind,
     ChannelContext,
@@ -38,6 +39,7 @@ from ai_assistant.core.types import (
     WorkFor,
 )
 from ai_assistant.interfaces import episode_inspection
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 _AT: Final = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1/42")
@@ -69,6 +71,8 @@ def _record(
                 reply=None,
                 parties=None,
                 senders=senders,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             "facts": facts,
             "joined": joined,
@@ -82,6 +86,8 @@ def _record(
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
         placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=processing,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -89,8 +95,38 @@ def _joined(sender: InputSender, facts: WorkFacts | None) -> JoinedInput:
     return JoinedInput(
         joined_at=_AT,
         channel=_LINE,
-        messages=(RecordedInputMessage(text="and for four", sent_at=_AT, sender=sender),),
+        messages=(
+            RecordedInputMessage(
+                text="and for four",
+                sent_at=_AT,
+                sender=sender,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+        ),
         facts=facts,
+        say=messages_say(
+            (
+                RecordedInputMessage(
+                    text="and for four",
+                    sent_at=_AT,
+                    sender=sender,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
+        level=messages_level(
+            (
+                RecordedInputMessage(
+                    text="and for four",
+                    sent_at=_AT,
+                    sender=sender,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+            )
+        ),
     )
 
 

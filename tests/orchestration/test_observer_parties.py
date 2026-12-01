@@ -25,6 +25,7 @@ from observer_support import (
 )
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelIdentity,
     ClaimedAuthor,
@@ -42,6 +43,7 @@ from ai_assistant.orchestration.observer.framing import FramingView
 from ai_assistant.orchestration.observer.framing import framed as framed_by_code
 from ai_assistant.orchestration.observer.reading import EpisodeReader, Reading
 from ai_assistant.orchestration.observer.replies import FramingReplyShape
+from ai_assistant.testing.scores import OWNERS_SAY
 
 _OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1/42")
@@ -67,11 +69,18 @@ async def test_your_note_beside_a_forward_is_proposed_as_yours_and_the_forward_a
             "one",
             channel=_LINE,
             messages=(
-                RecordedInputMessage(text="I'm moving to Porto in May.", sent_at=sent),
+                RecordedInputMessage(
+                    text="I'm moving to Porto in May.",
+                    sent_at=sent,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
                 RecordedInputMessage(
                     text="Ana is moving to Porto too.",
                     sent_at=sent,
                     forwarded_from=ClaimedAuthor(name="Sam", account_id=77),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
                 ),
             ),
         )
