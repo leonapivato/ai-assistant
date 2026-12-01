@@ -334,21 +334,6 @@ def test_the_episode_of_an_approved_card_from_a_normal_work_is_not_at_none() -> 
     assert (later.say, later.level) == (_OWNER, Sureness.NORMAL)
 
 
-@_MODES
-def test_an_expiry_carries_its_requests_say_and_level_and_no_authority(*, decides: bool) -> None:
-    """§4:1: as built, whatever the mode: none, at none, and its request's say and level."""
-    request = _request(state=ApprovalRequestState.EXPIRED, say=_OWNER, level=Sureness.NORMAL)
-    state = _outcome(request, decides=decides)
-
-    assert state.started_facts == _BUILT
-    assert state.tapped_facts is None
-    assert state.tap_lowers is None
-    assert (state.trigger.say, state.trigger.level) == (_OWNER, Sureness.NORMAL)
-    assert state.sureness is Sureness.NONE
-    assert (state.say, state.level) == (_OWNER, Sureness.NONE)
-    assert say_check_facts(state).carries == WouldCarry()
-
-
 # --- §2:4: the tapper is no sender ---------------------------------------------------------
 
 
@@ -359,12 +344,15 @@ def test_the_tapper_is_no_sender(*, decides: bool) -> None:
     tapped = _outcome(
         _answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)), decides=decides
     )
-    expired = _outcome(_request(state=ApprovalRequestState.EXPIRED), decides=decides)
+    # ADR-0403 §2:1: an expiry starts no work, so the work as built is one whose answer
+    # records no tap (``tap_of`` reads none), whose facts stay as built.
+    untapped = _outcome(_answered(ApprovalRequestState.APPROVED, None), decides=decides)
 
     assert tapped.trigger.parties == ()
     assert tapped.trigger.senders == ()
     assert tapped.held_senders == ()
-    assert tapped.sight == expired.sight, "its sight is an expiry's, as built"
+    assert untapped.started_facts == _BUILT
+    assert tapped.sight == untapped.sight, "its sight is an untapped work's, as built"
     for cut in CutMode:
         for check in SayCheckMode:
             assert not has_a_sender(tapped, cut=cut, say_check=check)
@@ -487,19 +475,6 @@ def test_a_taps_work_at_weak_taking_a_normal_tap_stays_at_weak() -> None:
 
     assert (first.say, first.level) == (_OWNER, Sureness.WEAK)
     assert first.work_facts == _BUILT
-
-
-def test_an_expiry_taken_by_the_asking_work_adds_no_one_and_lowers_nothing() -> None:
-    """§4:1, ADR-0395 §3:2: as built."""
-    asking = _asking()
-    outcome = _outcome(_request(state=ApprovalRequestState.EXPIRED), decides=True)
-
-    _taken(asking, outcome)
-
-    (taken,) = asking.joined
-    assert (taken.say, taken.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
-    assert (asking.say, asking.level) == (_OWNER, Sureness.NORMAL)
-    assert asking.work_facts == asking.started_facts
 
 
 # --- §2:5, §7's table: ADR-0382 §4:4's refusal ----------------------------------------------
