@@ -247,3 +247,36 @@ def test_a_joined_inputs_recorded_level_lowers_the_episode(
     if approval:
         held["channel"] = _APPROVALS
     assert episode_level(_episode("activation:own", joined=[held])) is expected
+
+
+@pytest.mark.parametrize(
+    ("trigger", "joined", "expected"),
+    [
+        ("none", ["lowers_nothing"], Sureness.NONE),
+        ("weak", ["normal"], Sureness.WEAK),
+        ("normal", ["none", "strong"], Sureness.NONE),
+        ("normal", ["strong", "none"], Sureness.NONE),
+        ("strong", ["weak", "normal"], Sureness.WEAK),
+        ("strong", ["normal", "weak"], Sureness.WEAK),
+        ("lowers_nothing", ["lowers_nothing", "lowers_nothing"], LOWERS_NOTHING),
+    ],
+)
+def test_the_episode_takes_the_lowest_of_all_its_inputs(
+    trigger: str, joined: list[str], expected: LevelField
+) -> None:
+    """§2:3: the lowest across the trigger and every joined input, in any order."""
+    owner = _trigger("activation:own")["messages"][0]
+    template = _previous()["activation:joined"]["processing_record"]["joined"][0]
+    inputs = [
+        {
+            **template,
+            "messages": [{**owner, "level": level}],
+            "level": level,
+            "relayed": False,
+        }
+        for level in joined
+    ]
+    held = _episode(
+        "activation:own", trigger=_trigger("activation:own", level=trigger), joined=inputs
+    )
+    assert episode_level(held) is expected
