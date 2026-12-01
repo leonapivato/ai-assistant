@@ -1386,6 +1386,10 @@ class PlanningInputs:
             predicate admitted them (ADR-0308 §3, ADR-0282 §2:8).
         recalled_stories: The stories each found episode is in, by its id, as its run
             recorded them (``RecalledItem.stories``); shown by label alone (§3:2).
+        recall_held_back: The kind of each find recall's own keeping held back on this
+            pass (ADR-0394 §2:2, §4:5), which planning is never handed: where it holds
+            any, the recalled section and the last stimulus say only what stays true
+            (ADR-0353 §8:2). Empty with no keeping.
         owner_records: Whether a record placed for the owner alone may be shown on this
             pass. It decides the episode window's notes, never this activation's own.
         rounds: This activation's earlier rounds, as the episode records them.
@@ -1521,6 +1525,7 @@ class PlanningInputs:
     episodes: tuple[EpisodicMemory, ...] = ()
     recalled: tuple[EpisodicMemory | Memory, ...] = ()
     recalled_stories: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    recall_held_back: frozenset[BlockKind] = frozenset()
     owner_records: bool = False
     rounds: tuple[PlanningRound, ...] = ()
     labels: tuple[PlanningLabel, ...] = ()
@@ -3573,8 +3578,9 @@ class _Request:
 
         Returns:
             The newest one shown, when and where, or ``None``; and whether the cut kept
-            back one at least as new, so that the line, read from what is shown, may be
-            untrue and is left out (ADR-0353 §8:2). Never so where the mode counts.
+            back one at least as new, or recall's own keeping held back an episode, so
+            that the line, read from what is shown, may be untrue and is left out
+            (ADR-0353 §8:2). Never so where the mode counts.
         """
         person = self._naming.person_id
         if person is None:
@@ -3621,6 +3627,10 @@ class _Request:
             for entry in inputs.running
             if entry.arrived_at is not None
         )
+        if BlockKind.EPISODE in inputs.recall_held_back:
+            # ADR-0353 §8:2: recall's own keeping held back an episode planning is never
+            # handed, whose time it cannot compare, so the line may be untrue.
+            return None, True
         earlier = [one for one in found if one[0] < before]
         shown = [one for one in earlier if one[3]]
         newest = max(shown, key=lambda one: one[0]) if shown else None
@@ -4328,6 +4338,10 @@ class _Request:
         if lines:
             return lines
         if inputs.recalled and not left_out:
+            # ADR-0353 §8:2: where recall's own keeping held a find back, not everything
+            # it found is shown above; only that nothing is shown.
+            if inputs.recall_held_back:
+                return [f"{_NOTHING_SHOWN}."]
             return [f"{_NOTHING_SHOWN}: everything recall found is already shown above."]
         return [
             f"{_NOTHING_SHOWN}: no memory was recalled for this stimulus that can be shown here."

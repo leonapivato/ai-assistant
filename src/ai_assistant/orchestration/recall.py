@@ -83,7 +83,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 import structlog
@@ -165,11 +165,17 @@ class Recalled:
         error: The ``MemoryStoreError``, ``StoryStoreError`` or ``TimeoutError`` a
             ``failed`` or ``timed_out`` decision carries, for the controller's stage
             result (ADR-0281 §5, ADR-0300 §7:3).
+        held_back: The kind of each find a bounded run's keeping held back where it
+            would otherwise have been kept (ADR-0394 §2:2, §4:5), which no reader is
+            handed: a section reading what recall kept then says only what stays true
+            of it (ADR-0353 §8:2). Empty with no keeping, and for a decision that
+            failed or timed out.
     """
 
     result: ActivationRecall
     scores: tuple[float, ...] = ()
     error: Exception | None = None
+    held_back: frozenset[BlockKind] = frozenset()
 
     def stories(self, held: Container[str]) -> tuple[str, ...]:
         """The stories the kept episodes belong to, in ADR-0300 §6:1's order, each once.
@@ -422,6 +428,9 @@ class RecallStage:
             raise
         await self._returned(finds, decided)
         finds.counted(decided)
+        if decided.error is None and finds.left_out:
+            # ADR-0353 §8:2: what was held back is said alongside what was kept.
+            decided = replace(decided, held_back=finds.left_out)
         return decided
 
     async def _deciding(
@@ -549,6 +558,7 @@ class _Finds:
         self._noting = noting
         self._keeping = keeping
         self._held_back: dict[str, BlockKind] = {}
+        self._left_out: set[BlockKind] = set()
         self.found: list[dict[str, object]] = []
 
     def decide(self, record: RecalledRecord) -> None:
@@ -562,9 +572,21 @@ class _Finds:
         """What the run keeps of ``chosen``: each not kept back, once every slot is decided.
 
         A record kept back took its slot in each search and in the cap, so nothing takes
-        its place; only here is it left out.
+        its place; only here is it left out, and its kind noted as one left out.
         """
-        return tuple(one for one in chosen if one.record.id not in self._held_back)
+        kept: list[_Kept] = []
+        for one in chosen:
+            held = self._held_back.get(one.record.id)
+            if held is None:
+                kept.append(one)
+            else:
+                self._left_out.add(held)
+        return tuple(kept)
+
+    @property
+    def left_out(self) -> frozenset[BlockKind]:
+        """The kind of each find :meth:`kept` left out; empty with no keeping."""
+        return frozenset(self._left_out)
 
     def counted(self, decided: Recalled) -> None:
         """Write the deciding mode's event for a bounded run, once it has decided."""

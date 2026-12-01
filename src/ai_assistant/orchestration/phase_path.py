@@ -5426,6 +5426,8 @@ class PhasePath:
             episodes=() if fetched is None or fetched.episodes is None else fetched.episodes,
             recalled=found.recalled,
             recalled_stories=_recalled_stories(given.recalled, working.second_recall),
+            # ADR-0353 §8:2: what recall's own keeping held back, which planning never sees.
+            recall_held_back=frozenset() if given.recalled is None else given.recalled.held_back,
             owner_records=working.owner_records,
             rounds=working.planning_rounds(),
             labels=working.labels.labels,
