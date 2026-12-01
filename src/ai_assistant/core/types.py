@@ -5208,6 +5208,18 @@ class Sight(BaseModel):
             bounds.extend(SightBound.person(person) for person in authority.persons)
         return tuple(bounds)
 
+    @staticmethod
+    def _of_say(say: Say) -> tuple[SightBound, ...]:
+        """The bounds ADR-0397 §4:1 gives a work's say.
+
+        A person bound for each person it names, and an anyone bound where it holds a
+        stranger.
+        """
+        bounds = [SightBound.person(person) for person in say.people]
+        if say.stranger:
+            bounds.append(SightBound.anyone())
+        return tuple(bounds)
+
     @classmethod
     def of_work(
         cls,
@@ -5216,8 +5228,9 @@ class Sight(BaseModel):
         *,
         activation: str,
         had: Sight | None = None,
+        say: Say | None = None,
     ) -> Sight:
-        """A work's sight, from its recorded facts and its inputs' senders (§6:4 to §6:6).
+        """A work's sight, from its recorded facts, its inputs' senders and its say (§6:4 to §6:6).
 
         A bound for whom it is for (a person, a group or no one); a person bound for each
         identified sender and an anyone bound where any sender is unidentified; and a
@@ -5226,11 +5239,17 @@ class Sight(BaseModel):
         are recorded again, as the meet of the sight it ``had`` and the one these give,
         so it never widens within a work (§6:6).
 
+        **Beside them, the bounds its say gives** (ADR-0397 §4:1): a person bound for each
+        person ``say`` names, and an anyone bound where it holds a stranger (ADR-0391
+        §3:4). A bound repeated is held once, so a say naming whom the work is for adds
+        nothing that bound does not already hold. ``None`` where the caller hands no say,
+        which adds no bound: the sight is then exactly the one §6:4 to §6:6 give.
+
         **A work whose facts were not recorded** (ADR-0368 §2:4) is given ``None``: its
         sight is an anyone bound alone and ``activation``, so it sees its own records
-        and nothing else, and ``senders`` is not read (ADR-0388 §5:1, §5:3). Remade
-        once its facts are recorded, the meet keeps the anyone bound, so it never
-        widens (ADR-0388 §5:2).
+        and nothing else, and neither ``senders`` nor ``say`` is read (ADR-0388 §5:1,
+        §5:3). Remade once its facts are recorded, the meet keeps the anyone bound, so it
+        never widens (ADR-0388 §5:2).
 
         Args:
             facts: The work's three facts as they now stand (ADR-0368 §2:4), or ``None``
@@ -5241,14 +5260,27 @@ class Sight(BaseModel):
                 ``None``.
             activation: The work's activation.
             had: The sight it had, where its facts were recorded before.
+            say: The work's say as its state holds it (ADR-0395 §5:1), or ``None`` where
+                none is handed. Not read where ``facts`` is ``None``.
 
         Returns:
             The work's sight.
 
         Raises:
             ValueError: If ``had`` is not this work's: another reader or activation.
+            TypeError: If ``say`` is neither a :class:`Say` nor ``None``, a people set
+                among them (ADR-0395 §2:6).
         """
-        bounds = (SightBound.anyone(),) if facts is None else cls._of_facts(facts, senders)
+        given: object = say
+        if given is not None and not isinstance(given, Say):
+            msg = f"a work's sight is made from a say, not {describe_untrusted(given)}"
+            raise TypeError(msg)
+        if facts is None:
+            bounds: tuple[SightBound, ...] = (SightBound.anyone(),)
+        else:
+            bounds = cls._of_facts(facts, senders)
+            if say is not None:
+                bounds = (*bounds, *cls._of_say(say))
         made = cls(reader=SightReader.WORK, bounds=bounds, activation=activation)
         return made if had is None else had.meet(made)
 
@@ -7619,7 +7651,8 @@ class CheckedForKind(StrEnum):
     """An identified person, by their identity's id: the lines naming them or anyone."""
     ANYONE = "anyone"
     """A member of anyone alone, as for an unidentified sender (§7:2): only grants to anyone
-    apply, at none."""
+    apply, at none for such a sender, and at the level of the work's context for a stranger
+    its say holds (ADR-0397 §2:2)."""
     NO_ONE = "no_one"
     """No one: a work that carries no authority holds no grant (§7:5)."""
 
@@ -7631,11 +7664,13 @@ class CheckedFor(BaseModel):
         kind: A person, a member of anyone alone, or no one.
         person: For a person, their identity's id; ``None`` otherwise.
         level: The level the check ran at: for a person, the work's, the task's or the
-            tap's (§7's table, ADR-0367 §5:5); none for anyone else.
+            tap's (§7's table, ADR-0367 §5:5); for a member of anyone alone, none as for an
+            unidentified sender (§7:2), or the level of the work's context where its say
+            holds a stranger (ADR-0397 §2:2); none for no one (§7:5).
 
     Raises:
-        ValueError: If a person is named exactly where its kind names none, or a member of
-            anyone or no one is at a level above none.
+        ValueError: If a person is named exactly where its kind names none, or no one is
+            at a level above none.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7648,8 +7683,8 @@ class CheckedFor(BaseModel):
         if (self.kind is CheckedForKind.PERSON) != (self.person is not None):
             msg = "the check runs for a named person exactly where it runs for a person"
             raise ValueError(msg)
-        if self.kind is not CheckedForKind.PERSON and self.level is not Sureness.NONE:
-            msg = "the check runs for anyone else at none (ADR-0368 §7:2, §7:5)"
+        if self.kind is CheckedForKind.NO_ONE and self.level is not Sureness.NONE:
+            msg = "the check runs for no one at none (ADR-0368 §7:5)"
             raise ValueError(msg)
         return self
 
@@ -7659,9 +7694,14 @@ class CheckedFor(BaseModel):
         return cls(kind=CheckedForKind.NO_ONE)
 
     @classmethod
-    def anyone(cls) -> CheckedFor:
-        """A member of anyone alone, at none (ADR-0368 §7:2)."""
-        return cls(kind=CheckedForKind.ANYONE)
+    def anyone(cls, level: Sureness = Sureness.NONE) -> CheckedFor:
+        """A member of anyone alone, at ``level``.
+
+        At none, as for an unidentified sender (ADR-0368 §7:2), unless given; at the level
+        of the work's context where the check runs for the stranger its say holds
+        (ADR-0397 §2:2).
+        """
+        return cls(kind=CheckedForKind.ANYONE, level=level)
 
     @classmethod
     def for_person(cls, person: str, level: Sureness) -> CheckedFor:
@@ -29474,7 +29514,47 @@ class LineRemoval(BaseModel):
 # A refused or repeated act is an outcome, never an error (§4:7). Nothing here carries a
 # credential, a token or any other secret the hub holds, and no entry says whether its line
 # has covered any call (§5:2): an entry carries a line's parts, an identifier and a maker, or
-# the id of the tool whose declaration holds it.
+# what declares it: the tool whose declaration holds it, or, for a reply line, the kind of
+# connection that declares it (ADR-0397 §6:7).
+
+
+class LineDeclarerKind(StrEnum):
+    """What declares a default line (ADR-0376 §3:1, ADR-0397 §6:2).
+
+    Closed, added to, never renamed.
+    """
+
+    TOOL = "tool"
+    """A tool, whose declaration holds its default line (ADR-0376 §3:1)."""
+    CONNECTION_KIND = "connection_kind"
+    """A kind of connection, whose declaration holds its reply line (ADR-0397 §6:1, §6:2)."""
+
+
+class LineDeclarer(BaseModel):
+    """What declares a default line, as its entry names it (ADR-0376 §5:1, ADR-0397 §6:7).
+
+    **One value that is either** a tool, by its id, or a kind of connection, by its name:
+    its ``kind`` says which, and ``id`` is that tool's id or that kind's name, never both
+    and never neither.
+
+    Attributes:
+        kind: A tool or a kind of connection.
+        id: The tool's id, or the kind's name, such as ``telegram``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: LineDeclarerKind
+    id: VisibleIdentifier
+
+    @classmethod
+    def tool(cls, tool_id: str) -> LineDeclarer:
+        """The tool ``tool_id``, whose declaration holds a default line."""
+        return cls(kind=LineDeclarerKind.TOOL, id=tool_id)
+
+    @classmethod
+    def connection_kind(cls, kind: str) -> LineDeclarer:
+        """The kind of connection ``kind``, whose declaration holds a reply line."""
+        return cls(kind=LineDeclarerKind.CONNECTION_KIND, id=kind)
 
 
 class PermissionLineEntry(BaseModel):
@@ -29483,8 +29563,11 @@ class PermissionLineEntry(BaseModel):
     **What §5:1 names, and no more**: whether the line is a grant or a limit; its who, its
     action and its thing or none; for a grant, its how, its bar and its condition or none;
     and either, for a made line, its identifier and the identity of whoever made it, or,
-    for a default line, the id of the tool that declares it and no identifier. A default
-    line is a grant to anyone with no thing and no condition (§3:1).
+    for a default line, what declares it and no identifier. A default line is a grant to
+    anyone with no thing and no condition (§3:1). What declares it is the tool whose
+    declaration holds it, or, for a **reply line**, the kind of connection that declares
+    it, in place of a tool's id (ADR-0397 §6:7); a reply line also allows, as ADR-0397 §6:2
+    has it.
 
     Attributes:
         kind: Grant or limit.
@@ -29498,12 +29581,13 @@ class PermissionLineEntry(BaseModel):
             names it by; ``None`` for a default line, which has none (§3:3).
         made_by: For a made line, the identity of whoever made it; ``None`` for a default
             line, which no person set (§3:1).
-        tool_id: For a default line, the id of the tool whose declaration holds it;
-            ``None`` for a made line.
+        declared_by: For a default line, the tool or the kind of connection whose
+            declaration holds it; ``None`` for a made line.
 
     Raises:
         ValueError: If its parts do not fit its kind, it is neither exactly a made line
-            nor exactly a default line, or a default line is not §3:1's shape.
+            nor exactly a default line, a default line is not §3:1's shape, or a reply
+            line does not allow.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -29516,7 +29600,7 @@ class PermissionLineEntry(BaseModel):
     condition: LineConnection | None = None
     line_id: NonBlankEncodableText | None = None
     made_by: NonBlankEncodableText | None = None
-    tool_id: VisibleIdentifier | None = None
+    declared_by: LineDeclarer | None = None
 
     @model_validator(mode="after")
     def _a_made_line_or_a_default_line(self) -> Self:
@@ -29525,7 +29609,7 @@ class PermissionLineEntry(BaseModel):
         if made != (self.made_by is not None):
             msg = "a made line's entry carries its identifier and its maker together (§5:1)"
             raise ValueError(msg)
-        if made == (self.tool_id is not None):
+        if made == (self.declared_by is not None):
             msg = "an entry is a made line's or a default line's, exactly one (§5:1)"
             raise ValueError(msg)
         if not made and (
@@ -29536,12 +29620,32 @@ class PermissionLineEntry(BaseModel):
         ):
             msg = "a default line is a grant to anyone with no thing and no condition (§3:1)"
             raise ValueError(msg)
+        if self.reply_line and self.how is not GrantHow.ALLOWED:
+            msg = "a reply line allows, at its kind's bar (ADR-0397 §6:2)"
+            raise ValueError(msg)
         return self
 
     @property
     def made(self) -> bool:
-        """Whether a person made it, rather than its tool's declaration holding it."""
+        """Whether a person made it, rather than a declaration holding it."""
         return self.line_id is not None
+
+    @property
+    def reply_line(self) -> bool:
+        """Whether it is a reply line: one a kind of connection declares (ADR-0397 §6:2)."""
+        declared_by = self.declared_by
+        return declared_by is not None and declared_by.kind is LineDeclarerKind.CONNECTION_KIND
+
+    @property
+    def tool_id(self) -> str | None:
+        """The id of the tool whose declaration holds it, for a tool's default line.
+
+        ``None`` for a made line, and for a reply line, which no tool declares.
+        """
+        declared_by = self.declared_by
+        if declared_by is None or declared_by.kind is not LineDeclarerKind.TOOL:
+            return None
+        return declared_by.id
 
 
 class MakeLineOutcome(StrEnum):

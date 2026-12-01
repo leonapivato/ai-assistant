@@ -11636,8 +11636,15 @@ class AssistantEngine(Protocol):
 
         Each made line not removed, with its identifier and its maker; and the default
         line of each tool the running hub declares, with that tool's id and no
-        identifier (§3:1, §3:3). In no contractual order. No entry carries a secret or
-        says whether its line has covered a call (§5:2). **Not paged, and never
+        identifier (§3:1, §3:3). **And each reply line** (ADR-0397 §6:7): the default
+        line of each kind of connection that declares one, its entry carrying that kind
+        in place of a tool's id (a :class:`~ai_assistant.core.types.LineDeclarer` of kind
+        ``connection_kind``) and no identifier, with ADR-0397 §6:2's parts: a grant to
+        anyone of the ``text`` tool's capability, allowed, at its kind's bar, with no
+        thing and no condition; one entry for each such kind. A hub lists the reply lines
+        from ADR-0397 §7's switch and none before it (§1:3), so a listing holding none
+        keeps this contract either way. In no contractual order. No entry carries a
+        secret or says whether its line has covered a call (§5:2). **Not paged, and never
         truncated**: a listing that does not fit the contract limit is refused whole, as
         ``linked_accounts`` is (ADR-0373 §2:2).
 

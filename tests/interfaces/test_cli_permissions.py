@@ -25,6 +25,7 @@ from ai_assistant.core.types import (
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     GrantHow,
+    LineDeclarer,
     PermissionLineEntry,
     PermissionLineKind,
     Sureness,
@@ -332,7 +333,7 @@ def test_a_value_from_the_engine_cannot_pose_as_a_line(output: StringIO) -> None
         action="send_text",
         how=GrantHow.ALLOWED,
         bar=Sureness.WEAK,
-        tool_id='text\n  Who: you "x"',
+        declared_by=LineDeclarer.tool('text\n  Who: you "x"'),
     )
 
     line_inspection.render_listing(Console(file=output, force_terminal=False, width=400), (entry,))

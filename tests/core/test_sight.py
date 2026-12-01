@@ -1,7 +1,9 @@
 """The sight a read is bounded by: its bounds, its predicate and its constructors.
 
 ADR-0383 §6 (the value and how recorded facts make it), §7:3 (the one predicate) and
-§11:1 to §11:3 (the count, in numbers and codes alone).
+§11:1 to §11:3 (the count, in numbers and codes alone); ADR-0397 §4:1 (the bounds a work's
+say adds, and a sight made with no say handed equal to the one made before it could take
+one).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from ai_assistant.core.types import (
     Memory,
     PeopleSet,
     RecordHome,
+    Say,
     ScoreSightMode,
     Sight,
     SightBound,
@@ -367,6 +370,132 @@ def test_a_work_whose_facts_are_lost_is_narrowed_by_the_sight_it_had() -> None:
     assert _seen(narrowed) == set()
     with pytest.raises(ValueError, match="meet"):
         Sight.of_work(None, (), activation="b", had=had)
+
+
+# --- the bounds a work's say adds (ADR-0397 §4:1) -----------------------------------
+
+_GROUPS_MESSAGE: Final = WorkFacts(
+    for_whom=WorkFor(kind=WorkForKind.GROUP, id="group:house"),
+    authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
+    level=Sureness.NORMAL,
+)
+_FOR_NO_ONE: Final = WorkFacts(
+    for_whom=WorkFor.no_one(), authority=WorkAuthority.none(), level=Sureness.NONE
+)
+
+_OWNER_BOUND: Final = SightBound.person(OWNER_PERSON_ID)
+
+#: Every shape of facts and senders the built call site hands, with no say among them, and
+#: the bounds ADR-0383 §6:4 and §6:5 (or ADR-0388 §5:1) give each.
+_AS_BUILT: Final = [
+    pytest.param(None, (), {SightBound.anyone()}, id="no-facts"),
+    pytest.param(_owners_message(), (_OWNER_SENDS,), {_OWNER_BOUND}, id="owners-message"),
+    pytest.param(
+        _owners_message(Sureness.WEAK),
+        (_OWNER_SENDS, _LOWERED),
+        {_OWNER_BOUND, SightBound.anyone()},
+        id="lowered-join",
+    ),
+    pytest.param(
+        _unidentifieds_message(),
+        (_NO_ONE_SENDS,),
+        {_OWNER_BOUND, SightBound.anyone()},
+        id="unidentified",
+    ),
+    pytest.param(_owners_task(), (), {_OWNER_BOUND}, id="owners-task"),
+    pytest.param(
+        _owners_task(_OTHER), (), {_OWNER_BOUND, SightBound.person(_OTHER)}, id="others-task"
+    ),
+    pytest.param(
+        _GROUPS_MESSAGE,
+        (_OWNER_SENDS,),
+        {SightBound.group("group:house"), _OWNER_BOUND},
+        id="groups-message",
+    ),
+    pytest.param(_FOR_NO_ONE, (), {SightBound.no_one()}, id="for-no-one"),
+]
+
+
+@pytest.mark.parametrize(("facts", "senders", "expected"), _AS_BUILT)
+def test_a_sight_made_with_no_say_is_the_sight_made_before_a_say_could_be_handed(
+    facts: WorkFacts | None, senders: tuple[InputSender, ...], expected: set[SightBound]
+) -> None:
+    """ADR-0397 §1:3: the one built call site hands no say, so no work's sight changes.
+
+    Made with the say omitted, as the call site makes it, or handed ``None``, it is the
+    sight of exactly the bounds ADR-0383 §6:4 and §6:5 give, or ADR-0388 §5:1's anyone bound
+    alone, and remade with the sight it had it meets that sight as before.
+    """
+    built = Sight.of_work(facts, senders, activation="a")
+    assert built == Sight.of_work(facts, senders, activation="a", say=None)
+    assert built == Sight(reader=SightReader.WORK, bounds=tuple(expected), activation="a")
+    had = Sight.of_work(_owners_message(), (_OWNER_SENDS,), activation="a")
+    assert Sight.of_work(facts, senders, activation="a", had=had) == had.meet(built)
+
+
+def test_the_owners_say_on_the_owners_work_adds_no_bound_it_does_not_hold() -> None:
+    """§4:1: a person bound for the owner, which whom the work is for already holds once."""
+    built = Sight.of_work(_owners_message(), (_OWNER_SENDS,), activation="a")
+    said = Sight.of_work(_owners_message(), (_OWNER_SENDS,), activation="a", say=Say.owner())
+    assert said == built
+    assert _seen(said) == {_OWNERS, _SHARED}
+
+
+@pytest.mark.parametrize(
+    "say", [Say.a_stranger(), Say.owner_with_a_stranger()], ids=["stranger", "owner-and-stranger"]
+)
+def test_a_stranger_in_the_say_adds_an_anyone_bound(say: Say) -> None:
+    """§4:1, ADR-0391 §3:4: the work then sees what anyone does, and its own records."""
+    sight = Sight.of_work(_owners_message(), (_OWNER_SENDS,), activation="a", say=say)
+    assert sight.bounds == (SightBound.anyone(), SightBound.person(OWNER_PERSON_ID))
+    assert _seen(sight) == set()
+    assert sight.sees(_OWNERS, made_by="a")
+
+
+def test_a_person_bound_for_each_person_the_say_names() -> None:
+    """§4:1: another person in the say narrows the owner's work to what both see."""
+    say = Say(people=(OWNER_PERSON_ID, _OTHER))
+    sight = Sight.of_work(_owners_message(), (_OWNER_SENDS,), activation="a", say=say)
+    assert set(sight.bounds) == {SightBound.person(OWNER_PERSON_ID), SightBound.person(_OTHER)}
+    assert _seen(sight) == set()
+
+
+def test_the_say_adds_to_a_work_for_no_one() -> None:
+    """§4:1: beside the bounds §6:5 gives, not in place of them."""
+    sight = Sight.of_work(_FOR_NO_ONE, (), activation="a", say=Say.owner())
+    assert set(sight.bounds) == {SightBound.person(OWNER_PERSON_ID), SightBound.no_one()}
+    assert _seen(sight) == {_SHARED}
+
+
+def test_a_work_with_no_facts_reads_no_say() -> None:
+    """ADR-0388 §5:1, §5:3: given no facts, an anyone bound alone, whatever its say."""
+    assert Sight.of_work(None, (), activation="a", say=Say(people=(_OTHER,))) == Sight.of_work(
+        None, (), activation="a"
+    )
+
+
+def test_a_say_remade_never_widens_the_sight_it_had() -> None:
+    """ADR-0397 §4:2, ADR-0383 §6:6: once a stranger narrowed it, the owner's say alone does
+    not widen it back."""
+    had = Sight.of_work(
+        _owners_message(), (_OWNER_SENDS,), activation="a", say=Say.owner_with_a_stranger()
+    )
+    again = Sight.of_work(
+        _owners_message(), (_OWNER_SENDS,), activation="a", had=had, say=Say.owner()
+    )
+    assert again == had
+    assert _seen(again) == set()
+
+
+@pytest.mark.parametrize(
+    "say",
+    [PeopleSet.anyone(), "owner", (OWNER_PERSON_ID,)],
+    ids=["people-set", "text", "tuple"],
+)
+def test_a_value_that_is_not_a_say_is_refused(say: object) -> None:
+    """ADR-0395 §2:6: no people set is read as a say."""
+    with pytest.raises(TypeError, match="say"):
+        Sight.of_work(_owners_message(), (), activation="a", say=say)  # type: ignore[arg-type]
 
 
 def test_two_sights_of_other_readers_or_activations_do_not_meet() -> None:

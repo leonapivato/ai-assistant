@@ -602,7 +602,7 @@ def _checked_for(checked_for: CheckedFor) -> str:
             who = "you" if person == OWNER_PERSON_ID else _quoted(person)
             return f"{who}, at {checked_for.level.value}"
         case CheckedForKind.ANYONE:
-            return "anyone, at none"
+            return f"anyone, at {checked_for.level.value}"
         case CheckedForKind.NO_ONE:
             return "no one"
         case unreachable:

@@ -3026,7 +3026,16 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``level``, each required with no default. A peer at 153 refuses either field as
 #:     extra, and one at 154 a candidate or a record without them, so a frame carrying one
 #:     is invalid for the other. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 154
+#: 155: ADR-0124 §9:2 advances the version in the change that changes a wire-carried core
+#:     type for ADR-0397 §6:7, as its §10 names it, once, for the entry:
+#:     ``PermissionLineEntry``, on every ``permission_lines`` listing, carries what declares
+#:     a default line as a new ``LineDeclarer``, a tool or a kind of connection, in
+#:     ``declared_by``, in place of ``tool_id``. A peer at 154 refuses ``declared_by`` as
+#:     extra and one at 155 refuses ``tool_id``, so a frame carrying an entry is invalid for
+#:     the other. ``CheckedFor``, on every episode a frame carries, now admits a member of
+#:     anyone at a level above none (ADR-0397 §2:2), which a peer at 154 refuses; it rides on
+#:     this one step, and no build writes one yet. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 155
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

@@ -1,10 +1,11 @@
 """The check's outcome and its record of a call (ADR-0379 §3; ADR-0367 §16).
 
 ``CheckOutcome`` is exactly one of six, carrying what it carries and nothing else (§3:1);
-``CheckedFor`` names a person exactly where it runs for one, and anyone else at none
-(ADR-0368 §7); ``CallCheck`` holds an outcome exactly where the check ran (§3:2); an entry
-recorded before the check reads as one the check never reached; and ``ActionRequest``'s
-line a call rests on is optional, absent by default, and moves nothing a decision binds.
+``CheckedFor`` names a person exactly where it runs for one, no one at none, and a member
+of anyone at any level (ADR-0368 §7, ADR-0397 §2:2); ``CallCheck`` holds an outcome exactly
+where the check ran (§3:2); an entry recorded before the check reads as one the check never
+reached; and ``ActionRequest``'s line a call rests on is optional, absent by default, and
+moves nothing a decision binds.
 """
 
 from __future__ import annotations
@@ -93,7 +94,7 @@ def test_an_outcome_carrying_what_its_kind_does_not_is_refused(carried: dict[str
 
 
 def test_whom_the_check_runs_for() -> None:
-    """ADR-0368 §7: a person by their id, at any level; anyone else, by no id, at none."""
+    """ADR-0368 §7: a person by their id, at any level; anyone else by no id."""
     owner = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE)
     assert (owner.kind, owner.person, owner.level) == (
         CheckedForKind.PERSON,
@@ -101,15 +102,60 @@ def test_whom_the_check_runs_for() -> None:
         Sureness.NONE,
     )
     assert CheckedFor.anyone() == CheckedFor(kind=CheckedForKind.ANYONE)
+    assert CheckedFor.anyone().level is Sureness.NONE
     assert CheckedFor.no_one().level is Sureness.NONE
-    for bad in (
-        {"kind": CheckedForKind.PERSON},
-        {"kind": CheckedForKind.ANYONE, "person": OWNER_PERSON_ID},
-        {"kind": CheckedForKind.ANYONE, "level": Sureness.WEAK},
-        {"kind": CheckedForKind.NO_ONE, "level": Sureness.NORMAL},
-    ):
-        with pytest.raises(ValidationError):
-            CheckedFor(**bad)
+
+
+@pytest.mark.parametrize("level", list(Sureness))
+def test_a_member_of_anyone_is_admitted_at_every_level(level: Sureness) -> None:
+    """ADR-0397 §2:2, §10: the check runs for a stranger in a work's say at the level of
+    the work's context, so a member of anyone is admitted above none."""
+    stranger = CheckedFor.anyone(level)
+
+    assert (stranger.kind, stranger.person, stranger.level) == (
+        CheckedForKind.ANYONE,
+        None,
+        level,
+    )
+    assert stranger == CheckedFor(kind=CheckedForKind.ANYONE, level=level)
+    assert CheckedFor.model_validate_json(stranger.model_dump_json()) == stranger
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param({"kind": CheckedForKind.PERSON}, id="a-person-unnamed"),
+        pytest.param(
+            {"kind": CheckedForKind.PERSON, "level": Sureness.STRONG},
+            id="a-person-unnamed-at-a-level",
+        ),
+        pytest.param({"kind": CheckedForKind.ANYONE, "person": OWNER_PERSON_ID}, id="anyone-named"),
+        pytest.param(
+            {"kind": CheckedForKind.ANYONE, "person": OWNER_PERSON_ID, "level": Sureness.WEAK},
+            id="anyone-named-at-a-level",
+        ),
+        pytest.param({"kind": CheckedForKind.NO_ONE, "person": OWNER_PERSON_ID}, id="no-one-named"),
+        *(
+            pytest.param({"kind": CheckedForKind.NO_ONE, "level": level}, id=f"no-one-at-{level}")
+            for level in Sureness
+            if level is not Sureness.NONE
+        ),
+    ],
+)
+def test_everything_else_refused_before_is_still_refused(bad: dict[str, Any]) -> None:
+    """ADR-0397 §10 widens one refusal alone: a person is named exactly where the check
+    runs for one, and no one is at none (ADR-0368 §7:5)."""
+    with pytest.raises(ValidationError):
+        CheckedFor(**bad)
+
+
+def test_a_calls_check_holds_one_outcome_for_a_member_of_anyone_whatever_its_level() -> None:
+    """ADR-0379 §3:2 unchanged: a member of anyone is one of those it ran for, once."""
+    with pytest.raises(ValidationError, match="one outcome for each"):
+        CallCheck(
+            kind=CallCheckKind.CHECKED,
+            runs=(_run(CheckedFor.anyone()), _run(CheckedFor.anyone(Sureness.NORMAL))),
+        )
 
 
 def _run(checked_for: CheckedFor) -> CheckRun:

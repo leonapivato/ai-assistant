@@ -1,8 +1,9 @@
 """What the owner's four members for lines carry (ADR-0376 §4:10, §5).
 
 ``PermissionLineEntry`` is exactly a made line's entry, with its identifier and its maker,
-or exactly a default line's, with its tool's id, a grant to anyone with no thing and no
-condition (§3:1, §5:1); ``MakeLineResult`` carries its line exactly where it was not
+or exactly a default line's, with what declares it, a tool or, for a reply line, a kind of
+connection, a grant to anyone with no thing and no condition (§3:1, §5:1; ADR-0397 §6:2,
+§6:7); ``MakeLineResult`` carries its line exactly where it was not
 refused, and its reason exactly where it was; ``RemoveLineResult`` carries the removed line
 exactly where it removed one; each outcome and reason is a closed set of exactly the members
 §4 names; and ``how`` and ``bar`` are refused before any I/O where they name no value.
@@ -20,6 +21,8 @@ from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
     OWNER_PERSON_ID,
     GrantHow,
+    LineDeclarer,
+    LineDeclarerKind,
     MakeLineOutcome,
     MakeLineRefusal,
     MakeLineResult,
@@ -43,6 +46,9 @@ _GRANT: Final[dict[str, Any]] = {
     "bar": Sureness.WEAK,
 }
 
+_TEXT_TOOL: Final = LineDeclarer.tool("text")
+_TELEGRAM: Final = LineDeclarer.connection_kind("telegram")
+
 _LINE: Final = PermissionLine(id="line:1", made_by=OWNER_PERSON_ID, made_at=_AT, **_GRANT)
 
 
@@ -62,15 +68,49 @@ def test_a_made_lines_entry_carries_its_identifier_and_its_maker() -> None:
     entry = PermissionLineEntry(line_id="line:1", made_by=OWNER_PERSON_ID, **_GRANT)
 
     assert entry.made
+    assert entry.declared_by is None
     assert entry.tool_id is None
+    assert not entry.reply_line
 
 
 def test_a_default_lines_entry_carries_its_tools_id_and_no_identifier() -> None:
     """§3:1, §5:1: a grant to anyone, no thing, no condition, its tool's id."""
-    entry = PermissionLineEntry(**{**_GRANT, "who": ANYONE_GROUP_ID}, tool_id="text")
+    entry = PermissionLineEntry(**{**_GRANT, "who": ANYONE_GROUP_ID}, declared_by=_TEXT_TOOL)
 
     assert not entry.made
     assert (entry.line_id, entry.made_by) == (None, None)
+    assert entry.tool_id == "text"
+    assert not entry.reply_line
+
+
+def test_a_reply_lines_entry_carries_its_kind_in_place_of_a_tools_id() -> None:
+    """ADR-0397 §6:2, §6:7: a default line to anyone of the text capability, allowed, at its
+    kind's bar, no thing, no condition, carrying the kind that declares it."""
+    entry = PermissionLineEntry(
+        **{**_GRANT, "who": ANYONE_GROUP_ID, "bar": Sureness.NONE}, declared_by=_TELEGRAM
+    )
+
+    assert not entry.made
+    assert entry.reply_line
+    assert entry.tool_id is None
+    assert entry.declared_by == LineDeclarer(kind=LineDeclarerKind.CONNECTION_KIND, id="telegram")
+    assert PermissionLineEntry.model_validate_json(entry.model_dump_json()) == entry
+
+
+def test_what_declares_a_default_line_is_closed_and_exactly_one_of_two() -> None:
+    """One value that is either a tool or a kind of connection, by its one id."""
+    assert {one.value for one in LineDeclarerKind} == {"tool", "connection_kind"}
+    assert set(LineDeclarer.model_fields) == {"kind", "id"}
+    assert LineDeclarer(kind=LineDeclarerKind.TOOL, id="text") == _TEXT_TOOL
+    for bad in (
+        {"kind": "tool"},
+        {"id": "text"},
+        {"kind": "account", "id": "email"},
+        {"kind": "tool", "id": ""},
+        {"kind": "tool", "id": "text", "tool_id": "text"},
+    ):
+        with pytest.raises(ValidationError):
+            LineDeclarer.model_validate(bad)
 
 
 @pytest.mark.parametrize(
@@ -79,11 +119,13 @@ def test_a_default_lines_entry_carries_its_tools_id_and_no_identifier() -> None:
         {"line_id": "line:1"},
         {"made_by": OWNER_PERSON_ID},
         {},
-        {"line_id": "line:1", "made_by": OWNER_PERSON_ID, "tool_id": "text"},
-        {"made_by": OWNER_PERSON_ID, "tool_id": "text"},
+        {"line_id": "line:1", "made_by": OWNER_PERSON_ID, "declared_by": _TEXT_TOOL},
+        {"made_by": OWNER_PERSON_ID, "declared_by": _TEXT_TOOL},
+        {"line_id": "line:1", "made_by": OWNER_PERSON_ID, "declared_by": _TELEGRAM},
+        {"tool_id": "text"},
     ],
 )
-def test_an_entry_is_exactly_a_made_lines_or_a_default_lines(fields: dict[str, str]) -> None:
+def test_an_entry_is_exactly_a_made_lines_or_a_default_lines(fields: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         PermissionLineEntry.model_validate({**_GRANT, "who": ANYONE_GROUP_ID, **fields})
 
@@ -102,7 +144,25 @@ def test_a_default_line_is_a_grant_to_anyone_with_no_thing_or_condition(
 ) -> None:
     """§3:1: no default line names the owner, a thing or a condition, or says no."""
     with pytest.raises(ValidationError):
-        PermissionLineEntry(**{**_GRANT, "who": ANYONE_GROUP_ID, **parts}, tool_id="text")
+        PermissionLineEntry(**{**_GRANT, "who": ANYONE_GROUP_ID, **parts}, declared_by=_TEXT_TOOL)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        {"who": OWNER_PERSON_ID},
+        {"thing": "conversation"},
+        {"condition": "conversation"},
+        {"kind": PermissionLineKind.LIMIT, "how": None, "bar": None},
+        {"how": GrantHow.WITH_APPROVAL},
+    ],
+)
+def test_a_reply_line_is_a_grant_to_anyone_that_allows_with_no_thing_or_condition(
+    parts: dict[str, Any],
+) -> None:
+    """ADR-0397 §6:2: who, anyone; how, allowed; no thing; no condition."""
+    with pytest.raises(ValidationError):
+        PermissionLineEntry(**{**_GRANT, "who": ANYONE_GROUP_ID, **parts}, declared_by=_TELEGRAM)
 
 
 def test_an_entrys_parts_fit_its_kind() -> None:

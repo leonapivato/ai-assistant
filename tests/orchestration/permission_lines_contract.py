@@ -4,7 +4,10 @@ Every implementation answers ``permission_lines``, ``make_grant``, ``make_limit`
 ``remove_line`` from the same line store, against the same declared tools and the same
 connections the hub holds, with the same outcomes in the order §4:5 fixes, the same
 refusals before any I/O (§4:7), the owner as the maker and remover of every line (§6:3),
-and the listing showing what §5 names and no more. A subject is handed to the suite with
+and the listing showing what §5 names and no more. A reply line (ADR-0397 §6:7) is listed,
+where a subject lists one, as its kind's default line; whether a subject lists any is its
+mode's, none before ADR-0397 §7's switch (§1:3), so the suite holds every reply line it is
+shown to §6:2's shape and requires none. A subject is handed to the suite with
 an empty :class:`~ai_assistant.testing.FakePermissionLineStore`, the tools
 :data:`DECLARED` names and the things :data:`HELD` names, as a hub with the line and one
 email account configured starts.
@@ -26,6 +29,7 @@ from ai_assistant.core.types import (
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     GrantHow,
+    LineDeclarer,
     MakeLineOutcome,
     MakeLineRefusal,
     PermissionLineEntry,
@@ -35,11 +39,14 @@ from ai_assistant.core.types import (
     ThingKey,
     ThingKind,
 )
+from ai_assistant.orchestration.channel_kinds import ACCOUNT_KINDS, CONNECTION_KINDS
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from ai_assistant.core.protocols import AssistantEngine
     from ai_assistant.testing import FakePermissionLineStore
 
@@ -97,10 +104,35 @@ def _defaults() -> set[PermissionLineEntry]:
                 action=tool.capability,
                 how=tool.default_grant.how,
                 bar=tool.default_grant.bar,
-                tool_id=tool.id,
+                declared_by=LineDeclarer.tool(tool.id),
             )
         )
     return entries
+
+
+def _tools_defaults(listed: Iterable[PermissionLineEntry]) -> set[PermissionLineEntry]:
+    """The entries a tool declares: the listing less its made lines and its reply lines."""
+    return {one for one in listed if not one.made and not one.reply_line}
+
+
+def _assert_reply_lines(listed: Iterable[PermissionLineEntry]) -> None:
+    """Each reply line listed is ADR-0397 §6:2's default line of one declaring kind, once."""
+    kinds: list[str] = []
+    for one in listed:
+        if not one.reply_line:
+            continue
+        assert one.declared_by is not None
+        kinds.append(one.declared_by.id)
+        assert one.declared_by.id in CONNECTION_KINDS.keys() | ACCOUNT_KINDS.keys()
+        assert (one.kind, one.who, one.action, one.how) == (
+            PermissionLineKind.GRANT,
+            ANYONE_GROUP_ID,
+            _TEXT,
+            GrantHow.ALLOWED,
+        )
+        assert (one.thing, one.condition, one.line_id, one.made_by) == (None, None, None, None)
+        assert one.bar is not None
+    assert len(kinds) == len(set(kinds))
 
 
 async def _grant(engine: AssistantEngine, **parts: object) -> object:
@@ -141,8 +173,19 @@ class PermissionLinesContract:
         listed = await permission_lines_subject.engine.permission_lines()
 
         assert isinstance(listed, tuple)
-        assert len(listed) == len(DECLARED)
-        assert set(listed) == _defaults()
+        assert len([one for one in listed if not one.reply_line]) == len(DECLARED)
+        assert not any(one.made for one in listed)
+        assert _tools_defaults(listed) == _defaults()
+
+    async def test_each_reply_line_listed_is_its_kinds_default_line(
+        self, permission_lines_subject: PermissionLinesSubject
+    ) -> None:
+        """ADR-0397 §6:2, §6:7: its kind in place of a tool's id, no identifier, a grant to
+        anyone of the text capability, allowed, at its kind's bar, no thing, no condition,
+        one for each kind; required of none, since the switch decides whether any is listed."""
+        listed = await permission_lines_subject.engine.permission_lines()
+
+        _assert_reply_lines(listed)
 
     async def test_each_made_line_is_listed_with_its_identifier_and_its_maker(
         self, permission_lines_subject: PermissionLinesSubject
@@ -184,7 +227,8 @@ class PermissionLinesContract:
                 made_by=OWNER_PERSON_ID,
             ),
         }
-        assert {one for one in listed if not one.made} == _defaults()
+        assert _tools_defaults(listed) == _defaults()
+        _assert_reply_lines(listed)
 
     async def test_an_entry_carries_no_field_beyond_section_5(self) -> None:
         """§5:1, §5:2: exactly the fields named, so no instant, secret or coverage rides along."""
@@ -198,7 +242,7 @@ class PermissionLinesContract:
             "condition",
             "line_id",
             "made_by",
-            "tool_id",
+            "declared_by",
         }
 
     async def test_a_removed_line_is_not_listed(
@@ -213,12 +257,16 @@ class PermissionLinesContract:
         listed = await subject.engine.permission_lines()
 
         assert all(one.line_id != line_id for one in listed)
-        assert set(listed) == _defaults()
+        assert not any(one.made for one in listed)
+        assert _tools_defaults(listed) == _defaults()
 
     async def test_a_storeless_hub_lists_the_default_lines_alone(
         self, permission_lines_storeless: AssistantEngine
     ) -> None:
-        assert set(await permission_lines_storeless.permission_lines()) == _defaults()
+        listed = await permission_lines_storeless.permission_lines()
+
+        assert not any(one.made for one in listed)
+        assert _tools_defaults(listed) == _defaults()
 
     async def test_a_listing_of_lines_past_the_limit_is_refused_whole(
         self, permission_lines_subject: PermissionLinesSubject
@@ -557,14 +605,17 @@ class PermissionLinesContract:
     async def test_an_identifier_no_line_was_made_under_is_not_standing(
         self, permission_lines_subject: PermissionLinesSubject
     ) -> None:
-        """§4:6, §3:3: a tool's id names no made line, so its default is never removed."""
+        """§4:6, §3:3: a tool's id, or a kind's name, names no made line, so a default line
+        is never removed (ADR-0397 §6:2)."""
         subject = permission_lines_subject
 
-        for named in ("line:999", str(TEXT_CALL.id)):
+        for named in ("line:999", str(TEXT_CALL.id), "telegram"):
             result = await subject.engine.remove_line(named)
 
             assert result.outcome is RemoveLineOutcome.NOT_STANDING
-        assert set(await subject.engine.permission_lines()) == _defaults()
+        listed = await subject.engine.permission_lines()
+        assert not any(one.made for one in listed)
+        assert _tools_defaults(listed) == _defaults()
 
     async def test_a_padded_line_id_names_the_line(
         self, permission_lines_subject: PermissionLinesSubject
