@@ -88,6 +88,8 @@ from ai_assistant.core.errors import (
     UnknownConversationError,
 )
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     DeletedMessage,
     MessageAuthor,
     NewMessage,
@@ -264,12 +266,15 @@ def couldnt_finish(
             ADR-0393 §4:4 holds.
 
     Returns:
-        The message to write.
+        The message to write: text the code ships for every work alike, holding values
+        code sets, so it adds no one to a say and lowers nothing (ADR-0395 §3).
     """
     return NewMessage(
         author=MessageAuthor.ASSISTANT,
         home=home,
         placement=placement,
+        say=ADDS_NO_ONE,
+        level=LOWERS_NOTHING,
         text=couldnt_finish_text(effects),
     )
 

@@ -35,6 +35,7 @@ from understanding_support import OWNERS_SIGHT, Container, Rendered, TextAsStruc
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationRecall,
     ActivationUnderstanding,
@@ -69,6 +70,7 @@ from ai_assistant.orchestration.understanding import (
     place_window_links,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeModelProvider,
@@ -106,6 +108,8 @@ def _note(note_id: int, text: str, **fields: Any) -> StoryNote:
         "outside": False,
         "written_at": AT,
         "placement": OWNERS_SCORE,
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return StoryNote.model_validate(values | fields)
 
@@ -344,6 +348,8 @@ async def test_a_spoken_pass_with_a_pending_owner_note_is_told_nothing_of_notes(
         "Plans changed again: we'll arrive at Riverside on Friday evening after all.",
         author=StoryNoteAuthor.OWNER,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     window = (episode("a-1"),)
     assembler = StoryCandidates(
@@ -663,6 +669,8 @@ def _message(
         message_id=f"m-{position}" if author is MessageAuthor.USER else None,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

@@ -25,6 +25,9 @@ conversation is recorded, as the durable store records it. Each carries its scor
 likewise (ADR-0393 §4:2): ``start`` writes the one it is handed and ``append_message``
 the one its message carries, no write changes either, and a score ``checked_score``
 refuses is a ``ValueError`` before anything is read, as the durable store refuses it.
+Each message carries its say and its level (ADR-0395 §4:1), the ones its ``NewMessage``
+carries, recorded as handed and never changed; a say or a level ``checked_said`` refuses
+is a ``ValueError`` before anything is read, as the durable store refuses it.
 
 **It can be bound to a sight** (ADR-0383 §7:1), as the store is:
 :meth:`FakeConversationStore.bound` returns a copy sharing every piece of this fake's
@@ -119,6 +122,7 @@ from ai_assistant.core.types import (
     describe_untrusted,
     home_may_be_written,
     seen_by_score,
+    stored_said,
 )
 from ai_assistant.testing._home_count import count_homes
 from ai_assistant.testing._score_count import (
@@ -1360,16 +1364,19 @@ class FakeConversationStore:
     async def append_message(self, conversation_id: str, message: NewMessage) -> MessageReceipt:
         """Write one message into the transcript, under the exclusion (ADR-0293 §4, §6).
 
-        The message's home and score are checked before anything is read (ADR-0386 §6:2,
-        ADR-0393 §2:3), and the message recorded carries both.
+        The message's home, score, say and level are checked before anything is read
+        (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0395 §2:5), and the message recorded carries
+        each.
 
         Raises:
-            ValueError: If the message's home or score is one no write may carry.
+            ValueError: If the message's home, score, say or level is one no write may
+                carry.
             UnknownConversationError: If the id names nothing or names a stamped
                 conversation.
         """
         _checked_home(message.home)
         checked_score(message.placement)
+        stored_said(message)
         async with self._exclusive(conversation_id):
             self._live(conversation_id)
             held = self._messages[conversation_id]

@@ -30,9 +30,11 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from said_carry import unsaid, unsaid_tables
 
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     PeopleSet,
     Placement,
@@ -46,7 +48,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory import SqliteStoryStore
 from ai_assistant.memory._episode_format import SCORE_RESERVED_NAMES
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -163,8 +165,8 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every score the upgrade's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == 8
-    assert _unscored(head) == json.loads(_READ_BACK.read_text())
+    assert _label(legacy) == 9
+    assert _unscored(unsaid(head)) == json.loads(_READ_BACK.read_text())
 
 
 async def test_every_story_note_and_version_takes_its_home_s_people_and_none_is_anyone(
@@ -193,7 +195,8 @@ async def test_the_upgrade_writes_the_score_and_moves_nothing_else(legacy: Path)
     record the score beside its identities; no log line or kept summary moves."""
     before = _tables(legacy)
     _open(legacy).close()
-    after = _tables(legacy)
+    # ADR-0395 §4:5's step, chained after this one, is taken back out (``said_carry``).
+    after = unsaid_tables(_tables(legacy), records=("versions",))
 
     assert set(after) == set(before)
     for name, (columns, rows) in before.items():
@@ -215,16 +218,17 @@ async def test_the_upgrade_writes_the_score_and_moves_nothing_else(legacy: Path)
 
 
 async def test_the_reserved_names_are_written_into_nowhere(legacy: Path) -> None:
-    """ADR-0393 §8:1: the say and the level are reserved by name alone: no column, and
-    no key beside a score or in it."""
+    """ADR-0393 §8:1: this step writes nothing under the say or the level, no column and
+    no key beside a score or in it. The head chains ADR-0395 §4:5's step after it, which
+    ends the reservation for this store's notes and versions: every say and level the file
+    then holds is that step's (``said_carry``), and none is in a score."""
     _open(legacy).close()
-    for columns, rows in _tables(legacy).values():
+    for columns, rows in unsaid_tables(_tables(legacy), records=("versions",)).values():
         assert not set(SCORE_RESERVED_NAMES) & set(columns)
         del rows
     _, versions = _tables(legacy)["versions"]
     for row in versions:
         held = json.loads(row[3])
-        assert not set(SCORE_RESERVED_NAMES) & set(held)
         assert not set(SCORE_RESERVED_NAMES) & set(held[_SCORE])
 
 
@@ -235,7 +239,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     _open(legacy).close()
 
     assert _tables(legacy) == once
-    assert _label(legacy) == 8
+    assert _label(legacy) == 9
 
 
 def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
@@ -253,7 +257,7 @@ def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
 async def test_a_file_from_a_later_build_is_refused(legacy: Path) -> None:
     """A version this build neither writes nor upgrades is refused at open, unchanged."""
     with sqlite3.connect(legacy) as conn:
-        conn.execute("PRAGMA user_version = 9")
+        conn.execute("PRAGMA user_version = 10")
     before = _tables(legacy)
 
     with pytest.raises(StoryStoreError, match="schema version"):
@@ -342,7 +346,7 @@ async def test_an_upgrade_failing_part_way_leaves_the_file_as_it_found_it(
     assert _label(legacy) == 7
     monkeypatch.undo()
     _open(legacy).close()
-    assert _label(legacy) == 8
+    assert _label(legacy) == 9
 
 
 async def test_writes_after_the_upgrade_carry_their_scores(legacy: Path) -> None:
@@ -358,7 +362,12 @@ async def test_writes_after_the_upgrade_carry_their_scores(legacy: Path) -> None
         assert made is not None
         assert made.placement == _UPGRADED, "the meet of anyone and its source's"
         written = await store.append_note(
-            split.story_id, "Fresh.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+            split.story_id,
+            "Fresh.",
+            author=StoryNoteAuthor.OWNER,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert written.note is not None
         assert written.note.placement == OWNERS_SCORE
@@ -370,6 +379,8 @@ async def test_writes_after_the_upgrade_carry_their_scores(legacy: Path) -> None
                 took_in_notes=tuple(one.note_id for one in state.pending_notes),
                 outside=False,
                 placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )

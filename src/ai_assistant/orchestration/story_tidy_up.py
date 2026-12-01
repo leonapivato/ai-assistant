@@ -167,6 +167,8 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.prompts import PromptDeclaration
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     STORY_SUMMARY_CAP_CHARS,
     BeliefBand,
@@ -184,7 +186,9 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    level_field_of,
     parties_are_outside,
+    say_field_of,
 )
 from ai_assistant.orchestration.episode_reads import is_open_episode, without_open_episodes
 from ai_assistant.orchestration.outside_content import (
@@ -193,7 +197,7 @@ from ai_assistant.orchestration.outside_content import (
     projected_own,
     relayed_by,
 )
-from ai_assistant.orchestration.stories import episode_address, summary_score
+from ai_assistant.orchestration.stories import episode_address, summary_said, summary_score
 from ai_assistant.orchestration.story_flags import (
     StoryRecords,
     read_headers,
@@ -211,6 +215,8 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, StoryStore, StructuredCompleter
     from ai_assistant.core.types import (
         EpisodeProjection,
+        LevelField,
+        SayField,
         Sight,
         StoryNote,
         StorySummaryRefusal,
@@ -403,12 +409,14 @@ class _Episode:
     """One pending, frozen episode the run read, with its record-derived facts.
 
     ``placement`` is its record's score, which the version the run writes is met with
-    (ADR-0393 §4:3); nothing of it is shown.
+    (ADR-0393 §4:3), and ``said`` its record's say and level, which that version's are
+    folded with (ADR-0395 §3's producer row); nothing of either is shown.
     """
 
     activation_id: str
     projection: EpisodeProjection
     placement: Placement
+    said: tuple[SayField, LevelField]
 
     @property
     def outside(self) -> bool:
@@ -476,6 +484,7 @@ class _Other:
     first_line: StorySummaryLine | None
     home: RecordHome
     placement: Placement
+    said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
     written: bool = False
     outside: bool = False
     found_by_search: bool = False
@@ -560,6 +569,25 @@ class _Reading:
                 *(other.placement for other in self.others.values()),
             )
         )
+
+    def said(self) -> tuple[SayField, LevelField]:
+        """The say and level of what the run was shown (ADR-0395 §3's producer row).
+
+        The summary it writes is a run of upkeep's record, so it carries every record it
+        was written from, their says taken together and the lowest of their levels: each
+        pending note and each episode shown, and each other story shown by its first line,
+        by the version that wrote that line
+        (:func:`~ai_assistant.orchestration.stories.summary_said`). The story carries
+        neither, and a decision shown is a log line logging a change to a story, which
+        adds no one (``StoryLogLine``). The store folds in again the notes taken in and
+        the version this one replaces, the summary the run was shown of this story.
+        """
+        held = (
+            *((note.say, note.level) for note in self.notes.values()),
+            *(episode.said for episode in self.episodes.values()),
+            *(other.said for other in self.others.values()),
+        )
+        return say_field_of(one[0] for one in held), level_field_of(one[1] for one in held)
 
     def outside(self) -> bool:
         """ADR-0303 §3:4: whether the run read a marked note, an outside episode or summary.
@@ -908,7 +936,10 @@ class StoryTidyUp:
             projection = project_episode(record, excerpt_chars=self._excerpt_chars)
             read.append(
                 _Episode(
-                    activation_id=activation_id, projection=projection, placement=record.placement
+                    activation_id=activation_id,
+                    projection=projection,
+                    placement=record.placement,
+                    said=(record.say, record.level),
                 )
             )
         return read
@@ -1073,6 +1104,9 @@ class StoryTidyUp:
                     # line, so the version that wrote it is among what the run's version
                     # is written from, with the story's own score.
                     placement=await summary_score(other, reads.stories),
+                    # ADR-0395 §3: the version that wrote that line, whose say and level
+                    # the run's version is folded with, as it is met with its score.
+                    said=await summary_said(other, reads.stories),
                     written=summary is not None,
                     outside=summary is not None and summary.outside,
                     found_by_search=found_by_search,
@@ -1396,6 +1430,7 @@ def _checked(proposal: TidyUpReply, reading: _Reading) -> StorySummaryDraft:
     if sum(len(line.text) for line in lines) > STORY_SUMMARY_CAP_CHARS:
         msg = "the lines together exceed the summary's cap"
         raise _Refused(msg)
+    said = reading.said()
     try:
         return StorySummaryDraft(
             lines=lines,
@@ -1404,6 +1439,8 @@ def _checked(proposal: TidyUpReply, reading: _Reading) -> StorySummaryDraft:
             flags=_flags(proposal, reading),
             outside=reading.outside(),
             placement=reading.written_from(),
+            say=said[0],
+            level=said[1],
         )
     except ValidationError as exc:  # pragma: no cover — every part was validated above
         msg = "the summary draft is malformed"

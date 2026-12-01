@@ -179,6 +179,7 @@ from ai_assistant.core.types import (
     episode_view,
     home_people,
     home_score,
+    level_field_of,
     message_said,
     named_domain,
     owners_act_may_name,
@@ -187,6 +188,7 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     said_folded,
+    say_field_of,
     score_of,
     secret_value,
     start_level_arguments,
@@ -4005,7 +4007,9 @@ class Engine:
         A note the owner writes directly is a record brought in outside any work, and it
         takes its story's home (ADR-0383 §3:2), so its score is that home's people; a
         story the store does not hold is left to the write's own refusal, which an
-        unscored note never reaches past.
+        unscored note never reaches past. It is a record the owner's own act writes
+        outside any work, so it carries the owner's say and lowers nothing (ADR-0395 §3,
+        ADR-0385 §3:1).
         """
         header = await stories.header(story_id)
         home = RecordHome.owners() if header is None else header.home
@@ -4014,6 +4018,8 @@ class Engine:
             text,
             author=StoryNoteAuthor.OWNER,
             placement=home_score(home, at=self._now()),
+            say=Say.owner(),
+            level=LOWERS_NOTHING,
         )
 
     async def move_story_members(
@@ -5601,11 +5607,24 @@ class Engine:
         label = await place_acts.start_level_now(
             self._place_settings, place_of(conversation_channel(conversation_id))
         )
+        # ADR-0395 §3:1: the message's say and level, set from its sender as it arrives,
+        # here at the transcript write, by the one rule an input records a message's by
+        # (``message_said``), and fixed: the input that takes the message in records the
+        # ones stored here, so the two are one decision, made once.
+        sender = await chat_sender_of(
+            self._identities,
+            message.device_id,
+            device.connecting_device_id,
+            stage="write_message",
+        )
+        say, level = message_said(sender, None)
         receipt = await self._conversations.write(
             conversation_id,
             message,
             home=source_home(),
             placement=score_of(label, at=self._now()),
+            say=say,
+            level=level,
             came_through=device.connecting_device_id,
             conversations=self._stores.conversations(self._owners_sight(None)),
         )
@@ -7380,6 +7399,17 @@ class Engine:
             # start level as it stands now.
             labels=tuple(one.placement.reach for one in taken.messages),
             senders=tuple(taken.senders.values()),
+            # ADR-0395 §3:1, §3:3, §4:2: the input's say and level as a whole, its
+            # messages' as the transcript write set them when they arrived and the store
+            # keeps them, never the links as they read now: one decision, made once.
+            said=(
+                (
+                    say_field_of(one.say for one in taken.messages),
+                    level_field_of(one.level for one in taken.messages),
+                )
+                if taken.messages
+                else None
+            ),
             # ADR-0378 §7:1: each message's two devices, fixed on the input beside its
             # senders, as the hub chat's trigger records no messages.
             message_devices=tuple(
@@ -10474,10 +10504,12 @@ def _chat_recorded(message: TranscriptMessage, sender: InputSender | None) -> Re
 
     Its sender, by the link the device it was written from holds (ADR-0366 §4:1), and its
     sender's words (ADR-0351 §3:2); its two devices, carried into any input that holds it
-    (ADR-0378 §7:1); and its sender's say and level, pasted words among them (ADR-0395
-    §3:1).
+    (ADR-0378 §7:1); and its say and level, pasted words among them, exactly as the
+    transcript write set them from its sender when it arrived and the transcript holds
+    them (ADR-0395 §3:1): one decision, so the stored message and the recorded one carry
+    the same.
     """
-    say, level = message_said(sender, None)
+    say, level = message.say, message.level
     return RecordedInputMessage(
         text=message.text,
         sent_at=message.written_at,

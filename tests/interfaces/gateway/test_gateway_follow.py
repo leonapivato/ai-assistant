@@ -35,6 +35,7 @@ from ai_assistant.core.device_context import current_acting_for
 from ai_assistant.core.errors import ConversationStoreError, DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEnding,
     ChatDevice,
     ChatStreamChunk,
@@ -53,7 +54,7 @@ from ai_assistant.core.types import (
 from ai_assistant.interfaces.gateway.change_stream import paced
 from ai_assistant.interfaces.gateway.refusals import refusal_detail
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS, _STREAMED_SHAPES
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire.errors import HubUnavailableError
 
 if TYPE_CHECKING:
@@ -179,6 +180,8 @@ async def test_a_message_written_after_opening_arrives_as_a_change() -> None:
                 text="Pinecrest, Friday.",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         value = await _next(values)
@@ -208,6 +211,8 @@ async def test_each_chunk_is_one_value_of_its_own_kind() -> None:
             text="Pinecrest, Friday.",
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     page = await source.transcript(started.id)

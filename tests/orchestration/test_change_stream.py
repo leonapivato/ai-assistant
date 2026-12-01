@@ -30,6 +30,7 @@ from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
     HUB_REQUESTING_DEVICE,
+    LOWERS_NOTHING,
     ActivationEnding,
     ChatChanges,
     ChatDevice,
@@ -59,7 +60,7 @@ from ai_assistant.orchestration.conversations import (
     fitted_message,
 )
 from ai_assistant.orchestration.payloads import canonical_payload
-from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import said_support
 from ai_assistant.wire.client import HubEngineClient
@@ -136,6 +137,8 @@ def _said(text: str, message_id: str, device: str = "phone") -> NewMessage:
         message_id=message_id,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -729,7 +732,13 @@ def test_a_message_admitted_is_one_its_chunk_can_carry(limit: int) -> None:
     longest = _longest_admitted(limit)
     admitted = UserMessage(device_id="phone", message_id="m", text="x" * longest)
     chunk = _widest_chunk(
-        _UUID_WIDE, admitted.as_new_message(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        _UUID_WIDE,
+        admitted.as_new_message(
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
     )
 
     assert len(canonical_payload(chunk)) <= limit
@@ -744,6 +753,8 @@ def test_an_assistant_message_is_cut_to_what_its_chunk_can_carry() -> None:
         text="y" * 4000,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     fitted = fitted_message(_UUID_WIDE, reply, max_bytes=limit)
@@ -761,6 +772,8 @@ def test_a_message_cut_to_fit_keeps_the_claim_it_is_written_under() -> None:
         effect_id="effect:abc",
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
     fitted = fitted_message(_UUID_WIDE, reply, max_bytes=limit)
@@ -805,7 +818,13 @@ def test_a_message_recorded_before_the_stream_existed_fits_its_chunk() -> None:
             middle = (low + high) // 2
             said = UserMessage(device_id="phone", message_id="m", text="x" * middle)
             chunk = _widest_chunk(
-                _UUID_WIDE, said.as_new_message(home=RecordHome.owners(), placement=OWNERS_SCORE)
+                _UUID_WIDE,
+                said.as_new_message(
+                    home=RecordHome.owners(),
+                    placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
             )
             assert chunk.change is not None
             page = ChatChanges(changes=(chunk.change.change,), next_after=_WIDEST)
@@ -815,7 +834,13 @@ def test_a_message_recorded_before_the_stream_existed_fits_its_chunk() -> None:
                 high = middle
         said = UserMessage(device_id="phone", message_id="m", text="x" * low)
         chunk = _widest_chunk(
-            _UUID_WIDE, said.as_new_message(home=RecordHome.owners(), placement=OWNERS_SCORE)
+            _UUID_WIDE,
+            said.as_new_message(
+                home=RecordHome.owners(),
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
         )
         assert len(canonical_payload(chunk)) <= limit
 

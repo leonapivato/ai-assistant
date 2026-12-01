@@ -33,6 +33,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChatDevice,
     ChatStreamChunk,
     ChatStreamEnd,
@@ -46,7 +47,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UserMessage,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire import envelope as env
 from ai_assistant.wire import server as wire_server
 from ai_assistant.wire.client import HubEngineClient
@@ -500,6 +501,8 @@ class _Flooding(FakeAssistantEngine):
                 text="x" * 15_000,
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             change = MessageAddedChange(seq=seq, message=message)
             yield ChatStreamChunk(change=DeviceChange(change=change))

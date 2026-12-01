@@ -28,6 +28,7 @@ from structured_support import structured
 from ai_assistant.core.errors import MemoryStoreError, ModelContentFilterError
 from ai_assistant.core.reply_shapes import reply_schema
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     STORY_NOTE_MAX_CHARS,
     STORY_SUMMARY_CAP_CHARS,
     ActivationUnderstanding,
@@ -38,6 +39,7 @@ from ai_assistant.core.types import (
     RecordHome,
     ReplyFailure,
     Role,
+    Say,
     StoryActor,
     StoryFlag,
     StoryFlagKind,
@@ -46,6 +48,7 @@ from ai_assistant.core.types import (
     StorySummaryDraft,
     StorySummaryLine,
     StorySummaryRefusalReason,
+    Sureness,
     UnclearPoint,
     UnderstandingProducer,
 )
@@ -60,6 +63,7 @@ from ai_assistant.orchestration.story_tidy_up import (
 )
 from ai_assistant.orchestration.upkeep import upkeep_run
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -167,6 +171,8 @@ async def _note(  # noqa: PLR0913 — one knob per field of a note
         written_during=None if author is StoryNoteAuthor.OWNER else written_during,
         outside=outside,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert written.note is not None
     return written.note.note_id
@@ -240,6 +246,8 @@ async def test_the_version_is_scored_for_the_meet_of_what_the_run_was_shown(
         author=StoryNoteAuthor.PLANNING,
         written_during="a-1",
         placement=OWNERS_SCORE if narrowed == "note" else Placement(),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
 
@@ -270,7 +278,12 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
     assert own.story_id is not None
     assert other.story_id is not None
     narrow = await stories.append_note(
-        other.story_id, "Private.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        other.story_id,
+        "Private.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert narrow.note is not None
     state = await stories.current_summary(other.story_id)
@@ -283,6 +296,8 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
             took_in_episodes=state.pending_episodes,
             outside=False,
             placement=Placement(),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -303,6 +318,71 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
     ] == ["A private matter."]
     assert outcome.version is not None
     assert outcome.version.placement == OWNERS_SCORE
+
+
+@pytest.mark.parametrize("carried", ["episode", "other"])
+async def test_the_version_carries_the_say_and_level_of_what_the_run_was_shown(
+    carried: str,
+) -> None:
+    """ADR-0395 §3's producer row: the summary a run of upkeep writes carries every record
+    it was written from, their says taken together and the lowest of their levels: each
+    episode shown, which another store holds, and another story shown by the version that
+    wrote its first line, beside the notes the store folds in itself. Nothing of either is
+    shown to the model."""
+    stories = _stories()
+    read = episode("a-1", text=_USER_INPUT)
+    if carried == "episode":
+        read = read.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE})
+    memory = await memory_of(read)
+    own, other = [
+        await stories.create(
+            [activation("a-1")],
+            home=RecordHome.owners(),
+            actor=StoryActor.UNDERSTANDING,
+            placement=OWNERS_SCORE,
+        )
+        for _ in range(2)
+    ]
+    assert own.story_id is not None
+    assert other.story_id is not None
+    await _note(stories, own.story_id, "Camping at Riverside in mid-October.")
+    state = await stories.current_summary(other.story_id)
+    assert state is not None
+    written = await stories.write_summary(
+        other.story_id,
+        StorySummaryDraft(
+            lines=(StorySummaryLine(text="Another matter."),),
+            took_in_episodes=state.pending_episodes,
+            outside=False,
+            placement=OWNERS_SCORE,
+            say=Say.owner_with_a_stranger() if carried == "other" else OWNERS_SAY,
+            level=Sureness.WEAK if carried == "other" else LOWERS_NOTHING,
+        ),
+        as_of=state.as_of,
+    )
+    assert written.version is not None
+    model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
+
+    outcome = await _tidy_up(model, stories, memory).run(
+        own.story_id, sight=_OWNERS_SIGHT, tends=_OWNERS
+    )
+
+    assert outcome.result is TidyUpResult.WRITTEN
+    assert outcome.version is not None
+    if carried == "episode":
+        assert (outcome.version.say, outcome.version.level) == (
+            Say.owner_with_a_stranger(),
+            Sureness.NONE,
+        )
+    else:
+        assert _shown(model)["other_stories"], "the other story was shown"
+        assert (outcome.version.say, outcome.version.level) == (
+            Say.owner_with_a_stranger(),
+            Sureness.WEAK,
+        )
+    shown = json.dumps(_shown(model))
+    assert '"say"' not in shown
+    assert '"level"' not in shown
 
 
 async def test_a_version_written_from_records_scored_for_anyone_is_anyone_s() -> None:
@@ -1266,6 +1346,8 @@ async def test_a_run_that_lost_a_race_is_refused_by_the_store_and_writes_nothing
             took_in_notes=(note,),
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         written = await stories.write_summary(trip, draft, as_of=state.as_of)
         assert written.version is not None

@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWNER_PERSON_ID,
@@ -87,12 +88,10 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     RoundMessagePart,
-    Say,
     SayField,
     StoryMember,
     StoryMemberKind,
     SupportOrigin,
-    Sureness,
     ToolOutcome,
     input_support_origin,
     origin_is_outside,
@@ -128,6 +127,7 @@ if TYPE_CHECKING:
         PlanningRound,
         RecalledItem,
         StoryNote,
+        StorySummaryVersion,
         SupportHolder,
         SupportPart,
         UnderstandingReferent,
@@ -344,12 +344,16 @@ class ReadStory:
         story_id: Its id, exactly as held.
         summary: The lines of the summary it had then; ``None`` where none is held (§4:3).
         outside: That summary's mark (ADR-0303 §3:4).
+        said: The say and level of the version that wrote that summary (ADR-0395 §3,
+            §4:1), which carries them for its text; adds no one and lowers nothing where
+            no summary is held. Never shown.
     """
 
     handle: str
     story_id: str
     summary: tuple[str, ...] | None
     outside: bool = False
+    said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
 
     def rendered(self) -> dict[str, FrozenJson]:
         """The story as the scout is shown it."""
@@ -370,11 +374,14 @@ class ReadNote:
         handle: Its label (``N1``, ``N2``, ...).
         text: What it says; ``None`` where the story store no longer shows it.
         outside: Its mark (ADR-0303 §3:1).
+        said: Its say and level, as the note carries them (ADR-0395 §3, §4:1); adds no
+            one and lowers nothing where the store no longer shows it. Never shown.
     """
 
     handle: str
     text: str | None
     outside: bool = True
+    said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
 
     def rendered(self) -> dict[str, FrozenJson]:
         """The note as the scout is shown it."""
@@ -418,24 +425,6 @@ class Hint:
             "memory": self.memory,
             "note": self.note,
         }
-
-
-def story_record_said(outside: bool) -> tuple[SayField, LevelField]:
-    """The say and level a story's summary or note read by the observer counts at.
-
-    ADR-0395 §3's last row: neither carries its own yet, so each is read as a record from
-    before its say and level could be recorded, its home's people's say, the owner's, and
-    weak where it is marked as resting on outside content, lowers nothing otherwise. The
-    lane that gives the story store's records their say and level replaces this with a
-    read of them.
-
-    Args:
-        outside: Whether the summary or note is marked as resting on outside content.
-
-    Returns:
-        The say and the level.
-    """
-    return Say.owner(), Sureness.WEAK if outside else LOWERS_NOTHING
 
 
 @dataclass(frozen=True, slots=True)
@@ -855,12 +844,12 @@ class EpisodeReader:
         supplied.extend(_OWNER_ONLY for one in stories if one.summary is not None)
         supplied.extend(_OWNER_ONLY for one in notes if one.text is not None)
         # ADR-0395 §3: what a producer writes takes the say and level of every record it
-        # was written from; a story or a note carries none yet, and is read at §3's last
-        # row (:func:`story_record_said`).
+        # was written from: a story's summary by the version that wrote it, and a note by
+        # its own (§4:1).
         said = [(leaving.say, leaving.level), *((one.say, one.level) for one in earlier_records)]
         said.extend((one.then.say, one.then.level) for one in memories if one.then is not None)
-        said.extend(story_record_said(one.outside) for one in stories if one.summary is not None)
-        said.extend(story_record_said(one.outside) for one in notes if one.text is not None)
+        said.extend(one.said for one in stories if one.summary is not None)
+        said.extend(one.said for one in notes if one.text is not None)
         return Reading(
             leaving=read_leaving,
             understood=_understood(processing, handles, read_leaving),
@@ -884,7 +873,7 @@ class EpisodeReader:
         """
         if position is None:
             return ReadStory(handle=handle, story_id=story_id, summary=None)
-        latest: int | None = None
+        latest: StorySummaryVersion | None = None
         cursor: int | None = None
         while True:
             try:
@@ -896,19 +885,22 @@ class EpisodeReader:
             if page is None:
                 break
             for one in page.versions:
-                if one.version <= position and (latest is None or one.version > latest):
-                    latest = one.version
+                if one.version <= position and (latest is None or one.version > latest.version):
+                    latest = one
             if page.next_cursor is None or page.next_cursor == cursor:
                 break
             cursor = page.next_cursor
-        summary = None if latest is None else await self._stories.summary_at(story_id, latest)
-        if summary is None:
+        summary = (
+            None if latest is None else await self._stories.summary_at(story_id, latest.version)
+        )
+        if latest is None or summary is None:
             return ReadStory(handle=handle, story_id=story_id, summary=None)
         return ReadStory(
             handle=handle,
             story_id=story_id,
             summary=tuple(line.text for line in summary.lines),
             outside=summary.outside,
+            said=(latest.say, latest.level),
         )
 
     async def _notes(
@@ -936,6 +928,7 @@ class EpisodeReader:
                     handle=labels("N"),
                     text=None if note is None else note.text,
                     outside=True if note is None else note.outside,
+                    said=(ADDS_NO_ONE, LOWERS_NOTHING) if note is None else (note.say, note.level),
                 )
             )
         return tuple(notes)

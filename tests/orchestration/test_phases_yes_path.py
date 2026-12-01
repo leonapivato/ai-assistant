@@ -33,6 +33,7 @@ from understanding_support import TextAsStructured, bound_stores, recall_stage, 
 
 from ai_assistant.core.errors import ClassifiedToolError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     AskedCall,
     CapabilityEffect,
@@ -96,6 +97,7 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -626,6 +628,8 @@ def _from(author: MessageAuthor, position: int = 1) -> TranscriptMessage:
         message_id=f"m-{position}" if user else None,
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

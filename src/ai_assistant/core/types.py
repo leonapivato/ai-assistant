@@ -4399,6 +4399,63 @@ def level_field_may_be_written(value: object) -> bool:
     return value is LOWERS_NOTHING or type(value) is Sureness
 
 
+def checked_said(say: object, level: object) -> tuple[SayField, LevelField]:
+    """The say and level a write is handed, as a write may carry them (ADR-0395 §2:4, §2:5).
+
+    The one judgment every writer of a story's note or summary version and of a transcript
+    message makes before it writes anything (§4:1): a say :func:`say_field_may_be_written`
+    allows and a level :func:`level_field_may_be_written` allows, each judged by identity
+    and exact type, so a value built round validation, text spelling a level, a people
+    set, or none at all is refused as one no write may carry.
+
+    Args:
+        say: The say the write is handed.
+        level: The level the write is handed.
+
+    Returns:
+        The two, as handed.
+
+    Raises:
+        ValueError: If either is one no write may carry.
+    """
+    held_say: SayField
+    if say is ADDS_NO_ONE:
+        held_say = ADDS_NO_ONE
+    elif type(say) is Say and say_may_be_written(say):
+        held_say = say
+    else:
+        msg = "a say no write may carry: the owner's, a stranger's, both, or adds no one"
+        raise ValueError(msg)
+    held_level: LevelField
+    if level is LOWERS_NOTHING:
+        held_level = LOWERS_NOTHING
+    elif type(level) is Sureness:
+        held_level = level
+    else:
+        msg = "a level no write may carry: a level, or lowers nothing (ADR-0395 §2:3, §2:4)"
+        raise ValueError(msg)
+    return held_say, held_level
+
+
+def stored_said(record: object) -> tuple[SayField, LevelField]:
+    """The say and level ``record`` holds, as :func:`checked_said` judges a write's.
+
+    Read off the instance's stored fields rather than its attributes, so a record built
+    round its validators, missing either or holding something else in it, is refused as
+    one that failed them is (ADR-0395 §2:5, §4:1).
+
+    Args:
+        record: The record a write would store: a note, a version, a message.
+
+    Returns:
+        Its say and level.
+
+    Raises:
+        ValueError: If either is missing or one no write may carry.
+    """
+    return checked_said(_stored(record, "say"), _stored(record, "level"))
+
+
 def says_kept(before: SayField, after: SayField) -> bool:
     """Whether a say field ``after`` takes out no one ``before`` held (ADR-0395 §3:5).
 
@@ -15746,6 +15803,14 @@ class NewMessage(BaseModel):
     transcript write as its place's start level then; for the assistant's, its home's
     people while §4:4 holds. Every later reader reads the stored score, never the place's
     level as it stands.
+
+    ``say`` and ``level`` (ADR-0395 §3, §4:1) are whose say the message was written under
+    and how sure the hub is of who it comes from, each a required field with no default,
+    so the write carries both and ``append_message`` gains no argument. Code sets them
+    when the message is written or arrives, never a model (§3:1): for a user's message,
+    its sender's, as the transcript write finds the sender (:func:`message_said`); for the
+    assistant's, the writing work's when written (§5:6), or, for text the code ships, adds
+    no one and lowers nothing. The store records them as handed.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -15761,6 +15826,18 @@ class NewMessage(BaseModel):
         description=(
             "The message's score (ADR-0217 §1, ADR-0393 §4:1), set by code (§4:3, §5:1). "
             "Required, with no default, so no write can leave it out (§4:2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the message was written under (ADR-0395 §3, §4:1), set by code when "
+            "it is written or arrives (§3:1). Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the message comes from (ADR-0395 §3, §4:1), set as "
+            "its say is. Required, with no default."
         ),
     )
     text: NonBlankEncodableText = Field(max_length=TRANSCRIPT_MESSAGE_MAX_CHARS)
@@ -15868,6 +15945,11 @@ class TranscriptMessage(BaseModel):
     message it replies to, where it replies to one (ADR-0390 §5:5). Every later reader
     reads this, never the place's start level as it stands. A marker carries none, as it
     carries no home.
+
+    **Every entry carries its say and its level** (ADR-0395 §3, §4:1): the ones the
+    :class:`NewMessage` it was written from carried, fixed when it was written (§3:1). A
+    user's message carries the say and level the input that takes it in records for it
+    (:func:`message_said`), one decision made once. A marker carries neither.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -15886,6 +15968,18 @@ class TranscriptMessage(BaseModel):
         description=(
             "The message's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it was "
             "written (§4:3, §5:1). Required, with no default (§4:2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the message was written under (ADR-0395 §3, §4:1), set by code when "
+            "it was written or arrived and never changed (§3:1). Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the message comes from (ADR-0395 §3, §4:1), set as "
+            "its say is. Required, with no default."
         ),
     )
     text: NonBlankEncodableText = Field(max_length=TRANSCRIPT_MESSAGE_MAX_CHARS)
@@ -16182,13 +16276,20 @@ class UserMessage(BaseModel):
     )
 
     def as_new_message(
-        self, *, home: RecordHome, placement: Placement, came_through: str | None = None
+        self,
+        *,
+        home: RecordHome,
+        placement: Placement,
+        say: SayField,
+        level: LevelField,
+        came_through: str | None = None,
     ) -> NewMessage:
         """The message as the conversation store writes it: the user's, from its device.
 
         It cannot say its own home either: the caller sets it, by ADR-0383 §4:3, from
         whoever the connection it came by belongs to; nor its score, which the caller
-        fixes from its audience label (ADR-0393 §5:1).
+        fixes from its audience label (ADR-0393 §5:1); nor its say and level, which the
+        caller sets from its sender as it arrives (ADR-0395 §3:1, :func:`message_said`).
 
         Args:
             home: The domain it lands in (ADR-0386 §4:2), set by code and never by the
@@ -16196,6 +16297,9 @@ class UserMessage(BaseModel):
             placement: Its score, its audience label as the transcript write fixes it
                 (ADR-0393 §5:1), set by code and never by the request. Required, with no
                 default.
+            say: Its say, its sender's as code finds the sender (ADR-0395 §3), never the
+                request's. Required, with no default.
+            level: Its level, set as its say is. Required, with no default.
             came_through: The device it came through: the connecting device of the
                 request that wrote it, which the engine takes from the requesting device
                 (ADR-0378 §4:2); ``None`` for the device it is written from.
@@ -16207,6 +16311,8 @@ class UserMessage(BaseModel):
             author=MessageAuthor.USER,
             home=home,
             placement=placement,
+            say=say,
+            level=level,
             text=self.text,
             replies_to=self.replies_to,
             device_id=self.device_id,
@@ -16621,8 +16727,9 @@ class ConversationExport(BaseModel):
     with, for the assistant's, the effect record it was claimed under (ADR-0350 §12:9),
     which no device is shown and the export carries with its message.
 
-    ``schema_version`` is 9 because each conversation and each message gains its score
-    (ADR-0393 §4:2; ADR-0039 §10); it was 8 when each gained its home (ADR-0386 §4:1,
+    ``schema_version`` is 10 because each message gains its say and its level (ADR-0395
+    §4:1; ADR-0039 §10); it was 9 when each conversation and each message gained its score
+    (ADR-0393 §4:2), 8 when each gained its home (ADR-0386 §4:1,
     §4:2), 7 when each message gained that id
     (ADR-0350 §12:9, ADR-0014 §5), 6 when the document gained the transcripts (ADR-0293
     §5), 5 when the :class:`Conversation` it carries lost its observation watermark
@@ -16633,11 +16740,11 @@ class ConversationExport(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[9] = Field(
-        default=9,
+    schema_version: Literal[10] = Field(
+        default=10,
         description=(
-            "Shape of this export, pinned to exactly 9 (ADR-0039 §10, ADR-0014 §5, "
-            "ADR-0393 §4:2): an export outlives the code that wrote it, so the label "
+            "Shape of this export, pinned to exactly 10 (ADR-0039 §10, ADR-0014 §5, "
+            "ADR-0395 §4:1): an export outlives the code that wrote it, so the label "
             "must be a fact about the document rather than a producer's unchecked claim."
         ),
     )
@@ -26100,6 +26207,14 @@ class StoryLogLine(BaseModel):
     the name §2 gives it, and what the decision was; a ``decided`` line names no
     member and no other story and carries no trigger. No field holds free text, and
     no line is ever rewritten or removed.
+
+    **A line carries the say and level of the record it logs** (ADR-0395 §4's table), and
+    holds none of its own, as it holds no home and no score: a ``note_moved_out`` or
+    ``note_moved_in`` line logs the note it names, which keeps its own say and level
+    unchanged wherever it is carried, and is read by that note's identity; every other
+    line logs a change to a story, which carries neither (§4:1), in identities and
+    enumerations code sets, so it adds no one and lowers nothing (§3's row for a value
+    code sets).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -26400,7 +26515,10 @@ class StoryNote(BaseModel):
     written, and no note is removed; a merge, a split or a move changes only which
     story holds it. ``placement`` is the note's score, the one the write that wrote it
     handed the store (ADR-0393 §4:2, §4:3); a merge, a split or a move carries it with
-    the note.
+    the note. ``say`` and ``level`` are whose say it was written under and how sure the
+    hub is of who it comes from (ADR-0395 §3, §4:1), the ones the write that wrote it
+    handed the store, and fixed after (§3:1): a merge, a split or a move carries them
+    with the note, as it carries its score.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -26414,6 +26532,18 @@ class StoryNote(BaseModel):
         description=(
             "The note's score (ADR-0217 §1, ADR-0393 §4:1). Required, with no default, so "
             "no write can leave it out (ADR-0393 §4:2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the note was written under (ADR-0395 §3, §4:1), set by code when it "
+            "was written and never changed (§3:1). Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the note comes from (ADR-0395 §3, §4:1), set as its "
+            "say is. Required, with no default."
         ),
     )
 
@@ -26446,17 +26576,21 @@ class StoryFirstNote(BaseModel):
 
     It carries exactly what :meth:`~ai_assistant.core.protocols.StoryStore.append_note`
     takes beside the story: the note's text, its author, the activation it was written
-    during, its outside mark and its score, each as :class:`StoryNote` holds it, with
-    ``append_note``'s defaults; the score has none (ADR-0393 §4:2). The store gives the
-    note its identity and its instant, as ``append_note`` does. That nothing writes a
-    note as ``tidy_up`` is the store's admission rule, as it is for ``append_note``
-    (ADR-0303 §2:1), and not this model's.
+    during, its outside mark, its score, its say and its level, each as :class:`StoryNote`
+    holds it, with ``append_note``'s defaults; the score, the say and the level have none
+    (ADR-0393 §4:2, ADR-0395 §4:1). The store gives the note its identity and its
+    instant, as ``append_note`` does. That nothing writes a note as ``tidy_up`` is the
+    store's admission rule, as it is for ``append_note`` (ADR-0303 §2:1), and not this
+    model's.
 
     Attributes:
         text: The note's text, non-blank, within :data:`STORY_NOTE_MAX_CHARS`.
         author: Who writes it: ``planning`` or ``owner``.
         placement: Its score, as the writer's rule gives it (ADR-0393 §4:3, §4:4).
             Required, with no default.
+        say: Its say, as the writer's rule gives it (ADR-0395 §3): the writing work's
+            when written (§5:6). Required, with no default.
+        level: Its level, as its say is set. Required, with no default.
         written_during: The activation it was written during; ``None`` exactly for
             ``owner``.
         outside: Its mark, as the hub's record of what that activation read gives it
@@ -26471,6 +26605,8 @@ class StoryFirstNote(BaseModel):
     text: _StoryText
     author: StoryNoteAuthor
     placement: Placement
+    say: SayField
+    level: LevelField
     written_during: Identifier | None = None
     outside: bool = Field(default=False, strict=True)
 
@@ -26537,6 +26673,12 @@ class StorySummaryVersion(BaseModel):
     in, each other story's version its run read and the version it replaced (§4:3). The
     summary it wrote (:class:`StorySummary`) holds no score of its own: it is this
     version's text, and is this version's record.
+
+    ``say`` and ``level`` (ADR-0395 §3, §4:1) are, as a producer's record's are, every
+    record it was written from taken together and the lowest of their levels: those its
+    draft carried, met with each note it took in, each other story's version its run read
+    and the version it replaced (§3:5's fold, so no record the store holds it was written
+    from is left out). The summary it wrote holds neither of its own, as it holds no score.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -26551,6 +26693,18 @@ class StorySummaryVersion(BaseModel):
         description=(
             "The version's score (ADR-0217 §1, ADR-0393 §4:1). Required, with no default, "
             "so no write can leave it out (ADR-0393 §4:2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say the version was written under (ADR-0395 §3, §4:1): every record it "
+            "was written from, taken together. Required, with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who the version comes from (ADR-0395 §3, §4:1): the "
+            "lowest of the records it was written from. Required, with no default."
         ),
     )
 
@@ -26682,7 +26836,11 @@ class StorySummaryDraft(BaseModel):
     the hub sets by §3:4's rule and never from a model's output. It writes no note.
     ``placement`` is the score the writer's rule gives the version (ADR-0393 §4:3), set by
     code and never from a model's output; the store meets into it the scores of its own
-    records the version is written from.
+    records the version is written from. ``say`` and ``level`` are the say and level the
+    writer's rule gives the version (ADR-0395 §3): every record its run was written from,
+    taken together, and the lowest of their levels, set by code and never from a model's
+    output; the store folds into them those of its own records the version is written
+    from, as it meets their scores.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -26693,6 +26851,8 @@ class StorySummaryDraft(BaseModel):
     flags: tuple[StoryFlag, ...] = ()
     outside: bool = Field(strict=True)
     placement: Placement
+    say: SayField
+    level: LevelField
 
 
 class StorySummaryRefusalReason(StrEnum):

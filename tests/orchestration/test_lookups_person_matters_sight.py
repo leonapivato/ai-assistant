@@ -22,6 +22,7 @@ from test_lookups import _call
 from test_pass_sight import _OWNER, _OWNER_WEAK, _UNIDENTIFIED, _admitted
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationStop,
     MessageAuthor,
@@ -57,6 +58,7 @@ from ai_assistant.orchestration.planning import (
     OlderHistory,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
@@ -147,6 +149,8 @@ class _World:
                 text=_TEXT,
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         latest = await self.chat.append_message(
@@ -156,6 +160,8 @@ class _World:
                 text="Booked.",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         assert earlier.position is not None

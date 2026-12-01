@@ -268,6 +268,8 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWN_CHAT_CONNECTION,
     RECALLED_ITEMS_MAX,
@@ -382,7 +384,12 @@ from ai_assistant.orchestration.controller import (
     TolerantStage,
     recall_digest_due,
 )
-from ai_assistant.orchestration.conversations import WIDEST_SCORE, conversation_channel
+from ai_assistant.orchestration.conversations import (
+    WIDEST_LEVEL,
+    WIDEST_SAY,
+    WIDEST_SCORE,
+    conversation_channel,
+)
 from ai_assistant.orchestration.could_use import (
     CouldUse,
     WorkAuthority,
@@ -548,6 +555,7 @@ if TYPE_CHECKING:
         ForecastOutcome,
         FrozenJson,
         JoinedInput,
+        LevelField,
         MemoryRecord,
         MessageReceipt,
         PermissionLine,
@@ -557,6 +565,7 @@ if TYPE_CHECKING:
         RecordedChannelTrigger,
         RecordHome,
         RequestedCall,
+        SayField,
         ScheduledTask,
         SearchOutcome,
         Sight,
@@ -787,10 +796,15 @@ class Fitted:
         text: What the place would write.
         cut_off: Whether anything of the round's text was cut to fit, so its message
             is not shown whole (ADR-0321 §4:4's *shown*).
+        shipped: Whether the text is one the code ships for every work alike, holding
+            only values code sets, as the fixed *couldn't finish* message and the effects
+            it lists are: it adds no one to a say and lowers nothing (ADR-0395 §3's row
+            for them), where a message a work writes takes the work's (§5:6).
     """
 
     text: str
     cut_off: bool = False
+    shipped: bool = False
 
 
 class PlaceWriter(Protocol):
@@ -875,6 +889,19 @@ def _work_score(home: RecordHome) -> Placement:
     return state.score_for(home)
 
 
+def _work_said() -> tuple[SayField, LevelField]:
+    """The say and level a record the running work writes now carries (ADR-0395 §5:6).
+
+    Raises:
+        RuntimeError: If no work is running, so a record has no say to carry.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a record has no say to be written with"
+        raise RuntimeError(msg)
+    return state.said_now()
+
+
 def _running_sight() -> Sight | None:
     """The running work's sight, or ``None`` where no work runs (ADR-0383 §7:7, §9:2).
 
@@ -944,10 +971,12 @@ class _ConversationWriter:
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 home=self._home(),
-                # Fitted at the widest score a write can carry, so the score the delivery
-                # writes, read from the clock later, can only make the record smaller:
-                # what is reported delivered is what the transcript holds.
+                # Fitted at the widest score, say and level a write can carry, so those
+                # the delivery writes, read later, can only make the record smaller: what
+                # is reported delivered is what the transcript holds.
                 placement=WIDEST_SCORE,
+                say=WIDEST_SAY,
+                level=WIDEST_LEVEL,
                 text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
                 cut_off=cut,
             ),
@@ -957,11 +986,16 @@ class _ConversationWriter:
         # ADR-0350 §12:9: the transcript records with the message the effect record it was
         # claimed under, so whether it was sent is read after a restart, never guessed.
         home = self._home()
+        # ADR-0395 §3, §5:6: a message the work sends takes the work's say and level when
+        # written; text the code ships adds no one and lowers nothing.
+        say, level = (ADDS_NO_ONE, LOWERS_NOTHING) if fitted.shipped else _work_said()
         message = NewMessage(
             author=MessageAuthor.ASSISTANT,
             home=home,
             # ADR-0393 §4:4: a message the work sends, scored for its home's people.
             placement=_work_score(home),
+            say=say,
+            level=level,
             text=fitted.text,
             cut_off=fitted.cut_off,
             effect_id=effect_id,
@@ -7244,7 +7278,7 @@ class PhasePath:
 
     # --- the place ---
 
-    async def _write(
+    async def _write(  # noqa: PLR0913 — ADR-0395 §3 adds whether the code ships the text
         self,
         working: PhaseWorking,
         text: str,
@@ -7252,19 +7286,21 @@ class PhasePath:
         effect_id: str,
         round_id: str | None,
         place: str | None = None,
+        shipped: bool = False,
     ) -> bool:
         """Claim, write and finish one message into the input's place (ADR-0306 §5:3-§5:5).
 
         The place's writer says what came of it (:class:`Delivery`): done at a position,
         not done with why, or unknown. Whatever of it the place now holds is what the
         episode records the activation sent, a message cut short between parts
-        included, whatever becomes of the record's finish (ADR-0284 §4:1).
+        included, whatever becomes of the record's finish (ADR-0284 §4:1). ``shipped``
+        says the text is one the code ships, as :attr:`Fitted.shipped` reads it.
 
         Returns:
             Whether the medium recorded it whole.
         """
         wrote = await self._written(
-            working, text, effect_id=effect_id, round_id=round_id, place=place
+            working, text, effect_id=effect_id, round_id=round_id, place=place, shipped=shipped
         )
         return wrote is not None and wrote[0].outcome is ToolOutcome.SUCCEEDED
 
@@ -7312,6 +7348,7 @@ class PhasePath:
         round_id: str | None,
         place: str | None = None,
         attempted: list[_Attempt] | None = None,
+        shipped: bool = False,
     ) -> tuple[Delivery, str, ChannelIdentity] | None:
         """Claim, write and finish one message, and say what came of it and where.
 
@@ -7328,7 +7365,7 @@ class PhasePath:
         target = self._target(working, place)
         if target is None:
             return None
-        fitted = self._fitted(target, text)
+        fitted = replace(self._fitted(target, text), shipped=shipped)
         home = _work_home()
         claimed_at = self._now()
         effect = ActivationEffect(
@@ -7410,8 +7447,15 @@ class PhasePath:
     ) -> None:
         """Write the fixed *couldn't finish* message into one place, never raising."""
         try:
+            # ADR-0395 §3: the fixed text and the effects it lists, by capability and
+            # outcome, are text the code ships and values it sets: it adds no one.
             await self._write(
-                working, text, effect_id=self._new_effect_id(), round_id=None, place=place
+                working,
+                text,
+                effect_id=self._new_effect_id(),
+                round_id=None,
+                place=place,
+                shipped=True,
             )
         except Exception as exc:  # the pass is ending on its own error, or on the round limit
             if is_defect(exc):

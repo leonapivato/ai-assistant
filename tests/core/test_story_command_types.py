@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     STORY_NOTE_MAX_CHARS,
     RecordHome,
     StoryHeader,
@@ -22,7 +23,7 @@ from ai_assistant.core.types import (
     story_move_members,
     story_note_text,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 _AT: Final = datetime(2026, 10, 8, tzinfo=UTC)
 _STORY: Final = StoryHeader(
@@ -48,6 +49,8 @@ _NOTE: Final = StoryNote(
     outside=False,
     written_at=_AT,
     placement=OWNERS_SCORE,
+    say=OWNERS_SAY,
+    level=LOWERS_NOTHING,
 )
 _PLANNED: Final = StoryNote(
     note_id=5,
@@ -57,6 +60,8 @@ _PLANNED: Final = StoryNote(
     outside=True,
     written_at=_AT,
     placement=OWNERS_SCORE,
+    say=OWNERS_SAY,
+    level=LOWERS_NOTHING,
 )
 
 
@@ -145,6 +150,8 @@ def test_a_note_records_an_activation_exactly_when_the_user_did_not_write_it() -
                 outside=outside,
                 written_at=_AT,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
 
 

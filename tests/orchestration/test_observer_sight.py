@@ -38,6 +38,7 @@ from observer_support import (
 from structured_support import structured
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     CandidateDecline,
     EpisodicMemory,
@@ -80,6 +81,7 @@ from ai_assistant.orchestration.observer.prompts import (
 from ai_assistant.orchestration.observer.stage import Due, DueRecord
 from ai_assistant.orchestration.understanding import RecentEpisodes
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeModelProvider,
     FakePersonModelStore,
@@ -528,7 +530,11 @@ async def _story(harness: Harness, home: RecordHome, summary: str, note: str) ->
     await harness.stories.write_summary(
         story_id,
         StorySummaryDraft(
-            lines=(StorySummaryLine(text=summary),), outside=False, placement=OWNERS_SCORE
+            lines=(StorySummaryLine(text=summary),),
+            outside=False,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )
@@ -539,6 +545,8 @@ async def _story(harness: Harness, home: RecordHome, summary: str, note: str) ->
         written_during="writer",
         outside=False,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert written.note is not None
     return story_id, str(written.note.note_id)

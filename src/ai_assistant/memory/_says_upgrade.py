@@ -24,6 +24,11 @@ gives weak where §3's last row does:
 
 The rule restates :func:`~ai_assistant.orchestration.outside_content.is_outside_episode`,
 which ``memory`` may not import; a test pins the two together.
+
+**The story store's and the conversation store's upgrades share its rule and its event**
+(ADR-0395 §4:5, §6:3): each gives a record its home's people's say and its level by
+:func:`weak_where` over the mark it carries, and logs its counts through :func:`log_said`
+under its own store's code.
 """
 
 from __future__ import annotations
@@ -66,6 +71,7 @@ __all__ = [
     "outside_episode",
     "provisional_said",
     "said_levels",
+    "weak_where",
     "with_levels",
 ]
 
@@ -178,13 +184,13 @@ def said_levels(record: MemoryRecord) -> SaidLevels:
         Its levels.
     """
     if isinstance(record, Memory):
-        return SaidLevels(record=_weak_where(record.rests_on_outside_content))
+        return SaidLevels(record=weak_where(record.rests_on_outside_content))
     processing = record.processing_record
     inputs: list[tuple[LevelField, tuple[LevelField, ...]]] = []
     if processing is not None:
         inputs.append(_input_levels(processing.trigger))
         inputs.extend(_joined_levels(one) for one in processing.joined)
-    return SaidLevels(record=_weak_where(outside_episode(record)), inputs=tuple(inputs))
+    return SaidLevels(record=weak_where(outside_episode(record)), inputs=tuple(inputs))
 
 
 def outside_episode(record: EpisodicMemory) -> bool:
@@ -236,7 +242,7 @@ def _input_levels(
     messages = _message_levels(trigger.messages)
     if messages:
         return _lowest(messages), messages
-    return _weak_where(parties_are_outside(trigger.parties)), ()
+    return weak_where(parties_are_outside(trigger.parties)), ()
 
 
 def _joined_levels(joined: JoinedInput) -> tuple[LevelField, tuple[LevelField, ...]]:
@@ -250,7 +256,7 @@ def _joined_levels(joined: JoinedInput) -> tuple[LevelField, tuple[LevelField, .
 def _message_levels(messages: Sequence[RecordedInputMessage]) -> tuple[LevelField, ...]:
     """Each message's level, by its own party: weak where it is outside or unknown."""
     return tuple(
-        _weak_where(parties_are_outside(None if one.party is None else (one.party,)))
+        weak_where(parties_are_outside(None if one.party is None else (one.party,)))
         for one in messages
     )
 
@@ -260,8 +266,12 @@ def _lowest(levels: Sequence[LevelField]) -> LevelField:
     return Sureness.WEAK if Sureness.WEAK in levels else LOWERS_NOTHING
 
 
-def _weak_where(outside: bool) -> LevelField:
-    """Weak where the record is marked outside, lowers nothing otherwise."""
+def weak_where(outside: bool) -> LevelField:
+    """Weak where the record is marked outside, lowers nothing otherwise (§3's last row).
+
+    The one rule every store's upgrade gives a record's level by: the story store's and the
+    conversation store's read it as the memory store's does.
+    """
     return Sureness.WEAK if outside else LOWERS_NOTHING
 
 
@@ -294,16 +304,21 @@ def _json_level(level: LevelField) -> str:
     return str(level.value) if isinstance(level, Sureness) else _LOWERS_NOTHING_JSON
 
 
-def log_said(counts: SaidCounts) -> None:
-    """Write ADR-0395 §6:3's one event for the memory store's upgrade.
+def log_said(counts: SaidCounts, *, store: str = "memory") -> None:
+    """Write ADR-0395 §6:3's one event for a store's upgrade.
 
     The store, and by kind of record how many the upgrade gave weak and how many lowers
     nothing: counts and codes alone, no record's text, no person's words and no
-    identifier (§6:4).
+    identifier (§6:4). Each store names its kinds by codes the log's redaction does not
+    mask, so the counts reach the log as they are.
+
+    Args:
+        counts: The upgrade's counts.
+        store: The store's code: ``memory``, ``stories`` or ``conversations``.
     """
     _log.info(
         "store_said_upgraded",
-        store="memory",
+        store=store,
         weak=dict(sorted(counts.weak.items())),
         lowers_nothing=dict(sorted(counts.lowers_nothing.items())),
     )

@@ -35,6 +35,7 @@ from structlog.testing import capture_logs
 from task_support import seams as task_seams
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ActivationStop,
@@ -62,7 +63,7 @@ from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeTraceSink
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 
 if TYPE_CHECKING:
@@ -270,7 +271,12 @@ async def _seed_the_owners(world: _World) -> None:
     assert trip.story_id is not None
     assert hall.story_id is not None
     await world.stories.append_note(
-        trip.story_id, "Bring the tent.", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip.story_id,
+        "Bring the tent.",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     around = await world.stories.create(
         [story(trip.story_id)],
@@ -308,6 +314,8 @@ async def _seed_the_others(world: _World) -> None:
             f"A note of {name}'s.",
             author=StoryNoteAuthor.OWNER,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         world.named[name] = made.story_id
         world.alter("memory", "records", "id", [_address(one), f"m-{name}", candidate], home)

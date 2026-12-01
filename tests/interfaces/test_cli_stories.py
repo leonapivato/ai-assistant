@@ -67,12 +67,11 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
 )
 from ai_assistant.interfaces import cli, episode_inspection, story_inspection
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine, FakeMemoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine, FakeMemoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.wire.errors import ProtocolError
 
 if TYPE_CHECKING:
@@ -695,6 +694,8 @@ def _tidied(
                 took_in_episodes=(_FROZEN,),
                 outside=outside,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )
@@ -1088,6 +1089,8 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
             written_during=_FROZEN,
             outside=True,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     assert emailed.note is not None
@@ -1107,6 +1110,8 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
                 took_in_episodes=(_FROZEN,),
                 outside=True,
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
             as_of=state.as_of,
         )
@@ -1119,6 +1124,8 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
             author=StoryNoteAuthor.PLANNING,
             written_during=_OPEN,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     assert waiting.note is not None

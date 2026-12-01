@@ -78,13 +78,14 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakePersonModelStore,
     FakeToolCallingCompleter,
     default_prompt,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 pytestmark = pytest.mark.anyio
@@ -488,6 +489,8 @@ async def test_an_unknown_senders_words_are_received_and_withheld_and_its_item_s
                 message_id="m-3",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
     )
@@ -558,6 +561,8 @@ async def test_a_work_that_is_no_persons_names_the_person_in_the_three_roles() -
         message_id="m-1",
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     heard = await _heard(row, window=TranscriptWindow(CHAT, (earlier,)))
     framing = heard.section("The stimulus").split("\n")[0]
@@ -742,6 +747,8 @@ async def test_a_chat_batch_of_two_senders_attributes_each_message_by_its_own_re
                 message_id=f"m-{one.position}",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
             for one in taken
         ),

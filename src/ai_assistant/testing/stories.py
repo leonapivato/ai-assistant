@@ -23,7 +23,10 @@ the meet of its own and its source's, a summary version the meet of its draft's 
 of each note it takes in, each version its run read and the version it replaces (§4:3),
 a merge folds the absorbed story's into the target's (§4:5), and a story given a story
 member takes the meet with it, each story holding a narrowed story narrowing in turn
-(ADR-0390 §5:5).
+(ADR-0390 §5:5). Each note and summary version carries the say and level its minting write
+hands it (ADR-0395 §4:1), refused with ``ValueError`` before any check or write where
+``checked_said`` refuses either: a summary version's folded with those of the same records
+its score is met with, their says taken together and the lowest of their levels.
 
 **Bound to a sight** (ADR-0383 §7), a fake is a copy sharing this one's records by
 reference, with the sight set: withholding, a story is held where its sight sees its home,
@@ -63,8 +66,10 @@ from ai_assistant.core.types import (
     STORY_SUMMARY_CAP_CHARS,
     ExportedStory,
     Identifier,
+    LevelField,
     Placement,
     RecordHome,
+    SayField,
     SightMode,
     StoryActor,
     StoryChange,
@@ -99,8 +104,12 @@ from ai_assistant.core.types import (
     check_story_as_of,
     check_story_page,
     check_story_version,
+    checked_said,
     checked_score,
     home_may_be_written,
+    level_field_of,
+    say_field_of,
+    stored_said,
     story_members,
     story_note_ids,
 )
@@ -182,14 +191,36 @@ def _grouping(members: Sequence[StoryMember], answers: StoryFlagName | None) -> 
 # in step.
 
 
-def _note_args(
-    text: object, *, author: object, written_during: object, outside: object, placement: object
-) -> tuple[str, StoryNoteAuthor, str | None, bool, Placement]:
+@dataclass(frozen=True, slots=True)
+class _NoteArgs:
+    """A note an append or a create writes, checked, before the store gives it its id."""
+
+    text: str
+    author: StoryNoteAuthor
+    written_during: str | None
+    outside: bool
+    placement: Placement
+    say: SayField
+    level: LevelField
+
+
+def _note_args(  # noqa: PLR0913 — the note's fields, each checked as a keyword
+    text: object,
+    *,
+    author: object,
+    written_during: object,
+    outside: object,
+    placement: object,
+    say: object,
+    level: object,
+) -> _NoteArgs:
     """Check a note an append writes; nothing writes one as ``tidy_up`` (ADR-0303 §2:1).
 
-    Nor a score ``checked_score`` refuses (ADR-0393 §2:3).
+    Nor a score ``checked_score`` refuses (ADR-0393 §2:3), or a say or a level
+    ``checked_said`` refuses (ADR-0395 §2:5).
     """
     score = checked_score(placement)
+    checked_say, checked_level = checked_said(say, level)
     if not isinstance(author, str):
         msg = f"a note's author must be a StoryNoteAuthor, got {type(author).__name__}"
         raise ValueError(msg)
@@ -204,11 +235,18 @@ def _note_args(
         outside=outside,  # type: ignore[arg-type]  # validated by the model
         written_at=datetime(1970, 1, 1, tzinfo=UTC),
         placement=score,
+        say=checked_say,
+        level=checked_level,
     )
-    return checked.text, checked.author, checked.written_during, checked.outside, score
-
-
-type _NoteArgs = tuple[str, StoryNoteAuthor, str | None, bool, Placement]
+    return _NoteArgs(
+        text=checked.text,
+        author=checked.author,
+        written_during=checked.written_during,
+        outside=checked.outside,
+        placement=score,
+        say=checked_say,
+        level=checked_level,
+    )
 
 
 def _first_notes(notes: object) -> tuple[_NoteArgs, ...]:
@@ -226,15 +264,18 @@ def _first_notes(notes: object) -> tuple[_NoteArgs, ...]:
         if not isinstance(note, StoryFirstNote):
             msg = f"a story's first note must be a StoryFirstNote, got {type(note).__name__}"
             raise ValueError(msg)
+        # Read as any other field is: one built round validation, with none, is refused
+        # as a score, a say or a level no write may carry.
+        say, level = stored_said(note)
         checked.append(
             _note_args(
                 note.text,
                 author=note.author,
                 written_during=note.written_during,
                 outside=note.outside,
-                # Read as any other field is: one built round validation, with none,
-                # is refused as a score no write may carry.
                 placement=getattr(note, "placement", None),
+                say=say,
+                level=level,
             )
         )
     return tuple(checked)
@@ -245,8 +286,10 @@ def _summary_draft(story_id: str, draft: object) -> StorySummaryDraft:
     if not isinstance(draft, StorySummaryDraft):
         msg = f"a summary write takes a StorySummaryDraft, got {type(draft).__name__}"
         raise ValueError(msg)
+    stored_said(draft)
     snapshot = StorySummaryDraft.model_validate(draft.model_dump())
     checked_score(snapshot.placement)
+    checked_said(snapshot.say, snapshot.level)
     if any(flag.story == story_id for flag in snapshot.flags):
         msg = "a flag names another story, never the one whose summary it is raised on"
         raise ValueError(msg)
@@ -401,23 +444,26 @@ def _narrow(state: _State, story_id: str, score: Placement) -> None:
         )
 
 
-def _written_from(state: _State, story_id: str, draft: StorySummaryDraft) -> list[Placement]:
-    """The scores of the records a summary version is written from (ADR-0393 §4:3).
+def _written_from(
+    state: _State, story_id: str, draft: StorySummaryDraft
+) -> list[StoryNote | StorySummaryVersion]:
+    """The records a summary version is written from (ADR-0393 §4:3, ADR-0395 §3).
 
     Each note the draft names as taken in that the story holds, each summary version it
-    names as read, and the story's newest version, the one the write replaces.
+    names as read, and the story's newest version, the one the write replaces: whose
+    scores it meets, and whose says and levels it folds in.
     """
-    scores = [
-        held.note.placement
+    held: list[StoryNote | StorySummaryVersion] = [
+        one.note
         for note_id in _unique(draft.took_in_notes)
-        if (held := state.notes.get(note_id)) is not None and held.story_id == story_id
+        if (one := state.notes.get(note_id)) is not None and one.story_id == story_id
     ]
     read = {(one.story, one.version) for one in draft.read_pages}
     own = [version for sid, version in state.versions if sid == story_id]
     if own:
         read.add((story_id, max(one.version for one in own)))
-    scores.extend(v.placement for sid, v in state.versions if (sid, v.version) in read)
-    return scores
+    held.extend(v for sid, v in state.versions if (sid, v.version) in read)
+    return held
 
 
 def _not_held(state: _State, story_id: str, draft: StorySummaryDraft) -> StorySummaryRefusal | None:
@@ -915,10 +961,8 @@ class FakeStoryStore:
         )
         # The first notes, after the members, each as an append writes one to the story
         # just minted (ADR-0388 §3:3), whatever the sight sees (§3:2), and no log line.
-        for text, author, written_during, outside, noted in first_notes:
-            self._write_note(
-                state, story_id, text, author, written_during, outside, noted, stamp.at
-            )
+        for note in first_notes:
+            self._write_note(state, story_id, note, stamp.at)
         return StoryOutcome(story_id=story_id, logged=1 + len(unique) + len(decided))
 
     async def link(  # noqa: PLR0913 — ADR-0393 §4:5 adds the score its rule gives
@@ -1270,63 +1314,56 @@ class FakeStoryStore:
             )
         return None
 
-    async def append_note(  # noqa: PLR0913 — ADR-0393 §4:2 adds the score as a keyword
+    async def append_note(  # noqa: PLR0913 — ADR-0393 §4:2 and ADR-0395 §4:1 add keywords
         self,
         story_id: Identifier,
         text: str,
         *,
         author: StoryNoteAuthor,
         placement: Placement,
+        say: SayField,
+        level: LevelField,
         written_during: Identifier | None = None,
         outside: bool = False,
     ) -> StoryNoteOutcome:
-        """Write a note to a story, pending there (ADR-0303 §2, §4:7, ADR-0393 §4:2)."""
+        """Write a note to a story, pending there (ADR-0303 §2, §4:7, ADR-0393 §4:2).
+
+        It carries the say and level it is handed (ADR-0395 §4:1).
+        """
         target = _checked_id(story_id)
-        checked_text, checked_author, checked_during, checked_outside, score = _note_args(
+        checked = _note_args(
             text,
             author=author,
             written_during=written_during,
             outside=outside,
             placement=placement,
+            say=say,
+            level=level,
         )
         if refused := self._summary_refusal(target):
             return StoryNoteOutcome(refusal=refused)
         at = self._now()
-        note = self._write_note(
-            self._state,
-            target,
-            checked_text,
-            checked_author,
-            checked_during,
-            checked_outside,
-            score,
-            at,
-        )
+        note = self._write_note(self._state, target, checked, at)
         return StoryNoteOutcome(note=note)
 
     @staticmethod
-    def _write_note(  # noqa: PLR0913 — the state, the story, the note's five fields, its instant
-        state: _State,
-        story_id: str,
-        text: str,
-        author: StoryNoteAuthor,
-        written_during: str | None,
-        outside: bool,
-        placement: Placement,
-        at: datetime,
-    ) -> StoryNote:
+    def _write_note(state: _State, story_id: str, note: _NoteArgs, at: datetime) -> StoryNote:
         """Write one note to a story found standing, pending there, and return it."""
-        note = StoryNote(
+        written = StoryNote(
             note_id=_tick(state),
-            text=text,
-            author=author,
-            written_during=written_during,
-            outside=outside,
+            text=note.text,
+            author=note.author,
+            written_during=note.written_during,
+            outside=note.outside,
             written_at=at,
-            placement=placement,
+            placement=note.placement,
+            say=note.say,
+            level=note.level,
         )
-        state.notes[note.note_id] = _Held(note=note, story_id=story_id, pending_since=note.note_id)
-        return note
+        state.notes[written.note_id] = _Held(
+            note=written, story_id=story_id, pending_since=written.note_id
+        )
+        return written
 
     async def write_summary(
         self,
@@ -1412,7 +1449,11 @@ class FakeStoryStore:
             read_pages=tuple(_unique(draft.read_pages)),
             flags=draft.flags,
             outside=draft.outside,
-            placement=Placement.narrowest_of((draft.placement, *written_from)),
+            placement=Placement.narrowest_of(
+                (draft.placement, *(one.placement for one in written_from))
+            ),
+            say=say_field_of((draft.say, *(one.say for one in written_from))),
+            level=level_field_of((draft.level, *(one.level for one in written_from))),
         )
         state.versions.append((story_id, version))
         summary = StorySummary(

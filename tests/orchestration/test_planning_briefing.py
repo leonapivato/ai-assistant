@@ -94,9 +94,15 @@ from ai_assistant.orchestration.planning import (
     PlanningStory,
 )
 from ai_assistant.orchestration.story_links import ShortView
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeToolCallingCompleter, default_prompt
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeToolCallingCompleter,
+    default_prompt,
+)
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import messages_level, messages_say
 
 pytestmark = pytest.mark.anyio
 
@@ -1238,6 +1244,8 @@ def _story_note(note_id: int) -> StoryNote:
         outside=False,
         written_at=NOW - timedelta(hours=1),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

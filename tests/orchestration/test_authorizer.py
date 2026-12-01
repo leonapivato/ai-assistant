@@ -91,6 +91,7 @@ from ai_assistant.orchestration.remembering import (
     CandidateCalls,
 )
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
@@ -102,7 +103,6 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -670,6 +670,8 @@ def _note(note_id: int, *, outside: bool) -> StoryNote:
         outside=outside,
         written_at=_AT,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

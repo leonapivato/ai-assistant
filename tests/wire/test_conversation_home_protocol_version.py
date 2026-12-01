@@ -21,6 +21,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChatChanges,
     MessageAddedChange,
     MessageAuthor,
@@ -28,7 +29,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     TranscriptPage,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -68,6 +69,8 @@ def _message(home: RecordHome) -> TranscriptMessage:
         text="Booked the morning.",
         home=home,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

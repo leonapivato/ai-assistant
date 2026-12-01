@@ -28,6 +28,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     Placement,
     RecordHome,
     StageOutcome,
@@ -42,7 +43,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -216,6 +217,8 @@ async def _summarised(
             author=StoryNoteAuthor.PLANNING,
             written_during="a-1",
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         assert written.note is not None
         ids.append(written.note.note_id)
@@ -226,6 +229,8 @@ async def _summarised(
         took_in_notes=tuple(ids),
         outside=outside,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     written_summary = await stories.write_summary(story_id, draft, as_of=state.as_of)
     assert written_summary.refusal is None
@@ -243,6 +248,8 @@ async def test_a_short_view_is_the_first_lines_the_newest_notes_and_the_latest_e
             author=StoryNoteAuthor.PLANNING,
             written_during="a-2",
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     window = (episode("a-1"),)
     memory = await memory_of(episode("a-1"), episode("a-2"), episode("a-3"))
@@ -294,7 +301,12 @@ async def test_short_views_follow_the_visibility_they_are_given() -> None:
     trip = await _story(stories, activation("a-1"), activation("a-2"))
     await _summarised(stories, trip, "A camping trip.")
     await stories.append_note(
-        trip, "my own words", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip,
+        "my own words",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
 
@@ -366,7 +378,12 @@ async def test_a_story_with_no_summary_shows_its_pending_notes_and_episodes() ->
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
     await stories.append_note(
-        trip, "check the dog policy", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip,
+        "check the dog policy",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     window = (episode("a-1"),)
     memory = await memory_of(*window)
@@ -390,6 +407,8 @@ async def test_an_open_episode_is_not_shown_and_a_note_fetches_nothing() -> None
         author=StoryNoteAuthor.PLANNING,
         written_during="a-2",
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     await stories.append_note(
         trip,
@@ -397,6 +416,8 @@ async def test_an_open_episode_is_not_shown_and_a_note_fetches_nothing() -> None
         author=StoryNoteAuthor.PLANNING,
         written_during="a-3",
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     window = (episode("a-1"),)
     memory = await memory_of(
@@ -423,7 +444,12 @@ async def test_an_unbounded_audience_is_shown_no_note_and_no_summary_and_is_told
     trip = await _story(stories, activation("a-1"), activation("a-2"))
     await _summarised(stories, trip, "shared line", "another shared line", outside=True)
     await stories.append_note(
-        trip, "my own words", author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+        trip,
+        "my own words",
+        author=StoryNoteAuthor.OWNER,
+        placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     window = (episode("a-1"),)
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
@@ -488,6 +514,8 @@ async def _episodes_summary(
             read_pages=read,
             outside=False,
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
         as_of=state.as_of,
     )

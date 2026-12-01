@@ -26,6 +26,7 @@ from task_support import (
 
 from ai_assistant.core.errors import ConversationStoreError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DueAt,
     MessageAuthor,
@@ -42,7 +43,13 @@ from ai_assistant.orchestration.task_sensor import (
     TaskSchedulerSensor,
     restart_outcome,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeConversationStore,
+    FakeMemoryStore,
+    FakePlanStore,
+)
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import DueOccurrence, ScheduledTask
@@ -242,6 +249,8 @@ async def test_a_hub_chat_message_confirmed_recorded_ends_done_with_no_second_tr
             effect_id=claimed.id,
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 
@@ -387,6 +396,8 @@ async def test_a_transcript_that_cannot_be_read_settles_nothing_until_it_can() -
             effect_id=claimed.id,
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
 

@@ -37,6 +37,7 @@ from test_notification_person_zone import _TOKYO, _engine, _Factory, _people
 from test_notification_person_zone import _candidate as _notification
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
     ClassReach,
@@ -80,6 +81,7 @@ from ai_assistant.orchestration.story_tidy_up import (
 )
 from ai_assistant.orchestration.upkeep import UPKEEP_DOMAINS, upkeep_run
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -162,7 +164,12 @@ class _World:
         assert made.story_id is not None
         if note is not None:
             await self.stories.append_note(
-                made.story_id, note, author=StoryNoteAuthor.OWNER, placement=OWNERS_SCORE
+                made.story_id,
+                note,
+                author=StoryNoteAuthor.OWNER,
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             )
         return made.story_id
 
@@ -171,7 +178,12 @@ class _World:
         state = await self.stories.current_summary(story_id)
         assert state is not None
         draft = StorySummaryDraft(
-            lines=(StorySummaryLine(text=line),), flags=flags, outside=False, placement=OWNERS_SCORE
+            lines=(StorySummaryLine(text=line),),
+            flags=flags,
+            outside=False,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
         written = await self.stories.write_summary(story_id, draft, as_of=state.as_of)
         assert written.version is not None

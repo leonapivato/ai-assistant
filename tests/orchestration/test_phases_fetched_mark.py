@@ -41,6 +41,7 @@ from test_planning import _episode as _past_episode
 from understanding_support import bound_stores, recall_stage, understanding_stage
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     EpisodicMemory,
     ProcessingReason,
     ProcessingStatus,
@@ -62,6 +63,7 @@ from ai_assistant.orchestration.authorizer import (
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.understanding import WindowsStage
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -198,6 +200,8 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
         written_during="past",
         outside=True,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     state = await stories.current_summary(trip)
     assert state is not None
@@ -207,6 +211,8 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
         took_in_episodes=state.pending_episodes,
         outside=False,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert (await stories.write_summary(trip, draft, as_of=state.as_of)).refusal is None
     understanding = FakeModelProvider(

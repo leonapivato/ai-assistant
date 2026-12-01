@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ChannelIdentity,
     ChatDevice,
     DeviceAccess,
@@ -35,7 +36,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.chat import ChatInput, ChatReader
 from ai_assistant.orchestration.matters import HeldInput
-from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeConversationStore
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterable
@@ -173,6 +174,8 @@ class _Reader:
                 message_id=f"m-{self._sent}",
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
         assert receipt.position is not None

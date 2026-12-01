@@ -15,6 +15,7 @@ import pytest
 from test_planning import _call, _episode, _inputs, _stage, _understanding
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ApprovalGiver,
     ApprovalRequest,
@@ -52,7 +53,7 @@ from ai_assistant.orchestration.planning import (
     PlanningStory,
     RunningShown,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 
 if TYPE_CHECKING:
@@ -204,6 +205,8 @@ def _story(**fields: Any) -> PlanningStory:
                 outside=False,
                 written_at=AT,
                 placement=NO_ONES,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         ),
         "summary_version": 1,

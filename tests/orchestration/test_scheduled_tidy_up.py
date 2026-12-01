@@ -21,7 +21,7 @@ from structlog.testing import capture_logs
 from structured_support import structured
 
 from ai_assistant.core.errors import StoryStoreError
-from ai_assistant.core.types import Message, RecordHome, StoryActor, StoryNoteAuthor
+from ai_assistant.core.types import LOWERS_NOTHING, Message, RecordHome, StoryActor, StoryNoteAuthor
 from ai_assistant.orchestration import story_tidy_up
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.story_tidy_up import (
@@ -33,6 +33,7 @@ from ai_assistant.orchestration.story_tidy_up import (
 )
 from ai_assistant.orchestration.upkeep import FiringBudget, upkeep_run
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
@@ -154,6 +155,8 @@ async def _story(stories: FakeStoryStore, *notes: str, members: Sequence[str] = 
             author=StoryNoteAuthor.PLANNING,
             written_during="a-0",
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     return created.story_id
 
@@ -389,6 +392,8 @@ async def _shared(stories: FakeStoryStore, note: str, member: str) -> str:
         author=StoryNoteAuthor.PLANNING,
         written_during="s-0",
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     return created.story_id
 

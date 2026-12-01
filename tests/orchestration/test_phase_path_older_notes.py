@@ -27,6 +27,7 @@ from test_planning import _episode as _past_episode
 from test_planning import _recorded_trigger
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ControllerStage,
     LabelKind,
     PlanningLabel,
@@ -44,6 +45,7 @@ from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
 from ai_assistant.orchestration.understanding import TranscriptWindow
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeStoryStore,
@@ -81,6 +83,8 @@ async def _noted(
         written_during="past",
         outside=outside,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert written.note is not None
     return int(written.note.note_id)
@@ -95,6 +99,8 @@ async def _tidied(stories: FakeStoryStore, story_id: str) -> None:
         took_in_notes=tuple(note.note_id for note in state.pending_notes),
         outside=False,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert (await stories.write_summary(story_id, draft, as_of=state.as_of)).refusal is None
 

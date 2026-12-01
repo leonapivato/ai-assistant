@@ -41,6 +41,7 @@ from test_engine import (
 
 from ai_assistant.core.errors import OversizedValueError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
     ChatDevice,
@@ -82,6 +83,7 @@ from ai_assistant.orchestration.task_scheduler import SPAWN_CAPABILITY
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import (
     OWNERS_MARK,
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeNotificationOutbox,
@@ -298,7 +300,13 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     conversation = await world.chat.start(home=home, placement=OWNERS_SCORE)
     said = UserMessage(device_id="phone", message_id=f"u-{name}", text=f"hello from {name}")
     receipt = await world.chat.append_message(
-        conversation.id, said.as_new_message(home=home, placement=OWNERS_SCORE)
+        conversation.id,
+        said.as_new_message(
+            home=home,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
     )
     assert receipt.outcome is SendOutcome.RECORDED, receipt
     effect = _effect(name, home)

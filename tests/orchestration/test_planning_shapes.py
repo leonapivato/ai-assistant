@@ -19,6 +19,7 @@ from test_phase_path_stories import _BOUNDED, _World
 from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelIdentity,
     MessageAuthor,
@@ -33,7 +34,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.cut import BuiltFrom, people_of
 from ai_assistant.orchestration.phase_path import place_window
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 
 pytestmark = pytest.mark.anyio
 
@@ -55,6 +56,8 @@ def _transcript(position: int, placement: Placement) -> TranscriptMessage:
         message_id=f"m-{position}",
         home=RecordHome.owners(),
         placement=placement,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

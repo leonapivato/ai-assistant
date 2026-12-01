@@ -270,8 +270,10 @@ MEMORY_RECORD_FORMAT: Final[int] = 32
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in the memory store, whose records
 #: carry both from :data:`MEMORY_RECORD_FORMAT` on, so the reservation ends here for the
-#: memory store's records; the other stores' records still write nothing under either
-#: name until their own lanes step them (ADR-0393 §8's note, ADR-0326).
+#: memory store's records, and at the story store's ninth layout and
+#: :data:`CONVERSATION_RECORD_FORMAT` for the story store's notes and versions and the
+#: conversation store's messages; the other stores' records still write nothing under
+#: either name until their own lanes step them (ADR-0393 §8's note, ADR-0326).
 SCORE_RESERVED_NAMES: Final[tuple[str, str]] = ("say", "level")
 
 #: The memory store's labels a build opens: its own, and each it upgrades from, in
@@ -341,8 +343,8 @@ HOMED_CONVERSATION_RECORD_FORMAT: Final[int] = 15
 #: refuses a file at 16 (ADR-0326 §5:3).
 DELETION_HOMES_CONVERSATION_RECORD_FORMAT: Final[int] = 16
 
-#: The conversation store's own label, the one this build writes: ADR-0393 §8:1's one
-#: step for the conversation store (§8:2). It advances to 17 for ADR-0393 §4's record:
+#: The conversation store's label for ADR-0393 §4's record: ADR-0393 §8:1's one step for
+#: the conversation store (§8:2). It advances to 17 for ADR-0393 §4's record:
 #: each conversation and each message gains its score, a ``Placement`` whose ``reach`` is
 #: a ``PeopleSet`` carrying the closed ``PeopleSetKind`` and whose setter is the closed
 #: ``PlacementSetter``, as the ``placement`` column of its ``conversations`` and
@@ -350,10 +352,24 @@ DELETION_HOMES_CONVERSATION_RECORD_FORMAT: Final[int] = 16
 #: ``NewMessage`` (§4:2; ADR-0326 §2:3). A file at 16 is upgraded in place by adding the
 #: column and writing into every conversation and every message it holds, a deleted
 #: message's marker included, its home's people set by derivation with no instant, so
-#: none is anyone's (§4:6). Beside the score this build writes nothing under the say or
+#: none is anyone's (§4:6). Beside the score that build wrote nothing under the say or
 #: the level (:data:`SCORE_RESERVED_NAMES`). An older build, which serves 12 to 16,
 #: refuses a file at 17 (ADR-0326 §5:3).
-CONVERSATION_RECORD_FORMAT: Final[int] = 17
+SCORED_CONVERSATION_RECORD_FORMAT: Final[int] = 17
+
+#: The conversation store's own label, the one this build writes. It advances to 18 for
+#: ADR-0395 §4's record, in a step of its own (§4:5): each message gains ``say``, a
+#: ``Say`` or adds no one, and ``level``, a ``Sureness`` or lowers nothing, as the ``say``
+#: and ``level`` columns of its ``messages`` row, each its JSON text, required on
+#: ``TranscriptMessage`` and ``NewMessage`` (§4:1; ADR-0326 §2:3), in the two names
+#: ADR-0393 §8:1 reserved beside the score, whose reservation this step ends for this
+#: store. A conversation carries neither. A file at 17 is upgraded in place by adding the
+#: columns and writing into every message it holds, a deleted message's marker included,
+#: §3's last row: its home's people's say, never a stranger's, and, since no message
+#: carries a mark of resting on outside content or the parties it is outside by, a level
+#: that lowers nothing (ADR-0395 §3's last row). An older build, which serves 12 to 17,
+#: refuses a file at 18 (ADR-0326 §5:3).
+CONVERSATION_RECORD_FORMAT: Final[int] = 18
 
 #: The conversation store's labels a build opens: its own, and each it upgrades from,
 #: in order (ADR-0326 §4:5, §5:1).
@@ -364,6 +380,7 @@ CONVERSATION_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         CAME_THROUGH_CONVERSATION_RECORD_FORMAT,
         HOMED_CONVERSATION_RECORD_FORMAT,
         DELETION_HOMES_CONVERSATION_RECORD_FORMAT,
+        SCORED_CONVERSATION_RECORD_FORMAT,
         CONVERSATION_RECORD_FORMAT,
     }
 )

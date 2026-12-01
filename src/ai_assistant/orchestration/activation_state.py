@@ -1040,11 +1040,13 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     **Its say and level** (ADR-0395 §3, §4:2), set by code here from what it arrived with:
     where it records messages, their says taken together and the lowest of their levels,
     each message's set by :func:`~ai_assistant.core.types.message_said` at admission;
-    otherwise, for an input no person sent, ``said``, which its caller gives from the
-    rows for it (a task's occurrence, an approval's outcome); and otherwise its senders'
-    (:func:`~ai_assistant.core.types.sender_said`), or, where it has none, a stranger's at
-    none, as a source's text shown by no rule of ADR-0371 §3 is, an informational
-    event's among them.
+    otherwise ``said``, which its caller gives: for an input no person sent, from the rows
+    for it (a task's occurrence, an approval's outcome), and for the hub chat's, whose
+    trigger records no messages, its messages' taken together as the transcript write
+    set them when they arrived (§3:1), so the input and its messages are one decision;
+    and otherwise its senders' (:func:`~ai_assistant.core.types.sender_said`), or, where
+    it has none, a stranger's at none, as a source's text shown by no rule of ADR-0371
+    §3 is, an informational event's among them.
     """
     parties, recorded = declared_input(
         input.target, messages, senders=senders, carries_outside_mark=carries_outside_mark
@@ -1110,7 +1112,8 @@ def arrived_said(
     Args:
         messages: The messages it records, each carrying its own.
         senders: Who sent an input that records no messages.
-        said: The say and level its caller gives an input no person sent.
+        said: The say and level its caller gives an input that records no messages: one
+            no person sent, or the hub chat's, from its messages as stored.
 
     Returns:
         The say and the level.

@@ -70,6 +70,7 @@ from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import WrittenBy
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
@@ -78,7 +79,6 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, MutableMapping, Sequence
@@ -153,6 +153,8 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
                 message_id=f"m-{n}" if user else None,
                 home=RecordHome.owners(),
                 placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
         )
     await store.append_message(
@@ -165,6 +167,8 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
             replies_to=1,
             home=RecordHome.owners(),
             placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         ),
     )
     for position, activation_id in ((1, _A), (3, _B)):

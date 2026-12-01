@@ -43,9 +43,8 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     understanding_blocks,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_SAY
 
 ANYONE: Final = PeopleSet.anyone()
 OWNER: Final = PeopleSet.owner()
@@ -80,6 +79,8 @@ def _transcript(position: int, *, owner: bool) -> TranscriptMessage:
         message_id=f"m-{position}",
         home=RecordHome.owners(),
         placement=OWNERS_SCORE if owner else Placement(),
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
@@ -263,6 +264,8 @@ def test_a_matter_s_block_is_read_from_what_its_section_renders() -> None:
         outside=False,
         written_at=AT,
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     unmeant = episode("a-1", placement=OWNER_ONLY)
     view = ShortView(

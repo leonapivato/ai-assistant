@@ -31,6 +31,7 @@ from typing import Any, Final
 
 import pytest
 from pydantic import BaseModel
+from said_carry import unsaid, unsaid_tables
 from score_carry import unscored, unscored_tables
 
 from ai_assistant.core.errors import IncompatibleStateError
@@ -189,9 +190,9 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     # export's label moves with it (ADR-0039 §10).
     exported = head["export"]
     assert isinstance(exported, dict)
-    assert exported["schema_version"] == 9
+    assert exported["schema_version"] == 10
     head["export"] = {**exported, "schema_version": 8}
-    assert unscored(head) == json.loads(_READ_BACK.read_text())
+    assert unscored(unsaid(head)) == json.loads(_READ_BACK.read_text())
 
 
 async def test_the_upgrade_writes_each_deletions_home_and_moves_nothing_else(
@@ -207,7 +208,7 @@ async def test_the_upgrade_writes_each_deletions_home_and_moves_nothing_else(
     before = _tables(legacy)
     _open(legacy).close()
     # ADR-0393 §4:6's step, chained after this one, adds each record's score.
-    after = unscored_tables(_tables(legacy))
+    after = unscored_tables(unsaid_tables(_tables(legacy)))
 
     assert set(after) == set(before)
     for name, (columns, rows) in before.items():

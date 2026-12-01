@@ -18,6 +18,7 @@ from structlog.testing import capture_logs
 
 from ai_assistant.core.errors import IdentityStoreError, OversizedValueError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     Account,
     ChatChanges,
@@ -48,7 +49,7 @@ from ai_assistant.orchestration.work_facts import (
     chat_senders_of,
     sender_of,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeIdentityStore
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeIdentityStore
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import IdentityStore
@@ -293,6 +294,9 @@ def _recorded(text: str, *, came_through: str | None) -> TranscriptMessage:
         "home": RecordHome.owners(),
         # ADR-0393 §4:6: the score the conversation store's upgrade writes.
         "placement": home_score(RecordHome.owners(), at=None),
+        # ADR-0395 §4:5: the say and level that upgrade writes, §3's last row.
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     if came_through is not None:
         held["came_through"] = came_through
@@ -314,6 +318,8 @@ def test_a_message_through_its_own_device_dumps_as_before_the_field() -> None:
         text="hello",
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
     assert said.came_through is None
     assert "came_through" not in said.model_dump()

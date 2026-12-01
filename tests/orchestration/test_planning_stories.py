@@ -13,6 +13,7 @@ from exchange_support import Tag, section, tag, tags
 from test_planning import _AT, _episode, _inputs, _recorded_trigger, _sent, _stage
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     LabelKind,
     PlanningLabel,
     RecordHome,
@@ -30,7 +31,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.planning import NOTE_REASONS, PlanningStories, PlanningStory
 from ai_assistant.orchestration.story_links import ShortView
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
 
 if TYPE_CHECKING:
@@ -48,6 +49,8 @@ def _note(note_id: int, text: str, *, outside: bool = False) -> StoryNote:
         outside=outside,
         written_at=_AT - timedelta(days=1),
         placement=OWNERS_SCORE,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
