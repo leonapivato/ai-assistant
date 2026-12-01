@@ -145,8 +145,6 @@ async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown
     """ADR-0394 §3:1: the caller holds what was handed, cancellation included."""
     import asyncio  # noqa: PLC0415 — one case's clock
 
-    from ai_assistant.orchestration.cut import BlockList  # noqa: PLC0415
-
     called = asyncio.Event()
 
     def delay(_messages: object) -> float:
@@ -155,7 +153,7 @@ async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown
 
     provider = _Provider(lambda _: _reply(), delay=delay)
     stage, _ = _stage(provider)
-    shown = BlockList()
+    told: list[Block] = []
     task = asyncio.create_task(
         stage.digest_result(
             _held(),
@@ -163,14 +161,15 @@ async def test_a_digest_cancelled_once_its_call_was_made_keeps_what_it_was_shown
             labels=ActivationLabels(),
             deadline=_DEADLINE,
             capability="search_web",
-            shown=shown,
+            handed_to=told.extend,
         )
     )
     await called.wait()
+    assert _of(tuple(told)) == [(BlockKind.RESULT, ANYONE, True)], "told as the call is made"
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert _of(shown.blocks) == [(BlockKind.RESULT, ANYONE, True)]
+    assert _of(tuple(told)) == [(BlockKind.RESULT, ANYONE, True)]
 
 
 async def test_an_empty_listing_is_built_from_no_record_and_reads_nothing() -> None:
@@ -305,3 +304,15 @@ def test_an_older_item_carries_its_message_s_score() -> None:
         placement=NO_ONES,
     )
     assert _item(message, {}).people == NO_ONE
+
+
+async def test_a_listed_work_whose_episode_is_gone_is_no_one_s() -> None:
+    """What the listing caught of it is still shown: never wider for what is not read."""
+    scored = await listings_scored(
+        (_listed(tasks=TaskListing(listed=True, recent=(_activation("a-gone"),))),),
+        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
+        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
+        until=_far(),
+    )
+    (one,) = scored
+    assert one.tasks_from == BuiltFrom((NO_ONE,))

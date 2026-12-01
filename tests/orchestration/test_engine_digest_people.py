@@ -27,9 +27,9 @@ async def test_a_search_s_digest_is_counted_as_public_content_while_acting_runs(
     counted: list[tuple[str, tuple[Any, ...]]] = []
     count = cut.counted_digest
 
-    def recording(state: Any, run: str, blocks: Any, *, counting: bool) -> None:
-        counted.append((run, tuple(blocks)))
-        count(state, run, blocks, counting=counting)
+    def recording(state: Any, blocks: Any, *, counting: bool) -> None:
+        counted.append(("digest", tuple(blocks)))
+        count(state, blocks, counting=counting)
 
     monkeypatch.setattr(phase_path, "counted_digest", recording)
     completer = FakeToolCallingCompleter.scripted(

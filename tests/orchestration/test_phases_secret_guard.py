@@ -293,7 +293,10 @@ def _hole(found: object) -> str | None:  # noqa: PLR0911 — one answer per kind
         if found.__bound__ is None and not found.__constraints__:
             return f"names the type parameter {found!r}, which admits anything"
         return None
-    if isinstance(found, NewType) or found is Ellipsis or get_origin(found) is not None:
+    # ``None`` is ``NoneType`` as a ``Callable``'s return spells it: a leaf.
+    if found is None or isinstance(found, NewType) or found is Ellipsis:
+        return None
+    if get_origin(found) is not None:
         return None
     return f"carries {found!r}, an annotation the walk cannot read"
 
@@ -534,8 +537,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     **A block's people** (ADR-0394 §2:1). ``Block``, on a planned round, is a closed kind
     and a ``PeopleSet`` judged above; ``BuiltFrom``, on a shape planning is shown, is a
     tuple of them. Both are set by code for the count, never rendered, and carry no text
-    and no credential. ``BlockList``, which a digest is handed to hold what its model is
-    shown, holds blocks alone.
+    and no credential.
 
     **The person block** (ADR-0338 §7). ``PersonBlock``, on understanding's ``person``
     and planning's, is a person's id, their ``Profile`` — five fields they typed, the
@@ -613,7 +615,6 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "OpenQuestion",
         "PeopleSet",
         "Block",
-        "BlockList",
         "BuiltFrom",
         "PersonBlock",
         "PinPart",

@@ -390,11 +390,12 @@ from ai_assistant.orchestration.could_use import (
     records_it_needs,
 )
 from ai_assistant.orchestration.cut import (
-    BlockList,
+    Block,
     BuiltFrom,
     CutMode,
     counted_digest,
     counted_round,
+    handed_digest,
 )
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
@@ -3288,7 +3289,8 @@ async def listings_scored(
             for task_id in listed_tasks
             for person in tasks.get(task_id, (PeopleSet.no_one(),))
         ]
-        people.extend(episodes[one_id] for one_id in listed_works if one_id in episodes)
+        # A work whose episode is not given back still shows what the listing caught of it.
+        people.extend(episodes.get(one_id, PeopleSet.no_one()) for one_id in listed_works)
         scored.append(replace(one, tasks_from=BuiltFrom(tuple(people))))
     return tuple(scored)
 
@@ -3298,6 +3300,30 @@ def _lists(outcome: CallOutcome) -> bool:
     return outcome.tasks is not None or (
         outcome.peer is not None and outcome.peer.set_up is not None
     )
+
+
+class _DigestShown:
+    """What one digest's model is shown, kept and then counted.
+
+    Kept on the work's state as each call is made (ADR-0394 §3:1), and counted once the
+    digest ends (§6:3).
+    """
+
+    def __init__(self, state: ActivationState | None, run: str) -> None:
+        self._state = state
+        self._run = run
+        self._blocks: list[Block] = []
+
+    def told(self, blocks: tuple[Block, ...]) -> None:
+        """Keep what a call newly hands the model, as it is handed."""
+        self._blocks.extend(blocks)
+        if self._state is not None:
+            handed_digest(self._state, self._run, blocks)
+
+    def counted(self, *, counting: bool) -> None:
+        """Count everything the digest's model was shown; nothing where it was shown none."""
+        if self._state is not None and self._blocks:
+            counted_digest(self._state, self._blocks, counting=counting)
 
 
 def _listing_ids(outcome: CallOutcome) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -6250,18 +6276,18 @@ class PhasePath:
                 if isinstance(one, Memory) and one.rests_on_outside_content
             )
 
-        shown = BlockList()
+        shown = _DigestShown(active_state(), "recall")
         try:
             digested = await self._digesting.digest_recall(
                 fetch,
                 question=understanding.meaning,
                 labels=working.labels,
                 deadline=self._now() + self._left(given, self._recall_digest_wait),
-                shown=shown,
+                handed_to=shown.told,
             )
         finally:
             working.recall_digest_decided = True
-            self._counted_digest("recall", shown)
+            shown.counted(counting=self._cut_mode is CutMode.COUNT)
         if digested is None:
             return StageResult(StageOutcome.DONE)
         working.digests.append(digested.digest)
@@ -7124,13 +7150,13 @@ class PhasePath:
         comes back to read, nothing is recorded and planning is told it could not read
         the result.
         """
-        # ADR-0394 §3:1: what the digest's model is shown, held here as each call is made,
-        # so it is kept and counted whatever comes of the digest, cancelled included.
-        shown = BlockList()
+        # ADR-0394 §3:1: what the digest's model is shown is kept as each call is made, and
+        # counted once the digest ends, whatever it comes to, cancelled included.
+        shown = _DigestShown(active_state(), held.result_id)
         try:
             digested = await self._digest_held(working, held, question, deadline, audience, shown)
         finally:
-            self._counted_digest(held.result_id, shown)
+            shown.counted(counting=self._cut_mode is CutMode.COUNT)
         if digested is None:
             working.evidence.append(
                 DigestedEvidence(result_id=held.result_id, answered=False, question=question)
@@ -7146,7 +7172,7 @@ class PhasePath:
         question: str,
         deadline: datetime,
         audience: TurnSupply,
-        shown: BlockList,
+        shown: _DigestShown,
     ) -> Digested | None:
         """The digest of ``held``: as it arrived, or its outside records fetched by id."""
         records = held.records
@@ -7159,7 +7185,7 @@ class PhasePath:
                 attribution=working.attribution(held),
                 # Reading 5: what the result's tool is places its people.
                 capability=working.result_capability(held.result_id),
-                shown=shown,
+                handed_to=shown.told,
             )
 
         async def fetch() -> tuple[Memory, ...]:
@@ -7185,17 +7211,8 @@ class PhasePath:
             question=question,
             labels=working.labels,
             deadline=deadline,
-            shown=shown,
+            handed_to=shown.told,
         )
-
-    def _counted_digest(self, run: str, shown: BlockList) -> None:
-        """What a digest's model was shown, kept on the work's state and counted (§6:3).
-
-        Nothing where no call was made with any record.
-        """
-        state = active_state()
-        if state is not None and shown.blocks:
-            counted_digest(state, run, shown.blocks, counting=self._cut_mode is CutMode.COUNT)
 
     @staticmethod
     def _fitted(target: PlaceTarget, text: str) -> Fitted:
