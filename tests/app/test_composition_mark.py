@@ -1,0 +1,191 @@
+"""The mark kept on the activation's state and handed to the send check, as composed.
+
+ADR-0394 §3:1 to §3:3, ADR-0396 §4:2, §9:2. The root builds the cut and the check of a send
+counting; each work's mark is kept on its state from what each run put in front of its model,
+and the phases hand it in with every round they authorize. Nothing any stage renders, and no
+call's outcome, changes: the reply is sent as before, and a reply into the owner's chat is
+never beyond its mark, since its audience is its kind's, the owner, and every mark here takes
+in the owner (ADR-0396 §4's closing note).
+
+**Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
+it built.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from phases_composition_support import REPLY, build_phased
+from structlog.testing import capture_logs
+
+from ai_assistant.core.errors import UnderstandingError
+from ai_assistant.core.types import PeopleSet
+from ai_assistant.orchestration.activation_state import active_state
+from ai_assistant.orchestration.authorizer import AuthorizingStage
+from ai_assistant.orchestration.cut import Block, BlockKind
+from ai_assistant.orchestration.planning import PlanningStage
+from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED
+from ai_assistant.orchestration.understanding import UnderstandingStage
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from ai_assistant.core.types import Sight
+    from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.authorizer import RoundAuthorization, RoundToAuthorize
+    from ai_assistant.orchestration.planning import PlannedRound, PlanningInputs
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+
+
+def _handed(monkeypatch: pytest.MonkeyPatch) -> list[RoundToAuthorize]:
+    """Every round the phases hand the authorizer, in the order handed."""
+    handed: list[RoundToAuthorize] = []
+    authorize = AuthorizingStage.authorize
+
+    async def recording(
+        self: AuthorizingStage, given: RoundToAuthorize, *, sight: Sight
+    ) -> RoundAuthorization:
+        handed.append(given)
+        return await authorize(self, given, sight=sight)
+
+    monkeypatch.setattr(AuthorizingStage, "authorize", recording)
+    return handed
+
+
+def _counted(logs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [one for one in logs if one["event"] == SEND_CHECK_COUNTED]
+
+
+async def _two_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, level: PeopleSet | None
+) -> tuple[list[RoundToAuthorize], list[RoundToAuthorize], Sequence[Mapping[str, Any]], list[str]]:
+    """Two turns in one chat, its start level set to ``level`` first where one is given."""
+    handed = _handed(monkeypatch)
+    built = build_phased(tmp_path, monkeypatch)
+    await built.engine.start()
+    try:
+        conversation = await built.start_conversation()
+        if level is not None:
+            await built.engine.set_start_level(f"conversation:{conversation}", level=level)
+        with capture_logs() as logs:
+            await built.say("Is the camping trip still on?", conversation)
+            first = list(handed)
+            await built.say("And is the canoe booked?", conversation)
+        answered = await built.answered(conversation)
+    finally:
+        await built.engine.aclose()
+    return first, handed[len(first) :], logs, answered
+
+
+async def test_in_a_chat_set_to_anyone_the_mark_narrows_once_the_owners_record_is_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§3:3: the first turn, shown nothing narrower, carries anyone; the second, shown the
+    earlier reply scored for the owner alone while ADR-0393 §4:4 holds, carries the owner.
+    Each reply is sent as before, inside its mark, and nothing is counted."""
+    first, second, logs, answered = await _two_turns(tmp_path, monkeypatch, level=ANYONE)
+
+    assert answered == [REPLY, REPLY]
+    assert first
+    assert second
+    assert [one.mark for one in first] == [ANYONE] * len(first)
+    assert [one.mark for one in second] == [OWNER] * len(second)
+    assert all(one.writes_for == OWNER for one in (*first, *second))
+    assert [m.audience for one in (*first, *second) for m in one.call_messages] == [OWNER, OWNER]
+    assert logs, "the turns' logs are captured"
+    assert _counted(logs) == []
+
+
+async def test_on_a_hub_where_no_chat_was_set_every_mark_is_the_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat at its own level: the floor is the owner, and so is every mark; nothing counted."""
+    first, second, logs, answered = await _two_turns(tmp_path, monkeypatch, level=None)
+
+    assert answered == [REPLY, REPLY]
+    assert [one.mark for one in (*first, *second)] == [OWNER] * (len(first) + len(second))
+    assert logs, "the turns' logs are captured"
+    assert _counted(logs) == []
+
+
+async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§3:1: by the time understanding's model is asked, the mark has met what its rendering
+    shows; and a run that then fails has met it all the same."""
+    states: list[ActivationState] = []
+    marks: list[PeopleSet | None] = []
+    understand = UnderstandingStage.understand
+
+    async def asked(self: UnderstandingStage, *args: Any, **kwargs: Any) -> Any:
+        state = active_state()
+        assert state is not None
+        states.append(state)
+        marks.append(state.mark)
+        if len(states) == 2:  # the second turn's run fails
+            msg = "the reply did not parse"
+            raise UnderstandingError(msg)
+        return await understand(self, *args, **kwargs)
+
+    monkeypatch.setattr(UnderstandingStage, "understand", asked)
+    built = build_phased(tmp_path, monkeypatch)
+    await built.engine.start()
+    try:
+        conversation = await built.start_conversation()
+        await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+        await built.say("Is the camping trip still on?", conversation)
+        await built.say("And is the canoe booked?", conversation)
+    finally:
+        await built.engine.aclose()
+
+    assert marks == [ANYONE, OWNER]
+    failed = states[1]
+    assert failed.understanding == ()
+    assert [(one.stage, one.run) for one in failed.run_blocks] == [("understanding", "1")]
+    assert failed.mark == OWNER
+
+
+async def test_a_round_s_own_briefing_narrows_the_mark_its_calls_are_checked_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§3:1, point 3 of the lane: a round's blocks are met before any of its calls is
+    authorized. Here the first round's briefing is made to show one more record, a memory
+    scored for the owner alone, which understanding was not shown."""
+    entered: list[PeopleSet | None] = []
+    plan = PlanningStage.plan
+
+    async def briefed(self: PlanningStage, inputs: PlanningInputs) -> PlannedRound:
+        state = active_state()
+        assert state is not None
+        entered.append(state.mark)
+        planned = await plan(self, inputs)
+        if len(entered) > 1:
+            return planned
+        owners = Block(kind=BlockKind.MEMORY, people=OWNER)
+        return replace(planned, blocks=(*planned.blocks, owners))
+
+    monkeypatch.setattr(PlanningStage, "plan", briefed)
+    handed = _handed(monkeypatch)
+    built = build_phased(tmp_path, monkeypatch)
+    await built.engine.start()
+    try:
+        conversation = await built.start_conversation()
+        await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+        with capture_logs() as logs:
+            await built.say("Is the camping trip still on?", conversation)
+        answered = await built.answered(conversation)
+    finally:
+        await built.engine.aclose()
+
+    assert entered[0] == ANYONE, "before the round, the work had seen nothing narrower"
+    assert handed
+    assert handed[0].mark == OWNER, "the round's own calls are checked at the narrowed mark"
+    assert answered == [REPLY]
+    assert _counted(logs) == []

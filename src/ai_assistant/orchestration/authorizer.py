@@ -729,8 +729,9 @@ class RoundToAuthorize:
             of the calls it reached (ADR-0379 §3:2); ``None`` where no one keeps them.
             Written, never read, and handed through by reference.
         mark: The mark the work carries when the round is authorized, as the reading
-            decision keeps it (ADR-0396 §4:2, ADR-0393 §5:3): handed in, as ``check_for``
-            is, and decided nowhere here. ``None`` while no build keeps one.
+            decision keeps it on the activation's state (ADR-0396 §4:2, ADR-0394 §3:3):
+            handed in, as ``check_for`` is, and decided nowhere here. ``None`` for a work
+            with no floor, which carries no mark.
         writes_for: The home's people of the records the work writes (ADR-0393 §4:4),
             which the check of a send reads where the work carries no mark (ADR-0396
             §4:2); ``None`` where it was not handed in, which reads as no one, failing

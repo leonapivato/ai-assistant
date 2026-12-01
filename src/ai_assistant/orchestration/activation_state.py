@@ -324,6 +324,10 @@ class ActivationState:
     #: ADR-0394 §3:1: each run's blocks, an understanding version's and a planning round's,
     #: in the order run, which the keeping meets the mark with. Added by :meth:`ran` alone.
     run_blocks: tuple[RunBlocks, ...] = field(default=(), init=False)
+    #: ADR-0394 §3:2, ADR-0372 §6:8: how many of :attr:`run_blocks`, from the first, count
+    #: for nothing toward the mark: none, until a re-run says the runs kept by then were its
+    #: first pass's (:meth:`rerun_mark`, the one place that sets it).
+    _runs_discounted: int = field(default=0, init=False, repr=False)
     #: The briefing's blocks and the cut they were last counted against (the
     #: coordinator's reading 6): counted again when a join narrows the cut.
     briefing: tuple[tuple[Block, ...], PeopleSet] | None = field(default=None, init=False)
@@ -644,6 +648,43 @@ class ActivationState:
         floor = self.floor
         taken = self.taken_cut.people
         return taken if floor is None else people_meet(taken, floor)
+
+    @property
+    def counted_runs(self) -> tuple[RunBlocks, ...]:
+        """The runs that count toward the mark (ADR-0394 §3:2, ADR-0372 §6:8).
+
+        Every run kept, in the order run, save those a re-run said were its first pass's
+        (:meth:`rerun_mark`).
+        """
+        return self.run_blocks[self._runs_discounted :]
+
+    def rerun_mark(self) -> None:
+        """Count nothing kept so far toward the mark: the re-run's step, and no other's.
+
+        Where a work re-ran, its first pass's shown counts for nothing and the mark is met
+        afresh from the floor (ADR-0394 §4:4, ADR-0372 §6:8): every run kept by now is the
+        first pass's, and only runs kept after this count. Nothing but a re-run takes
+        anything out of what a mark has met (ADR-0394 §3:6); the floor, and each join's
+        label with it, still stands.
+        """
+        self._runs_discounted = len(self.run_blocks)
+
+    @property
+    def mark(self) -> PeopleSet | None:
+        """The work's mark as it stands (ADR-0394 §3:2, §3:3): ``None`` with no floor.
+
+        The floor, met at each join with the joined input's label, met with the shown of
+        every run that counts (:attr:`counted_runs`), each run's met as its model is handed
+        its rendering (§3:1). Derived each time from what was kept, so it never drifts from
+        what was rendered and narrows by every run kept later. Kept in memory alone:
+        nothing here writes it, and no model reads, sets or changes it (§3:6).
+        """
+        met = self.floor
+        if met is None:
+            return None
+        for one in self.counted_runs:
+            met = people_meet(met, one.shown)
+        return met
 
     @property
     def taken_over_by(self) -> str | None:

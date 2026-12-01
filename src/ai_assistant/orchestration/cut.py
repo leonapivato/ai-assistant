@@ -26,6 +26,13 @@ phase module's and imports none, so every phase may list its blocks here (ADR-03
 read as it stands through the work's bound stores (§4:2); with no link it is the floor.
 It is kept on the activation's state, which meets it with each later join's label.
 
+**The mark** (§3:1 to §3:3) is kept on the activation's state from each run's blocks:
+a run's **shown** is the meet of its blocks' people (:attr:`RunBlocks.shown`), and the
+mark is the work's floor, which each join meets with its input's label, met with the
+shown of every run that counts. An understanding run's blocks are kept as its model is
+handed them (:func:`handed_understanding`), a planning round's as it returns, before its
+calls are authorized (:func:`counted_round`). Nothing here writes a shown or a mark.
+
 **The mode** (:class:`CutMode`, §6:1) is one value of orchestration's, beside
 ``SightMode``, ADR-0393 §7:1's mode and ADR-0396 §9:1's ``SendCheckMode`` and apart from
 each, fixed at construction by the composition root and read from no setting or running
@@ -92,6 +99,7 @@ __all__ = [
     "counted_round",
     "counted_run",
     "cut_counted",
+    "handed_understanding",
     "kept_back",
     "people_kind",
     "people_of",
@@ -354,9 +362,10 @@ class RunBlocks:
     """One run's blocks, as the activation's state keeps them for the keeping (§3:1).
 
     A run is a run of a stage whose model is shown a rendering: an understanding version,
-    a planning round, a digest. A later build meets the work's mark with each block's
-    people when the run hands its model its rendering (§3:1, §3:2); a planning round's
-    call results and a digest's records join the same list as their own blocks.
+    a planning round, a digest. The activation's state meets the work's mark with each
+    run's :attr:`shown` once it keeps the run (§3:1, §3:2,
+    :attr:`~ai_assistant.orchestration.activation_state.ActivationState.mark`); a planning
+    round's call results and a digest's records join the same list as their own blocks.
 
     Attributes:
         stage: The stage that ran.
@@ -367,6 +376,15 @@ class RunBlocks:
     stage: str
     run: str
     blocks: tuple[Block, ...]
+
+    @property
+    def shown(self) -> PeopleSet:
+        """The run's shown (§3:2): the meet of the people of every block it put in front.
+
+        Each block's people are :func:`people_of`'s, decided when the block was listed; a
+        run that put no block in front is anyone's. A value alone: nothing writes it here.
+        """
+        return _meet(one.people for one in self.blocks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -609,6 +627,21 @@ def run_counted(
     )
 
 
+def handed_understanding(state: ActivationState, version: int, blocks: Sequence[Block]) -> None:
+    """Keep an understanding run's blocks as its model is handed its rendering (§3:1).
+
+    Kept before the stage's completion is asked, so the mark has met them by the time the
+    model is shown them, whether or not the run then records a version; the cut, taken
+    once a version is recorded, reads the same blocks (:func:`counted_run`).
+
+    Args:
+        state: The work's activation state.
+        version: The version the run would record.
+        blocks: The blocks its rendering puts in front of its model.
+    """
+    state.ran(RunBlocks(stage=_UNDERSTANDING, run=str(version), blocks=tuple(blocks)))
+
+
 async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blocks, the mode, the two stores and the deadline
     state: ActivationState,
     recorded: ActivationUnderstanding,
@@ -621,8 +654,10 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
 ) -> None:
     """Take a work's cut at its first pass, and count an understanding run (§4:1, §6:3).
 
-    Once the first pass's understanding is recorded, its version 1, the cut is taken on
-    the activation's state (:func:`take_cut`); while the mode counts, :func:`cut_counted`
+    The run's blocks are kept already, as its model was handed them
+    (:func:`handed_understanding`). Once the first pass's understanding is recorded, its
+    version 1, the cut is taken on the activation's state (:func:`take_cut`) from the
+    same blocks; while the mode counts, :func:`cut_counted`
     is written, and for a work with no sender the run's count against its floor (§2:2,
     :func:`run_counted`). Each later run is counted against the cut as it stands. Nothing
     here changes what any stage renders, and nothing fails the pass. A work with no floor,
@@ -640,8 +675,6 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
     sight = state.sight
     if sight is None:
         return
-    # ADR-0394 §3:1: each run's blocks, kept for the keeping, the first pass's included.
-    state.ran(RunBlocks(stage=_UNDERSTANDING, run=str(recorded.version), blocks=tuple(blocks)))
     if state.taken_cut is None:
         floor = state.floor
         if floor is None or recorded.version != 1:
@@ -678,6 +711,10 @@ def counted_round(
     join has narrowed the cut since the briefing was last counted, the briefing's blocks
     are counted again with the round's. Kept on the activation's state whatever the mode;
     counted only while it counts, and only once the cut is taken.
+
+    Kept as the round returns, before anything it proposed is authorized: planning hands
+    its blocks out only with the round, so the mark the round's calls are checked at has
+    met them (§3:1), though a round whose completion fails keeps none.
 
     Args:
         state: The work's activation state.
