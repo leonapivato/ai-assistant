@@ -125,6 +125,23 @@ async def test_the_last_stimulus_line_is_left_out_where_the_cut_kept_back_a_late
     assert any("'s last stimulus: " in line for line in _situation(truly.content))
 
 
+async def test_the_last_stimulus_line_is_left_out_whatever_the_kept_back_one_s_time() -> None:
+    """The coordinator's ruling 5's fallback: the stage is handed which parts a record kept
+    back rested on, never the record or its time, so it cannot tell a kept-back stimulus
+    older than the newest shown from a newer one. It leaves the line out for any of the
+    kinds that feed it, which says less and never anything untrue; planning, which decides
+    its records itself, is exact."""
+    older = _message(1, "a secret", owner=True)
+    newer = _message(2, "a newer word", owner=False)
+    shown = Shown(CUT)
+
+    kept = shown.window(TranscriptWindow(conversation=CHAT, messages=(older, newer)))
+
+    assert KeptFrom.LAST_STIMULUS in shown.kept_from
+    emptied = await _render(channel=CHAT, window=kept, kept_from=shown.kept_from, **_OWNERS)
+    assert not any("last stimulus" in line for line in _situation(emptied.content))
+
+
 async def test_no_last_stimulus_is_said_to_be_held_where_the_cut_kept_it_back() -> None:
     shown = Shown(CUT)
     kept = shown.window(
