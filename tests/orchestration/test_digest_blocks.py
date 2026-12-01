@@ -107,7 +107,35 @@ async def test_the_evidence_planning_is_shown_is_built_from_what_the_digest_read
     assert people_of(shown.built_from) == OWNER
 
 
+async def test_a_digest_whose_deadline_passed_before_its_call_was_shown_nothing() -> None:
+    """ADR-0394 §3:1: a record is put in front of the model as the call is made."""
+    from datetime import datetime  # noqa: PLC0415 — one case's instant
+
+    provider = _Provider(lambda _: _reply())
+    stage, _ = _stage(provider)
+    past = datetime(2000, 1, 1, tzinfo=AT.tzinfo)
+
+    digested = await stage.digest_result(
+        _held(), question=_QUESTION, labels=ActivationLabels(), deadline=past, capability="x"
+    )
+
+    assert provider.calls == []
+    assert digested.blocks == ()
+
+
 # --- a listing's people ---------------------------------------------------------------
+
+
+async def test_an_empty_listing_is_built_from_no_record_and_reads_nothing() -> None:
+    scored = await listings_scored(
+        (_listed(tasks=TaskListing(listed=True)),),
+        plans=FakePlanStore(now=lambda: AT).bound(OWNERS_SIGHT),
+        memory=FakeMemoryStore(now=lambda: AT).bound(OWNERS_SIGHT),
+        until=None,
+    )
+    (one,) = scored
+    assert one.tasks_from == BuiltFrom(())
+    assert people_of(one.tasks_from) == ANYONE
 
 
 def _listed(**outcome: Any) -> CallOutcome:

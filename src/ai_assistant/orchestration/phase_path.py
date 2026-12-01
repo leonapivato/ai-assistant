@@ -2387,6 +2387,8 @@ class PhaseWorking:
         # tools note it (ADR-0324 §2:4); and by the result it is held under, once held,
         # so a follow-up offering that result again is digested under it too.
         self.attributions: dict[str, str] = {}
+        # ADR-0394 §2:1: each held result's tool's capability, by the result's id.
+        self._capabilities: dict[str, str] = {}
         self._attributed: dict[str, str] = {}
         self.digests: list[ActivationDigest] = []
         self.evidence: list[DigestedEvidence] = []
@@ -2805,14 +2807,22 @@ class PhaseWorking:
     def result_capability(self, result_id: str) -> str:
         """The capability of the call that first brought ``result_id``, or none.
 
-        A follow-up re-reads a result under its own call, which names that result: the
-        result is still what the first call's tool returned (ADR-0308 §6:7).
+        Noted as the result is first held, while acting may still run (ADR-0308 §4:2); a
+        follow-up re-reads a result under its own call, which names that result, and the
+        result is still what the first call's tool returned (§6:7).
         """
-        for acted in self.acted_rounds():
-            for one in acted.calls:
-                if one.result_id == result_id:
-                    return str(one.call.call.request.tool.capability)
-        return ""
+        return self._capabilities.get(result_id, "")
+
+    def _allowed_capability(self, held: HeldResult) -> str | None:
+        """The capability of the call ``held``'s decision allowed, from its round."""
+        for one in self._rounds:
+            authorization = one.authorization
+            if one.planned.round.id != held.round_id or authorization is None:
+                continue
+            for allowed in authorization.allowed:
+                if allowed.call.decision.id == held.decision_id:
+                    return str(allowed.call.request.tool.capability)
+        return None
 
     def attribution(self, held: HeldResult) -> str | None:
         """The hub's attribution of ``held``, where a pull brought it (ADR-0324 §2:4)."""
@@ -2828,6 +2838,12 @@ class PhaseWorking:
         noted = self.attributions.get(held.decision_id)
         if noted is not None:
             self._attributed.setdefault(held.result_id, noted)
+        if held.result_id not in self._capabilities:
+            # ADR-0394 §2:1, reading 5: the tool the result came from, noted as it is first
+            # held, from its call's allowance, which a follow-up's offer keeps.
+            capability = self._allowed_capability(held)
+            if capability is not None:
+                self._capabilities[held.result_id] = capability
         for one in reversed(self._rounds):
             if one.planned.round.id == held.round_id and one.step is not None:
                 one.step.held.put_nowait(held)
@@ -3217,7 +3233,7 @@ async def listings_scored(
     Returns:
         ``outcomes``, each listing with ``tasks_from`` set.
     """
-    listed = [one for one in outcomes if _listing_ids(one) != ((), ())]
+    listed = [one for one in outcomes if _lists(one)]
     if not listed:
         return outcomes
     task_ids = list(dict.fromkeys(i for one in listed for i in _listing_ids(one)[0]))
@@ -3225,7 +3241,9 @@ async def listings_scored(
     tasks: dict[str, tuple[PeopleSet, ...]] = {}
     episodes: dict[str, PeopleSet] = {}
     try:
-        if until is None or until <= asyncio.get_running_loop().time():
+        if (task_ids or activation_ids) and (
+            until is None or until <= asyncio.get_running_loop().time()
+        ):
             raise TimeoutError
         async with asyncio.timeout_at(until):
             if task_ids:
@@ -3246,10 +3264,11 @@ async def listings_scored(
         return tuple(replace(one, tasks_from=unread) if one in listed else one for one in outcomes)
     scored: list[CallOutcome] = []
     for one in outcomes:
-        listed_tasks, listed_works = _listing_ids(one)
-        if not listed_tasks and not listed_works:
+        if not _lists(one):
             scored.append(one)
             continue
+        # A listing of none is built from no record: anyone's.
+        listed_tasks, listed_works = _listing_ids(one)
         people = [
             person
             for task_id in listed_tasks
@@ -3258,6 +3277,13 @@ async def listings_scored(
         people.extend(episodes[one_id] for one_id in listed_works if one_id in episodes)
         scored.append(replace(one, tasks_from=BuiltFrom(tuple(people))))
     return tuple(scored)
+
+
+def _lists(outcome: CallOutcome) -> bool:
+    """Whether a call came back with a listing of tasks and works, an empty one included."""
+    return outcome.tasks is not None or (
+        outcome.peer is not None and outcome.peer.set_up is not None
+    )
 
 
 def _listing_ids(outcome: CallOutcome) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -5457,7 +5483,7 @@ class PhasePath:
 
         :func:`listings_scored`'s, through the stores bound to the running work's sight.
         """
-        if not any(_listing_ids(one) != ((), ()) for one in outcomes):
+        if not any(_lists(one) for one in outcomes):
             return outcomes
         return await listings_scored(
             outcomes,
