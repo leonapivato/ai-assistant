@@ -814,7 +814,7 @@ def test_a_task_a_forwards_work_sets_takes_its_author_once_the_check_decides(
 
 
 @_MODES
-async def test_a_relayed_pastes_work_writes_no_task_once_its_sight_is_capped(
+async def test_a_relayed_pastes_work_writes_no_task_once_deciding_as_the_adrs_build_it(
     *, decides: bool
 ) -> None:
     """§4:1 with ADR-0388 §6:2, through the engine: a spawn's task lands in its person's
@@ -822,7 +822,8 @@ async def test_a_relayed_pastes_work_writes_no_task_once_its_sight_is_capped(
     relayed paste sets the assistant's task, as built. Once it decides, the stranger the
     relay mark adds to the say caps the work's sight, which no longer sees the owner's
     domain, so the spawn writes nothing and is answered as not offered: no task is set,
-    whoever would have authored it."""
+    whoever would have authored it. Pinned as the ADRs build it, and to be ruled (the
+    coordinator's ruling 2 on #3900): nothing works round it."""
     completer = _responder(_spawning(delay_minutes=90), _silent)
     harness = phases_harness(
         completer,
