@@ -2595,6 +2595,9 @@ class PhaseWorking:
         # what the check reads (:func:`had_connections`), whatever a work is shown.
         self.shown_connections: tuple[ConnectionShown, ...] = ()
         self.could_show: CouldUse | None = None
+        # ADR-0397 §7:2: the standing lines this round's offer was narrowed by, which the
+        # worked-out check reads where the round's own check reads none; ``None`` unread.
+        self.lines_read: tuple[PermissionLine, ...] | None = None
         # ADR-0382 §2:2: for an approval's work, where its request was asked, as code read
         # it from the asking activation; ``None`` for every other work.
         self.asked_from: AskedFrom | None = None
@@ -6010,11 +6013,12 @@ class PhasePath:
         """
         working.shown_connections = working.connections
         working.could_show = None
+        working.lines_read = None
         if self._lines is None:
             return None
         try:
             async with asyncio.timeout_at(given.deadline):
-                lines = await self._lines_now()
+                lines = working.lines_read = await self._lines_now()
                 accounts = await self._accounts_acting()
         except TimeoutError:
             raise ModelTimeoutError(_PLANNING_EXPIRED) from None
@@ -6504,7 +6508,7 @@ class PhasePath:
             else frozenset(one.place for one in working.connections if one.kind.reaches_named),
             card_line=self._card_line,
             # ADR-0397 §2:1, §7:2: what the worked-out check reads, once for the round.
-            say_check=None if state is None else say_check_facts(state),
+            say_check=None if state is None else say_check_facts(state, working.lines_read),
         )
         try:
             async with asyncio.timeout_at(given.deadline):
