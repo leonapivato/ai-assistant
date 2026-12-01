@@ -70,6 +70,7 @@ from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.person_calls import NotDone
+from ai_assistant.orchestration.said import NOTHING, Recorded
 from ai_assistant.orchestration.task_manager import (
     PlaceLists,
     ScheduledTaskCalls,
@@ -253,7 +254,10 @@ async def test_an_activation_pushed_and_not_admitted_is_shown_starting_under_its
 
     assert left.tasks == ()
     assert left.activations == (
-        StartingEntry(task_id=following.id, built_from=(following.placement.reach, following.mark)),
+        StartingEntry(
+            task_id=following.id,
+            built_from=(Recorded.of(following), Recorded(people=following.mark, said=NOTHING)),
+        ),
     )
     assert left.running == ()
 

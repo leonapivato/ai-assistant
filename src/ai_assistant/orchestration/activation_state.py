@@ -24,6 +24,7 @@ from ai_assistant.core.errors import (
     UnderstandingError,
 )
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
     ActivationRerun,
     ChannelIdentity,
     ControllerRule,
@@ -56,6 +57,13 @@ from ai_assistant.orchestration.controller import (
     DEFAULT_STAGE_RECORD_LIMIT,
     StageRecord,
 )
+from ai_assistant.orchestration.said import (
+    Said,
+    SaidFold,
+    SaidKind,
+    SaidStep,
+    folded,
+)
 from ai_assistant.orchestration.work_facts import (
     held_senders,
     record_joined,
@@ -65,7 +73,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from datetime import datetime
 
     from ai_assistant.core.clock import Clock
@@ -373,6 +381,15 @@ class ActivationState:
     #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
     #: run of recall ends and then set once (:meth:`rerun_recalled`).
     rerun: ActivationRerun | None = field(default=None, init=False)
+    #: ADR-0395 §5:1's moment for each input that joined: how many of :attr:`run_blocks`
+    #: were kept when it joined, one entry for each of :attr:`joined`, in order, so the fold
+    #: takes each in where it came (:meth:`said_steps`). Added by :meth:`take_inputs` alone.
+    _joined_at: tuple[int, ...] = field(default=(), init=False, repr=False)
+    #: ADR-0395 §5:4: how many of :attr:`run_blocks` were kept when the first understanding
+    #: version that marks the trigger's input relayed was recorded; ``None`` until one is.
+    #: A relay mark holds for the rest of the work (ADR-0351 §5:9), a re-run's second pass
+    #: included, so it is set once and never cleared. Set by :meth:`understood` alone.
+    _relayed_at: int | None = field(default=None, init=False, repr=False)
     #: ADR-0395 §5:6: the say and level the work's episode carries as its last write
     #: took them, each write's met with the one before; ``None`` before its first write.
     #: Set by :meth:`episode_said` alone.
@@ -575,6 +592,8 @@ class ActivationState:
             )
         )
         self.joined = (*self.joined, *inputs)
+        # ADR-0395 §5:1: each joins the fold where it came, after every run kept by now.
+        self._joined_at = (*self._joined_at, *(len(self.run_blocks) for _ in inputs))
         self.merge_covered += len(inputs)
         self.merged = (*self.merged, *(one for one in merged if one not in self.merged))
         # ADR-0383 §6:6: the facts are recorded again, so the sight is made again, as the
@@ -701,6 +720,10 @@ class ActivationState:
             raise ValueError(msg)
         self._last_understanding_version = understanding.version
         self._covered[understanding.version] = inputs
+        if understanding.relayed and self._relayed_at is None:
+            # ADR-0395 §5:4: from the version that marks the input relayed, it counts with a
+            # stranger and at none; the run that recorded it is kept by now.
+            self._relayed_at = len(self.run_blocks)
         if self.records_mark:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
@@ -799,40 +822,84 @@ class ActivationState:
         self.run_blocks = (*self.run_blocks, blocks)
 
     @property
-    def say(self) -> SayField:
-        """The work's say, from its inputs alone (ADR-0395 §5:1's first and last limbs).
+    def sureness(self) -> Sureness | None:
+        """The work's sureness when it started (ADR-0368 §2:3): ``None`` with no facts."""
+        return None if self.started_facts is None else self.started_facts.level
 
-        Its inputs' says taken together: its trigger's when it started, and each joined
-        input's as it joins, so it is never narrowed and is what every record the work
-        writes takes when written (§5:6). The keeping at each rendering, the relay mark
-        and the re-run (§5:1, §5:4, §5:5) are a later build's, which makes it a fold that
-        also takes in each block a run puts in front of its model; until then nothing but
-        a join changes it. Nothing reads it to decide anything (§6:1).
+    def said_steps(self) -> Iterator[SaidStep]:
+        """Every step of the work's say and level, in the order each came (ADR-0395 §5:1).
+
+        Its inputs as it started, its trigger's; then, in the order they came, each input
+        that joined with the sureness its facts recorded when it joined (ADR-0368 §2:5),
+        each relay mark (§5:4), and each block of every run that counts for it, as the run
+        handed its model its rendering. The runs that count are those that count toward
+        the mark (:attr:`counted_runs`) save a digest's
+        (:attr:`~ai_assistant.orchestration.cut.RunBlocks.counts_for_said`, §5:2), so a
+        re-run counts afresh from its start and its second pass, its first pass's runs
+        counting for nothing (§5:5), while its inputs, each join and a relay mark, which
+        are no run's, still count. No other step is taken (§5:1).
+
+        An input is taken message by message where it records its messages, so forwarded
+        words are told from its writer's own (§6:2), and then whole, which is its say and
+        level as recorded (§3:3).
         """
-        return say_field_of((self.trigger.say, *(one.say for one in self.joined)))
+        yield from _input_steps(self.trigger.messages, Said.of(self.trigger))
+        joins = list(zip(self._joined_at, self.joined, strict=True))
+        discounted = self._runs_discounted
+        for index in range(len(self.run_blocks) + 1):
+            for at, one in joins:
+                if at == index:
+                    yield from _joined_steps(one)
+            if self._relayed_at == index:
+                yield _RELAY
+            if index < len(self.run_blocks) and index >= discounted:
+                run = self.run_blocks[index]
+                if run.counts_for_said:
+                    yield from (SaidStep(kind=one.said_as, said=one.said) for one in run.blocks)
+
+    @property
+    def said_fold(self) -> SaidFold:
+        """The work's say and level as its steps hold them now, and what lowered each.
+
+        :func:`~ai_assistant.orchestration.said.folded` over :meth:`said_steps` from its
+        sureness: derived each time from what was kept, as :attr:`mark` is, so it never
+        drifts from what was rendered. Kept in memory alone, and no model is shown, sets
+        or changes it (§5:7).
+        """
+        return folded(self.said_steps(), sureness=self.sureness)
+
+    @property
+    def say(self) -> SayField:
+        """The work's say (ADR-0395 §5:1): every step of :meth:`said_steps` taken together.
+
+        Its inputs' says taken together, then taken together with each block a run puts in
+        front of its model at the moment it hands the model its rendering, with each joined
+        input, and with a stranger from the version that marks an input relayed (§5:4); so
+        it is never narrowed but by a re-run (§5:5), and it is what every record the work
+        writes takes when written (§5:6). Nothing reads it to decide anything (§6:1).
+        """
+        return self.said_fold.say
 
     @property
     def level(self) -> LevelField:
-        """The work's level of context, from its inputs alone (ADR-0395 §5:1).
+        """The work's level of context (ADR-0395 §5:1, ADR-0371 §6:1).
 
-        The lowest of its sureness when it started, its trigger's level, and each joined
-        input's level and the sureness its facts record when it joined (ADR-0368 §2:5),
-        so it never rises. As with :attr:`say`, lowering it with each block a run renders
-        is a later build's.
+        The lowest of its sureness when it started and every step of :meth:`said_steps`:
+        its inputs' levels, the sureness each joined input's facts recorded when it joined
+        (ADR-0368 §2:5), none from the version that marks an input relayed (§5:4), and each
+        block a run puts in front of its model as it is handed it. It never rises but by a
+        re-run (§5:5).
         """
-        sureness = () if self.started_facts is None else (self.started_facts.level,)
-        return level_field_of(
-            (
-                *sureness,
-                self.trigger.level,
-                *(one.level for one in self.joined),
-                *(one.facts.level for one in self.joined if one.facts is not None),
-            )
-        )
+        return self.said_fold.level
 
     def said_now(self) -> tuple[SayField, LevelField]:
-        """The say and level a record this work writes takes when written (ADR-0395 §5:6)."""
-        return self.say, self.level
+        """The say and level a record this work writes takes when written (ADR-0395 §5:6).
+
+        Read at the write, from the fold as it stands: every run that led to the write has
+        handed its model its rendering by then, and so has been taken in.
+        """
+        fold = self.said_fold
+        return fold.say, fold.level
 
     def episode_said(self) -> tuple[SayField, LevelField]:
         """The say and level a write of this work's episode carries (ADR-0395 §5:6).
@@ -1461,3 +1528,40 @@ def terminal_status(  # noqa: PLR0911 — ADR-0275's ordered terminal branches, 
     if state.no_words:
         return ProcessingStatus.COMPLETED, ProcessingReason.NO_CONTENT
     return ProcessingStatus.COMPLETED, ProcessingReason.RETURNED
+
+
+#: ADR-0395 §5:4's step: from the version that marks an input relayed, it counts with a
+#: stranger taken together with its say, and at none.
+_RELAY: Final = SaidStep(
+    kind=SaidKind.RELAY.value, said=Said(say=Say.a_stranger(), level=Sureness.NONE)
+)
+
+
+def _input_steps(messages: Sequence[RecordedInputMessage], whole: Said) -> Iterator[SaidStep]:
+    """An input's steps: each message its own, its writer's words first, then it whole.
+
+    Words its medium marks as forwarded or quoted are named so (§6:2); the input whole is
+    its say and level as recorded, its messages' taken together and the lowest (§3:3).
+    """
+    own = [one for one in messages if one.forwarded_from is None]
+    forwarded = [one for one in messages if one.forwarded_from is not None]
+    for one in own:
+        yield SaidStep(kind=SaidKind.INPUT.value, said=Said.of(one))
+    for one in forwarded:
+        yield SaidStep(kind=SaidKind.FORWARDED.value, said=Said.of(one))
+    yield SaidStep(kind=SaidKind.INPUT.value, said=whole)
+
+
+def _joined_steps(joined: JoinedInput) -> Iterator[SaidStep]:
+    """A joined input's steps: its words, the sureness its facts record, its own relay mark.
+
+    ADR-0368 §2:5's sureness at the join, and §5:4's mark where an absorption or a take
+    appended it relayed (ADR-0351 §5:14), each input by its own mark.
+    """
+    yield from _input_steps(joined.messages, Said.of(joined))
+    if joined.facts is not None:
+        yield SaidStep(
+            kind=SaidKind.INPUT.value, said=Said(say=ADDS_NO_ONE, level=joined.facts.level)
+        )
+    if joined.relayed:
+        yield _RELAY

@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
+from ai_assistant.orchestration.cut import said_frozen
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -449,6 +450,8 @@ class ActivationWriter:
         if not confirmed:
             return state.degraded_report()
         progress.frozen = True
+        # ADR-0395 §6:2: one event when the work's episode freezes, once it is confirmed.
+        said_frozen(state)
         return await self._recorded(state, progress, episode, writes)
 
     async def _recorded(

@@ -33,6 +33,11 @@ shown of every run that counts. An understanding run's blocks are kept as its mo
 handed them (:func:`handed_understanding`), a planning round's as it returns, before its
 calls are authorized (:func:`counted_round`). Nothing here writes a shown or a mark.
 
+**A block's say and level** (ADR-0395 §5:3) are decided beside its people, by
+:func:`said_of` from the same source, and kept on the block; the activation's state folds
+them over the runs that count for it (ADR-0395 §5:1), a digest's not among them
+(:attr:`RunBlocks.counts_for_said`), as its mark meets every run's people.
+
 **The mode** (:class:`CutMode`, §6:1) is one value of orchestration's, beside
 ``SightMode``, ADR-0393 §7:1's mode and ADR-0396 §9:1's ``SendCheckMode`` and apart from
 each, fixed at construction by the composition root and read from no setting or running
@@ -71,6 +76,17 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.read_allowance import reads_until
+from ai_assistant.orchestration.said import (
+    FINDINGS,
+    NOTHING,
+    UNREAD,
+    UNRULED,
+    Recorded,
+    Said,
+    SaidKind,
+    said_counted,
+    said_together,
+)
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.orchestration.story_privacy import activation_of
@@ -88,12 +104,15 @@ __all__ = [
     "RAW_RESULT_CLASS",
     "RUN_COUNTED",
     "RUN_DECIDED",
+    "SAID_KINDS",
     "Block",
     "BlockKind",
     "BlockList",
     "BlockSource",
     "BuiltFrom",
     "CutMode",
+    "Findings",
+    "HeldSource",
     "Keeping",
     "PeopleKind",
     "RawResult",
@@ -105,6 +124,7 @@ __all__ = [
     "counted_round",
     "counted_run",
     "cut_counted",
+    "entry_built_from",
     "fetch_kept_back",
     "handed_digest",
     "handed_round",
@@ -115,6 +135,8 @@ __all__ = [
     "people_of",
     "run_counted",
     "run_decided",
+    "said_frozen",
+    "said_of",
     "take_cut",
 ]
 
@@ -208,14 +230,28 @@ class Block:
 
     ``fetched`` marks what a fetch returned, a call's result or its digest (§2:4): the cut
     never keeps it back, and a work with no sender's floor does.
+
+    ``said`` is its say and level (ADR-0395 §5:3), :func:`said_of`'s, and ``lowers`` the
+    kind ADR-0395 §6:2's event counts it under where that is not its own kind of record:
+    findings, or a source's text shown by no rule (:attr:`said_as`). A block a run is
+    handed is listed by :class:`BlockList`, which sets both; one built only to decide
+    whether it is kept, as :meth:`Keeping.keeps_source` builds it, carries the defaults
+    and is never folded.
     """
 
     kind: BlockKind
     people: PeopleSet
     fetched: bool = False
+    said: Said = NOTHING
+    lowers: str | None = None
+
+    @property
+    def said_as(self) -> str:
+        """The kind ADR-0395 §6:2's event counts the block under: its own, or ``lowers``."""
+        return self.kind.value if self.lowers is None else self.lowers
 
 
-type BlockSource = (
+type HeldSource = (
     RecordedChannelTrigger
     | JoinedInput
     | EpisodicMemory
@@ -229,17 +265,24 @@ type BlockSource = (
     | InProgressEntry
     | Ticket
     | BuiltFrom
+    | Findings
     | RawResult
-    | PeopleSet
+    | Recorded
 )
-"""What a block is rendered from, which :func:`people_of` decides the people of.
+"""What a block a run is handed is rendered from: :func:`people_of` decides its people and
+:func:`said_of` its say and level, each from the same source.
 
-A :class:`PeopleSet` is a block's people as the reader that built the shape it is rendered
-from recorded them from the record it read, as a line's window records each message's
+A :class:`~ai_assistant.orchestration.said.Recorded` is a record's people, say and level
+as the reader that built the shape it is rendered from recorded them from the record it
+read, as a line's window records each message's
 (:class:`~ai_assistant.orchestration.understanding.LineMessage`): that reader read the
-record, and the record's rule is this function's. A :class:`BuiltFrom` is a view or a
-result code builds from records, the people of each it is built from as its reader
-recorded them."""
+record, and the record's rule is these functions'. A :class:`BuiltFrom` is a view or a
+result code builds from records, each record it is built from as its reader recorded it;
+:class:`Findings` a digest's findings, which planning is shown as evidence."""
+
+type BlockSource = HeldSource | PeopleSet
+"""What a block is decided from: a held source, or, for a record a stage decides whether
+to show and holds as no block, its people alone, as a story's header's score."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,18 +371,56 @@ def _raw_result_people(capability: str) -> PeopleSet:
 
 @dataclass(frozen=True, slots=True)
 class BuiltFrom:
-    """A view or a result code builds from records, by the people of each (§2:1).
+    """A view or a result code builds from records, by the people, say and level of each.
 
-    Its people are their meet: a shape planning is shown, built by the phases from the
-    records it is read from, carries each one's people here, and :func:`people_of` alone
-    meets them. Built from nothing, it is anyone's.
+    Its people are their meet (ADR-0394 §2:1), and its say and level theirs taken together
+    and the lowest (ADR-0395 §5:3): a shape planning is shown, built by the phases from the
+    records it is read from, carries each one here, and :func:`people_of` and
+    :func:`said_of` alone fold them. Built from nothing, it is anyone's, adds no one and
+    lowers nothing.
 
     Attributes:
-        people: The people of each record it is built from: a stored record's score, an
-            input's label.
+        parts: Each record it is built from, as its reader recorded it: a stored record's
+            score, say and level; an input's label, say and level; a value code set, as
+            adding no one and lowering nothing.
     """
 
-    people: tuple[PeopleSet, ...] = ()
+    parts: tuple[Recorded, ...] = ()
+
+    @property
+    def people(self) -> tuple[PeopleSet, ...]:
+        """The people of each record it is built from."""
+        return tuple(one.people for one in self.parts)
+
+
+def entry_built_from(entry: InProgressEntry) -> BuiltFrom:
+    """What another work's in-progress entry is built from, as a view built on it carries.
+
+    Its inputs' labels and its episode's score (the coordinator's reading 3), and its
+    inputs' and its episode's say and level (ADR-0395 §5:3), as the entry recorded them.
+    """
+    return BuiltFrom(
+        (
+            *(Recorded(people=label, said=NOTHING) for label in entry.labels),
+            *(() if entry.score is None else (Recorded(people=entry.score, said=NOTHING),)),
+            Recorded(people=PeopleSet.anyone(), said=UNREAD if entry.said is None else entry.said),
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Findings:
+    """A digest's findings, as a later run of the work is shown them (ADR-0395 §5:2).
+
+    Its people are those of what the digest read (ADR-0394 §2:1, the coordinator's
+    reading 1), and its say and level §3's row for findings: they add no one and carry
+    weak (ADR-0371 §4:5), whatever the digest read.
+
+    Attributes:
+        built_from: What the digest read.
+    """
+
+    built_from: BuiltFrom
 
 
 def _meet(sets: Iterable[PeopleSet]) -> PeopleSet:
@@ -359,7 +440,17 @@ def _labelled(labels: Sequence[PeopleSet]) -> PeopleSet:
     return PeopleSet.anyone() if floor is None else floor
 
 
-def people_of(source: BlockSource) -> PeopleSet:  # noqa: PLR0911 — one return per kind of source §2:1 names
+def _shown_summary(view: ShortView) -> Recorded | None:
+    """What a short view's summary is read from, where it shows one and it was read."""
+    return None if not view.lines else view.summary_score
+
+
+def _entry_score(entry: InProgressEntry) -> tuple[PeopleSet, ...]:
+    """An entry's episode's score, where its episode was written."""
+    return () if entry.score is None else (entry.score,)
+
+
+def people_of(source: BlockSource) -> PeopleSet:  # noqa: C901, PLR0911 — one case per kind of source §2:1 names
     """A block's people, decided from the source it is rendered from (§2:1): the one place.
 
     Args:
@@ -380,25 +471,20 @@ def people_of(source: BlockSource) -> PeopleSet:  # noqa: PLR0911 — one return
             return source.placement.reach
         case PeopleSet():
             return source
+        case Recorded():
+            return source.people
+        case Findings():
+            return people_of(source.built_from)
         case ShortView():
             return _meet(
                 (
-                    *(
-                        ()
-                        if not source.lines or source.summary_score is None
-                        else (source.summary_score,)
-                    ),
+                    *(() if (summary := _shown_summary(source)) is None else (summary.people,)),
                     *(people_of(note) for note in source.notes),
                     *(people_of(record) for record in source.episodes),
                 )
             )
         case InProgressEntry():
-            return _meet(
-                (
-                    *source.labels,
-                    *(() if source.score is None else (source.score,)),
-                )
-            )
+            return _meet((*source.labels, *_entry_score(source)))
         case Ticket():
             # §2:1: an approval's outcome's people are the mark its request records.
             return source.request.mark
@@ -406,6 +492,89 @@ def people_of(source: BlockSource) -> PeopleSet:  # noqa: PLR0911 — one return
             return _meet(source.people)
         case RawResult():
             return _raw_result_people(source.capability)
+
+
+def _raw_result_said(capability: str) -> Said:
+    """A raw result's say and level, by its capability's class (ADR-0395 §5:3).
+
+    Code's own outcome is a value code sets, adding no one and lowering nothing. A
+    provider's or a person's account's result is a source's text, and none reaches
+    planning by a rule of ADR-0371 §3, whose direct reads no lane has built (§3:6): a
+    stranger's at none. A result built from records is shown raw only where its records
+    were not, and one placed by no ruling is no one's: their say and level are not read,
+    and count as unread.
+    """
+    match RAW_RESULT_CLASS.get(capability):
+        case ResultClass.OWN_OUTCOME:
+            return NOTHING
+        case ResultClass.OUTSIDE | ResultClass.PERSONS_ACCOUNT:
+            return UNRULED
+        case ResultClass.BUILT_FROM_RECORDS | None:
+            return UNREAD
+
+
+def said_of(source: HeldSource) -> Said:  # noqa: PLR0911 — one return per kind of source §5:3 names
+    """A block's say and level, decided from the source it is rendered from (ADR-0395 §5:3).
+
+    The sibling of :func:`people_of`, and the one place they are decided: for a stored
+    record or an input, those recorded on it (§3, §4); for a view or a result code builds
+    from records, theirs taken together and the lowest; and for findings, a typed value, a
+    value code sets, text the code ships and a source's text shown by no rule, §3's rows.
+
+    Args:
+        source: The record, input, view or entry the block is rendered from.
+
+    Returns:
+        Its say and level.
+    """
+    match source:
+        case (
+            RecordedChannelTrigger()
+            | JoinedInput()
+            | EpisodicMemory()
+            | Memory()
+            | TranscriptMessage()
+            | StoryNote()
+            | Profile()
+        ):
+            return Said.of(source)
+        case SemanticMemory():
+            # A fact a tool or a reader minted as an activation's supply, which no store
+            # holds and no rule of ADR-0371 §3 lets a model read directly.
+            return UNRULED
+        case DeletedMessage() | Ticket():
+            # A deleted message's marker is code's; an approval's outcome offered to the
+            # work that asked adds no one and lowers nothing (§3:2, ADR-0368 §4:1).
+            return NOTHING
+        case Recorded():
+            return source.said
+        case ShortView():
+            return said_together(
+                (
+                    *(() if (summary := _shown_summary(source)) is None else (summary.said,)),
+                    *(Said.of(note) for note in source.notes),
+                    *(Said.of(record) for record in source.episodes),
+                )
+            )
+        case InProgressEntry():
+            return UNREAD if source.said is None else source.said
+        case BuiltFrom():
+            return said_together(one.said for one in source.parts)
+        case Findings():
+            return FINDINGS
+        case RawResult():
+            return _raw_result_said(source.capability)
+
+
+def _lowers(source: HeldSource) -> str | None:
+    """The kind §6:2's event counts a block under where it is not its kind of record."""
+    if isinstance(source, Findings):
+        return SaidKind.FINDINGS.value
+    if isinstance(source, SemanticMemory) or (
+        isinstance(source, RawResult) and _raw_result_said(source.capability) is UNRULED
+    ):
+        return SaidKind.UNRULED.value
+    return None
 
 
 def below(people: PeopleSet, bound: PeopleSet) -> bool:
@@ -452,7 +621,7 @@ class BlockList:
 
     A stage that renders for a model adds each record it puts in front of it before it
     renders, under a key naming the record, so a record shown twice is one block; its
-    people are :func:`people_of`'s.
+    people are :func:`people_of`'s, and its say and level :func:`said_of`'s.
     """
 
     def __init__(self) -> None:
@@ -460,13 +629,15 @@ class BlockList:
         self._held: dict[object, Block] = {}
 
     def add(
-        self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool = False
+        self, key: object, kind: BlockKind, source: HeldSource, *, fetched: bool = False
     ) -> None:
         """Hold the block ``source`` is rendered from under ``key``, once.
 
         A record rendered again under the same key, from a later view of it, stays one
         block whose people are the meet of every view's (§2:1, §3:2): what a run put in
-        front of its model is never counted as wider than any view of it shown.
+        front of its model is never counted as wider than any view of it shown. Its say and
+        level are every view's taken together and the lowest, so neither is counted as
+        more than any view of it carried (ADR-0395 §5:3).
 
         Args:
             key: What names the record, the same wherever it is shown.
@@ -475,11 +646,20 @@ class BlockList:
             fetched: Whether a fetch returned it (§2:4).
         """
         people = people_of(source)
+        said = said_of(source)
         held = self._held.get(key)
         if held is None:
-            self._held[key] = Block(kind=kind, people=people, fetched=fetched)
-        elif people != held.people:
-            self._held[key] = replace(held, people=people_meet(held.people, people))
+            self._held[key] = Block(
+                kind=kind,
+                people=people,
+                fetched=fetched,
+                said=said,
+                lowers=_lowers(source),
+            )
+            return
+        joined = held.said.taken_with(said)
+        if people != held.people or joined != held.said:
+            self._held[key] = replace(held, people=people_meet(held.people, people), said=joined)
 
     @property
     def blocks(self) -> tuple[Block, ...]:
@@ -509,6 +689,17 @@ class RunBlocks:
     stage: str
     run: str
     blocks: tuple[Block, ...]
+
+    @property
+    def counts_for_said(self) -> bool:
+        """Whether the run counts toward the work's say and level (ADR-0395 §5:1, §5:2).
+
+        Every run that counts toward the mark does, save a digest's: a digest's run is
+        separate work, and what its model is shown changes neither (§5:2), though the mark
+        still meets it (ADR-0394 §3:1). Its findings count when a later run of the work is
+        shown them. The one place the two folds part.
+        """
+        return self.stage != _DIGESTING
 
     @property
     def shown(self) -> PeopleSet:
@@ -809,6 +1000,27 @@ def run_decided(
         **known,
         kept_back=tuple((kind.value, kept.get(kind.value, 0)) for kind in BlockKind),
     )
+
+
+#: Every kind ADR-0395 §6:2's event counts what lowered a work's say or level by, in order:
+#: an input, forwarded words, a relay mark, findings and a source's text shown by no rule
+#: (:class:`~ai_assistant.orchestration.said.SaidKind`), then each stored record's kind.
+SAID_KINDS: Final[tuple[str, ...]] = tuple(
+    dict.fromkeys((*(one.value for one in SaidKind), *(one.value for one in BlockKind)))
+)
+
+
+def said_frozen(state: ActivationState) -> None:
+    """Write ADR-0395 §6:2's event as the work's episode freezes, once for each freeze.
+
+    The work's say and level as its fold holds them then, its sureness, and how many of
+    its steps lowered each, by every kind of :data:`SAID_KINDS`; codes and numbers alone,
+    to the hub's log alone (§6:4). Written whatever either mode is: nothing decides on it.
+
+    Args:
+        state: The work's activation state, as its episode freezes.
+    """
+    said_counted(state.said_fold, sureness=state.sureness, sight=state.sight, kinds=SAID_KINDS)
 
 
 def handed_understanding(state: ActivationState, version: int, blocks: Sequence[Block]) -> None:

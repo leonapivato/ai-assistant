@@ -13,6 +13,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import scored
 from story_support import (
     AT,
     OWNER_ONLY,
@@ -167,7 +168,7 @@ def _view(*, summary: PeopleSet | None, lines: bool = True, **parts: Any) -> Sho
         episodes=parts.get("episodes", ()),
         written=summary is not None,
         summary_version=None if summary is None else 1,
-        summary_score=summary,
+        summary_score=None if summary is None else scored(summary),
     )
 
 
@@ -289,9 +290,9 @@ def test_a_people_set_s_kind_is_a_code() -> None:
 
 def test_a_block_list_holds_each_record_once_in_the_order_met() -> None:
     held = BlockList()
-    held.add("m-1", BlockKind.MEMORY, OWNER)
-    held.add("e-1", BlockKind.EPISODE, ANYONE)
-    held.add("m-1", BlockKind.MEMORY, ANYONE)
+    held.add("m-1", BlockKind.MEMORY, scored(OWNER))
+    held.add("e-1", BlockKind.EPISODE, scored(ANYONE))
+    held.add("m-1", BlockKind.MEMORY, scored(ANYONE))
     assert held.blocks == (
         Block(kind=BlockKind.MEMORY, people=OWNER),
         Block(kind=BlockKind.EPISODE, people=ANYONE),

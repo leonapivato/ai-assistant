@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import built, scored
 from test_planning import _call, _episode, _inputs, _stage, _understanding
 
 from ai_assistant.core.types import (
@@ -38,7 +39,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration import planning
 from ai_assistant.orchestration.approvals import Ticket
-from ai_assistant.orchestration.cut import Block, BlockKind, BuiltFrom
+from ai_assistant.orchestration.cut import Block, BlockKind
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock, ShownSuggestion
 from ai_assistant.orchestration.planning import (
@@ -96,10 +97,12 @@ async def test_a_window_item_is_a_block_of_its_people_and_an_input_item_is_the_i
     place = PlaceWindow(
         takes_message=True,
         items=(
-            PlaceItem(author=PlaceAuthor.USER, text="earlier", at=AT, people=OWNER),
-            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a reply", at=AT, people=ANYONE),
+            PlaceItem(author=PlaceAuthor.USER, text="earlier", at=AT, people=scored(OWNER)),
+            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a reply", at=AT, people=scored(ANYONE)),
             PlaceItem(author=PlaceAuthor.OTHER, text="quoted", at=AT),
-            PlaceItem(author=PlaceAuthor.USER, text="now", at=AT, is_input=True, people=OWNER),
+            PlaceItem(
+                author=PlaceAuthor.USER, text="now", at=AT, is_input=True, people=scored(OWNER)
+            ),
         ),
     )
     blocks = await _blocks(_inputs(place=place))
@@ -131,7 +134,7 @@ async def test_the_person_block_s_profile_pins_and_suggestions_are_blocks() -> N
                 recorded_at=AT,
                 field=None,
                 value="Rob",
-                score=NO_ONE,
+                score=scored(NO_ONE),
             ),
         ),
     )
@@ -160,7 +163,7 @@ async def test_other_works_entries_offers_and_finished_work_are_their_built_from
         score=OWNER,
     )
     offer = OfferShown(
-        activation_id="a-offer", input="and Saturday", meaning="m", built_from=BuiltFrom((NO_ONE,))
+        activation_id="a-offer", input="and Saturday", meaning="m", built_from=built(NO_ONE)
     )
     waiting = RunningShown(
         activation_id="a-wait",
@@ -168,9 +171,9 @@ async def test_other_works_entries_offers_and_finished_work_are_their_built_from
         input=None,
         acted=False,
         parties=None,
-        built_from=BuiltFrom((ANYONE, OWNER)),
+        built_from=built(ANYONE, OWNER),
     )
-    peer = PeerShown(activation_id="a-peer", ended=True, built_from=BuiltFrom((ANYONE,)))
+    peer = PeerShown(activation_id="a-peer", ended=True, built_from=built(ANYONE))
     blocks = await _blocks(
         _inputs(running=(running,), offers=(offer,), waiting=(waiting,), earlier_work=(peer,))
     )
@@ -226,7 +229,7 @@ async def test_a_matter_s_summary_notes_and_standing_are_each_a_block() -> None:
         home=RecordHome.owners(),
         placement=OWNERS_SCORE,
     )
-    story = _story(standing=StoryStanding(story=header), standing_from=BuiltFrom((ANYONE,)))
+    story = _story(standing=StoryStanding(story=header), standing_from=built(ANYONE))
     kinds = _kinds(await _blocks(_inputs(stories=PlanningStories(stories=(story,)))))
     assert (BlockKind.SUMMARY, OWNER) in kinds
     assert (BlockKind.NOTE, NO_ONE) in kinds
@@ -306,7 +309,7 @@ async def test_a_later_round_s_blocks_are_what_its_report_adds_a_result_s_as_fet
     given = _inputs()
     planned = await stage.plan(given)
     found = memory("m-found", "Riverside has space.", placement=NO_ONES)
-    item = PlaceItem(author=PlaceAuthor.USER, text="and then?", at=AT, people=OWNER)
+    item = PlaceItem(author=PlaceAuthor.USER, text="and then?", at=AT, people=scored(OWNER))
     later = replace(
         given,
         work=planned.work,
@@ -342,10 +345,10 @@ async def test_two_suggestions_noticed_at_one_instant_are_two_blocks() -> None:
         profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
         suggestions=(
             ShownSuggestion(
-                kind=SuggestionKind.PIN, recorded_at=AT, memory=pin, score=ANYONE, id="s-1"
+                kind=SuggestionKind.PIN, recorded_at=AT, memory=pin, score=scored(ANYONE), id="s-1"
             ),
             ShownSuggestion(
-                kind=SuggestionKind.PIN, recorded_at=AT, memory=other, score=OWNER, id="s-2"
+                kind=SuggestionKind.PIN, recorded_at=AT, memory=other, score=scored(OWNER), id="s-2"
             ),
         ),
     )
@@ -364,6 +367,6 @@ async def test_a_merged_story_s_standing_is_a_block_of_its_header() -> None:
         home=RecordHome.owners(),
         placement=NO_ONES,
     )
-    story = _story(standing=StoryStanding(story=header), standing_from=BuiltFrom((NO_ONE,)))
+    story = _story(standing=StoryStanding(story=header), standing_from=built(NO_ONE))
     kinds = _kinds(await _blocks(_inputs(stories=PlanningStories(stories=(story,)))))
     assert (BlockKind.STANDING, NO_ONE) in kinds

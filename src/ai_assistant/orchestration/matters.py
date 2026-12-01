@@ -91,6 +91,8 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     EpisodicMemory,
     JoinedInput,
+    PeopleSet,
+    RecordedChannelTrigger,
     SupportHolder,
     level_field_of,
     parties_are_assistants,
@@ -101,6 +103,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.outside_content import holds_outside, joined_parties, relayed_by
+from ai_assistant.orchestration.said import NOTHING, Recorded, Said, said_together
 from ai_assistant.orchestration.work_facts import authority_persons, persons_work
 
 if TYPE_CHECKING:
@@ -113,7 +116,6 @@ if TYPE_CHECKING:
         ActivationUnderstanding,
         InputSender,
         PeerView,
-        PeopleSet,
         Sight,
         ToolDefinition,
         WorkFacts,
@@ -549,6 +551,9 @@ class InProgressEntry:
             meet is its people (ADR-0394 §2:1).
         score: Its episode's score as it stands, where its episode was written;
             ``None`` otherwise.
+        said: Its inputs' says and its episode's as it stands taken together, and the
+            lowest of their levels: what the entry is built from (ADR-0395 §5:3), each as
+            recorded, read in no other work's light; ``None`` where not read.
     """
 
     activation_id: str
@@ -561,11 +566,27 @@ class InProgressEntry:
     outside: bool = False
     labels: tuple[PeopleSet, ...] = ()
     score: PeopleSet | None = None
+    said: Said | None = None
 
 
 def _held_labels(state: ActivationState) -> tuple[PeopleSet, ...]:
     """Every audience label each input ``state`` holds records: its trigger's, then each joined."""
     return (*state.trigger.labels, *(label for one in state.joined for label in one.labels))
+
+
+def _held_said(state: ActivationState, episode: EpisodicMemory | None = None) -> Said:
+    """The say and level each input ``state`` holds records, with its episode's where written.
+
+    As each records it (ADR-0395 §5:3): another work's relay mark counts in that work alone
+    (§5:4), so it is not read here.
+    """
+    return said_together(
+        (
+            Said.of(state.trigger),
+            *(Said.of(one) for one in state.joined),
+            *(() if episode is None else (Said.of(episode),)),
+        )
+    )
 
 
 def _brief(text: str) -> str:
@@ -635,6 +656,7 @@ def entry_of(state: ActivationState) -> InProgressEntry | None:
         outside=outside,
         labels=_held_labels(state),
         score=episode.placement.reach,
+        said=_held_said(state, episode),
     )
 
 
@@ -979,6 +1001,7 @@ class Matters:
             parties=state.trigger.parties,
             outside=holds_outside(state.trigger, state.understanding, state.joined),
             labels=_held_labels(state),
+            said=_held_said(state),
         )
 
     # --- the waits (§7:12-§7:16) ---
@@ -1430,12 +1453,13 @@ class Matters:
 
     async def peer_read(
         self, activation_id: str, *, owner_records: bool, sight: Sight
-    ) -> tuple[PeerView, tuple[PeopleSet, ...]] | None:
-        """:meth:`peer`'s view, with the people of what it is built from (ADR-0394 §2:1).
+    ) -> tuple[PeerView, tuple[Recorded, ...]] | None:
+        """:meth:`peer`'s view, with each record it is built from (ADR-0394 §2:1).
 
         The labels each input its episode records, the episode's score as it stands and
         each effect record's: another work's view, whose people are their meet (the
-        coordinator's reading 3).
+        coordinator's reading 3); and the say and level each input and the episode record,
+        an effect record carrying neither (ADR-0395 §4:1, §5:3).
         """
         address = f"activation:{activation_id}"
         record = await self._stores.memory(sight).get(address)
@@ -1451,11 +1475,15 @@ class Matters:
             effects=effects,
         )
         processing = record.processing_record
+        inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
+            processing.trigger,
+            *processing.joined,
+        )
         return view, (
-            *processing.trigger.labels,
-            *(label for one in processing.joined for label in one.labels),
-            record.placement.reach,
-            *(one.placement.reach for one in effects),
+            *(Recorded(people=label, said=NOTHING) for one in inputs for label in one.labels),
+            *(Recorded(people=PeopleSet.anyone(), said=Said.of(one)) for one in inputs),
+            Recorded.of(record),
+            *(Recorded(people=one.placement.reach, said=NOTHING) for one in effects),
         )
 
 

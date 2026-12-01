@@ -152,4 +152,5 @@ async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
 
     brings = await harness.engine._approval_context(request)
 
-    assert brings.context.people == OWNERS_MARK
+    assert brings.context.people is not None
+    assert brings.context.people.people == OWNERS_MARK

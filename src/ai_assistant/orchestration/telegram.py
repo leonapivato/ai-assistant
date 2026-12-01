@@ -183,6 +183,7 @@ from ai_assistant.orchestration.chat import CHAT_WINDOW_SIZE, COULDNT_FINISH
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.permission_check import level_needed
 from ai_assistant.orchestration.phase_path import Delivery, Fitted
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.understanding import (
     LineMessage,
     TranscriptWindow,
@@ -1220,8 +1221,9 @@ class TelegramCards:
                 written_at=request.written_at,
                 author=MessageAuthor.ASSISTANT,
                 text=text,
-                # ADR-0394 §2:1: a card's words are its request's, a stored record.
-                people=request.placement.reach,
+                # ADR-0394 §2:1, ADR-0395 §5:3: a card's words are its request's, a
+                # stored record, by its score, say and level.
+                people=Recorded.of(request),
             )
             shown[position] = (message, str(request.activation_id))
         return shown
@@ -2380,7 +2382,9 @@ class TelegramReader:
                 written_at=one.sent_at,
                 author=MessageAuthor.USER,
                 text=one.text,
-                people=people,
+                # ADR-0395 §4:2, §5:3: a message shown from the window is read as it was
+                # said, by the say and level it records.
+                people=Recorded(people=people, said=Said.of(one)),
             )
             links[one.position] = activation_id
             if one.forwarded_from is not None:
@@ -2392,7 +2396,8 @@ class TelegramReader:
                 written_at=at,
                 author=MessageAuthor.ASSISTANT,
                 text=text,
-                people=score,
+                # ADR-0395 §4:2: a part of an episode is read at the episode's say and level.
+                people=Recorded(people=score, said=Said.of(episode)),
             )
             links[position] = activation_id
 

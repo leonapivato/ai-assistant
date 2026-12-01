@@ -128,10 +128,11 @@ from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
     BlockList,
-    BlockSource,
+    HeldSource,
     Keeping,
     RawResult,
 )
+from ai_assistant.orchestration.said import Recorded
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -339,8 +340,9 @@ class _Record:
     #: The hub's own attribution of this record, where it has one more particular than
     #: its kind's, such as a pull's channel and author (ADR-0324 §2:4).
     attribution: str | None = None
-    #: What the record is read from, whose people its block carries (ADR-0394 §2:1).
-    source: BlockSource = field(default_factory=PeopleSet.no_one)
+    #: What the record is read from, whose people, say and level its block carries
+    #: (ADR-0394 §2:1, ADR-0395 §5:3); unread where none is given.
+    source: HeldSource = field(default_factory=Recorded.unread)
 
 
 @dataclass(frozen=True, slots=True)

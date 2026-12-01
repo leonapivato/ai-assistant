@@ -18,6 +18,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
 from channel_episodes import conversation_episode
+from said_support import built, parts, people_in
 from sight_support import in_a_work
 from task_support import (
     AT,
@@ -107,7 +108,7 @@ async def test_an_empty_listing_is_built_from_no_record_so_anyone_s() -> None:
 
     listing = await _listing(world)
 
-    assert listing.built_from == ()
+    assert people_in(listing.built_from) == ()
     assert _scored(listing) == BuiltFrom(())
     assert people_of(_scored(listing)) == ANYONE
 
@@ -165,7 +166,8 @@ async def test_an_entry_shown_without_its_parent_s_read_is_no_one_s_and_renders_
         "spawned by the person's message in a conversation in the system's own chat, "
         "Thu 01 Jan 2026 00:00 (UTC)"
     )
-    assert entry.built_from == (task.placement.reach, task.mark, *UNREAD)
+    assert entry.built_from[2:] == UNREAD
+    assert people_in(entry.built_from[:2]) == (task.placement.reach, task.mark)
 
 
 async def test_an_ended_work_shown_without_its_effect_records_is_no_one_s() -> None:
@@ -223,11 +225,13 @@ async def test_an_effect_that_goes_from_pending_to_failed_after_the_build_keeps_
 
     (entry,) = listing.recent
     assert entry.may_have_written_into == (f"conversation:{CHAT.instance_id}",)
-    assert entry.built_from == (ANYONE, OWNER)
+    assert people_in(entry.built_from) == (ANYONE, OWNER)
     assert people_of(_scored(listing)) == OWNER
     again = (await _listing(world)).recent[0]
     assert again.may_have_written_into == ()
-    assert again.built_from == (ANYONE,), "a fresh listing is built from what it now shows"
+    assert people_in(again.built_from) == (ANYONE,), (
+        "a fresh listing is built from what it now shows"
+    )
 
 
 async def test_an_effect_whose_place_the_entry_shows_counts_whatever_its_outcome() -> None:
@@ -244,7 +248,7 @@ async def test_an_effect_whose_place_the_entry_shows_counts_whatever_its_outcome
     (entry,) = (await _listing(world)).recent
 
     assert entry.wrote_into == (f"conversation:{CHAT.instance_id}",)
-    assert entry.built_from == (ANYONE, OWNER, OWNER)
+    assert people_in(entry.built_from) == (ANYONE, OWNER, OWNER)
 
 
 _OTHER_CHAT: Final = CHAT.model_copy(update={"instance_id": "c-2"})
@@ -295,10 +299,10 @@ async def test_a_task_whose_score_changes_after_the_build_keeps_the_people_it_wa
     scored = _scored(listing)
 
     assert moves.reads == 1, "the count reads no store"
-    assert scored == BuiltFrom((task.placement.reach, task.mark))
+    assert scored.people == (task.placement.reach, task.mark)
     assert people_of(scored) == OWNER
     (fresh,) = (await _listing(world)).scheduled
-    assert fresh.built_from == (ANYONE, ANYONE), "the store now says otherwise"
+    assert people_in(fresh.built_from) == (ANYONE, ANYONE), "the store now says otherwise"
 
 
 # --- the meet --------------------------------------------------------------------------
@@ -313,7 +317,7 @@ async def test_a_listing_whose_entries_differ_in_people_is_their_meet() -> None:
 
     listing = await _listing(world)
 
-    entries = {one.activation_id: one.built_from for one in listing.recent}
+    entries = {one.activation_id: people_in(one.built_from) for one in listing.recent}
     assert entries == {wide: (ANYONE,), narrow: (OWNER,)}
     assert people_of(_scored(listing)) == OWNER
 
@@ -336,8 +340,8 @@ async def test_a_task_entry_is_built_from_its_score_its_mark_and_the_parent_that
     entries = {one.task_id: one for one in (await _listing(world)).scheduled}
 
     assert "Tue 30 Dec 2025" in entries[described.id].parent_text
-    assert entries[described.id].built_from == (OWNER, OWNERS_MARK, ANYONE)
-    assert entries[on_its_own.id].built_from == (OWNERS_SCORE.reach, OWNERS_MARK)
+    assert people_in(entries[described.id].built_from) == (OWNER, OWNERS_MARK, ANYONE)
+    assert people_in(entries[on_its_own.id].built_from) == (OWNERS_SCORE.reach, OWNERS_MARK)
 
 
 async def test_a_spawn_s_task_carries_its_people_to_planning() -> None:
@@ -378,11 +382,12 @@ async def test_what_a_stop_set_up_carries_the_people_of_what_built_it_and_what_i
 
     assert [one.task_id for one in left.tasks] == [shown.id]
     assert left.more_tasks == 1
-    assert left.tasks[0].built_from == (OWNER, OWNERS_MARK)
-    assert left.activations == (
-        StartingEntry(task_id=following.id, built_from=(OWNER, OWNERS_MARK)),
-    )
-    assert left.more_from == (OWNER, OWNERS_MARK)
+    assert people_in(left.tasks[0].built_from) == (OWNER, OWNERS_MARK)
+    (starting,) = left.activations
+    assert isinstance(starting, StartingEntry)
+    assert starting.task_id == following.id
+    assert people_in(starting.built_from) == (OWNER, OWNERS_MARK)
+    assert people_in(left.more_from) == (OWNER, OWNERS_MARK)
     (scored,) = listings_scored(
         (_outcome(peer=PeerShown(activation_id=step, ended=True, set_up=left)),)
     )
@@ -404,7 +409,7 @@ async def test_what_a_stop_set_up_that_could_not_be_read_is_built_from_no_record
     left = await _still_live(_World(plans=_Failing(now=lambda: AT)), activation())
 
     assert not left.read
-    assert left.built_from == ()
+    assert people_in(left.built_from) == ()
 
 
 # --- carried, never shown ---------------------------------------------------------------
@@ -423,7 +428,7 @@ def test_an_entry_s_people_survive_the_encoding_and_an_entry_without_them_is_no_
         parent="a-1",
         parent_text="spawned by the person's message",
         author="person",
-        built_from=(ANYONE, OWNER),
+        built_from=parts(ANYONE, OWNER),
     )
     listing = TaskListing(scheduled=(entry,), listed=True)
     encoded = encode_listing(listing)
@@ -452,14 +457,14 @@ def test_listings_scored_passes_each_listing_s_people_on_and_leaves_other_outcom
         parent="",
         parent_text="",
         author="",
-        built_from=(ANYONE,),
+        built_from=parts(ANYONE),
     )
     plain = _outcome()
     shown, other = listings_scored(
         (_outcome(tasks=TaskListing(listed=True, scheduled=(entry,))), plain)
     )
 
-    assert shown.tasks_from == BuiltFrom((ANYONE,))
+    assert shown.tasks_from == built(ANYONE)
     assert other == plain
 
 
@@ -510,8 +515,8 @@ async def test_a_listing_s_people_are_counted_and_change_nothing_planning_is_sho
         parent_text="spawned by the person's message",
         author="person",
     )
-    wide = TaskListing(listed=True, scheduled=(replace(entry, built_from=(ANYONE,)),))
-    narrow = TaskListing(listed=True, scheduled=(replace(entry, built_from=(OWNER, NO_ONE)),))
+    wide = TaskListing(listed=True, scheduled=(replace(entry, built_from=parts(ANYONE)),))
+    narrow = TaskListing(listed=True, scheduled=(replace(entry, built_from=parts(OWNER, NO_ONE)),))
 
     shown_wide, counted_wide = await _rendered(wide)
     shown_narrow, counted_narrow = await _rendered(narrow)

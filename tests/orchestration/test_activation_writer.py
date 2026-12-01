@@ -58,6 +58,7 @@ from ai_assistant.orchestration.conversations import (
     conversation_state,
     episodes_on_place,
 )
+from ai_assistant.orchestration.said import SAID_COUNTED
 from ai_assistant.testing import (
     OWNERS_SAY,
     OWNERS_SCORE,
@@ -144,9 +145,10 @@ class TurnUnrecordable(FakeConversationStore):
 
 
 def _losses(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
-    """The writer's own entries: each read of the episode through the store bound to the
-    work's sight writes the store's count (ADR-0383 §11:1), which is not the writer's."""
-    return [row for row in logs if row["event"] != "sight_counted"]
+    """The writer's own losses: each read of the episode through the store bound to the
+    work's sight writes the store's count (ADR-0383 §11:1), and a freeze the work's say and
+    level (ADR-0395 §6:2), neither of which is a loss."""
+    return [row for row in logs if row["event"] not in {"sight_counted", SAID_COUNTED}]
 
 
 class Wiring:

@@ -669,6 +669,12 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         # ADR-0395 §2:1: a say holds identity ids and whether a stranger is in it; code
         # sets it, and it carries no text and no credential.
         "Say",
+        # ADR-0395 §5:3: a block's say and level (``Said``: a say judged above or the code
+        # word that adds no one, and a level or the code word that lowers nothing), and a
+        # record's people, say and level as a reader recorded them (``Recorded``): set by
+        # code for the keeping, never rendered, carrying no text and no credential.
+        "Recorded",
+        "Said",
         # ADR-0356 §5, §6:1, §13: planning's exchange, judged in the docstring above.
         "CallResult",
         "ExchangeStep",

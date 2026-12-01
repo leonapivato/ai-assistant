@@ -77,6 +77,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.disclosure import TurnSupply, admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
 from ai_assistant.orchestration.outside_content import holds_outside
+from ai_assistant.orchestration.said import NOTHING, Recorded
 from ai_assistant.orchestration.stories import episode_address
 
 if TYPE_CHECKING:
@@ -175,13 +176,15 @@ async def story_standing_scored(  # noqa: PLR0913 — the two stores, the story,
     reader: StandingReader,
     plans: Bound[PlanStore] | None = None,
     keeps: Callable[[PeopleSet], bool] | None = None,
-) -> tuple[StoryStanding, tuple[PeopleSet, ...]] | None:
-    """:func:`story_standing`'s read, with the people of what it is built from.
+) -> tuple[StoryStanding, tuple[Recorded, ...]] | None:
+    """:func:`story_standing`'s read, with each record it is built from.
 
     The score of the story's header, of each episode it shows, of each effect record it
     lists and of each related story's header, whose relation and member count it shows
-    (ADR-0394 §2:1): a view code builds from records, whose people are their meet. A
-    merged story's standing, naming where it went, is built from its header alone.
+    (ADR-0394 §2:1): a view code builds from records, whose people are their meet; and the
+    say and level of each episode, a header and an effect record carrying neither
+    (ADR-0395 §4:1, §5:3). A merged story's standing, naming where it went, is built from
+    its header alone.
 
     With ``keeps``, the view is built from the records it keeps alone, decided record
     by record before anything is built from them (ADR-0394 §2:3): an episode, an effect
@@ -195,7 +198,7 @@ async def story_standing_scored(  # noqa: PLR0913 — the two stores, the story,
     if page is None:
         return None
     if page.story.merged_into is not None:
-        return StoryStanding(story=page.story), (page.story.placement.reach,)
+        return StoryStanding(story=page.story), (_header(page.story),)
     entries: dict[StoryMember, StoryEntry] = {}
     _keep_latest(entries, page.entries)
     cursor = page.next_cursor
@@ -220,11 +223,16 @@ async def story_standing_scored(  # noqa: PLR0913 — the two stores, the story,
         related=related,
     )
     return standing, (
-        page.story.placement.reach,
-        *(record.placement.reach for record, _ in shown),
-        *(one.placement.reach for one in effects),
-        *(header.placement.reach for header in headers),
+        _header(page.story),
+        *(Recorded.of(record) for record, _ in shown),
+        *(Recorded(people=one.placement.reach, said=NOTHING) for one in effects),
+        *(_header(header) for header in headers),
     )
+
+
+def _header(header: StoryHeader) -> Recorded:
+    """A story's header as a standing is built from it: its score, carrying no say or level."""
+    return Recorded(people=header.placement.reach, said=NOTHING)
 
 
 def _keep_latest(entries: dict[StoryMember, StoryEntry], page: Sequence[StoryEntry]) -> None:

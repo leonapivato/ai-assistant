@@ -328,6 +328,7 @@ from ai_assistant.orchestration.planning import (
     exact_line,
 )
 from ai_assistant.orchestration.recall import Recalled
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.speech import (
     DEFAULT_MAX_SPOKEN_AUDIO_BYTES,
@@ -8443,8 +8444,9 @@ class Engine:
                 text=text,
                 at=request.written_at,
                 episode_id=address,
-                # ADR-0394 §2:1: an approval's outcome's people, its request's mark.
-                people=request.mark,
+                # ADR-0394 §2:1: an approval's outcome's people, its request's mark; its
+                # say and level its request's, as its own work's input (ADR-0395 §3).
+                people=Recorded(people=request.mark, said=Said.of(request)),
             ),
             linked=linked,
             suggests=suggests,
@@ -9235,8 +9237,9 @@ class Engine:
                     at=one.at,
                     is_input=one.current,
                     episode_id=one.episode_id,
-                    # ADR-0394 §2:1: a task's occurrence's people, the mark its task records.
-                    people=task.mark,
+                    # ADR-0394 §2:1: a task's occurrence's people, the mark its task records;
+                    # its say and level its instruction's (ADR-0395 §3).
+                    people=Recorded(people=task.mark, said=Said.of(task)),
                 )
                 for one in steps
             ),

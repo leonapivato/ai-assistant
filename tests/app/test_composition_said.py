@@ -1,0 +1,113 @@
+"""A work's say and level kept as composed, deciding nothing (ADR-0395 §5, §6:1, §6:2).
+
+The production root over the hashing embedder: a turn in the owner's chat, run once as the
+keeping has it and once with every block a run is shown counted as a stranger's at none.
+What each model is shown, each round handed the authorizer and its verdict, and the reply
+sent are the same in both (§6:1: nothing decides on these values); only what the work
+writes is stored differently (§5:6), and the freeze writes its event (§6:2).
+
+**Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
+it built.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from phases_composition_support import REPLY, build_phased
+from structlog.testing import capture_logs
+
+from ai_assistant.core.types import Say, Sureness
+from ai_assistant.orchestration import cut
+from ai_assistant.orchestration.authorizer import AuthorizingStage
+from ai_assistant.orchestration.said import SAID_COUNTED, UNRULED
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from ai_assistant.core.types import LevelField, SayField, Sight
+    from ai_assistant.orchestration.authorizer import RoundAuthorization, RoundToAuthorize
+
+pytestmark = pytest.mark.anyio
+
+#: What differs between two runs of one turn for no reason of the keeping's: ids minted
+#: and instants read from the clock, each replaced before two renderings are compared.
+_MINTED: Final = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|\b[0-9a-f]{32}\b"
+    r"|\d{4}-\d{2}-\d{2}[T ][0-9:.+]+Z?"
+    r"|\b\d{1,2}:\d{2}(?::\d{2})?\s?(?:am|pm)?"
+    r"|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} \w{3} \d{4}"
+)
+
+
+def _plain(text: str) -> str:
+    return _MINTED.sub("#", text)
+
+
+async def _turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lowered: bool
+) -> tuple[dict[str, Any], tuple[SayField, LevelField], list[dict[str, Any]]]:
+    """One turn in the owner's chat: what was rendered and decided, what it stored, its event."""
+    if lowered:
+        monkeypatch.setattr(cut, "said_of", lambda _source: UNRULED)
+    handed: list[RoundToAuthorize] = []
+    verdicts: list[RoundAuthorization] = []
+    authorize = AuthorizingStage.authorize
+
+    async def recording(
+        self: AuthorizingStage, given: RoundToAuthorize, *, sight: Sight
+    ) -> RoundAuthorization:
+        handed.append(given)
+        verdict = await authorize(self, given, sight=sight)
+        verdicts.append(verdict)
+        return verdict
+
+    monkeypatch.setattr(AuthorizingStage, "authorize", recording)
+    built = build_phased(tmp_path, monkeypatch)
+    await built.engine.start()
+    try:
+        conversation = await built.start_conversation()
+        with capture_logs() as logs:
+            turn = await built.say("Is the camping trip still on?", conversation)
+        answered = await built.answered(conversation)
+        stored = await built.stored(turn.address)
+    finally:
+        await built.engine.aclose()
+    assert stored is not None
+    seen = {
+        "understanding": [
+            [_plain(message.content) for message in call.messages] for call in built.model.calls
+        ],
+        "planning": [_plain(call.exchange.model_dump_json()) for call in built.completer.calls],
+        "rounds": [
+            (one.mark, one.writes_for, [_plain(repr(call)) for call in one.calls]) for one in handed
+        ],
+        "verdicts": [_plain(repr(one)) for one in verdicts],
+        "answered": answered,
+    }
+    events = [dict(one) for one in logs if one["event"] == SAID_COUNTED]
+    return seen, (stored.say, stored.level), events
+
+
+async def test_nothing_rendered_called_or_carded_changes_with_the_say_and_level(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§6:1: every model is shown the same, every call checked the same, the reply sent the
+    same; the episode the work writes carries what its state held (§5:6)."""
+    kept, kept_said, kept_events = await _turn(tmp_path / "kept", monkeypatch, lowered=False)
+    lowered, lowered_said, lowered_events = await _turn(
+        tmp_path / "lowered", monkeypatch, lowered=True
+    )
+
+    assert kept["answered"] == [REPLY]
+    assert kept["understanding"], "understanding's model was asked"
+    assert kept["planning"], "planning's model was asked"
+    assert kept["rounds"], "a round was handed the authorizer"
+    assert lowered == kept
+    assert kept_said == (Say.owner(), Sureness.NORMAL)
+    assert lowered_said == (Say.owner_with_a_stranger(), Sureness.NONE)
+    assert [(one["say"], one["level"]) for one in kept_events] == [("owner", "normal")]
+    assert [(one["say"], one["level"]) for one in lowered_events] == [("both", "none")]

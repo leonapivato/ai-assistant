@@ -94,11 +94,13 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.acting import TICKET_CLAIM_TEXT, Unwritten
 from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.channel_kinds import place_channel, place_of, takes_text
+from ai_assistant.orchestration.cut import entry_built_from
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
 from ai_assistant.orchestration.matters import in_progress
 from ai_assistant.orchestration.outside_content import holds_outside
 from ai_assistant.orchestration.person_calls import NotDone
+from ai_assistant.orchestration.said import NOTHING, Recorded
 from ai_assistant.orchestration.task_rules import (
     PersonZones,
     first_occurrence,
@@ -155,7 +157,6 @@ if TYPE_CHECKING:
         ApprovalTap,
         FrozenJson,
         LevelField,
-        PeopleSet,
         ProcessingReason,
         ProcessingStatus,
         SayField,
@@ -650,13 +651,13 @@ class TaskParent:
     Attributes:
         channel: The place its input came from.
         started_at: When it started.
-        score: The score of the episode both are read from, which a task's entry
-            described by them is built from (ADR-0394 §2:1).
+        score: The score, say and level of the episode both are read from, which a
+            task's entry described by them is built from (ADR-0394 §2:1, ADR-0395 §5:3).
     """
 
     channel: ChannelIdentity
     started_at: datetime
-    score: PeopleSet
+    score: Recorded
 
 
 @dataclass(frozen=True, slots=True)
@@ -672,12 +673,13 @@ class TaskParents:
     found: Mapping[str, TaskParent]
     read: bool = True
 
-    def built_from(self, task: ScheduledTask) -> tuple[PeopleSet, ...]:
-        """The people of what the read gave ``task``'s entry (ADR-0394 §2:1).
+    def built_from(self, task: ScheduledTask) -> tuple[Recorded, ...]:
+        """What the read gave ``task``'s entry (ADR-0394 §2:1, ADR-0395 §5:3).
 
-        Its parent's episode's score where that episode describes it; nothing where no
-        episode does, the task being described from its own record; and no one's where
-        the episodes could not be read, a source the entry is shown without.
+        Its parent's episode's score, say and level where that episode describes it;
+        nothing where no episode does, the task being described from its own record; and
+        no one's, unread, where the episodes could not be read, a source the entry is
+        shown without.
         """
         if not self.read:
             return UNREAD
@@ -857,7 +859,7 @@ class TaskManager:
                     outside=entry.outside,
                     acted=entry.acted,
                     assistants=not entry.outside and parties_are_assistants(entry.parties),
-                    built_from=(*entry.labels, *(() if entry.score is None else (entry.score,))),
+                    built_from=entry_built_from(entry).parts,
                 )
             )
         return entries
@@ -970,8 +972,8 @@ class TaskManager:
             activations=below.activations[:bound],
             more_activations=max(0, len(below.activations) - bound),
             more_from=(
-                *(people for one in pending[bound:] for people in _task_built_from(one)),
-                *(people for one in below.activations[bound:] for people in one.built_from),
+                *(part for one in pending[bound:] for part in _task_built_from(one)),
+                *(part for one in below.activations[bound:] for part in one.built_from),
             ),
         )
 
@@ -1080,7 +1082,7 @@ class TaskManager:
             processing = record.processing_record
             if processing is not None and processing.trigger.channel is not None:
                 found[one] = TaskParent(
-                    processing.trigger.channel, processing.started_at, record.placement.reach
+                    processing.trigger.channel, processing.started_at, Recorded.of(record)
                 )
         return TaskParents(found)
 
@@ -1176,8 +1178,9 @@ class TaskManager:
                     status=status,
                     input=None if outside or not isinstance(text, str) else _brief(text),
                     outside=outside,
-                    # ADR-0394 §2:1: built from its episode, as this read gave it.
-                    built_from=(record.placement.reach,),
+                    # ADR-0394 §2:1, ADR-0395 §5:3: built from its episode, as this read
+                    # gave it.
+                    built_from=(Recorded.of(record),),
                 )
             )
         return await self._where_written(plans, shown)
@@ -1228,7 +1231,8 @@ class TaskManager:
                     built_from=(
                         *one.built_from,
                         *(
-                            effect.placement.reach
+                            # An effect record carries no say or level (ADR-0395 §4:1).
+                            Recorded(people=effect.placement.reach, said=NOTHING)
                             for effect in messages.get(one.activation_id, ())
                             if effect.place in places
                         ),
@@ -1623,13 +1627,13 @@ def _schedule_shape(tasks: Iterable[ScheduledTask]) -> tuple[object, ...]:
     )
 
 
-def _task_built_from(task: ScheduledTask) -> tuple[PeopleSet, ...]:
-    """The people a task's record gives what is built from it: its score and its mark.
+def _task_built_from(task: ScheduledTask) -> tuple[Recorded, ...]:
+    """What a task's record gives what is built from it: its score and its mark, say, level.
 
     ADR-0394 §2:1: the record's score, and the mark it records, which are its
-    instruction's people.
+    instruction's people; ADR-0395 §5:3: the say and level its instruction carries.
     """
-    return (task.placement.reach, task.mark)
+    return (Recorded.of(task), Recorded(people=task.mark, said=NOTHING))
 
 
 def _unwalked(tasks: Iterable[ScheduledTask], walked: list[str]) -> list[str]:

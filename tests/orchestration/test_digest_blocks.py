@@ -13,6 +13,7 @@ from datetime import timedelta
 from typing import Any, Final
 
 import pytest
+from said_support import built, parts
 from story_support import AT
 from test_digesting import _DEADLINE, _QUESTION, _held, _Provider, _reply, _stage
 from understanding_support import OWNERS_SIGHT
@@ -30,6 +31,7 @@ from ai_assistant.orchestration.cut import Block, BlockKind, BuiltFrom, people_o
 from ai_assistant.orchestration.digesting import ActivationLabels
 from ai_assistant.orchestration.phase_path import digested_evidence, listings_scored
 from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind, PeerShown
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.task_scheduler import ActivationEntry, StillLive, TaskListing
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory
@@ -105,7 +107,8 @@ async def test_the_evidence_planning_is_shown_is_built_from_what_the_digest_read
     )
     assert digested is not None
     shown = digested_evidence(digested, digested.labels)
-    assert shown.built_from == BuiltFrom((OWNER,))
+    assert shown.built_from is not None
+    assert shown.built_from.people == (OWNER,)
     assert people_of(shown.built_from) == OWNER
 
 
@@ -193,9 +196,9 @@ def test_a_listing_carries_its_entries_people_and_an_empty_one_is_anyone_s() -> 
         parent="",
         parent_text="",
         author="",
-        built_from=(OWNER, OWNER),
+        built_from=parts(OWNER, OWNER),
     )
-    work = replace(_activation("a-1"), built_from=(ANYONE,))
+    work = replace(_activation("a-1"), built_from=parts(ANYONE))
     peer = PeerShown(activation_id="a-peer", ended=True, set_up=StillLive(activations=(work,)))
     plain = _listed()
     empty, works, tasks, set_up, unsaid, other = listings_scored(
@@ -210,9 +213,11 @@ def test_a_listing_carries_its_entries_people_and_an_empty_one_is_anyone_s() -> 
     )
     assert empty.tasks_from == BuiltFrom(())
     assert people_of(empty.tasks_from) == ANYONE
-    assert works.tasks_from == set_up.tasks_from == BuiltFrom((ANYONE,))
-    assert tasks.tasks_from == BuiltFrom((OWNER, OWNER))
-    assert unsaid.tasks_from == BuiltFrom((NO_ONE,)), "an entry that says nothing fails closed"
+    assert works.tasks_from == set_up.tasks_from == built(ANYONE)
+    assert tasks.tasks_from == built(OWNER, OWNER)
+    assert unsaid.tasks_from == BuiltFrom((Recorded.unread(),)), (
+        "an entry that says nothing fails closed"
+    )
     assert other == plain
 
 
@@ -241,7 +246,8 @@ async def test_a_look_up_s_matter_carries_its_summary_s_score_where_its_line_is_
     shown = await _matter(stories, state, SummaryVisibility(owner_records=True), until=_far())
     withheld = await _matter(stories, state, SummaryVisibility(owner_records=False), until=_far())
 
-    assert (shown.first_line, shown.summary_score) == ("A camping trip.", OWNER)
+    assert shown.summary_score is not None
+    assert (shown.first_line, shown.summary_score.people) == ("A camping trip.", OWNER)
     assert withheld.summary_score is None
 
 
@@ -261,4 +267,4 @@ def test_an_older_item_carries_its_message_s_score() -> None:
         say=OWNERS_SAY,
         level=LOWERS_NOTHING,
     )
-    assert _item(message, {}).people == NO_ONE
+    assert _item(message, {}).people == Recorded.of(message)

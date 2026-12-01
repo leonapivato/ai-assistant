@@ -630,4 +630,6 @@ async def test_story_standing_with_keeps_is_built_from_the_records_kept_alone() 
     assert read is not None
     standing, scores = read
     assert [moment.activation_id for moment in standing.recent] == ["kept"]
-    assert PeopleSet.owner() not in scores[1:], "built from the kept records alone"
+    assert PeopleSet.owner() not in [one.people for one in scores[1:]], (
+        "built from the kept records alone"
+    )
