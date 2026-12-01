@@ -289,6 +289,7 @@ from ai_assistant.orchestration.disclosure import (
     notification_is_speakable,
 )
 from ai_assistant.orchestration.episode_reads import fit_chunk, fit_page, without_open_episodes
+from ai_assistant.orchestration.mark_recording import mark_recorded
 from ai_assistant.orchestration.matters import (
     DEFAULT_HELD_INPUT_LIMIT,
     DEFAULT_IN_PROGRESS_LIMIT,
@@ -327,6 +328,7 @@ from ai_assistant.orchestration.planning import (
     exact_line,
 )
 from ai_assistant.orchestration.recall import Recalled
+from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.speech import (
     DEFAULT_MAX_SPOKEN_AUDIO_BYTES,
     classify_speech_failure,
@@ -2526,6 +2528,13 @@ class Engine:
         #: sight (ADR-0383 §7:7, ADR-0384 §7:1).
         self._stores = held
         self._cut_mode = cut_mode
+        #: ADR-0393 §4:4's end, answered once as the engine is built from the cut's mode and
+        #: the mode its phases' authorizer checks a send in (ADR-0394 §3:4, ADR-0396 §8:2),
+        #: and handed to each work's state as it is admitted, which every write it makes
+        #: reads. An engine wired with no phases checks no send, so it records no mark.
+        self._records_mark = mark_recorded(
+            cut_mode, SendCheckMode.COUNT if phases is None else phases.send_check_mode
+        )
         self._matters = Matters(
             running=lambda: (one.state for one in self._running if one.state is not None),
             # ADR-0383 §9:1: the peer view's reads and a merge's stop record go through
@@ -3359,6 +3368,8 @@ class Engine:
             clock=self._now,
             id_factory=self._activation_id_factory,
             stage_limit=self._stage_record_limit,
+            # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
+            records_mark=self._records_mark,
             labels=labels,
             # ADR-0395 §3: a source's report shown by no rule of ADR-0371 §3, a stranger's
             # say at none.
@@ -7488,6 +7499,8 @@ class Engine:
             clock=self._now,
             id_factory=lambda: taken.activation_id,
             stage_limit=self._stage_record_limit,
+            # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
+            records_mark=self._records_mark,
             # ADR-0393 §5:1, §5:2: each message's label, as its transcript write fixed it
             # and the conversation store keeps it, its score's reach; never the place's
             # start level as it stands now.
@@ -7648,6 +7661,8 @@ class Engine:
             clock=self._now,
             id_factory=lambda: taken.activation_id,
             stage_limit=self._stage_record_limit,
+            # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
+            records_mark=self._records_mark,
             messages=taken.recorded,
             # ADR-0393 §5:1: its messages' labels, each fixed once at the line's first
             # intake of it, as the line's chat's start level then.
@@ -8468,6 +8483,8 @@ class Engine:
             clock=self._now,
             id_factory=lambda: activation_id,
             stage_limit=self._stage_record_limit,
+            # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
+            records_mark=self._records_mark,
             labels=(label,),
             # ADR-0395 §3's row for an approval's outcome as its own work's input: its
             # request's say and level, as the request carries them (§4:1, §4:3).
@@ -9078,6 +9095,8 @@ class Engine:
             clock=self._now,
             id_factory=lambda: activation_id,
             stage_limit=self._stage_record_limit,
+            # ADR-0393 §4:4: whether its mark is recorded, the engine's one answer.
+            records_mark=self._records_mark,
             carries_outside_mark=task.outside_content,
             # ADR-0368 §6:1, §6:3: its work carries its author's authority in advance, at
             # the level the task records of the work that set it.
@@ -10181,7 +10200,7 @@ class Engine:
                         sight=working.sight,
                         activation_id=state.activation_id,
                         home=state.home,
-                        # ADR-0393 §4:4: a story the run starts is a record the work writes.
+                        # ADR-0393 §4:3, §4:4: a story the run starts is a record the work writes.
                         placement=state.score_for(state.home),
                     )
             except TimeoutError:

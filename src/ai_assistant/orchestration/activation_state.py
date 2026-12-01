@@ -10,7 +10,7 @@ import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 from uuid import UUID
 
 import structlog
@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     EpisodeCaptureReport,
     EpisodeProcessingRecord,
     JoinedInput,
+    PeopleSet,
     ProcessingReason,
     ProcessingStatus,
     RecordedChannelTrigger,
@@ -41,11 +42,13 @@ from ai_assistant.core.types import (
     Sureness,
     UnderstandingOmission,
     canonical_senders,
+    home_people,
     home_score,
     labels_floor,
     level_field_of,
     people_meet,
     say_field_of,
+    score_of,
     sender_said,
 )
 from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
@@ -76,7 +79,6 @@ if TYPE_CHECKING:
         LevelField,
         Memory,
         Modality,
-        PeopleSet,
         Placement,
         PlanningLabel,
         PlanningRound,
@@ -95,6 +97,15 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.person_block import PersonBlock
 
 _log = structlog.get_logger(__name__)
+
+#: The stages whose runs a record names its shown by (ADR-0394 §3:2), as a run's blocks
+#: name them (:attr:`~ai_assistant.orchestration.cut.RunBlocks.stage`): an understanding
+#: version's run by its version, a planning round's by its id, and a digest's by its
+#: result's id, or ``recall`` for recall's digest.
+_UNDERSTANDING_RUN: Final = "understanding"
+_PLANNING_RUN: Final = "planning"
+_DIGESTING_RUN: Final = "digesting"
+_RECALL_DIGEST: Final = "recall"
 
 
 class Commitment(StrEnum):
@@ -273,6 +284,15 @@ class ActivationState:
     #: §3, ADR-0349 §7:21), as the absorption step's own instant stamps an absorption's.
     #: ``None`` for a state built without one, whose takes keep the offer's instant.
     clock: Clock | None = field(default=None, repr=False, compare=False)
+    #: ADR-0393 §4:4's end, as the engine was built (ADR-0394 §3:4, ADR-0396 §8:2): whether
+    #: this work's mark is recorded, the one answer
+    #: :func:`~ai_assistant.orchestration.mark_recording.mark_recorded` gives, handed in at
+    #: admission and never changed. ``False`` while either mode counts: every record the
+    #: work writes is then scored for its home's people, no shown and no mark is written,
+    #: and every stored byte is what it was before. ``True`` only where both decide, and then
+    #: each write the work makes is scored as ADR-0393 §4:3 rules, read here by every write
+    #: and worked out by none.
+    records_mark: bool = False
     #: ADR-0361 §6:3: for an approval's activation, the asking activation its input is
     #: meant for by code's link, which its understanding's ``continues`` names and the
     #: takeover step offers the input to without reading §7:5's third condition (§6:4).
@@ -336,6 +356,14 @@ class ActivationState:
     #: for nothing toward the mark: none, until a re-run says the runs kept by then were its
     #: first pass's (:meth:`rerun_mark`, the one place that sets it).
     _runs_discounted: int = field(default=0, init=False, repr=False)
+    #: ADR-0394 §3:3: how many of :attr:`run_blocks` were kept when the cut was taken, so a
+    #: run kept after it is one that follows the cut; ``None`` until the cut is taken. Set
+    #: by :meth:`take_cut` alone, once.
+    _runs_at_cut: int | None = field(default=None, init=False, repr=False)
+    #: ADR-0394 §3:2: for each digest's run, how many of :attr:`run_blocks` were kept when
+    #: the last digest of that run was recorded, so a later digest of the same result, a
+    #: follow-up's, is shown only what it was handed itself.
+    _digest_from: dict[str, int] = field(default_factory=dict, init=False, repr=False)
     #: The briefing's blocks and the cut they were last counted against (the
     #: coordinator's reading 6): counted again when a join narrows the cut.
     briefing: tuple[tuple[Block, ...], PeopleSet] | None = field(default=None, init=False)
@@ -431,13 +459,21 @@ class ActivationState:
         """Whether ``place`` is one of the work's :attr:`own_places` (ADR-0387 §2:4)."""
         return place in self.own_places
 
-    def score_for(self, home: RecordHome) -> Placement:
-        """The score a record this work writes in ``home`` carries (ADR-0393 §4:4).
+    @property
+    def recorded_mark(self) -> PeopleSet | None:
+        """The mark the work's writes are scored from (ADR-0393 §4:3): ``None`` while §4:4 holds.
 
-        Until the send decision keeps the mark, every record a work writes, a message it
-        sends included, is scored for the home's people of the record written, set by a
-        write's rule and so ``DERIVED`` (§4:1), at a reading of the clock the work was
-        admitted by; a state built without one has no reading, and its score no instant.
+        The work's :attr:`mark` as it stands, once ADR-0393 §4:4 has ended
+        (:attr:`records_mark`); ``None`` while it holds, and for a work with no floor,
+        which has no mark (ADR-0394 §3:2): every write of either is scored as before.
+        """
+        return self.mark if self.records_mark else None
+
+    def score_for(self, home: RecordHome) -> Placement:
+        """The score a record this work writes in ``home`` carries (ADR-0393 §4:3, §4:4).
+
+        :meth:`score_at`, at a reading of the clock the work was admitted by; a state built
+        without one has no reading, and its score no instant.
 
         Args:
             home: The home of the record written: a story's, a note's or a message's.
@@ -445,7 +481,74 @@ class ActivationState:
         Returns:
             The score.
         """
-        return home_score(home, at=None if self.clock is None else self.clock())
+        return self.score_at(home, self._reading())
+
+    def score_at(self, home: RecordHome, at: datetime | None) -> Placement:
+        """The score a record this work writes in ``home`` at ``at`` carries (ADR-0393 §4:3).
+
+        While §4:4 holds, and for a work with no mark, the home's people of the record
+        written, set by a write's rule and so ``DERIVED`` (§4:1): exactly the score every
+        record a work wrote before. Once it has ended, every record a work writes other
+        than a message it sends takes its mark then (ADR-0372 §3:3), set by the write's
+        rule: anyone where the mark is anyone, and otherwise the named set it is.
+
+        Args:
+            home: The home of the record written.
+            at: The write's own clock reading, or ``None`` for none.
+
+        Returns:
+            The score.
+        """
+        mark = self.recorded_mark
+        if mark is None:
+            return home_score(home, at=at)
+        return score_of(mark, at=at)
+
+    def sent_score(
+        self, home: RecordHome, audience: PeopleSet, *, on_a_yes: bool = False
+    ) -> Placement:
+        """The score a message this work sends into a place carries (ADR-0396 §8:3).
+
+        While §4:4 holds, and for a work with no mark, the home's people of the message, as
+        every record a work writes (ADR-0393 §4:4). Once it has ended, the mark the work
+        carries when it sends it with the place's audience then (ADR-0372 §3:2); and a
+        message sent on a yes beyond its mark takes the place's audience so, the work's
+        mark staying as it was. The meet with each stored record the message names is the
+        store's, in the step that writes it (ADR-0390 §5:5).
+
+        Args:
+            home: The home of the message.
+            audience: The audience of the place it goes into, as its kind declares it.
+            on_a_yes: Whether it is sent on a yes, under its ticket (ADR-0396 §4:7).
+
+        Returns:
+            The score, at a reading of the work's clock.
+        """
+        mark = self.recorded_mark
+        at = self._reading()
+        if mark is None:
+            return home_score(home, at=at)
+        return score_of(audience if on_a_yes else people_meet(mark, audience), at=at)
+
+    def mark_for(self, home: RecordHome) -> PeopleSet:
+        """The mark a task or a request this work sets or asks records (ADR-0394 §3:5).
+
+        The work's mark on its state when acting runs the call that sets it or asks; the
+        home's people of the record while ADR-0393 §4:4 holds (§5:4), and for a work with
+        no mark.
+
+        Args:
+            home: The home of the task or the request.
+
+        Returns:
+            The mark it records.
+        """
+        mark = self.recorded_mark
+        return home_people(home) if mark is None else mark
+
+    def _reading(self) -> datetime | None:
+        """A reading of the clock the work was admitted by, or ``None`` with no clock."""
+        return None if self.clock is None else self.clock()
 
     @property
     def inputs_held(self) -> int:
@@ -506,7 +609,17 @@ class ActivationState:
     def recorded_round(
         self, planning_round: PlanningRound, labels: tuple[PlanningLabel, ...]
     ) -> None:
-        """Add a planning round and the labels it assigned, after those recorded (§2:3)."""
+        """Add a planning round and the labels it assigned, after those recorded (§2:3).
+
+        Once ADR-0393 §4:4 has ended the round records its shown (ADR-0394 §3:2, §3:3):
+        the meet of the people of every block its rendering put in front of its model,
+        which is the exchange planning hands each round, every earlier round's rendering
+        held unchanged in it, and what this round's added; while §4:4 holds, none.
+        """
+        if self.records_mark:
+            planning_round = planning_round.model_copy(
+                update={"shown": self._planning_shown(planning_round.id)}
+            )
         self.rounds = (*self.rounds, planning_round)
         self.labels = (*self.labels, *labels)
 
@@ -515,9 +628,49 @@ class ActivationState:
         self.call_records = (*self.call_records, *entries)
 
     def recorded_digest(self, digest: ActivationDigest, labels: tuple[PlanningLabel, ...]) -> None:
-        """Add a digest and the labels it took, after those recorded (ADR-0308 §5:2)."""
-        self.digests = (*self.digests, digest)
+        """Add a digest and the labels it took, after those recorded (ADR-0308 §5:2).
+
+        Once ADR-0393 §4:4 has ended the digest records its shown (ADR-0394 §3:2, §3:3):
+        the meet of the people of every block its calls put in front of its model, kept
+        part by part as each call was made; while §4:4 holds, none.
+        """
         self.labels = (*self.labels, *labels)
+        if self.records_mark:
+            digest = digest.model_copy(update={"shown": self._digest_shown(digest)})
+        self.digests = (*self.digests, digest)
+
+    def _planning_shown(self, round_id: str) -> PeopleSet:
+        """A round's shown: every planning run's blocks kept up to and including its own.
+
+        A round's model is handed the exchange whole, the briefing and every earlier
+        round's report in it, each kept as the run that added it was handed it.
+        """
+        met = PeopleSet.anyone()
+        for one in self.run_blocks:
+            if one.stage != _PLANNING_RUN:
+                continue
+            met = people_meet(met, one.shown)
+            if one.run == round_id:
+                break
+        return met
+
+    def _digest_shown(self, digest: ActivationDigest) -> PeopleSet:
+        """A digest's shown: what its calls handed its model since its run's last digest.
+
+        Its run is its result's id, which the R label it names was taken for, or recall's;
+        a digest that was handed nothing was shown nothing, and its shown is anyone's.
+        """
+        run = _RECALL_DIGEST
+        if digest.result is not None:
+            named = next((one for one in self.labels if one.label == digest.result), None)
+            run = digest.result if named is None else named.id
+        since = self._digest_from.get(run, 0)
+        self._digest_from[run] = len(self.run_blocks)
+        met = PeopleSet.anyone()
+        for one in self.run_blocks[since:]:
+            if one.stage == _DIGESTING_RUN and one.run == run:
+                met = people_meet(met, one.shown)
+        return met
 
     def holds_external(self, *, value: bool) -> None:
         """Record ADR-0223's value as the pass now holds it (ADR-0286 §4:3)."""
@@ -573,11 +726,31 @@ class ActivationState:
             raise ValueError(msg)
         self._last_understanding_version = understanding.version
         self._covered[understanding.version] = inputs
+        if self.records_mark:
+            # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
+            # shown, the meet of the people of every block its model was handed.
+            understanding = understanding.model_copy(
+                update={"shown": self._understanding_shown(understanding.version)}
+            )
         history = (*self.understanding, understanding)
         if len(history) > limit:
             self.understanding_elided += len(history) - limit
             history = (history[0], *history[len(history) - (limit - 1) :])
         self.understanding = history
+
+    def _understanding_shown(self, version: int) -> PeopleSet:
+        """A version's shown: the blocks of the run that recorded it, as its model was handed.
+
+        The last run kept for the version is the one that recorded it: a run that recorded
+        nothing is kept for the version it would have recorded, and the next run takes the
+        same number. A version with no run kept, as a pass built with no blocks has, was
+        shown nothing that names anyone, and its shown is anyone's.
+        """
+        run = str(version)
+        for one in reversed(self.run_blocks):
+            if one.stage == _UNDERSTANDING_RUN and one.run == run:
+                return one.shown
+        return PeopleSet.anyone()
 
     def resolved_conversation(self, conversation_id: str) -> None:
         """Use only the lifecycle's validated association, never a guessed neighbor."""
@@ -625,6 +798,8 @@ class ActivationState:
             call_records=self.call_records,
             facts=self.started_facts,
             floor=self.floor,
+            # ADR-0394 §3:3: the mark at freezing, once ADR-0393 §4:4 has ended.
+            mark=self.frozen_mark,
             rerun=self.rerun,
         )
 
@@ -711,6 +886,7 @@ class ActivationState:
         """
         if self.taken_cut is None:
             self.taken_cut = taken
+            self._runs_at_cut = len(self.run_blocks)
 
     @property
     def cut(self) -> PeopleSet | None:
@@ -820,6 +996,36 @@ class ActivationState:
         return met
 
     @property
+    def written_mark(self) -> PeopleSet | None:
+        """The mark an open write of the episode records (ADR-0394 §3:3): or ``None``.
+
+        Once ADR-0393 §4:4 has ended, the mark as it stands after each run that follows
+        the cut: one kept after the cut was taken. No mark is written before the cut is
+        taken, nor while the re-run it makes owed has not begun, so none is written that the
+        re-run would widen (ADR-0393 §5:5): a re-run is owed from the cut alone, and begins
+        before any run that follows it. ``None`` while §4:4 holds and for a work with no
+        floor.
+        """
+        at_cut = self._runs_at_cut
+        if self.recorded_mark is None or at_cut is None or self.rerun_owed:
+            return None
+        if len(self.run_blocks) <= at_cut:
+            return None
+        return self.mark
+
+    @property
+    def frozen_mark(self) -> PeopleSet | None:
+        """The mark the freezing write of the episode records (ADR-0394 §3:3): or ``None``.
+
+        Once ADR-0393 §4:4 has ended, the mark at freezing, where the cut was taken; none
+        where it was not, since no mark is written before the cut is taken; ``None`` while
+        §4:4 holds and for a work with no floor.
+        """
+        if self.taken_cut is None:
+            return None
+        return self.recorded_mark
+
+    @property
     def taken_over_by(self) -> str | None:
         """The activation that took this one's matter, where one did (ADR-0352 §5:2).
 
@@ -865,6 +1071,9 @@ class ActivationState:
             call_records=self.call_records,
             facts=self.started_facts,
             floor=self.floor,
+            # ADR-0394 §3:3: the mark as it stands after each run that follows the cut, once
+            # ADR-0393 §4:4 has ended.
+            mark=self.written_mark,
             rerun=self.rerun,
         )
 
@@ -1066,6 +1275,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     task: ScheduledTask | None = None,
     labels: Sequence[PeopleSet] = (),
     said: tuple[SayField, LevelField] | None = None,
+    records_mark: bool = False,
 ) -> ActivationState:
     """Allocate capture metadata after channel validation, without making it admission policy.
 
@@ -1118,6 +1328,10 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     and otherwise its senders' (:func:`~ai_assistant.core.types.sender_said`), or, where
     it has none, a stranger's at none, as a source's text shown by no rule of ADR-0371
     §3 is, an informational event's among them.
+
+    **Whether its mark is recorded** (ADR-0393 §4:4, ADR-0394 §3:4): ``records_mark``, the
+    engine's one answer, fixed as it was built, which every write the work makes reads
+    (:attr:`ActivationState.records_mark`).
     """
     parties, recorded = declared_input(
         input.target, messages, senders=senders, carries_outside_mark=carries_outside_mark
@@ -1162,6 +1376,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
         ),
         stage_limit=stage_limit,
         clock=clock,
+        records_mark=records_mark,
     )
     state.started_facts = record_started(state.trigger, activation_id=activation_id, task=task)
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.

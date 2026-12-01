@@ -1429,10 +1429,10 @@ class StoryCalls:
 
     @staticmethod
     def _score(home: RecordHome) -> Placement:
-        """The score a record this work writes in ``home`` carries (ADR-0393 §4:4).
+        """The score a record this work writes in ``home`` carries (ADR-0393 §4:3, §4:4).
 
-        The home's people, derived, at the work's clock: no mark is recorded yet, so
-        every record a work writes is scored so, whatever §4:3 would give it.
+        ``ActivationState.score_for``, at the work's clock: the home's people, derived,
+        while §4:4 holds, and the work's mark as it stands once it has ended.
         """
         state = active_state()
         if state is None:

@@ -1,0 +1,241 @@
+"""A work's episode, scored and marked from its mark once ADR-0393 §4:4 has ended.
+
+ADR-0393 §4:3, §4:5, ADR-0394 §3:3, §4:7, §5:1: while §4:4 holds every write of a work's
+episode is scored for its home's people and records no mark, exactly as before. Once it
+has ended the open episode takes the mark as it stands and the freezing write the mark at
+freezing, ADR-0204's stamp meeting it; each write meets the score the stored record had,
+so an episode whose work re-ran keeps its first pass's narrowing, while its processing
+record's mark is the second pass's, as the state keeps it.
+
+**An open episode is held narrower than anyone** (ADR-0286 §1:3, which stands, and the
+type's validator with it): an open write meets the mark with the home's people, and the
+freezing write meets what the open ones had, so a work whose mark is anyone still writes
+an episode scored for its home's people, its processing record's mark anyone.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from test_activation_writer import _ADDRESS, _AT, _UUID, Wiring, _entry, _freeze
+from test_cut import _stories, _version
+
+from ai_assistant.core.types import (
+    ChannelContext,
+    ChannelIdentity,
+    ChannelInput,
+    ControllerRule,
+    ControllerStage,
+    EpisodicMemory,
+    Modality,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
+    RecordHome,
+    TextChannelPayload,
+    WholeTextReply,
+    home_score,
+)
+from ai_assistant.orchestration.activation_state import CaptureFacts, admit_channel
+from ai_assistant.orchestration.cut import Block, BlockKind, counted_run, handed_round
+from ai_assistant.orchestration.cut import handed_understanding as handed
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing.parties import OWNER_SENDER
+
+if TYPE_CHECKING:
+    from ai_assistant.orchestration.activation_state import ActivationState
+
+pytestmark = pytest.mark.anyio
+
+ANYONE: Final = PeopleSet.anyone()
+OWNER: Final = PeopleSet.owner()
+ANYONES_INPUT: Final = Block(kind=BlockKind.INPUT, people=ANYONE)
+ANYONES_MESSAGE: Final = Block(kind=BlockKind.MESSAGE, people=ANYONE)
+OWNERS_MEMORY: Final = Block(kind=BlockKind.MEMORY, people=OWNER)
+NO_ONE: Final = PeopleSet.no_one()
+NO_ONES_MEMORY: Final = Block(kind=BlockKind.MEMORY, people=NO_ONE)
+#: The owner's home's people, set by a write's rule at the admission write's reading.
+TODAYS: Final = home_score(RecordHome.owners(), at=_AT)
+
+
+async def _state(
+    wiring: Wiring, *, recorded: bool, withheld: bool = False, labels: tuple[PeopleSet, ...]
+) -> ActivationState:
+    """A conversational work in an anyone-level chat, its mark recorded or not."""
+    conversation = await wiring.conversations.start(
+        home=RecordHome.owners(), placement=OWNERS_SCORE
+    )
+    state = admit_channel(
+        ChannelInput(
+            target=ChannelIdentity(channel_type="conversation", instance_id=conversation.id),
+            payload=TextChannelPayload(text="  exact request  "),
+            context=ChannelContext(),
+        ),
+        WholeTextReply(),
+        clock=lambda: _AT,
+        id_factory=lambda: _UUID,
+        senders=(OWNER_SENDER,),
+        labels=labels,
+        records_mark=recorded,
+    )
+    state.facts = CaptureFacts(
+        modality=Modality.TEXT, supplied_withheld=withheld, derived_from_external=False
+    )
+    state.response = "the complete reply"
+    return state
+
+
+async def _first_pass(wiring: Wiring, state: ActivationState, *blocks: Block) -> None:
+    """Its first pass's version, kept, recorded and appended; then the cut taken."""
+    handed(state, 1, blocks)
+    state.understood(_version(1), limit=8)
+    await wiring.append(state)
+    sight = state.sight
+    assert sight is not None
+    await counted_run(
+        state,
+        _version(1),
+        blocks,
+        counting=False,
+        stories=_stories().bound(sight),
+        memory=FakeMemoryStore(now=lambda: _AT).bound(sight),
+    )
+
+
+async def _stored(wiring: Wiring) -> EpisodicMemory:
+    stored = await wiring.memory.get(_ADDRESS)
+    assert isinstance(stored, EpisodicMemory)
+    return stored
+
+
+async def _round(wiring: Wiring, state: ActivationState, *blocks: Block) -> EpisodicMemory:
+    handed_round(state, "round:1", blocks)
+    state.stages.append(_entry(ControllerStage.PLANNING, ControllerRule.FIRST_ROUND_DUE))
+    await wiring.append(state)
+    return await _stored(wiring)
+
+
+async def _frozen(wiring: Wiring, state: ActivationState) -> EpisodicMemory:
+    state.stages.end(ControllerRule.NOTHING_DUE, _AT)
+    report = await _freeze(wiring, state)
+    assert report.state == "recorded"
+    return await _stored(wiring)
+
+
+async def test_while_section_4_4_holds_every_write_is_as_before() -> None:
+    """Pinned against ``home_score``: a work shown only anyone's blocks, in a chat set to
+    anyone, still writes its home's people at every write, and no shown and no mark."""
+    wiring = Wiring()
+    state = await _state(wiring, recorded=False, labels=(ANYONE,))
+    await wiring.admit(state)
+    opened = await _stored(wiring)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    extended = await _round(wiring, state, ANYONES_MESSAGE)
+    frozen = await _frozen(wiring, state)
+
+    assert state.mark == ANYONE
+    assert [one.placement for one in (opened, extended, frozen)] == [TODAYS] * 3
+    for one in (opened, extended, frozen):
+        assert one.processing_record is not None
+        assert one.processing_record.mark is None
+        assert [v.shown for v in one.processing_record.understanding] in ([], [None])
+
+
+async def test_once_it_has_ended_an_anyone_mark_is_recorded_on_an_owner_scored_episode() -> None:
+    wiring = Wiring()
+    state = await _state(wiring, recorded=True, labels=(ANYONE,))
+    await wiring.admit(state)
+    opened = await _stored(wiring)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    extended = await _round(wiring, state, ANYONES_MESSAGE)
+    assert extended.processing_record is not None
+    assert extended.processing_record.mark == ANYONE
+    frozen = await _frozen(wiring, state)
+
+    assert [one.placement for one in (opened, extended, frozen)] == [TODAYS] * 3
+    assert frozen.processing_record is not None
+    assert frozen.processing_record.mark == ANYONE
+    assert [one.shown for one in frozen.processing_record.understanding] == [ANYONE]
+
+
+async def test_a_mark_narrower_than_the_home_s_people_narrows_the_episode() -> None:
+    wiring = Wiring()
+    state = await _state(wiring, recorded=True, labels=(ANYONE,))
+    await wiring.admit(state)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    extended = await _round(wiring, state, NO_ONES_MEMORY)
+    frozen = await _frozen(wiring, state)
+
+    no_ones = Placement(reach=NO_ONE, set_by=PlacementSetter.DERIVED, set_at=_AT)
+    assert extended.placement == frozen.placement == no_ones
+    assert frozen.processing_record is not None
+    assert frozen.processing_record.mark == NO_ONE
+
+
+async def test_a_narrower_run_narrows_every_later_write_and_none_widens() -> None:
+    wiring = Wiring()
+    state = await _state(wiring, recorded=True, labels=(ANYONE,))
+    await wiring.admit(state)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    extended = await _round(wiring, state, OWNERS_MEMORY)
+    frozen = await _frozen(wiring, state)
+
+    owners = Placement(reach=OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT)
+    assert extended.placement == frozen.placement == owners
+    assert frozen.processing_record is not None
+    assert frozen.processing_record.mark == OWNER
+
+
+async def test_the_stamp_of_a_withheld_supply_meets_the_frozen_score() -> None:
+    """ADR-0394 §5:1's row: the placement an episode is stamped with meets its score."""
+    wiring = Wiring()
+    state = await _state(wiring, recorded=True, withheld=True, labels=(ANYONE,))
+    await wiring.admit(state)
+    opened = await _stored(wiring)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    frozen = await _frozen(wiring, state)
+
+    assert opened.placement == TODAYS, "an open episode is never anyone's"
+    assert frozen.placement == TODAYS
+    assert frozen.processing_record is not None
+    assert frozen.processing_record.mark == ANYONE, "the stamp is the score's, not the mark's"
+
+
+async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> None:
+    """ADR-0394 §4:7: one record with one score, the meet of every write's; its processing
+    record's mark is the second pass's, which agrees with the state (§4:4)."""
+    wiring = Wiring()
+    state = await _state(wiring, recorded=True, labels=(ANYONE,))
+    await wiring.admit(state)
+    await _first_pass(wiring, state, ANYONES_INPUT, OWNERS_MEMORY)
+    assert state.rerun_owed
+    first = await _stored(wiring)
+    assert first.processing_record is not None
+    assert first.processing_record.mark is None, "no mark the re-run would widen"
+
+    state.rerun_begins()
+    handed(state, 2, (ANYONES_INPUT, ANYONES_MESSAGE))
+    state.understood(_version(2), limit=8)
+    await wiring.append(state)
+    frozen = await _frozen(wiring, state)
+
+    assert state.mark == ANYONE
+    assert frozen.processing_record is not None
+    assert frozen.processing_record.mark == ANYONE
+    assert [one.shown for one in frozen.processing_record.understanding] == [OWNER, ANYONE]
+    assert first.placement.reach == OWNER
+    assert frozen.placement.reach == OWNER, "the first pass's write narrowed the record"
+
+
+async def test_a_work_with_no_floor_writes_its_episode_as_before() -> None:
+    wiring = Wiring()
+    state = await _state(wiring, recorded=True, labels=())
+    await wiring.admit(state)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    frozen = await _frozen(wiring, state)
+
+    assert state.mark is None
+    assert frozen.placement == TODAYS
+    assert frozen.processing_record is not None
+    assert frozen.processing_record.mark is None

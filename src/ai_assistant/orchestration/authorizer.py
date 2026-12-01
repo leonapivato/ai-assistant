@@ -1575,7 +1575,16 @@ class AuthorizingStage:
         self._new_decision_id = new_decision_id
         self._new_effect_id = new_effect_id
         self._diagnostics = diagnostics
-        self._deciding = SendCheckMode(send_check) is SendCheckMode.DECIDE
+        self._send_check = SendCheckMode(send_check)
+        self._deciding = self._send_check is SendCheckMode.DECIDE
+
+    @property
+    def send_check(self) -> SendCheckMode:
+        """The mode the check of a send runs in, fixed at construction (ADR-0396 §9:1).
+
+        Read by the engine as it is built, for whether ADR-0393 §4:4 has ended (§8:2).
+        """
+        return self._send_check
 
     async def authorize(self, given: RoundToAuthorize, *, sight: Sight) -> RoundAuthorization:
         """Check every call of ``given`` in the round's order, and its message.

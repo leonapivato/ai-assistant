@@ -59,8 +59,6 @@ from ai_assistant.core.types import (
     TicketState,
     ToolOutcome,
     ToolResult,
-    home_people,
-    home_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import active_state, work_sight
@@ -83,6 +81,7 @@ if TYPE_CHECKING:
         ToolCall,
     )
     from ai_assistant.orchestration.acting import ClaimingAnswer, OwnRecordsAnswer
+    from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
 
 __all__ = [
@@ -349,6 +348,7 @@ class ApprovalCalls:
         # ADR-0395 §4:3: the call's say and level are the asking work's as its state holds
         # them when acting runs this call.
         say, level = _work_said()
+        asking = _asking_work()
         try:
             home = RecordHome.person(asker.person)
             request = ApprovalRequest(
@@ -360,10 +360,12 @@ class ApprovalCalls:
                 why=why.strip(),
                 written_at=written_at,
                 expires_at=written_at + self._expiry,
-                # ADR-0393 §4:4, §5:4: while the mark is not kept, the request is scored
-                # for its home's people, the person it is for, and that is its mark too.
-                placement=home_score(home, at=written_at),
-                mark=home_people(home),
+                # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the
+                # request is scored for its home's people, the person it is for, and that
+                # is its mark too; once it is, the asking work's mark as acting runs the
+                # call that asks is both.
+                placement=asking.score_at(home, written_at),
+                mark=asking.mark_for(home),
                 say=say,
                 level=level,
             )
@@ -539,6 +541,19 @@ def card_text(request: ApprovalRequest, facts: CardFacts, *, now: datetime) -> s
         _STATE_LINES[card_state(request, now=now)],
     ]
     return "\n".join(lines)
+
+
+def _asking_work() -> ActivationState:
+    """The asking work's state as acting runs the call that asks (ADR-0394 §3:5).
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which asks nothing.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a request has no mark to be written with"
+        raise RuntimeError(msg)
+    return state
 
 
 def _work_said() -> tuple[SayField, LevelField]:

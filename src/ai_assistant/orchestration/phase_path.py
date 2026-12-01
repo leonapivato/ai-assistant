@@ -325,7 +325,6 @@ from ai_assistant.core.types import (
     WorkForKind,
     home_may_be_written,
     home_people,
-    home_score,
     parties_are_outside,
 )
 from ai_assistant.orchestration.acting import (
@@ -586,6 +585,7 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
     from ai_assistant.orchestration.planning import FullViewPart
     from ai_assistant.orchestration.recall import RecallStage
+    from ai_assistant.orchestration.send_check import SendCheckMode
     from ai_assistant.orchestration.story_calls import StoryCalls
     from ai_assistant.orchestration.story_links import Candidates, ShortView, StoryCandidates
     from ai_assistant.orchestration.task_manager import ScheduledTaskCalls
@@ -801,11 +801,16 @@ class Fitted:
             only values code sets, as the fixed *couldn't finish* message and the effects
             it lists are: it adds no one to a say and lowers nothing (ADR-0395 §3's row
             for them), where a message a work writes takes the work's (§5:6).
+        audience: The audience of the place it goes into, as its kind declares it, read
+            when it is written (ADR-0393 §3:2): what its score meets the work's mark with
+            once that is kept (ADR-0396 §8:3). ``None`` where no audience was attached,
+            read as anyone, as the check of a send reads it.
     """
 
     text: str
     cut_off: bool = False
     shipped: bool = False
+    audience: PeopleSet | None = None
 
 
 class PlaceWriter(Protocol):
@@ -873,12 +878,11 @@ def _work_home() -> RecordHome:
     return state.home
 
 
-def _work_score(home: RecordHome) -> Placement:
-    """The score a record the running work writes in ``home`` carries (ADR-0393 §4:4).
+def _work_score_at(home: RecordHome, at: datetime) -> Placement:
+    """The score a record the running work writes in ``home`` at ``at`` carries (§4:3).
 
-    Until the send decision keeps the mark, a message a work sends is scored for the
-    home's people of the message, as every other record it writes is
-    (``ActivationState.score_for``).
+    ``ActivationState.score_at``: the home's people while ADR-0393 §4:4 holds, and the
+    work's mark once it has ended.
 
     Raises:
         RuntimeError: If no work is running, so a record has no score to carry.
@@ -887,7 +891,24 @@ def _work_score(home: RecordHome) -> Placement:
     if state is None:
         msg = "no work is running, so a record has no score to be written with"
         raise RuntimeError(msg)
-    return state.score_for(home)
+    return state.score_at(home, at)
+
+
+def _work_sent_score(home: RecordHome, audience: PeopleSet | None) -> Placement:
+    """The score a message the running work sends into a place carries (ADR-0396 §8:3).
+
+    ``ActivationState.sent_score``, with the place's audience, anyone where none was read.
+    No message goes on a yes in this build: a text beyond the mark is not sent and is never
+    asked about (§4:8), and a round's own message is no call, so none is sent under a ticket.
+
+    Raises:
+        RuntimeError: If no work is running, so a message has no score to carry.
+    """
+    state = active_state()
+    if state is None:
+        msg = "no work is running, so a record has no score to be written with"
+        raise RuntimeError(msg)
+    return state.sent_score(home, PeopleSet.anyone() if audience is None else audience)
 
 
 def _work_said() -> tuple[SayField, LevelField]:
@@ -912,6 +933,17 @@ def _running_sight() -> Sight | None:
     """
     state = active_state()
     return None if state is None else state.sight
+
+
+def _running_scores() -> Callable[[RecordHome, datetime], Placement] | None:
+    """The running work's scoring of the records it writes, or ``None`` where none runs.
+
+    What acting is handed beside :func:`_running_home`: an effect record a round's call is
+    claimed under is a record the work writes, so it takes the work's score at its claim's
+    reading (``ActivationState.score_at``, ADR-0393 §4:3, §4:4).
+    """
+    state = active_state()
+    return None if state is None else state.score_at
 
 
 def _running_home() -> RecordHome | None:
@@ -994,7 +1026,9 @@ class _ConversationWriter:
             author=MessageAuthor.ASSISTANT,
             home=home,
             # ADR-0393 §4:4: a message the work sends, scored for its home's people.
-            placement=_work_score(home),
+            # ADR-0393 §4:3, ADR-0396 §8:3: a message the work sends, its mark with the
+            # place's audience once the mark is kept; its home's people while not (§4:4).
+            placement=_work_sent_score(home, fitted.audience),
             say=say,
             level=level,
             text=fitted.text,
@@ -4633,6 +4667,15 @@ class PhasePath:
         if self._story_reads is not None:
             self._story_reads.attach_cut_mode(mode)
 
+    @property
+    def send_check_mode(self) -> SendCheckMode:
+        """The mode its authorizer's check of a send runs in (ADR-0396 §9:1).
+
+        The one the composition root built the authorizer with, read by the engine as it is
+        built for whether ADR-0393 §4:4 has ended (§8:2), so the two never disagree.
+        """
+        return self._authorizing.send_check
+
     def attach_matters(self, matters: Matters) -> None:
         """Offer planning its calls on running work, and hold the waits (ADR-0349 §4-§7).
 
@@ -6800,6 +6843,7 @@ class PhasePath:
                     home=_running_home(),
                     sight=_running_sight(),
                     on_acted=acted_one,
+                    scores=_running_scores(),
                 )
                 self._peers(working, acted, caller)
                 return acted
@@ -6823,6 +6867,7 @@ class PhasePath:
                         home=_running_home(),
                         sight=_running_sight(),
                         on_acted=acted_one,
+                        scores=_running_scores(),
                     )
                 finally:
                     # Every view a story read read, and every record an episode look-up
@@ -7075,6 +7120,7 @@ class PhasePath:
                 authorized_round(replace(decided, allowed=tidies)),
                 home=_running_home(),
                 sight=_running_sight(),
+                scores=_running_scores(),
             )
         )
 
@@ -7085,6 +7131,7 @@ class PhasePath:
         *,
         home: RecordHome | None,
         sight: Sight | None,
+        scores: Callable[[RecordHome, datetime], Placement] | None,
     ) -> None:
         """Run the tidy-ups through acting, logging rather than raising what escapes.
 
@@ -7094,11 +7141,14 @@ class PhasePath:
         run in a context of their own (ADR-0383 §4:1, §7:7): acting claims their effect
         records by the sight, and each tidy-up call reads the story it names through it
         and makes its tidy-up's sight from it (§6:8, :func:`~ai_assistant.orchestration.
-        story_calls.tidy_up_asked_by`).
+        story_calls.tidy_up_asked_by`). ``scores`` is the work's scoring of the effect
+        records they are claimed under, read with them (ADR-0393 §4:3).
         """
         try:
             with tidy_up_asked_by(sight):
-                await self._acting.act(tidies, held=working.held, home=home, sight=sight)
+                await self._acting.act(
+                    tidies, held=working.held, home=home, sight=sight, scores=scores
+                )
         except Exception as exc:
             _log.error("phase_tidy_up_crashed", stage="acting", error=type(exc).__name__)
 
@@ -7415,15 +7465,20 @@ class PhasePath:
         target = self._target(working, place)
         if target is None:
             return None
-        fitted = replace(self._fitted(target, text), shipped=shipped)
+        fitted = replace(
+            self._fitted(target, text),
+            shipped=shipped,
+            audience=None if self._audience is None else self._audience(target.place),
+        )
         home = _work_home()
         claimed_at = self._now()
         effect = ActivationEffect(
             id=effect_id,
             activation_id=working.activation_id,
             home=home,
-            # ADR-0393 §4:4: the work's message's record is scored for its home's people.
-            placement=home_score(home, at=claimed_at),
+            # ADR-0393 §4:3, §4:4: the work's message's record takes the work's mark once
+            # that is kept, and its home's people while not.
+            placement=_work_score_at(home, claimed_at),
             round=round_id,
             place=target.place,
             claimed_at=claimed_at,
