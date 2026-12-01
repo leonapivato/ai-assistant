@@ -28,6 +28,7 @@ from observer_support import AT, Harness
 from test_observer_sight import _routes, _seeded
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ClassReach,
     DataTier,
@@ -49,6 +50,7 @@ from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.upkeep import PERSON_DOMAINS
 from ai_assistant.testing import (
+    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeNotificationPolicy,
@@ -258,6 +260,8 @@ def _candidate(key: str = "k-1") -> NotificationCandidate:
         expires_at=AT + timedelta(hours=1),
         confidence=0.9,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

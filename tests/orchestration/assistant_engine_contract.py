@@ -107,6 +107,7 @@ from ai_assistant.core.protocols import AssistantEngine
 from ai_assistant.core.types import (
     ACCOUNT_IDENTITY_MAX_BYTES,
     DEFAULT_PAGE_SIZE,
+    LOWERS_NOTHING,
     SECRET_VALUE_MAX_BYTES,
     ActionRequest,
     BeliefBand,
@@ -145,6 +146,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.disclosure import speakable_notification_triple
 from ai_assistant.orchestration.payloads import GRANTABLE_SCOPES, _encode, project
 from ai_assistant.testing import (
+    OWNERS_SAY,
     Disclosure,
     FakeAuditTrail,
     FakeSourceReadTrail,
@@ -1130,6 +1132,8 @@ def _speakable_candidate() -> NotificationCandidate:
         expires_at=_PERISHES_AT,
         confidence=0.5,
         sensitivity=sensitivity,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

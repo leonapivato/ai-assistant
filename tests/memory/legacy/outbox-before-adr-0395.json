@@ -1,0 +1,40 @@
+{
+ "entries": {
+  "dentist": {
+   "candidate_key": "dentist",
+   "confidence": 0.8,
+   "detail": null,
+   "expires_at": "2026-12-30T09:00:00Z",
+   "noticed_at": "2026-11-30T08:55:00Z",
+   "notification_class": "calendar",
+   "producer": "upcoming",
+   "references": [],
+   "sensitivity": "personal",
+   "summary": "About dentist."
+  },
+  "parcel": {
+   "candidate_key": "parcel",
+   "confidence": 0.8,
+   "detail": null,
+   "expires_at": "2026-12-30T09:00:00Z",
+   "noticed_at": "2026-11-30T08:55:00Z",
+   "notification_class": "calendar",
+   "producer": "upcoming",
+   "references": [],
+   "sensitivity": "personal",
+   "summary": "About parcel."
+  },
+  "train": {
+   "candidate_key": "train",
+   "confidence": 0.8,
+   "detail": null,
+   "expires_at": "2026-12-30T09:00:00Z",
+   "noticed_at": "2026-11-30T08:55:00Z",
+   "notification_class": "calendar",
+   "producer": "upcoming",
+   "references": [],
+   "sensitivity": "personal",
+   "summary": "About train."
+  }
+ }
+}

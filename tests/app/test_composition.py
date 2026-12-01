@@ -1595,6 +1595,8 @@ def _a_candidate() -> NotificationCandidate:
         noticed_at=datetime(2026, 8, 11, 12, tzinfo=UTC),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

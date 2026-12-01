@@ -268,12 +268,14 @@ SHOWN_RECORD_FORMAT: Final[int] = 31
 MEMORY_RECORD_FORMAT: Final[int] = 32
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
-#: **say** and the **level**. ADR-0395 §4 fills them in the memory store, whose records
-#: carry both from :data:`MEMORY_RECORD_FORMAT` on, so the reservation ends here for the
-#: memory store's records, and at the story store's ninth layout and
-#: :data:`CONVERSATION_RECORD_FORMAT` for the story store's notes and versions and the
-#: conversation store's messages; the other stores' records still write nothing under
-#: either name until their own lanes step them (ADR-0393 §8's note, ADR-0326).
+#: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
+#: memory store's records from :data:`MEMORY_RECORD_FORMAT` on, the story store's notes and
+#: versions from its ninth layout, the conversation store's messages from
+#: :data:`CONVERSATION_RECORD_FORMAT`, and the plan store's, the person model's and the
+#: notification store's records, and the outbox's queued candidates, each from its own
+#: step. The reservation has ended everywhere, and no store writes under either name
+#: anything but a say or a level. The name stays for the tests of the scores' steps, which
+#: read it to show those steps wrote neither (ADR-0326 §4:2).
 SCORE_RESERVED_NAMES: Final[tuple[str, str]] = ("say", "level")
 
 #: The memory store's labels a build opens: its own, and each it upgrades from, in

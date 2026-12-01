@@ -22,6 +22,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     HeldNotification,
@@ -33,9 +34,11 @@ from ai_assistant.core.types import (
     NotificationReach,
     QuietWindow,
     RecordHome,
+    Say,
+    Sureness,
     minute_of_day,
 )
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 _AT = datetime(2026, 8, 11, 12, 0, tzinfo=UTC)
 
@@ -50,6 +53,8 @@ def _candidate(**overrides: object) -> NotificationCandidate:
         "noticed_at": _AT,
         "confidence": 0.5,
         "sensitivity": DataTier.PERSONAL,
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return NotificationCandidate(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -67,6 +72,8 @@ def _record(**overrides: object) -> HeldNotification:
         "ruled_at": _AT,
         "admitted_at": _AT,
         "retention": timedelta(days=7),
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return HeldNotification(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -93,6 +100,41 @@ def test_a_candidate_that_has_already_perished_is_refused() -> None:
         _candidate(expires_at=_AT)
 
 
+@pytest.mark.parametrize("missing", ["say", "level"])
+def test_a_candidate_carries_its_say_and_its_level_and_neither_is_defaulted(
+    missing: str,
+) -> None:
+    """ADR-0395 §4:1, §9: each required with no default, so no producer leaves one out."""
+    fields = _candidate().model_dump()
+    del fields[missing]
+
+    with pytest.raises(ValueError, match=missing):
+        NotificationCandidate.model_validate(fields)
+
+
+@pytest.mark.parametrize("missing", ["say", "level"])
+def test_a_held_record_carries_its_say_and_its_level_and_neither_is_defaulted(
+    missing: str,
+) -> None:
+    """ADR-0395 §4:1: the record's own, beside its score, each required."""
+    fields = dict(_record().__dict__)
+    del fields[missing]
+
+    with pytest.raises(ValueError, match=missing):
+        HeldNotification.model_validate(fields)
+
+
+def test_a_candidate_s_say_and_level_are_part_of_what_it_is() -> None:
+    """ADR-0395 §4:1: two candidates differing only in their say are two candidates, so
+    the outbox's key match tells a retry from a collision by them too (ADR-0131 §3)."""
+    owner_s = _candidate()
+    stranger_s = _candidate(say=Say.a_stranger(), level=Sureness.NONE)
+
+    assert owner_s != stranger_s
+    assert owner_s.model_dump_json() != stranger_s.model_dump_json()
+    assert NotificationCandidate.model_validate_json(stranger_s.model_dump_json()) == stranger_s
+
+
 def test_a_candidate_declares_its_sensitivity_and_is_never_defaulted() -> None:
     """ADR-0093 §4's rule for an attested proposal, kept by omitting a default.
 
@@ -107,6 +149,8 @@ def test_a_candidate_declares_its_sensitivity_and_is_never_defaulted() -> None:
             summary="s",
             noticed_at=_AT,
             confidence=0.5,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )  # type: ignore[call-arg]
 
 

@@ -25,19 +25,21 @@ gives weak where §3's last row does:
 The rule restates :func:`~ai_assistant.orchestration.outside_content.is_outside_episode`,
 which ``memory`` may not import; a test pins the two together.
 
-**The story store's, the conversation store's and the person-model store's upgrades share
-its rule and its event** (ADR-0395 §4:5, §6:3): each gives a record its home's people's say
-and its level by :func:`weak_where` over the mark it carries, and logs its counts through
-:func:`log_said` under its own store's code.
+**The story store's, the conversation store's, the person-model store's, the notification
+store's and the outbox's upgrades share its rule and its event** (ADR-0395 §4:5, §6:3): each
+gives a record its home's people's say and its level by :func:`weak_where` over the mark it
+carries, and logs its counts through :func:`log_said` under its own store's code. The two
+that hold a notification candidate's JSON write the two into it by :func:`said_candidate`.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 import structlog
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -45,7 +47,9 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     LevelField,
     Memory,
+    NotificationCandidate,
     RecordHome,
+    SayField,
     Sureness,
     home_say,
     parties_are_outside,
@@ -70,6 +74,7 @@ __all__ = [
     "log_said",
     "outside_episode",
     "provisional_said",
+    "said_candidate",
     "said_levels",
     "weak_where",
     "with_levels",
@@ -81,6 +86,10 @@ _APPROVALS: Final = "approvals"
 
 #: How a level that lowers nothing is stored.
 _LOWERS_NOTHING_JSON: Final = "lowers_nothing"
+
+#: How a say and a level are written into a stored candidate's JSON.
+_SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
+_LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
 
 
 def provisional_said(record: dict[str, Any]) -> bool:
@@ -304,6 +313,42 @@ def _json_level(level: LevelField) -> str:
     return str(level.value) if isinstance(level, Sureness) else _LOWERS_NOTHING_JSON
 
 
+def said_candidate(stored: object, say: SayField, level: LevelField) -> str | None:
+    """A stored notification candidate's JSON with ``say`` and ``level`` written into it.
+
+    The notification store's and the outbox's upgrades share it (ADR-0395 §4:5): each
+    holds candidates as their JSON text, and a candidate carries its say and its level. The
+    stored text is read and written again through
+    :class:`~ai_assistant.core.types.NotificationCandidate`, so it is stored as this build
+    stores one, the two members after its others.
+
+    Args:
+        stored: The candidate's stored JSON text.
+        say: The say to write.
+        level: The level to write.
+
+    Returns:
+        The candidate's JSON text, or ``None`` where the stored text is not a candidate an
+        earlier build wrote (it is not a JSON object, already holds either member, or does
+        not read once given the two), left for the read to refuse as corrupt.
+    """
+    if not isinstance(stored, str):
+        return None
+    try:
+        decoded = json.loads(stored)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(decoded, dict) or "say" in decoded or "level" in decoded:
+        return None
+    decoded["say"] = _SAY.dump_python(say, mode="json")
+    decoded["level"] = _LEVEL.dump_python(level, mode="json")
+    try:
+        candidate = NotificationCandidate.model_validate_json(json.dumps(decoded))
+    except ValidationError:
+        return None
+    return candidate.model_dump_json()
+
+
 def log_said(counts: SaidCounts, *, store: str = "memory") -> None:
     """Write ADR-0395 §6:3's one event for a store's upgrade.
 
@@ -314,8 +359,8 @@ def log_said(counts: SaidCounts, *, store: str = "memory") -> None:
 
     Args:
         counts: The upgrade's counts.
-        store: The store's code: ``memory``, ``stories``, ``conversations`` or
-            ``person_model``.
+        store: The store's code: ``memory``, ``stories``, ``conversations``,
+            ``person_model``, ``notifications`` or ``outbox``.
     """
     _log.info(
         "store_said_upgraded",

@@ -30,6 +30,8 @@ from ai_assistant.core.types import (
     NotificationReach,
     Placement,
     RecordHome,
+    Say,
+    Sureness,
 )
 from ai_assistant.memory import SqliteNotificationOutbox
 from ai_assistant.memory.notification_outbox import _run_to_completion
@@ -143,6 +145,26 @@ class TestTheDurableTransitions:
 
         assert delivery is not None
         assert delivery.notification.candidate_key == "k1"
+
+    async def test_an_entry_holds_its_candidate_s_say_and_level_across_a_restart(
+        self, tmp_path: Path
+    ) -> None:
+        """ADR-0395 §4:1: the candidate a claim hands back is the one offered, its say and
+        level among it, from a file this build made and labelled."""
+        offered = candidate(key="k1", say=Say.a_stranger(), level=Sureness.NONE)
+        first = build(tmp_path / "outbox.db")
+        await first.offer(offered)
+        first.close()
+
+        again = build(tmp_path / "outbox.db")
+        delivery = await again.claim()
+
+        assert delivery is not None
+        assert delivery.notification == offered
+        assert (delivery.notification.say, delivery.notification.level) == (
+            Say.a_stranger(),
+            Sureness.NONE,
+        )
 
     async def test_a_delivery_identifier_has_both_halves(self, tmp_path: Path) -> None:
         """§4: a counter for uniqueness, 128 secure bits for unguessability.

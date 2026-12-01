@@ -3104,6 +3104,8 @@ def _candidate(**overrides: object) -> NotificationCandidate:
         "noticed_at": AT,
         "confidence": 0.9,
         "sensitivity": DataTier.PERSONAL,
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return NotificationCandidate(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -3133,6 +3135,8 @@ def _held(**overrides: object) -> HeldNotification:
         "ruled_at": AT,
         "admitted_at": AT,
         "retention": timedelta(days=7),
+        "say": OWNERS_SAY,
+        "level": LOWERS_NOTHING,
     }
     return HeldNotification(**(fields | overrides))  # type: ignore[arg-type]
 

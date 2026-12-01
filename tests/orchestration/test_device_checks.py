@@ -23,6 +23,7 @@ from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.types import (
     HUB_REQUESTING_DEVICE,
+    LOWERS_NOTHING,
     ChatChanges,
     ChatDevice,
     DataTier,
@@ -35,7 +36,12 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UserMessage,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeNotificationOutbox
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeConversationStore,
+    FakeNotificationOutbox,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -280,6 +286,8 @@ async def test_a_poll_needs_my_devices_for_reading_and_a_refused_one_takes_nothi
             noticed_at=outbox_now(),
             confidence=0.5,
             sensitivity=DataTier.PERSONAL,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
         )
     )
     engine = _harness(notification_outbox=outbox).engine

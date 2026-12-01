@@ -21,6 +21,7 @@ import pytest
 
 from ai_assistant.core.errors import NotificationOutboxError
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -35,6 +36,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.testing import (
+    OWNERS_SAY,
     FakeMemoryStore,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
@@ -76,6 +78,8 @@ def _candidate(*, key: str = "k-1", expires_at: datetime | None = None) -> Notif
         expires_at=expires_at if expires_at is not None else _NOW.replace(hour=10),
         confidence=0.9,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 

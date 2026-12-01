@@ -24631,6 +24631,13 @@ class NotificationCandidate(BaseModel):
     **The confidence, the summary and the class are evidence, not authority**
     (§4). The policy may read them; no clause of §5 is satisfied by a producer
     asserting that it should be.
+
+    **It carries its say and its level** (ADR-0395 §4:1, §9): whose say its text was
+    written under and how sure the hub is of who it comes from, set by code where the
+    producer makes it (§3:1), each required with no default. The held record an admission
+    writes from it carries both as it gives them (§4's notifications row), and the outbox
+    holds it with both. Nothing reads either to decide a ruling, a delivery or what anyone
+    is shown (§6:1), and no surface a person reads renders either.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -24688,6 +24695,20 @@ class NotificationCandidate(BaseModel):
         description=(
             "The records this is about, by identifier. A candidate references and does "
             "not contain (ADR-0130 §2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "Whose say its text was written under (ADR-0395 §2:1, §4:1), set by code where "
+            "the producer makes it, by §3's table: a calendar entry's, a stranger's (§3's "
+            "row for a source's text read outside any work). Required with no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "How sure the hub is of who its text comes from (ADR-0395 §2:3, §4:1), set as "
+            "its say is: the most the source's kind declares, none where it declares none. "
+            "Required with no default."
         ),
     )
 
@@ -24957,6 +24978,14 @@ class HeldNotification(BaseModel):
     may see it, handed to the admission beside the home by the writer that sets it, and
     met at each later write with the score that write's rule gives (§4:5). Nothing reads
     it to decide whether a notification is delivered, held or dropped.
+
+    **The record carries its say and its level** (ADR-0395 §4:1, its table's notifications
+    row), beside its score: its candidate's, as the admission that writes it is handed the
+    candidate. A reconsideration, a dismissal and a settings write's re-arming each set a
+    ruling, a state or an instant, values code sets that add no one and lower nothing, so
+    taken with what the record holds they leave both as they were (§3:5). Like the score,
+    neither is read to decide whether a notification is delivered, held or dropped, or what
+    anyone is shown (§6:1).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -24974,6 +25003,20 @@ class HeldNotification(BaseModel):
             "The record's score (ADR-0393 §4:1): set by code at its admission, and met "
             "with the score a later write's rule gives, so it only narrows (§4:5). "
             "Required with no default, so no write can leave it out (§4:2)."
+        ),
+    )
+    say: SayField = Field(
+        description=(
+            "The record's say (ADR-0395 §2:1, §4:1): its candidate's, as the admission that "
+            "writes it is handed it. A later write sets a ruling, a state or an instant, "
+            "values code sets that add no one, so it never changes (§3:5). Required with "
+            "no default."
+        ),
+    )
+    level: LevelField = Field(
+        description=(
+            "The record's level (ADR-0395 §2:3, §4:1): its candidate's, set as its say "
+            "is, and never raised after. Required with no default."
         ),
     )
     candidate: NotificationCandidate = Field(

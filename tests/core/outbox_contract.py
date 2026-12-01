@@ -41,9 +41,9 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from notification_contract import NOW, candidate
+from notification_contract import NOW, REFUSED_SAYS, candidate, said_round_validation
 
-from ai_assistant.core.types import NotificationEnqueue
+from ai_assistant.core.types import NotificationEnqueue, Say, Sureness
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import NotificationOutbox
@@ -120,6 +120,32 @@ class NotificationOutboxContract(ABC):
         await outbox.offer(candidate(key="k1", confidence=0.9))
 
         assert await outbox.offer(original) is NotificationEnqueue.ALREADY_HELD
+
+    # --- ADR-0395 §4:1: the entry holds the candidate's say and level --------
+
+    async def test_a_candidate_differing_only_in_its_say_and_level_is_a_collision(
+        self, outbox: NotificationOutbox
+    ) -> None:
+        """ADR-0395 §4:1: the say and the level are part of the candidate the key holds.
+
+        So the same candidate re-offered is a retry, and one whose say or level differs
+        is a different candidate under a held key, refused as §3 refuses any other.
+        """
+        stranger = candidate(key="k1", say=Say.a_stranger(), level=Sureness.NONE)
+        assert await outbox.offer(stranger) is NotificationEnqueue.ENQUEUED
+
+        assert await outbox.offer(stranger) is NotificationEnqueue.ALREADY_HELD
+        assert await outbox.offer(candidate(key="k1")) is NotificationEnqueue.KEY_COLLISION
+
+    @pytest.mark.parametrize("say", list(REFUSED_SAYS), ids=list(REFUSED_SAYS))
+    async def test_a_candidate_whose_say_no_write_may_carry_is_refused(
+        self, outbox: NotificationOutbox, say: str
+    ) -> None:
+        """ADR-0395 §2:5, §2:6: refused before anything is held, so the key stays free."""
+        with pytest.raises(ValueError, match="say"):
+            await outbox.offer(said_round_validation(REFUSED_SAYS[say]))
+
+        assert await outbox.offer(candidate(key="k-refused")) is NotificationEnqueue.ENQUEUED
 
     async def test_two_keys_are_two_entries(self, outbox: NotificationOutbox) -> None:
         """§3: deduplication is per key and never across the outbox."""

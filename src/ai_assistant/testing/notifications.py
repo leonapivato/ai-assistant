@@ -72,6 +72,7 @@ from ai_assistant.core.types import (
     home_may_be_written,
     home_score,
     minute_of_day,
+    stored_said,
 )
 from ai_assistant.testing._home_count import count_homes
 
@@ -639,12 +640,16 @@ class FakeNotificationStore:
             ``DROP`` — §8 wrote no record for one.
 
         Raises:
-            ValueError: If ``home`` is no ``RecordHome`` or one no write may carry, or
+            ValueError: If ``home`` is no ``RecordHome`` or one no write may carry,
                 ``placement`` a score :func:`~ai_assistant.core.types.checked_score`
-                refuses, before the critical section: nothing is ruled or written (§6:2).
+                refuses, or the candidate's say or level one
+                :func:`~ai_assistant.core.types.stored_said` refuses (ADR-0395 §2:5),
+                before the critical section: nothing is ruled or written (§6:2).
         """
         checked_home = _checked_home(home)
         score = checked_score(placement)
+        # ADR-0395 §4:1: the record carries its candidate's say and level, judged first.
+        say, level = stored_said(candidate)
         async with self._lock:
             await asyncio.sleep(0)  # the suspension a real store's I/O has anyway
             now = self._now()
@@ -668,6 +673,8 @@ class FakeNotificationStore:
                 id=record_id,
                 home=checked_home,
                 placement=score,
+                say=say,
+                level=level,
                 candidate=candidate,
                 kind=ruling.kind,
                 reason=ruling.reason,
@@ -724,10 +731,13 @@ class FakeNotificationStore:
                 budget_spent=spent,
                 budget_frees_at=frees_at,
             )
+            # A ruling is a value code sets: the say and the level stay (ADR-0395 §3:5).
             ruled = HeldNotification(
                 id=record.id,
                 home=record.home,
                 placement=_met(record.placement, score),
+                say=record.say,
+                level=record.level,
                 candidate=record.candidate,
                 kind=ruling.kind,
                 reason=ruling.reason,
@@ -1433,7 +1443,14 @@ class FakeNotificationOutbox:
         return None
 
     async def offer(self, candidate: NotificationCandidate) -> NotificationEnqueue:
-        """Take custody of one ruled interruption, or say why not (ADR-0131 §3)."""
+        """Take custody of one ruled interruption, or say why not (ADR-0131 §3).
+
+        Raises:
+            ValueError: If the candidate's say or level is one
+                :func:`~ai_assistant.core.types.stored_said` refuses (ADR-0395 §2:5),
+                before anything is read or held.
+        """
+        stored_said(candidate)
         return await self._offer(candidate, reconciled=False)
 
     async def _offer(

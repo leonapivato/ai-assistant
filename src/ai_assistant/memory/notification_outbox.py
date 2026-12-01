@@ -45,6 +45,16 @@ direction, since marking early can only make an entry less deliverable, never
 more. :meth:`SqliteNotificationOutbox.reconcile` finishes any departure a crash
 interrupted, and :meth:`SqliteNotificationOutbox.offer` settles them first so the
 repair is not restart-only.
+
+**The file carries a label** (``PRAGMA user_version``, :data:`OUTBOX_SCHEMA_VERSION`), its
+first, given by ADR-0395's step (ADR-0326 §4's note): every queued candidate carries its
+say and its level (ADR-0395 §4:1), as the candidate offered gives them, refused first with
+``ValueError`` where :func:`~ai_assistant.core.types.stored_said` refuses them. A file
+every earlier build wrote is unlabelled and is upgraded in place when the outbox opens, in
+the one transaction that opens it (ADR-0326 §4:3): each queued candidate gains the owner's
+say and lowers nothing (§3's last row), and its cost is measured again. A label above this
+one is refused (ADR-0326 §5:3). Nothing reads a say or a level to decide an outcome or a
+delivery (ADR-0395 §6:1).
 """
 
 from __future__ import annotations
@@ -56,7 +66,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
@@ -67,7 +77,11 @@ from ai_assistant.core.types import (
     NotificationDelivery,
     NotificationDispositionKind,
     NotificationEnqueue,
+    RecordHome,
+    home_say,
+    stored_said,
 )
+from ai_assistant.memory._says_upgrade import SaidCounts, log_said, said_candidate, weak_where
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -82,6 +96,22 @@ _log = structlog.get_logger(__name__)
 
 #: ADR-0004 §4's mode for a database holding the user's own text.
 _OWNER_ONLY = 0o600
+
+#: The label every build before ADR-0395's step left: none (``PRAGMA user_version`` 0).
+#: A file holding the ``outbox`` table at it is upgraded in place; one without it is new.
+UNLABELLED_OUTBOX_SCHEMA_VERSION: Final = 0
+
+#: The layout this module writes, held in ``PRAGMA user_version``, the file's first label
+#: (ADR-0326 §4's note): every queued candidate carries its say and its level (ADR-0395
+#: §4:1, §4:5). An unlabelled file is upgraded to it when the outbox opens, and a label
+#: above it is refused (ADR-0326 §5:3). An earlier build reads no label: it refuses each
+#: upgraded entry when it reads it, as a candidate holding members its type forbids.
+OUTBOX_SCHEMA_VERSION: Final = 1
+
+#: This store's code and its kind of record in ADR-0395 §6:3's upgrade event: codes the
+#: log's redaction does not mask.
+_STORE_CODE: Final = "outbox"
+_SAID_KIND: Final = "entry"
 
 #: The journal, WAL and shared-memory files SQLite may put beside the database.
 _SIDECARS = ("-journal", "-wal", "-shm")
@@ -415,37 +445,111 @@ class SqliteNotificationOutbox:
             # interrupted write leaves that journal on disk holding the user's own
             # text (ADR-0004 §4).
             self._restrict_permissions()
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS outbox("
-                "candidate_key TEXT PRIMARY KEY, candidate TEXT NOT NULL, record_id TEXT, "
-                "sequence INTEGER NOT NULL, delivery_id TEXT, leased_at INTEGER, "
-                "departing INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL)"
-            )
-            # The enqueue order is what "the oldest entry" means, and it has to
-            # survive the process: a restart voids every lease (§3) but may not
-            # renumber the queue, or eviction would drop whichever row SQLite
-            # happened to return first.
-            conn.execute("CREATE INDEX IF NOT EXISTS outbox_order ON outbox(sequence)")
-            conn.execute("CREATE INDEX IF NOT EXISTS outbox_delivery ON outbox(delivery_id)")
-            # One row, holding the two monotonic counters. The delivery counter is
-            # what makes §4's uniqueness a *guarantee* rather than a probability —
-            # "a UUID is unique by construction" is false, a v4 UUID being
-            # collision-resistant — for one integer of durable state, and with no
-            # unbounded history of minted identifiers to keep.
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS outbox_counters("
-                "id INTEGER PRIMARY KEY CHECK(id = 1), next_sequence INTEGER NOT NULL, "
-                "next_delivery INTEGER NOT NULL)"
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO outbox_counters(id, next_sequence, next_delivery) "
-                "VALUES (1, 1, 1)"
-            )
-        except (sqlite3.Error, OSError) as exc:
+            # One transaction for the upgrade and the schema, so a file is upgraded
+            # whole or left as it was found (ADR-0326 §4:3).
+            with transaction(
+                conn, f"open notification outbox at {self._path!r}", error=NotificationOutboxError
+            ):
+                self._prepare(conn)
+        except (sqlite3.Error, OSError, NotificationOutboxError) as exc:
             conn.close()  # never leak the connection when opening fails
+            if isinstance(exc, NotificationOutboxError):
+                raise
             msg = f"failed to open notification outbox at {self._path!r}: {exc}"
             raise NotificationOutboxError(msg) from exc
         return conn
+
+    def _prepare(self, conn: sqlite3.Connection) -> None:
+        """Bring the file to :data:`OUTBOX_SCHEMA_VERSION`, in the caller's transaction.
+
+        An unlabelled file holding the ``outbox`` table is every earlier build's, which
+        :meth:`_upgrade_to_said` carries to this label; an unlabelled file without it is
+        new. Any other label is refused before anything is written (ADR-0326 §5:3).
+
+        Raises:
+            NotificationOutboxError: If the file carries a label this build neither
+                writes nor upgrades.
+        """
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version not in {UNLABELLED_OUTBOX_SCHEMA_VERSION, OUTBOX_SCHEMA_VERSION}:
+            msg = (
+                f"the notification outbox at {self._path!r} carries schema version "
+                f"{version}, and this build writes {OUTBOX_SCHEMA_VERSION}"
+            )
+            raise NotificationOutboxError(msg)
+        if version == UNLABELLED_OUTBOX_SCHEMA_VERSION and self._holds_outbox_table(conn):
+            self._upgrade_to_said(conn)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS outbox("
+            "candidate_key TEXT PRIMARY KEY, candidate TEXT NOT NULL, record_id TEXT, "
+            "sequence INTEGER NOT NULL, delivery_id TEXT, leased_at INTEGER, "
+            "departing INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL)"
+        )
+        # The enqueue order is what "the oldest entry" means, and it has to
+        # survive the process: a restart voids every lease (§3) but may not
+        # renumber the queue, or eviction would drop whichever row SQLite
+        # happened to return first.
+        conn.execute("CREATE INDEX IF NOT EXISTS outbox_order ON outbox(sequence)")
+        conn.execute("CREATE INDEX IF NOT EXISTS outbox_delivery ON outbox(delivery_id)")
+        # One row, holding the two monotonic counters. The delivery counter is
+        # what makes §4's uniqueness a *guarantee* rather than a probability —
+        # "a UUID is unique by construction" is false, a v4 UUID being
+        # collision-resistant — for one integer of durable state, and with no
+        # unbounded history of minted identifiers to keep.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS outbox_counters("
+            "id INTEGER PRIMARY KEY CHECK(id = 1), next_sequence INTEGER NOT NULL, "
+            "next_delivery INTEGER NOT NULL)"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO outbox_counters(id, next_sequence, next_delivery) "
+            "VALUES (1, 1, 1)"
+        )
+        conn.execute(f"PRAGMA user_version = {OUTBOX_SCHEMA_VERSION}")
+
+    @staticmethod
+    def _holds_outbox_table(conn: sqlite3.Connection) -> bool:
+        """Whether the file already holds the ``outbox`` table, as an earlier build left it."""
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbox'"
+        ).fetchone()
+        return row is not None
+
+    @staticmethod
+    def _upgrade_to_said(conn: sqlite3.Connection) -> None:
+        """The unlabelled file to :data:`OUTBOX_SCHEMA_VERSION`, in the caller's transaction.
+
+        ADR-0395 §4:5's step for the candidates this file queues, and its first label
+        (ADR-0326 §4's note): every queued candidate, leased and departing ones included,
+        is written §3's last row, the say of the people of the home it is held for, the
+        owner's (the queue is the owner's, ADR-0131 §3), never a stranger's (ADR-0391
+        §2:4), and lowering nothing, as a candidate carries no mark of resting on outside
+        content (:func:`~ai_assistant.memory._says_upgrade.weak_where`, read over no mark).
+        Each candidate is read and written again through its own type
+        (:func:`~ai_assistant.memory._says_upgrade.said_candidate`), and its byte cost,
+        everything the outbox persists for it (ADR-0131 §3), is measured again over what
+        it now holds. No entry is dropped, evicted or reordered, and no lease, departure
+        or counter moves (ADR-0326 §4:4); an outbox the larger costs put over its byte
+        bound is brought back under it by the next enqueue's eviction, as §3 has it.
+
+        An entry whose candidate does not read, or already holds either member, is left
+        as it was, for the read to refuse as the corrupt entry it is. One log event gives
+        the counts (ADR-0395 §6:3).
+        """
+        say = home_say(RecordHome.owners())
+        level = weak_where(outside=False)
+        counts = SaidCounts()
+        rows = conn.execute("SELECT candidate_key, candidate, record_id FROM outbox").fetchall()
+        for key, stored, record_id in rows:
+            candidate = said_candidate(stored, say, level)
+            if candidate is None:
+                continue
+            conn.execute(
+                "UPDATE outbox SET candidate = ?, cost = ? WHERE candidate_key = ?",
+                (candidate, _cost_of(str(key), candidate, record_id), key),
+            )
+            counts.count(_SAID_KIND, level)
+        log_said(counts, store=_STORE_CODE)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -585,9 +689,13 @@ class SqliteNotificationOutbox:
             Which of §3's four outcomes the offer reached.
 
         Raises:
+            ValueError: If the candidate's say or level is one
+                :func:`~ai_assistant.core.types.stored_said` refuses (ADR-0395 §2:5),
+                judged before anything is read or written. No custody transfers.
             NotificationOutboxError: If the durable store cannot commit. No
                 custody transfers.
         """
+        stored_said(candidate)
         return await self._offer(candidate, reconciled=False)
 
     async def _offer(

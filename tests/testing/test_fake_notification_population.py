@@ -25,13 +25,19 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationCondition,
     NotificationDispositionKind,
     RecordHome,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeNotificationPolicy, FakeNotificationStore
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeNotificationPolicy,
+    FakeNotificationStore,
+)
 
 #: The clock's first reading. Local rather than imported from
 #: ``tests/core/notification_contract.py``: this module asserts one clause and needs
@@ -74,6 +80,8 @@ def _candidate(*, expires_at: datetime, noticed_at: datetime) -> NotificationCan
         expires_at=expires_at,
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
     )
 
 
