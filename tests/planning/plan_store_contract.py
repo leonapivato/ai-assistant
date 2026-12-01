@@ -5682,6 +5682,73 @@ class PlanStoreContract:
 
         assert await store.export() == before
 
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"level": "weak"},
+            {"level": "lowers_nothing"},
+            {"say": {"people": [OWNER_PERSON_ID], "stranger": False}},
+            {"say": "adds_no_one"},
+        ],
+        ids=[
+            "a-level-spelled",
+            "lowers-nothing-spelled",
+            "a-say-as-a-mapping",
+            "adds-no-one-spelled",
+        ],
+    )
+    @pytest.mark.parametrize("write", ["a-spawn", "a-request", "an-observation", "a-framed-memory"])
+    async def test_a_value_built_round_validation_is_refused_as_it_was_handed(
+        self, store: PlanStore, change: dict[str, object], write: str
+    ) -> None:
+        """§2:5: a say or a level is judged on the caller's own stored fields, before any
+        revalidation could read text spelling one as the value it spells, so a record built
+        round validation is refused, writing nothing, never coerced and stored."""
+        before = await store.export()
+        base = _observation("activation:refused", state=ObservationState.WAITING)
+        first, pending = base.findings
+        framed = FramedMemory(
+            memory=memory("observed:refused", "Ada.", say=OWNERS_SAY, level=LOWERS_NOTHING)
+        )
+        bent_memory = framed.memory.model_copy(update=change)
+        writes: dict[str, Callable[[], Awaitable[object]]] = {
+            "a-spawn": lambda: store.write_scheduled_task(
+                _spawn("t-refused").model_copy(update=change),
+                _spawn_effect("spawn-t-refused"),
+                match=None,
+                chain_limit=_CHAIN_LIMIT,
+                pending_limit=_PENDING_LIMIT,
+            ),
+            "a-request": lambda: store.write_approval_request(
+                _request("q-refused").model_copy(update=change),
+                _asking(_request("q-refused")),
+                match=None,
+            ),
+            "an-observation": lambda: store.write_observation(
+                base.model_copy(update=change), expected_revision=0
+            ),
+            "a-framed-memory": lambda: store.write_observation(
+                base.model_copy(
+                    update={
+                        "findings": (
+                            first,
+                            pending.model_copy(
+                                update={
+                                    "framed": (framed.model_copy(update={"memory": bent_memory}),)
+                                }
+                            ),
+                        )
+                    }
+                ),
+                expected_revision=0,
+            ),
+        }
+
+        with pytest.raises(PlanningError):
+            await writes[write]()
+
+        assert await store.export() == before
+
     async def test_no_later_write_changes_a_tasks_or_a_requests_say_or_level(
         self, store: PlanStore
     ) -> None:

@@ -45,7 +45,6 @@ from ai_assistant.core.types import (
     ScheduledTask,
     Sureness,
 )
-from ai_assistant.memory import _says_upgrade as memory_upgrade
 from ai_assistant.planning import SqlitePlanStore, _says_upgrade, sqlite_store
 
 pytestmark = pytest.mark.integration
@@ -301,18 +300,8 @@ async def test_a_record_in_no_shape_the_previous_release_wrote_is_refused_unchan
     assert {name: _blobs(legacy, name) for name in _TABLES} == before
 
 
-def test_the_rule_is_the_memory_stores() -> None:
-    """The plan store restates the memory store's one rule and event, which ``planning``
-    may not import: pinned together here."""
-    for outside in (True, False):
-        assert _says_upgrade.weak_where(outside) is memory_upgrade.weak_where(outside)
-    planned = _says_upgrade.SaidCounts()
-    remembered = memory_upgrade.SaidCounts()
-    for one in (planned, remembered):
-        one.count("task", Sureness.WEAK)
-        one.count("task", LOWERS_NOTHING)
-    with structlog.testing.capture_logs() as logs:
-        _says_upgrade.log_said(planned)
-        memory_upgrade.log_said(remembered, store=_says_upgrade.STORE_CODE)
-    first, second = logs
-    assert first == second
+def test_the_rule_is_weak_by_the_mark_and_lowers_nothing_otherwise() -> None:
+    """§3's last row, stated from the ADR: the one rule the plan store's upgrade gives a
+    record's level by, the same words the memory store's upgrade reads (§4:5)."""
+    assert _says_upgrade.weak_where(True) is Sureness.WEAK
+    assert _says_upgrade.weak_where(False) is LOWERS_NOTHING

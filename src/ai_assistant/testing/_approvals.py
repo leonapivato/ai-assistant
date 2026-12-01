@@ -205,6 +205,12 @@ def checked_new_request(request: object) -> ApprovalRequest:
             f"an approval request is written from an ApprovalRequest, not {type(request).__name__}"
         )
         raise PlanningError(msg)
+    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation.
+    try:
+        stored_said(request)
+    except ValueError as exc:
+        msg = f"approval request {request.id} carries a say or a level no write may carry"
+        raise PlanningError(msg) from exc
     try:
         copy = ApprovalRequest.model_validate(request.model_dump())
     except ValidationError as exc:
@@ -219,11 +225,6 @@ def checked_new_request(request: object) -> ApprovalRequest:
     if not all(people_set_may_be_written(one) for one in plan_record_people_sets(copy)):
         msg = f"approval request {copy.id} names a set of people no write may carry"
         raise PlanningError(msg)
-    try:
-        stored_said(copy)
-    except ValueError as exc:
-        msg = f"approval request {copy.id} carries a say or a level no write may carry"
-        raise PlanningError(msg) from exc
     return copy
 
 

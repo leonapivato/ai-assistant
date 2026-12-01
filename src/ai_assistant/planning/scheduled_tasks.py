@@ -190,6 +190,9 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     if not isinstance(spawn, TaskSpawn):
         msg = f"a scheduled task is written from a TaskSpawn, not {type(spawn).__name__}"
         raise PlanningError(msg)
+    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation could
+    # read text spelling a level as the level it spells.
+    refuse_unwritable_said(spawn, what=f"the spawn of {spawn.id}")
     try:
         checked = TaskSpawn.model_validate(spawn.model_dump())
     except ValidationError as exc:
@@ -204,7 +207,6 @@ def checked_spawn(spawn: object) -> TaskSpawn:
             f"(ADR-0393 §2:3); nothing is written"
         )
         raise PlanningError(msg)
-    refuse_unwritable_said(checked, what=f"the spawn of {checked.id}")
     return checked
 
 

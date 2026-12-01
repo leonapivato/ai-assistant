@@ -511,9 +511,12 @@ class FindingWriter:
         # against, folded into what the record kept of every earlier attempt's (#3838), so
         # it is sent again under no narrower say and at no higher level.
         say, level = _said((*said, _carried_said(record)), placeable)
-        record = record.model_copy(
-            update={"memory": record.memory.model_copy(update={"say": say, "level": level})}
-        )
+        memory = record.memory.model_copy(update={"say": say, "level": level})
+        if memory != record.memory:
+            # #3838: they reach the record before the proposal is sent again, so a resend
+            # that fails leaves the next attempt this one's reading as well as its own.
+            record = record.model_copy(update={"memory": memory})
+            await keep(index, record)
         if self._pins is not None:
             await self._pins.confirm(strict=True)
         sent = await self._send(index, record, keep, ledger)

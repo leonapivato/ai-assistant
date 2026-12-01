@@ -441,6 +441,17 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
     if isinstance(expected, bool) or not isinstance(expected, int) or expected < 0:
         msg = f"expected_revision is 0 or a revision the store issued, not {expected!r}"
         raise PlanningError(msg)
+    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation, the
+    # record's and each framed memory's.
+    for one in plan_record_said(record):
+        try:
+            stored_said(one)
+        except ValueError as exc:
+            msg = (
+                f"the observation record of {record.episode!r} carries a say or a level no "
+                f"write may carry (ADR-0395 §2:5)"
+            )
+            raise PlanningError(msg) from exc
     try:
         checked = ObservationRecord.model_validate(record.model_dump())
     except ValidationError as exc:
@@ -448,15 +459,6 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
         raise PlanningError(msg) from exc
     _refuse_unwritable_home(checked.home, record=f"the observation record of {checked.episode!r}")
     _refuse_unwritable_people(checked, record=f"the observation record of {checked.episode!r}")
-    for one in plan_record_said(checked):
-        try:
-            stored_said(one)
-        except ValueError as exc:
-            msg = (
-                f"the observation record of {checked.episode!r} carries a say or a level no "
-                f"write may carry (ADR-0395 §2:5)"
-            )
-            raise PlanningError(msg) from exc
     return checked, expected
 
 
