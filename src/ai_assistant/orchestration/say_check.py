@@ -16,10 +16,16 @@ of a work's facts returns (§1:3, §7:2).
 - **The mode** (§7:1, :class:`SayCheckMode`), fixed at the authorizer's construction, which
   refuses to be built deciding; and **the event** (§7:3, §7:5, :func:`counted`), in codes
   and levels alone, to the hub's log alone. A call under a ticket writes none.
+- **§7:4's two events**, beside it: as a work's episode freezes, the sight a stranger in
+  its say would have capped (§4:1, :func:`capped_sight_counted`); and as its first round
+  is briefed, the offer its ceiling would make (§5:1, :func:`ceiling_offer_counted`).
+  Each is worked out from what the work already holds and read, reads nothing of its own,
+  and a fault in it is logged under a fixed event name and changes nothing built.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
@@ -39,15 +45,18 @@ from ai_assistant.core.types import (
     HolderKind,
     PermissionLine,
     Say,
+    SightBoundKind,
     Sureness,
+    say_field_of,
     senders_level,
 )
 from ai_assistant.orchestration.channel_kinds import connection_kind
-from ai_assistant.orchestration.permission_check import check_call
+from ai_assistant.orchestration.cut import BlockKind
+from ai_assistant.orchestration.permission_check import CheckSubject, check_call
 from ai_assistant.orchestration.said import say_kind
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from ai_assistant.core.types import (
         InputSender,
@@ -60,18 +69,28 @@ if TYPE_CHECKING:
         ToolDefinition,
         WorkFacts,
     )
-    from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.activation_state import ActivationState, SaidCame
 
 __all__ = [
+    "CAPPED_SIGHT_COUNTED",
+    "CEILING_OFFER_COUNTED",
+    "READ_KINDS",
     "SAY_CHECK_COUNTED",
     "AlsoNeeded",
     "BuiltOutcome",
+    "CappedSight",
+    "CeilingOffer",
     "SayCheckFacts",
     "SayCheckMode",
     "SayRun",
     "WorkedOut",
     "WorkedOutcome",
     "WouldCarry",
+    "capped_sight",
+    "capped_sight_counted",
+    "ceiling_offer",
+    "ceiling_offer_counted",
+    "ceiling_subject",
     "counted",
     "reply_bar",
     "runs_for",
@@ -86,6 +105,21 @@ _log = structlog.get_logger(__name__)
 
 #: §7:3's one event, for a call or a round's own message whose worked-out outcome differs.
 SAY_CHECK_COUNTED: Final = "say_check_counted"
+
+#: §7:4's first event: as a work's episode freezes, where its say came to hold a stranger
+#: while its sight held no anyone bound.
+CAPPED_SIGHT_COUNTED: Final = "capped_sight_counted"
+
+#: §7:4's second event: as a work's first round is briefed, where its ceiling would offer
+#: capabilities other than the built set.
+CEILING_OFFER_COUNTED: Final = "ceiling_offer_counted"
+
+#: The kinds of record :data:`CAPPED_SIGHT_COUNTED` counts what was read of, in order:
+#: every kind a run's block names, save the work's own inputs, which reach it as its
+#: inputs and through no store (ADR-0383 §7:9).
+READ_KINDS: Final[tuple[str, ...]] = tuple(
+    one.value for one in BlockKind if one is not BlockKind.INPUT
+)
 
 #: The people the hub admits, as :mod:`~ai_assistant.orchestration.work_facts` reads them:
 #: the owner alone (ADR-0365 §1:3, ADR-0368 §1:4). Another person's authority is no one's.
@@ -648,3 +682,222 @@ def counted(  # noqa: PLR0913 — §7:3's fields, each its own keyword
         worked_out=worked.value,
         also_needs_yes=also.value,
     )
+
+
+# --- §7:4: the sight a stranger in the say would have capped ----------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CappedSight:
+    """Where a work's say came to hold a stranger, and what it read after (§7:4).
+
+    Attributes:
+        came: The step at which its say came to hold the stranger: its start, a run, a
+            join or a relay mark.
+        reads: How many records its runs were put in front of after that step, by kind
+            of record, as pairs of a kind's code and its count, every kind of
+            :data:`READ_KINDS` named in its order.
+    """
+
+    came: SaidCame
+    reads: tuple[tuple[str, int], ...]
+
+
+def _holds_anyone(sight: Sight) -> bool:
+    """Whether ``sight`` holds an anyone bound (ADR-0383 §6:2)."""
+    return any(one.kind is SightBoundKind.ANYONE for one in sight.bounds)
+
+
+def capped_sight(state: ActivationState) -> CappedSight | None:
+    """What §4:1's anyone bound would have capped of a work, from what its state kept.
+
+    Where the work's say came to hold a stranger while its sight held no anyone bound,
+    the first of its steps (:meth:`~ai_assistant.orchestration.activation_state.
+    ActivationState.placed_said_steps`) after which its say held one, and what every run
+    kept from then on was put in front of: each block a run's rendering put in front of
+    its model, as the run kept it, counted by its kind of record. A run's blocks are what
+    the work's stages read and showed: what a capped sight would bound (§4:3), each record
+    once in each run, and a later round holding only what its rendering added. Every run
+    kept after the step counts, a digest's and a re-run's first pass's included, since
+    each read after it; a work's own inputs are no read (ADR-0383 §7:9). Nothing is read
+    here but the state.
+
+    Args:
+        state: The work's activation state, as its episode freezes.
+
+    Returns:
+        The step and the counts; ``None`` where its say holds no stranger, or its sight
+        is none or holds an anyone bound already.
+    """
+    sight = state.sight
+    if sight is None or _holds_anyone(sight):
+        return None
+    say: SayField = ADDS_NO_ONE
+    for placed in state.placed_said_steps():
+        say = say_field_of((say, placed.step.said.say))
+        if isinstance(say, Say) and say.stranger:
+            break
+    else:
+        return None
+    read = Counter(
+        block.kind.value for run in state.run_blocks[placed.reads_from :] for block in run.blocks
+    )
+    return CappedSight(
+        came=placed.came, reads=tuple((kind, read.get(kind, 0)) for kind in READ_KINDS)
+    )
+
+
+def capped_sight_counted(state: ActivationState) -> None:
+    """Write §7:4's first event as a work's episode freezes, where :func:`capped_sight` finds one.
+
+    The work's kind and bounds as ADR-0383 §11:2 codes them, its say's kind, the step's
+    code (``start``, ``run``, ``join``, ``relay``) and the reads after it by kind of
+    record, as pairs of a kind's code and its count: the hub log's redaction masks every
+    value under a key naming a message or a memory, so a kind is carried as a value
+    (§7:5). No text, no person's words and no identifier, and to the hub's log alone. A
+    fault is logged under a fixed event name and changes nothing: the freeze it sits
+    beside is confirmed already.
+
+    Args:
+        state: The work's activation state, as its episode freezes.
+    """
+    try:
+        capped = capped_sight(state)
+        sight = state.sight
+        if capped is None or sight is None:
+            return
+        _log.info(
+            CAPPED_SIGHT_COUNTED,
+            stage="capture",
+            reader=sight.reader.value,
+            bounds=list(sight.codes),
+            say=say_kind(state.said_fold.say),
+            step=capped.came.value,
+            reads_after=capped.reads,
+        )
+    except Exception:  # the count is read beside the freeze, never in its place
+        _log.warning("capped_sight_unrun", stage="capture", reason="defect")
+
+
+# --- §7:4: the offer at the ceiling -------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CeilingOffer:
+    """How the ceiling's offer differs from the built one, in counts (§7:4).
+
+    Attributes:
+        adds: How many capabilities the ceiling would offer that the built set does not.
+        takes_away: How many the built set offers that the ceiling would not.
+    """
+
+    adds: int
+    takes_away: int
+
+    @property
+    def differs(self) -> bool:
+        """Whether the two sets differ."""
+        return bool(self.adds or self.takes_away)
+
+
+def _ceiling_runs(carries: WouldCarry, sureness: Sureness | None) -> tuple[CheckedFor, ...]:
+    """Whom §5:1 weighs the offer for: each one whose authority it carries, at its sureness.
+
+    Each person whose authority the work would carry (§2:3), and a member of anyone where
+    it would carry an unidentified sender's, at its sureness, with no one else in its say
+    counted; no one, at none, where it would carry no one's, as the built check has it.
+    """
+    level = Sureness.NONE if sureness is None else sureness
+    runs = [CheckedFor.for_person(one, level) for one in carries.persons]
+    if carries.unidentified:
+        runs.append(CheckedFor.anyone(level))
+    return tuple(runs) or (CheckedFor.no_one(),)
+
+
+def ceiling_subject(
+    carries: WouldCarry, sureness: Sureness | None, *, met: str | None
+) -> CheckSubject:
+    """The subject §5:1 weighs a work's offer for, in place of the check's.
+
+    Each one whose authority the work would carry (:func:`would_carry`), at its sureness,
+    with no one else in its say counted; and the connection a condition is met for, as
+    the check's subject has it.
+
+    Args:
+        carries: Whose authority the work would carry.
+        sureness: The work's sureness when it started, or ``None`` with no facts.
+        met: The one connection a grant's condition is met for, as the built subject has it.
+
+    Returns:
+        The ceiling's subject.
+    """
+    return CheckSubject(runs=_ceiling_runs(carries, sureness), met=met)
+
+
+def ceiling_offer(
+    weigh: Callable[[CheckSubject], frozenset[str]],
+    *,
+    built: frozenset[str],
+    subject: CheckSubject,
+) -> CeilingOffer:
+    """The capabilities the ceiling would offer, weighed beside the built set (§5:1).
+
+    Args:
+        weigh: The built weighing of what a work's authority could use, over the lines,
+            declarations, connections, tickets and person the built offer was weighed by,
+            for the subject handed it: it reads no record (ADR-0381 §6:4).
+        built: The built set, by name.
+        subject: The ceiling's subject (:func:`ceiling_subject`).
+
+    Returns:
+        How many the ceiling would add and how many take away.
+    """
+    ceiling = weigh(subject)
+    return CeilingOffer(adds=len(ceiling - built), takes_away=len(built - ceiling))
+
+
+def ceiling_offer_counted(
+    state: ActivationState | None,
+    *,
+    built: frozenset[str],
+    met: str | None,
+    weigh: Callable[[CheckSubject], frozenset[str]] | None,
+) -> None:
+    """Write §7:4's second event as a work's first round is briefed, where the sets differ.
+
+    The work's kind and bounds as ADR-0383 §11:2 codes them, its sureness, and how many
+    capabilities the ceiling would add and how many take away (:func:`ceiling_offer`):
+    counts and codes alone, to the hub's log alone (§7:5). Nothing is written for a pass
+    with no activation state, or where the lines could not be read (``weigh`` is
+    ``None``), so the built check would not run. Synchronous, and reading nothing of its
+    own, so it cannot stall the round; a fault is logged under a fixed event name and
+    changes nothing built.
+
+    Args:
+        state: The work's activation state, or ``None`` for a pass no channel admitted.
+        built: The built set, by name, which planning keeps for the work.
+        met: The one connection a grant's condition is met for, as the built subject has it.
+        weigh: The built weighing, for a subject handed it, over what the built offer was
+            weighed by; ``None`` where the lines could not be read.
+    """
+    try:
+        if state is None or weigh is None:
+            return
+        carries = would_carry(state.work_facts, state.trigger, state.joined)
+        offer = ceiling_offer(
+            weigh, built=built, subject=ceiling_subject(carries, state.sureness, met=met)
+        )
+        if not offer.differs:
+            return
+        sight = state.sight
+        _log.info(
+            CEILING_OFFER_COUNTED,
+            stage="planning",
+            reader="unset" if sight is None else sight.reader.value,
+            bounds=[] if sight is None else list(sight.codes),
+            sureness=_level_code(state.sureness),
+            would_add=offer.adds,
+            would_take_away=offer.takes_away,
+        )
+    except Exception:  # the count is read beside the offer, never in its place
+        _log.warning("ceiling_offer_unrun", stage="planning", reason="defect")

@@ -496,7 +496,11 @@ from ai_assistant.orchestration.remembering import (
     is_candidate_result,
 )
 from ai_assistant.orchestration.said import Recorded
-from ai_assistant.orchestration.say_check import SayCheckMode, say_check_facts
+from ai_assistant.orchestration.say_check import (
+    SayCheckMode,
+    ceiling_offer_counted,
+    say_check_facts,
+)
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
     MEMBER_WRITTEN,
@@ -6086,6 +6090,21 @@ class PhasePath:
             return None
         usable = capabilities_it_could_use(
             authority, offered, had=working.connections, own_place=bool(own), tickets=tickets
+        )
+        # ADR-0397 §7:4: the ceiling's offer, weighed as this one is, and counted.
+        ceiling_offer_counted(
+            state,
+            built=usable,
+            met=authority.subject.met,
+            weigh=None
+            if lines is None
+            else lambda subject: capabilities_it_could_use(
+                replace(authority, subject=subject),
+                offered,
+                had=working.connections,
+                own_place=bool(own),
+                tickets=tickets,
+            ),
         )
         # Counts alone, so how much a filter left out can be read without a briefing.
         _log.info(
