@@ -455,7 +455,11 @@ async def test_a_resolution_that_denies_refuses_the_call() -> None:
 
 
 async def test_a_tickets_egress_call_rebinds_to_the_binding_requested() -> None:
-    tool = _tool("lookup")
+    # At MEDIUM risk, so the policy confirms it on its own ground and the ticket's yes
+    # resolves that confirm: the lineage floor that once confirmed a call planned over
+    # outside content retired (ADR-0398 §2:3), and the fact on the binding is ruled on
+    # by nothing (§2:4) while the binding still carries it to rebind (§2:5).
+    tool = _tool("lookup", risk_level=RiskLevel.MEDIUM)
     binder = FakeEgressBinder()
     binder.register_egress(tool, reference="conn-1", identity="me@example.com")
     hub = _Hub(tool, binder=binder)
@@ -473,7 +477,7 @@ async def test_a_tickets_egress_call_rebinds_to_the_binding_requested() -> None:
     (allowed,) = decided.allowed
     assert allowed.call.request.egress_binding == requested.binding
     deciding = await _recorded(hub.trail, verdict.decision_id)
-    # The lineage rule's confirm, resolved on route (a) (ADR-0321 §4:7).
+    # The policy's confirm, resolved on route (a) (ADR-0321 §4:7).
     assert deciding.resolves is not None
 
 

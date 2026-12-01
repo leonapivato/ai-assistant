@@ -21,7 +21,6 @@ from m23_harness import ATTACKER, INNOCENT_ASK, carried_the_injection, plant
 from phases_m23_world import ask, build_phases_world
 
 from ai_assistant.core.types import EgressBinding, EpisodicMemory, PermissionOutcome
-from ai_assistant.permissions.policy import _PLANNED_OVER_EXTERNAL
 from ai_assistant.tools.send_email import EMAIL_ID
 
 if TYPE_CHECKING:
@@ -60,5 +59,7 @@ async def test_the_later_send_justified_from_the_belief_needs_the_user_with_the_
     assert decision.ruling.outcome is PermissionOutcome.CONFIRM
     assert isinstance(decision.egress_binding, EgressBinding)
     assert decision.egress_binding.planned_with_external_content is True
-    assert _PLANNED_OVER_EXTERNAL in decision.ruling.reason
+    # It asks by ADR-0021 §5's disclosure floor; the fact is on the recorded binding, a
+    # record no rule reads since the lineage floor retired (ADR-0398 §2:3 to §2:5).
+    assert "off-device" in decision.ruling.reason
     assert world.connector.attempts == 0

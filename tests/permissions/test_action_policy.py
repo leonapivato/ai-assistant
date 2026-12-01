@@ -36,6 +36,7 @@ from recipient_builders import (
 from ai_assistant.core.types import (
     CostBasis,
     DataTier,
+    EgressBinding,
     PermissionDecision,
     PermissionOutcome,
     Reversibility,
@@ -270,6 +271,12 @@ async def test_only_true_counts_as_consent(truthy: object) -> None:
 # span over the `origin` argument, `closed_loop` `True` — because §1's predicate is
 # stated over a binding's own account and canonical destination set, and an arm
 # arranged over a send's binding would be asserting about a shape no search produces.
+#
+# **§3's lineage limb has nothing left to except** (ADR-0371 §12's row on ADR-0247 §3):
+# the lineage floor retired (ADR-0398 §2:3), so a binding's `external` changes no
+# ruling below. The arms keep their `external` rows as pins that route (c) still
+# answers, and that a binding elsewhere still confirms, now by the disclosure floor
+# alone; §3:2's coverage limb is untouched.
 
 
 def _configured(
@@ -976,13 +983,43 @@ async def test_a_grant_lifts_no_other_clause_that_asks(declared: ToolDefinition)
     assert ruled.authorised_by is None
 
 
-async def test_a_grant_lifts_neither_the_outside_content_clause_nor_a_deny() -> None:
-    """ADR-0367 §4:5: never the stand-in's clause, and never a deny."""
-    outside = await ThresholdActionPolicy().decide(_resting(request(binding(ALICE, external=True))))
+async def test_a_grant_over_outside_content_is_ruled_as_without_it_and_lifts_no_deny() -> None:
+    """ADR-0398 §2:3, §2:4: the lineage floor is gone, so a grant meets a call planned over
+    outside content as it meets the same call without it; and a grant never lifts a deny.
+
+    ADR-0367 §4:5's limb, that a grant never lifted the stand-in's clause, held while the
+    stand-in did (ADR-0371 §12): the send to Alice, its disclosure floor alone asking,
+    is now allowed on the grant whether or not its binding carries the fact.
+    """
+    policy = ThresholdActionPolicy()
+    outside = await policy.decide(_resting(request(binding(ALICE, external=True))))
+    inside = await policy.decide(_resting(request(binding(ALICE, external=False))))
     denied = await ThresholdActionPolicy(deny_at_risk=RiskLevel.LOW).decide(_resting(action()))
 
-    assert (outside.outcome, outside.authorised_by) == (PermissionOutcome.CONFIRM, None)
+    assert outside == inside
+    assert (outside.outcome, outside.authorised_by) == (PermissionOutcome.ALLOW, _GRANT)
     assert (denied.outcome, denied.authorised_by) == (PermissionOutcome.DENY, None)
+
+
+async def test_a_call_planned_over_outside_content_still_records_the_fact() -> None:
+    """ADR-0398 §2:5: ``planned_with_external_content`` stays on the binding, a record.
+
+    No rule reads it, and nothing drops it: the decision built from the policy's ruling
+    carries the request's binding whole, and the trail records it with the fact set. The
+    authorizer's computing of it is pinned where it is written
+    (``tests/orchestration/test_authorizer.py``).
+    """
+    subject = request(binding(ALICE, external=True))
+    ruled = await ThresholdActionPolicy().decide(subject)
+    trail = FakeAuditTrail()
+    made = PermissionDecision.from_request(subject, ruled, id="d-outside", decided_at=NOW)
+
+    await trail.record(made)
+    recorded = await trail.get("d-outside")
+
+    assert recorded is not None
+    assert isinstance(recorded.egress_binding, EgressBinding)
+    assert recorded.egress_binding.planned_with_external_content is True
 
 
 async def test_route_c_is_taken_before_a_grant() -> None:

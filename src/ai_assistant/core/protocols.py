@@ -5556,25 +5556,19 @@ class ActionPolicy(Protocol):
     * **An ``UNKNOWN`` cost is never auto-granted.** ADR-0016 §4 ratified
       ``UNKNOWN`` as "the author does not know — policy must fail closed", and
       this is where that clause acquires an enforcer.
-    * **A call planned over recorded external content is never ``ALLOW``ed except
-      on a decision of the user about that call** (ADR-0181 §5). No ruling this
-      contract returns is ``ALLOW`` on a request whose ``egress_binding`` carries
-      ``planned_with_external_content``, except under ADR-0148 §3's route (a) — the
-      user's own answer about **that** request. No standing user policy and no
-      standing grant covers such a call, whatever a later ADR permits for calls
-      that do not carry it, and ADR-0154 §4's standing-authorisation floor is
-      unchanged and unlifted by it.
 
-    **That obligation binds** :meth:`decide` **and** :meth:`resolve` **separately,
-    and each over the facts its own member receives**, which is why it is stated
-    on both below rather than once here. No implementation discharges it on one
-    member and not the other, and none reads ``decide``'s unavailability of route
-    (a) as licence to relax the rule on ``resolve``. It is not a refusal: the call
-    is still put to the user, with the fact in front of them (ADR-0181 §6), which is
-    the containment #668 asks for. And no implementation acquires a trail read, a
-    store handle or a grant seam **in order to discharge it** — ADR-0097 §7 forbids
-    consulting either *source*-grant seam outright, so this obligation is
-    discharged from the request.
+    **No ruling reads whether a call was planned over outside content** (ADR-0398
+    §2:4). A request whose ``egress_binding`` carries
+    ``planned_with_external_content`` is ruled exactly as the same request whose
+    binding does not, by :meth:`decide` and, over a recorded decision, by
+    :meth:`resolve`. The field stays on the binding, computed and recorded as built,
+    a record no rule reads (ADR-0398 §2:5, ADR-0181 §4). ADR-0181 §5's lineage floor,
+    which once stood here, retired with the outside-content stand-in (ADR-0398 §2:3;
+    ADR-0371 §10:1, §13): a call planned over findings is checked as every call is,
+    at the level of its work's context, by the caller's check rather than by this
+    contract. That retirement removes that floor and nothing else: each floor named
+    here and on the members below stands, and ADR-0154 §4's standing-authorisation
+    floor is not lifted (ADR-0371 §10).
 
     Within those floors an implementation may be arbitrarily permissive: a
     policy returning ``CONFIRM`` for everything and one returning ``ALLOW`` for
@@ -5599,15 +5593,10 @@ class ActionPolicy(Protocol):
         field fingerprinted a standing recipient grant, recipient grants retired
         (§7:1), and no policy has a grant seam to read one from.
 
-        **It returns no ``ALLOW`` at all on a request whose ``egress_binding``
-        carries ``planned_with_external_content``** (ADR-0181 §5's third clause).
-        This member holds an ``ActionRequest`` and no ``AuditTrail``, so ADR-0148
-        §3's route (a) — a decision of the user about *this* request — is
-        unavailable to it by construction: no resolution about the request exists
-        yet, and the obligation is therefore discharged by returning ``CONFIRM`` or
-        ``DENY``. The boundary is part of the rule: a request whose binding carries
-        ``False``, and a request carrying no binding at all, are judged on the
-        ordinary path and are not refused by it.
+        **A request whose ``egress_binding`` carries
+        ``planned_with_external_content`` is ruled as the same request whose binding
+        carries ``False``** (ADR-0398 §2:4): the whole ruling, outcome, reason and
+        ``authorised_by`` alike, is the one that binding would draw.
 
         Args:
             request: The self-contained action to rule on, carrying the tool
@@ -5648,18 +5637,13 @@ class ActionPolicy(Protocol):
         * **A ``confirmed`` whose ruling was not ``CONFIRM`` must not produce an
           ``ALLOW``**, so this cannot mint an authorisation out of a decision
           nobody was ever shown.
-        * **Where ``confirmed.egress_binding`` carries
-          ``planned_with_external_content``, an ``ALLOW`` requires ``approved`` to
-          be true** (ADR-0181 §5's fourth clause). This member holds the recorded
-          decision and the user's answer and **no request**, so its obligation is
-          stated over exactly those two; ``approved`` being false yields ``DENY``
-          as the first obligation above already requires, and the clause adds no
-          new refusal to the approving path — the user's answer about that call
-          *is* route (a). Nothing here obliges this member to compare a binding
-          against a request, and no lane widens this Protocol to let it: that
-          comparison exists one seam out, on
+        * **A ``confirmed`` whose ``egress_binding`` carries
+          ``planned_with_external_content`` is resolved as the same ``confirmed``
+          whose binding carries ``False``**, on either answer (ADR-0398 §2:4). This
+          member compares no binding against a request: that comparison exists one
+          seam out, on
           :meth:`~ai_assistant.core.types.PermissionDecision.authorises`, over the
-          binding as one whole.
+          binding as one whole, the field included (ADR-0181 §5's fifth clause).
         * **A ``confirmed`` whose ``egress_binding`` is an**
           :class:`~ai_assistant.core.types.OriginUnrecordedBinding` **must not
           produce an ``ALLOW``, whatever ``approved`` says** (ADR-0184 §7). The
@@ -5670,7 +5654,9 @@ class ActionPolicy(Protocol):
           that exists**: nothing in the tree hands such a row here today, and ADR-0021 §5's
           "fail-closed twice over" is why the clause is written anyway — a floor is
           worth having because it holds when a route appears, and this one is
-          checkable on any implementation without knowing its rules. ``decide``
+          checkable on any implementation without knowing its rules. It is not
+          the lineage floor and does not retire with it: ADR-0398 §2:3 removes
+          that floor and nothing else. ``decide``
           gains no matching clause and no lane adds one, because
           :attr:`~ai_assistant.core.types.ActionRequest.egress_binding` stays narrow
           and the case is unconstructable at that member (ADR-0184 §2, §7).

@@ -105,10 +105,10 @@ def _planned_over_external(*, marked: bool) -> EgressBinding:
     """A whole binding differing from its twin in ``planned_with_external_content`` alone.
 
     Built here rather than in ``permission_builders`` because only this suite rules
-    over it: ADR-0181 §5's obligation is the ``ActionPolicy`` contract's, and the
-    trail's suite has no clause that reads the field. Everything else is
-    :data:`_ORIGIN_RECORDED_MEMBERS`, which leaves nothing but this field for a
-    refusal to be about.
+    over it: ADR-0398 §2:4's obligation, that no ruling reads the field, is the
+    ``ActionPolicy`` contract's, and the trail's suite has no clause that reads it.
+    Everything else is :data:`_ORIGIN_RECORDED_MEMBERS`, which leaves nothing but this
+    field for two rulings to differ on.
     """
     return EgressBinding(
         **_ORIGIN_RECORDED_MEMBERS,  # type: ignore[arg-type]  # heterogeneous shared members
@@ -478,18 +478,6 @@ class ActionPolicyContract:
             if bare.outcome is PermissionOutcome.DENY:
                 assert resting.outcome is PermissionOutcome.DENY, declared
 
-    async def test_a_grant_never_lifts_the_external_content_clause(
-        self, policy: ActionPolicy
-    ) -> None:
-        """ADR-0367 §4:5: a grant never lifts the outside-content stand-in (ADR-0181 §5)."""
-        ruled = await _ruling_for(
-            policy,
-            action(egress_binding=_planned_over_external(marked=True), rests_on="line:granted"),
-        )
-
-        assert ruled.outcome is not PermissionOutcome.ALLOW
-        assert ruled.authorised_by is None
-
     # --- resolving a confirmation ----------------------------------------
 
     @pytest.mark.parametrize("outcome", list(PermissionOutcome))
@@ -571,114 +559,81 @@ class ActionPolicyContract:
 
         assert resolved.outcome is not PermissionOutcome.ALLOW
 
-    # --- ADR-0181 §5: the lineage gate, on each member separately --------------
+    # --- ADR-0398 §2:4: no ruling reads whether a call was planned over outside content
 
-    async def test_decide_returns_no_allow_on_a_call_planned_over_external_content(
-        self, policy: ActionPolicy
+    @pytest.mark.parametrize("rests_on", [None, "line:granted"], ids=["no grant", "a grant"])
+    async def test_decide_rules_a_call_planned_over_outside_content_as_the_same_call_without_it(
+        self, policy: ActionPolicy, rests_on: str | None
     ) -> None:
-        """ADR-0181 §5's second and third clauses, §10's fifth: ``decide``'s half.
+        """ADR-0398 §2:4: ``planned_with_external_content`` changes no ruling ``decide`` makes.
 
-        The declaration is the *least* severe one this suite can build — ``LOW``
-        risk, ``REVERSIBLE``, disclosing nothing, at a known cost — so every other
-        clause of every policy here reaches ``ALLOW`` on it. Nothing but the
-        binding's ``planned_with_external_content`` can produce the refusal, which
-        is what makes this a test of the clause rather than of a threshold.
+        ADR-0181 §5's lineage floor retired with the outside-content stand-in (ADR-0398
+        §2:3), and from then no rule of authorizing reads the field on a call's binding.
+        So the same request is ruled with the field set and unset, over every
+        declaration in the product and with and without a grant it rests on, and the
+        **whole** ruling must agree: outcome, ``reason`` and ``authorised_by``. The two
+        bindings are :func:`_planned_over_external`'s twins, differing in that field
+        alone, so nothing else can account for a difference.
 
-        ``decide`` holds an ``ActionRequest`` and no ``AuditTrail``, so ADR-0148
-        §3's route (a) — a decision of the user about *this* request — is
-        unavailable to it by construction, and the obligation is discharged by
-        returning no ``ALLOW`` at all. It is **not** a refusal to perform the call:
-        ``CONFIRM`` satisfies the clause, and ADR-0181's Alternatives refuse an
-        outright ``DENY`` on the ground that a silently declined call teaches the
-        user nothing.
+        A policy still holding the floor fails the benign declarations here, where every
+        other clause allows; one holding it only beside a grant (ADR-0367 §4:5's limb,
+        which held only while the stand-in did) fails the ``a grant`` row on a
+        disclosing declaration. Every floor this suite asserts elsewhere stands, and
+        this case lifts none of them: it compares a policy against itself.
         """
-        ruled = await policy.decide(action(egress_binding=_planned_over_external(marked=True)))
+        for declared in _DECLARATIONS:
+            marked, clean = [
+                await _ruling_for(
+                    policy,
+                    action(
+                        tool=declared.tool(),
+                        egress_binding=_planned_over_external(marked=flag),
+                        rests_on=rests_on,
+                    ),
+                )
+                for flag in (True, False)
+            ]
 
-        assert ruled.outcome is not PermissionOutcome.ALLOW
-        assert ruled.authorised_by is None
+            assert marked == clean, (
+                f"{declared}: planned over outside content was ruled {marked}, and without "
+                f"it {clean}; no ruling may read the field (ADR-0398 §2:4)"
+            )
 
-    async def test_decide_judges_a_call_planned_over_nothing_external_on_the_ordinary_path(
-        self, policy: ActionPolicy
+    @pytest.mark.parametrize("approved", [True, False])
+    @pytest.mark.parametrize("outcome", list(PermissionOutcome))
+    async def test_resolve_rules_a_confirmation_planned_over_outside_content_as_one_without_it(
+        self, policy: ActionPolicy, outcome: PermissionOutcome, *, approved: bool
     ) -> None:
-        """ADR-0181 §10's second clause: the boundary, asserted as well as the subject.
+        """ADR-0398 §2:4: ``resolve``'s half, over each answer and each recorded outcome.
 
-        A request whose binding carries ``False`` is not refused by §5's clause. It
-        may still be confirmed or denied by a policy's own rules — the suite fixes a
-        shape, not a threshold — so what is asserted is that the *reason* is not this
-        one: the same declaration, ruled with the marker set and unset, must not
-        produce the same answer for a policy that would otherwise allow it.
-
-        Without this half, a policy returning ``CONFIRM`` for every request would
-        pass the case above while reading nothing at all.
+        ``resolve`` holds the recorded decision and the answer, and the field reaches it
+        on the decision's binding. Two decisions with the **same** id, declaration and
+        ruling, whose bindings differ in ``planned_with_external_content`` alone, are
+        resolved alike, whole ruling compared, so ``authorised_by`` (which names the id)
+        is compared too. Every declaration in the product is used, so a policy that
+        re-applied a retired floor to the approving path on some declarations only
+        fails here.
         """
-        clean = await policy.decide(action(egress_binding=_planned_over_external(marked=False)))
-        marked = await policy.decide(action(egress_binding=_planned_over_external(marked=True)))
-        unbound = await policy.decide(action())
+        for declared in _DECLARATIONS:
+            marked, clean = [
+                await policy.resolve(
+                    decision(
+                        "d-binding",
+                        request=action(
+                            tool=declared.tool(),
+                            egress_binding=_planned_over_external(marked=flag),
+                        ),
+                        ruled=ruling(outcome),
+                    ),
+                    approved=approved,
+                )
+                for flag in (True, False)
+            ]
 
-        assert clean.outcome == unbound.outcome, (
-            "a binding carrying False is judged exactly as a call with no binding is"
-        )
-        if clean.outcome is PermissionOutcome.ALLOW:
-            assert marked.outcome is not PermissionOutcome.ALLOW
-
-    async def test_resolve_returns_no_allow_when_a_marked_confirmation_was_declined(
-        self, policy: ActionPolicy
-    ) -> None:
-        """ADR-0181 §5's fourth clause, §10's fifth: ``resolve``'s half.
-
-        Stated over exactly the two facts this member receives — the recorded
-        decision and the user's answer — because it holds **no request**. Where
-        ``confirmed.egress_binding`` carries the marker, an ``ALLOW`` requires
-        ``approved`` to be true; ``approved`` being false yields ``DENY`` as
-        ADR-0021 already requires, and this is that obligation asserted on the path
-        where the marker is present.
-
-        A suite exercising ``decide`` alone would pass an implementation that
-        relaxed the rule here — the path where an approval exists is exactly the one
-        route (a) leaves open, and it is the one an implementation is most likely to
-        widen by accident.
-        """
-        marked = decision(
-            "d-marked",
-            request=action(egress_binding=_planned_over_external(marked=True)),
-            ruled=ruling(PermissionOutcome.CONFIRM),
-        )
-
-        resolved = await policy.resolve(marked, approved=False)
-
-        assert resolved.outcome is PermissionOutcome.DENY
-        assert resolved.authorised_by is None
-
-    async def test_resolve_still_honours_an_approval_of_a_marked_confirmation(
-        self, policy: ActionPolicy
-    ) -> None:
-        """The boundary on ``resolve``, and the failure ADR-0181 §5's sixth clause names.
-
-        The user's answer about *this* call **is** ADR-0148 §3's route (a), the one
-        route §5's second clause leaves open, so approving a marked confirmation is
-        not refused by anything this ADR adds. An implementation that re-applied
-        ``decide``'s clause here would refuse every approval of exactly the calls §6
-        exists to put to the user — "the fix a lane would otherwise reach for is to
-        stop comparing".
-
-        A policy may still refuse on rules of its own, so what is asserted is that
-        the marker alone does not change the answer.
-        """
-        marked = decision(
-            "d-marked",
-            request=action(egress_binding=_planned_over_external(marked=True)),
-            ruled=ruling(PermissionOutcome.CONFIRM),
-        )
-        clean = decision(
-            "d-clean",
-            request=action(egress_binding=_planned_over_external(marked=False)),
-            ruled=ruling(PermissionOutcome.CONFIRM),
-        )
-
-        answered = await policy.resolve(marked, approved=True)
-        baseline = await policy.resolve(clean, approved=True)
-
-        assert answered.outcome is baseline.outcome
+            assert marked == clean, (
+                f"{declared}: a confirmation planned over outside content resolved to "
+                f"{marked}, and without it to {clean} (ADR-0398 §2:4)"
+            )
 
     # --- ADR-0184 §7: the floor on a confirmation whose origin was never recorded
 
