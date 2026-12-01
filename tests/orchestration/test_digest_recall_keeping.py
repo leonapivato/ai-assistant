@@ -303,3 +303,30 @@ async def test_with_no_keeping_a_digest_is_handed_every_record_as_today() -> Non
     assert digested is not None
     ((messages, _),) = provider.calls
     assert [one["label"] for one in _shown(messages)] == ["D1", "D2"]
+
+
+@pytest.mark.parametrize(("keeping", "kept"), [(None, ["m-1"]), (CUT, [])])
+async def test_a_find_kept_back_keeps_its_place_under_the_second_run_s_cap(
+    keeping: Keeping | None, kept: list[str]
+) -> None:
+    """ADR-0308 §2:4's cap is taken over the finds as they would be kept, a kept-back one
+    among them, so the next find does not take its place."""
+    store = FakeMemoryStore()
+    await store.add(memory("m-1", "lower loop closes", placement=OWNERS_SCORE))
+    await store.add(memory("m-2", "the lower loop"))
+    stage = RecallStage(
+        stores=bound_stores(store), threshold=0.5, limit=2, budget=timedelta(seconds=2)
+    )
+
+    recalled = await stage.recall_again(
+        "lower loop closes",
+        (),
+        sight=OWNERS_SIGHT,
+        audience=BOUNDED,
+        deadline=asyncio.get_running_loop().time() + 30,
+        passed_over=frozenset(),
+        cap=1,
+        keeping=keeping,
+    )
+
+    assert [item.id for item in recalled.result.items] == kept
