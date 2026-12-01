@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
@@ -454,7 +454,11 @@ class BlockList:
     def add(
         self, key: object, kind: BlockKind, source: BlockSource, *, fetched: bool = False
     ) -> None:
-        """Hold the block ``source`` is rendered from under ``key``, unless one is held.
+        """Hold the block ``source`` is rendered from under ``key``, once.
+
+        A record rendered again under the same key, from a later view of it, stays one
+        block whose people are the meet of every view's (§2:1, §3:2): what a run put in
+        front of its model is never counted as wider than any view of it shown.
 
         Args:
             key: What names the record, the same wherever it is shown.
@@ -462,8 +466,12 @@ class BlockList:
             source: What it is rendered from.
             fetched: Whether a fetch returned it (§2:4).
         """
-        if key not in self._held:
-            self._held[key] = Block(kind=kind, people=people_of(source), fetched=fetched)
+        people = people_of(source)
+        held = self._held.get(key)
+        if held is None:
+            self._held[key] = Block(kind=kind, people=people, fetched=fetched)
+        elif people != held.people:
+            self._held[key] = replace(held, people=people_meet(held.people, people))
 
     @property
     def blocks(self) -> tuple[Block, ...]:

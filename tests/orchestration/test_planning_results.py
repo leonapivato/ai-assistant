@@ -228,3 +228,36 @@ async def test_a_fetched_summary_and_a_rewritten_one_in_the_news_are_two_blocks(
         (BlockKind.SUMMARY, ANYONE, True),
         (BlockKind.SUMMARY, OWNER, False),
     ]
+
+
+async def test_two_views_of_one_work_are_one_block_of_the_narrower_people() -> None:
+    """Two calls come back with one work as it stood at each: the later, narrower view is
+    rendered, so the block it is counted as is never wider (ADR-0394 §2:1, §3:2)."""
+    stage, _, _ = _stage(
+        RoundResponse(calls=(_call("c1", "look_up_activation"), _call("c2", "stop_work"))),
+        RoundResponse(text="done"),
+    )
+    given: PlanningInputs = _inputs()
+    planned = await stage.plan(given)
+    views = (
+        PeerShown(activation_id="a-peer", ended=False, built_from=BuiltFrom((ANYONE,))),
+        PeerShown(activation_id="a-peer", ended=True, built_from=BuiltFrom((OWNER,))),
+    )
+    later = replace(
+        given,
+        work=planned.work,
+        rounds=(planned.round,),
+        labels=planned.labels,
+        outcomes=tuple(
+            CallOutcome(
+                round_id=planned.round.id,
+                call_id=call_id,
+                kind=CallOutcomeKind.DONE,
+                result_id=f"result:{call_id}",
+                peer=view,
+            )
+            for call_id, view in zip(("c1", "c2"), views, strict=True)
+        ),
+    )
+    second = await stage.plan(later)
+    assert _of(second.blocks) == [(BlockKind.WORK, OWNER, True)]

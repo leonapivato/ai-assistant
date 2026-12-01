@@ -316,3 +316,42 @@ async def test_a_listed_work_whose_episode_is_gone_is_no_one_s() -> None:
     )
     (one,) = scored
     assert one.tasks_from == BuiltFrom((NO_ONE,))
+
+
+@pytest.mark.parametrize(("shows", "people"), [(True, OWNER), (False, ANYONE)])
+async def test_a_listing_is_built_from_the_effect_records_its_places_are_read_from(
+    shows: bool, people: PeopleSet
+) -> None:
+    """ADR-0394 §2:1: where a listed work wrote is read from its effect records, so a
+    public episode with a private message's place shown is the private record's too."""
+    from dataclasses import replace  # noqa: PLC0415 — one case's entry
+
+    from ai_assistant.core.types import ActivationEffect, ToolOutcome  # noqa: PLC0415
+
+    plans = FakePlanStore(now=lambda: AT)
+    effect = ActivationEffect(
+        placement=OWNERS_SCORE,
+        home=RecordHome.owners(),
+        id="effect:a-1:1",
+        activation_id="a-1",
+        round="round:1",
+        place="telegram:chat:1",
+        claimed_at=AT,
+    )
+    await plans.claim_activation_effect(effect, match=None)
+    await plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED, position=1)
+    entry = replace(
+        _activation("a-1"), wrote_into=("telegram:chat:1",) if shows else (), status="done"
+    )
+    held = await memory_of(episode("a-1"))
+
+    scored = await listings_scored(
+        (_listed(tasks=TaskListing(listed=True, recent=(entry,))),),
+        plans=plans.bound(OWNERS_SIGHT),
+        memory=held.bound(OWNERS_SIGHT),
+        until=_far(),
+    )
+
+    (one,) = scored
+    assert one.tasks_from is not None
+    assert people_of(one.tasks_from) == people

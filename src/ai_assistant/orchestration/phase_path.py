@@ -500,6 +500,7 @@ from ai_assistant.orchestration.task_scheduler import (
     TASK_SCHEDULER_CAPABILITIES,
     TASK_SCHEDULER_DESCRIPTION,
     TASK_SCHEDULER_LABEL_ARGUMENTS,
+    ActivationEntry,
     Spawner,
     StartingEntry,
     decode_listing,
@@ -3226,10 +3227,11 @@ async def listings_scored(
 
     ADR-0394 §2:1: a listing is built by code from the tasks and the works it lists, so
     its people are the meet of each task's score and mark, the mark its instruction is
-    shown under, and each work's episode's score as it stands. Read for the count, once
-    for every listing, its reads stopping at ``until`` (§6:2): a task the store does not
-    give back, a read that fails, or one not begun for want of time counts as no one's;
-    a work with no episode yet adds nothing it shows of a record.
+    shown under, each work's episode's score as it stands, and the score of each effect
+    record a place it shows a work wrote into, or may have, is read from. Read for the
+    count, once for every listing, its reads stopping at ``until`` (§6:2): a task the
+    store does not give back, a work whose episode it does not, a read that fails, or one
+    not begun for want of time counts as no one's.
 
     Args:
         outcomes: A round's call outcomes.
@@ -3245,8 +3247,10 @@ async def listings_scored(
         return outcomes
     task_ids = list(dict.fromkeys(i for one in listed for i in _listing_ids(one)[0]))
     activation_ids = list(dict.fromkeys(i for one in listed for i in _listing_ids(one)[1]))
+    written = _listings_written(listed)
     tasks: dict[str, tuple[PeopleSet, ...]] = {}
     episodes: dict[str, PeopleSet] = {}
+    effects: dict[str, list[PeopleSet]] = {}
     try:
         if (task_ids or activation_ids) and (
             until is None or until <= asyncio.get_running_loop().time()
@@ -3265,6 +3269,7 @@ async def listings_scored(
                     for one in activation_ids
                     if isinstance(record := found.get(episode_address(one)), EpisodicMemory)
                 }
+            effects = await _effects_scored(plans, written)
     except TimeoutError, PlanningError, MemoryStoreError:
         _log.warning("planning_listing_people_unread", stage="planning")
         unread = BuiltFrom((PeopleSet.no_one(),))
@@ -3291,8 +3296,53 @@ async def listings_scored(
         ]
         # A work whose episode is not given back still shows what the listing caught of it.
         people.extend(episodes.get(one_id, PeopleSet.no_one()) for one_id in listed_works)
+        for one_id in listed_works:
+            people.extend(effects.get(one_id, ()))
         scored.append(replace(one, tasks_from=BuiltFrom(tuple(people))))
     return tuple(scored)
+
+
+def _listings_written(listed: list[CallOutcome]) -> dict[str, frozenset[str]]:
+    """The places each work ``listed`` shows wrote into, or may have, by its id.
+
+    A listing shows them from the work's effect records (ADR-0306 §5:5), so each such
+    record is one the listing is built from (ADR-0394 §2:1).
+    """
+    written: dict[str, set[str]] = {}
+    for outcome in listed:
+        entries: list[ActivationEntry] = []
+        if outcome.tasks is not None:
+            entries.extend((*outcome.tasks.running, *outcome.tasks.recent))
+        set_up = None if outcome.peer is None else outcome.peer.set_up
+        if set_up is not None:
+            entries.extend(one for one in set_up.activations if not isinstance(one, StartingEntry))
+        for entry in entries:
+            places = (*(entry.wrote_into or ()), *entry.may_have_written_into)
+            if places:
+                written.setdefault(entry.activation_id, set()).update(places)
+    return {one: frozenset(places) for one, places in written.items()}
+
+
+async def _effects_scored(
+    plans: Bound[PlanStore], written: Mapping[str, frozenset[str]]
+) -> dict[str, list[PeopleSet]]:
+    """The score of each effect record a listing shows a place from, by its work."""
+    effects: dict[str, list[PeopleSet]] = {}
+    if written:
+        for effect in await plans.activation_effects(list(written)):
+            if _effect_shown(effect, written):
+                effects.setdefault(effect.activation_id, []).append(effect.placement.reach)
+    return effects
+
+
+def _effect_shown(effect: ActivationEffect, written: Mapping[str, frozenset[str]]) -> bool:
+    """Whether a listing shows a place from ``effect``: a message's, not one not done."""
+    return (
+        not effect.is_call
+        and effect.place is not None
+        and effect.outcome is not ToolOutcome.FAILED
+        and effect.place in written.get(effect.activation_id, frozenset())
+    )
 
 
 def _lists(outcome: CallOutcome) -> bool:
