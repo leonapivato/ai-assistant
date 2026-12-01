@@ -89,7 +89,9 @@ after. A row whose say or level is missing or does not read as one is corrupt. T
 upgrade to the layout that added them (:func:`_migrate_8`) writes into every note and
 version the file holds its story's home's people's say, never a stranger's, and a level
 weak where it is marked as resting on outside content and lowering nothing otherwise
-(§4:5), and logs one count event (§6:3).
+(§4:5), and logs one count event (§6:3). ADR-0401's step (:func:`_migrate_9`) then reads
+every note's and version's level again as sure, whatever its mark, which stays stored, and
+logs one count event of its own (ADR-0401 §2:5, §3:2).
 
 **A write stays in its home** (ADR-0383 §4:7). Inside the write's transaction, once every
 story it names is found standing, a create, a link or a split naming a story member of
@@ -193,6 +195,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
+from ai_assistant.memory._sure_upgrade import SURE, SureCounts, json_level, log_sure
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -220,8 +223,10 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: ADR-0383's, which :func:`_migrate_7` carries to ADR-0393's score, ADR-0393 §8:1's one
 #: step for this store (§8:2), and version 8, ADR-0393's, which :func:`_migrate_8` carries
 #: to ADR-0395's say and level, ADR-0395 §4:5's one step for this store, a step of its
-#: own. The build before it serves 0 to 8 and refuses a file at 9.
-_SCHEMA_VERSION: Final = 9
+#: own, and version 9, ADR-0395's, which :func:`_migrate_9` carries to ADR-0401's levels,
+#: ADR-0401 §3:1's one step for this store: every note and summary version is sure, and
+#: no shape moves. The build before it serves 0 to 9 and refuses a file at 10.
+_SCHEMA_VERSION: Final = 10
 
 #: The columns a story's header is read from, in :func:`_header_from`'s order.
 _HEADER_COLUMNS: Final = "id, created_at, merged_into, home_kind, home_id, placement"
@@ -566,6 +571,64 @@ def _said_version(record: object, say: str | None) -> tuple[str, LevelField] | N
     return json.dumps(written), level
 
 
+def _migrate_9(conn: sqlite3.Connection) -> None:
+    """Read every note's and version's level again as sure (ADR-0401 §2:5, §3:1).
+
+    A note and a summary version are records a work or a producer wrote, never what
+    arrived, so each is sure: a level that lowers nothing, whatever it was written at and
+    whatever its ``outside`` mark, which stays stored as it is. **Only the level moves**,
+    and only where it is not sure already: a note's in its row's ``level`` column, a
+    version's under its record's ``level`` key, each other byte of the record kept; no say,
+    story, log line or kept summary moves. A note or version :func:`_migrate_8` left with
+    neither, for the decoder to refuse as corrupt, is left as it is. The version log's
+    trigger is dropped for that rewrite alone, and :data:`_SCHEMA` creates it again in the
+    same transaction, as :func:`_migrate_8` does. One log event gives the counts
+    (ADR-0401 §3:2), by kind of record, ``note`` and ``summary_version``.
+    """
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    counts = SureCounts()
+    if "notes" in tables:
+        sure = _LEVEL.dump_json(SURE).decode()
+        for (level,) in conn.execute(
+            "SELECT level FROM notes WHERE level IS NOT NULL ORDER BY id"
+        ).fetchall():
+            counts.count("note", before=level, after=sure)
+        conn.execute(
+            "UPDATE notes SET level = ? WHERE level IS NOT NULL AND level IS NOT ?", (sure, sure)
+        )
+    if "versions" in tables:
+        conn.execute("DROP TRIGGER IF EXISTS versions_never_rewritten")
+        for version, record in conn.execute(
+            "SELECT version, record FROM versions ORDER BY version"
+        ).fetchall():
+            held = _sure_version(record)
+            if held is None:
+                continue
+            if counts.count("summary_version", before=held["level"], after=json_level(SURE)):
+                held["level"] = json_level(SURE)
+                conn.execute(
+                    "UPDATE versions SET record = ? WHERE version = ?", (json.dumps(held), version)
+                )
+    log_sure(counts, store=STORE_CODE)
+
+
+def _sure_version(record: object) -> dict[str, Any] | None:
+    """A version's stored record, or ``None`` where it holds no level to read again.
+
+    ``None`` where the record is not a JSON object carrying a ``level`` key, as a version
+    :func:`_migrate_8` left with neither is: that row is left exactly as it was.
+    """
+    if type(record) is not str:
+        return None
+    try:
+        held = json.loads(record)
+    except ValueError:
+        return None
+    if not isinstance(held, dict) or "level" not in held:
+        return None
+    return held
+
+
 @dataclass(frozen=True, slots=True)
 class _WrittenFrom:
     """One record of this store a summary version is written from: its score, say and level."""
@@ -601,12 +664,10 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
         _run(conn, _MIGRATE_4)
     if version in {2, 3, 4, 5}:
         _run(conn, _MIGRATE_5)
-    if version in {1, 2, 3, 4, 5, 6}:
-        _migrate_6(conn)
-    if version in {1, 2, 3, 4, 5, 6, 7}:
-        _migrate_7(conn)
-    if version in {1, 2, 3, 4, 5, 6, 7, 8}:
-        _migrate_8(conn)
+    # Each later step runs on every layout from 1 to the one it carries, in order.
+    for carries, step in ((6, _migrate_6), (7, _migrate_7), (8, _migrate_8), (9, _migrate_9)):
+        if 1 <= version <= carries:
+            step(conn)
 
 
 def _run(conn: sqlite3.Connection, statements: Sequence[str]) -> None:
@@ -1182,7 +1243,7 @@ class SqliteStoryStore:
             self._restrict_permissions()
             with transaction(conn, "prepare the story store", error=StoryStoreError):
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
-                if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, _SCHEMA_VERSION}:
+                if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, _SCHEMA_VERSION}:
                     msg = (
                         f"the story store at {self._path!r} carries schema version "
                         f"{version}, and this build writes {_SCHEMA_VERSION}"

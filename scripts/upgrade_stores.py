@@ -1368,6 +1368,28 @@ def _stories_kept_carry(records: Records) -> Records:
     return carried
 
 
+def _stories_sure_carry(records: Records) -> Records:
+    """ADR-0401 §2:5, §3:1: what the head's step reads back from a shape-2 story store.
+
+    Every note and summary version is sure, a level that lowers nothing, whatever it was
+    written at: the step reads each one's level again and moves nothing else. A story
+    read-back holds a level on a note or a version alone, so every one becomes sure.
+    """
+    return {key: _sure_levels(value) for key, value in records.items()}
+
+
+def _sure_levels(value: Json) -> Json:
+    """``value`` with every level it holds read as sure (``lowers_nothing``)."""
+    if isinstance(value, dict):
+        return {
+            key: "lowers_nothing" if key == "level" else _sure_levels(one)
+            for key, one in value.items()
+        }
+    if isinstance(value, list):
+        return [_sure_levels(one) for one in value]
+    return value
+
+
 # --- audit.db -------------------------------------------------------------------------
 
 
@@ -2960,8 +2982,8 @@ STORES: Final[tuple[Store, ...]] = (
         ("stories.db",),
         _write_stories,
         _read_stories,
-        shape=2,
-        carries={1: _stories_kept_carry},
+        shape=3,
+        carries={1: _stories_kept_carry, 2: _stories_sure_carry},
     ),
     Store("audit", ("audit.db",), _write_audit, _read_audit),
     Store(

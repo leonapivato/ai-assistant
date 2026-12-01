@@ -159,7 +159,7 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every header now the owner's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
     # ADR-0393 §4:6's step, chained after this one, adds each record's score.
     assert _homeless(unscored(unsaid(head))) == json.loads(_READ_BACK.read_text())
 
@@ -205,7 +205,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     _open(legacy).close()
 
     assert _tables(legacy) == once
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
 
 
 async def test_writes_after_the_upgrade_carry_their_homes(legacy: Path) -> None:

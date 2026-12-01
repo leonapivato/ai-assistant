@@ -205,7 +205,7 @@ async def test_the_upgrade_adds_each_score_column_and_moves_no_other_byte(legacy
             sorted(conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'"))
             == triggers
         )
-    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION == SCORED_PERSON_MODEL_SCHEMA_VERSION + 1
+    assert _label(legacy) == PERSON_MODEL_SCHEMA_VERSION == SCORED_PERSON_MODEL_SCHEMA_VERSION + 2
 
 
 async def test_the_change_log_stays_append_only_after_the_upgrade(legacy: Path) -> None:

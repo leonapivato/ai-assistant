@@ -161,7 +161,7 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     head = await _read_back(legacy)
     before = json.loads(_READ_BACK.read_text())
 
-    assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 18
+    assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 19
     exported = head["export"]
     assert exported["schema_version"] == 10
     head["export"] = {

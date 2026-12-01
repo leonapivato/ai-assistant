@@ -108,6 +108,7 @@ from ai_assistant.memory._episode_format import (
     PARTIES_RECORD_FORMAT,
     PINNED_RECORD_FORMAT,
     PLACED_RECORD_FORMAT,
+    SAID_RECORD_FORMAT,
     SCHEDULED_RECORD_FORMAT,
     SCORED_RECORD_FORMAT,
     SHOWED_RECORD_FORMAT,
@@ -151,6 +152,7 @@ from ai_assistant.memory._sight import (
     made_by_id,
     seen_sql,
 )
+from ai_assistant.memory._sure_upgrade import SureCounts, json_level, log_sure, record_level
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory._understanding_upgrade import understood_episode
 from ai_assistant.memory._walk import (
@@ -785,6 +787,7 @@ class SqliteMemoryStore:
         self._upgrade_to_scored(conn, found)
         self._upgrade_to_shown(conn, found)
         self._upgrade_to_said(conn, found)
+        self._upgrade_to_sure(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -2016,7 +2019,7 @@ class SqliteMemoryStore:
         """Write the first step of ADR-0395 §4:5's upgrade into every stored record.
 
         Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
-        :data:`MEMORY_RECORD_FORMAT`, after :meth:`_write_scores` and ahead of every
+        :data:`SAID_RECORD_FORMAT`, after :meth:`_write_scores` and ahead of every
         earlier upgrade in the chain, so one that decodes a stored record reads it with
         the say and level this build requires: every episode and memory, and every input
         and message an episode holds, takes its home's people's say and lowers nothing
@@ -2030,7 +2033,7 @@ class SqliteMemoryStore:
             found: The label the file held when it was opened; ``None`` for a fresh
                 store, which is already written at the new label.
         """
-        if found is None or found >= MEMORY_RECORD_FORMAT:
+        if found is None or found >= SAID_RECORD_FORMAT:
             return
         cls._rewrite_rows(conn, provisional_said)
 
@@ -2097,7 +2100,7 @@ class SqliteMemoryStore:
             found: The label the file held when it was opened; ``None`` for a fresh
                 store, which is already written at the new label.
         """
-        if found is None or found >= MEMORY_RECORD_FORMAT:
+        if found is None or found >= SAID_RECORD_FORMAT:
             return
         counts = SaidCounts()
 
@@ -2112,8 +2115,47 @@ class SqliteMemoryStore:
             return True
 
         self._rewrite_rows(conn, leveled)
-        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
+        conn.execute("UPDATE episode_record_format SET version = ?", (SAID_RECORD_FORMAT,))
         log_said(counts)
+
+    def _upgrade_to_sure(self, conn: sqlite3.Connection, found: int | None) -> None:
+        """Read every record's level again by ADR-0401 §2, and move the label to 33.
+
+        ADR-0401 §3:1's one step for this store. Runs inside :meth:`_setup`'s ``BEGIN
+        IMMEDIATE``, last in the chain, after :meth:`_upgrade_to_said` has carried a file
+        to 32, so every row it reads is one the chain has carried to this build's record
+        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3). Each
+        episode and memory is decoded and its own level read again
+        (:func:`~ai_assistant.memory._sure_upgrade.record_level`): an episode's by its own
+        inputs alone, a memory's as sure. **Only that one field moves**, and only on a row
+        whose level it changes: no say, no input's or message's level (§2:2), no mark, no
+        revision and no other column. A row the decoder refuses is left as it is, for
+        every later read to refuse as before. One log event gives the counts (§3:2).
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= MEMORY_RECORD_FORMAT:
+            return
+        counts = SureCounts()
+
+        def reread(stored: dict[str, Any]) -> bool:
+            try:
+                record = self._decode(json.dumps(stored))
+            except MemoryStoreError:
+                return False
+            level = record_level(record)
+            kind = "episode" if isinstance(record, EpisodicMemory) else "statement"
+            if not counts.count(kind, before=record.level, after=level):
+                return False
+            stored["level"] = json_level(level)
+            return True
+
+        self._rewrite_rows(conn, reread)
+        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
+        log_sure(counts, store="memory")
 
     @classmethod
     def _upgrade_to_home_columns(cls, conn: sqlite3.Connection, found: int | None) -> None:

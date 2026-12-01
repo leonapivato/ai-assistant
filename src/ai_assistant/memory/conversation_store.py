@@ -114,7 +114,10 @@ not read as one is corrupt. A file written before the columns, at the label 17, 
 upgraded in place when the store opens: the columns are added, every message it holds is
 written its home's people's say, never a stranger's, and a level that lowers nothing, no
 message carrying a mark of outside content (ADR-0395 §3's last row, §4:5), one count
-event is logged (§6:3), and the label advances to 18, which an older build refuses.
+event is logged (§6:3), and the label advances to 18, which an older build refuses. A file
+at 18 then takes ADR-0401's step (§3:1): every message the assistant sent is read again as
+sure, every user's message keeps the level it arrived with (§2:2, §2:5), no say moves, one
+count event is logged (§3:2), and the label advances to 19, which an older build refuses.
 
 **A reply stays in its home** (ADR-0383 §4:7, "a reply"). Inside ``append_message``'s
 transaction, after every other answer, a message replying to a message of another home,
@@ -228,6 +231,7 @@ from ai_assistant.memory._episode_format import (
     CONVERSATION_RECORD_FORMATS,
     DELETION_HOMES_CONVERSATION_RECORD_FORMAT,
     HOMED_CONVERSATION_RECORD_FORMAT,
+    SAID_CONVERSATION_RECORD_FORMAT,
     SCORED_CONVERSATION_RECORD_FORMAT,
     inspect_existing,
     stored_format,
@@ -243,6 +247,7 @@ from ai_assistant.memory._score_sight import (
     sight_key,
     stored_score,
 )
+from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -486,6 +491,10 @@ _SAID_COLUMNS: Final = ("say TEXT", "level TEXT")
 #: How the upgrade's count event names a message (ADR-0395 §6:3): a code the log's
 #: redaction does not mask, as ``message`` and ``transcript`` are among its key parts.
 _SAID_KIND: Final = "chat_entry"
+
+#: The kind ADR-0401 §3:2's event counts a message the assistant sent under: the one kind
+#: of this store's records whose level its step reads again.
+_SURE_KIND: Final = "assistant_entry"
 
 #: The table whose ``conversation_deleted`` rows carry ADR-0389 §3:1's home, as
 #: :data:`_HOME_COLUMNS`: the home of the conversation the deletion is of, which outlives
@@ -1382,6 +1391,7 @@ class SqliteConversationStore:
             self._upgrade_to_deletion_homes(conn, existing_format)
             self._upgrade_to_scores(conn, existing_format)
             self._upgrade_to_said(conn, existing_format)
+            self._upgrade_to_sure(conn, existing_format)
             conn.execute(_EFFECT_INDEX)
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS conversations_activity "
@@ -1696,7 +1706,7 @@ class SqliteConversationStore:
         for column in _SAID_COLUMNS:
             if column.split(" ")[0] not in present:
                 conn.execute(f"ALTER TABLE messages ADD COLUMN {column}")
-        if found is None or found >= CONVERSATION_RECORD_FORMAT:
+        if found is None or found >= SAID_CONVERSATION_RECORD_FORMAT:
             return
         counts = SaidCounts()
         level = weak_where(False)
@@ -1716,8 +1726,48 @@ class SqliteConversationStore:
             ).rowcount
             for _ in range(written):
                 counts.count(_SAID_KIND, level)
-        conn.execute("UPDATE episode_record_format SET version = ?", (CONVERSATION_RECORD_FORMAT,))
+        conn.execute(
+            "UPDATE episode_record_format SET version = ?", (SAID_CONVERSATION_RECORD_FORMAT,)
+        )
         log_said(counts, store=_STORE_CODE)
+
+    @staticmethod
+    def _upgrade_to_sure(conn: sqlite3.Connection, found: int | None) -> None:
+        """Read every message's level again by ADR-0401 §2, and move the label to 19.
+
+        ADR-0401 §3:1's one step for this store. Runs inside :meth:`_setup`'s ``BEGIN
+        IMMEDIATE``, after :meth:`_upgrade_to_said` has carried a file to 18 and every
+        message row holds a level, so the upgrades chain (ADR-0326 §4:5), and it completes
+        or rolls back with the transaction (§4:3). A message the assistant sent is sure
+        (ADR-0401 §2:5), and a user's message keeps the level it arrived with (§2:2), so
+        **only the ``level`` column of an assistant's message moves**, and only where it
+        is not sure already: no say, no user's message, and no deleted message's marker,
+        whose author is gone and whose level no read gives back. A row with no level, one
+        :meth:`_upgrade_to_said` left for the decoder to refuse, stays as it is. The label
+        then advances, so an older build, which reads 12 to 18, refuses the file (§5:3),
+        and one log event gives the counts (ADR-0401 §3:2).
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= CONVERSATION_RECORD_FORMAT:
+            return
+        counts = SureCounts()
+        sure = _LEVEL.dump_json(SURE).decode()
+        for (level,) in conn.execute(
+            "SELECT level FROM messages WHERE author = ? AND level IS NOT NULL",
+            (MessageAuthor.ASSISTANT.value,),
+        ).fetchall():
+            counts.count(_SURE_KIND, before=level, after=sure)
+        conn.execute(
+            "UPDATE messages SET level = ? "
+            "WHERE author = ? AND level IS NOT NULL AND level IS NOT ?",
+            (sure, MessageAuthor.ASSISTANT.value, sure),
+        )
+        conn.execute("UPDATE episode_record_format SET version = ?", (CONVERSATION_RECORD_FORMAT,))
+        log_sure(counts, store=_STORE_CODE)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).

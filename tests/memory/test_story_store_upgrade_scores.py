@@ -165,7 +165,7 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     """ADR-0326 §4:2, §4:4: nothing dropped, and every score the upgrade's."""
     head = await _read_back(legacy)
 
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
     assert _unscored(unsaid(head)) == json.loads(_READ_BACK.read_text())
 
 
@@ -239,7 +239,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
     _open(legacy).close()
 
     assert _tables(legacy) == once
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
 
 
 def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
@@ -257,7 +257,7 @@ def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
 async def test_a_file_from_a_later_build_is_refused(legacy: Path) -> None:
     """A version this build neither writes nor upgrades is refused at open, unchanged."""
     with sqlite3.connect(legacy) as conn:
-        conn.execute("PRAGMA user_version = 10")
+        conn.execute("PRAGMA user_version = 11")
     before = _tables(legacy)
 
     with pytest.raises(StoryStoreError, match="schema version"):
@@ -346,7 +346,7 @@ async def test_an_upgrade_failing_part_way_leaves_the_file_as_it_found_it(
     assert _label(legacy) == 7
     monkeypatch.undo()
     _open(legacy).close()
-    assert _label(legacy) == 9
+    assert _label(legacy) == 10
 
 
 async def test_writes_after_the_upgrade_carry_their_scores(legacy: Path) -> None:

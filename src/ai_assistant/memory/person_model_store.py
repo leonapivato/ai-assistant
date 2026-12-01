@@ -38,12 +38,13 @@ database file, restricted before the first write (ADR-0004 §4).
 * *Purge* (ADR-0126 §1, ADR-0338 §10:5): the unit is the directory, with no per-store
   list, so deleting the owner's data destroys this file with everything else, and
   nothing is registered.
-* *Upgrades* (ADR-0326, ADR-0338 §10:6): the schema is version 3
+* *Upgrades* (ADR-0326, ADR-0338 §10:6): the schema is version 4
   (:data:`PERSON_MODEL_SCHEMA_VERSION`), written as ``PRAGMA user_version`` when the
-  tables are created. A file at version 1 or 2, every earlier release's, is upgraded in
-  place when the store opens, in the transaction that prepares it (ADR-0326 §4:1, §4:3):
-  1 to 2 as "Scores" below has it, then 2 to 3 as "Says and levels" has it, so the
-  upgrades chain. A file carrying tables under any other version is refused before
+  tables are created. A file at version 1, 2 or 3, every earlier release's, is upgraded
+  in place when the store opens, in the transaction that prepares it (ADR-0326 §4:1,
+  §4:3): 1 to 2 as "Scores" below has it, then 2 to 3 as "Says and levels" has it, then
+  3 to 4 by ADR-0401's step, which reads every level again as sure, so the upgrades
+  chain. A file carrying tables under any other version is refused before
   anything is written: a later version is one this code does not understand (ADR-0326
   §5:3), and no release wrote an earlier one. Every later schema change ships its upgrade
   from the version it replaces (§4:1).
@@ -155,6 +156,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
+from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -165,6 +167,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PERSON_MODEL_SCHEMA_VERSION",
+    "SAID_PERSON_MODEL_SCHEMA_VERSION",
     "SCORED_PERSON_MODEL_SCHEMA_VERSION",
     "UNSCORED_PERSON_MODEL_SCHEMA_VERSION",
     "SqlitePersonModelStore",
@@ -208,11 +211,17 @@ UNSCORED_PERSON_MODEL_SCHEMA_VERSION: Final = 1
 #: upgraded through it.
 SCORED_PERSON_MODEL_SCHEMA_VERSION: Final = 2
 
-#: The schema this code writes (ADR-0395 §4:1, §4:5): the profile, each change and each
-#: suggestion carry their say and level. A file at either earlier version is upgraded to it
-#: when the store opens; an earlier build, which opens version 2 and upgrades 1, refuses it
-#: (ADR-0326 §5:3).
-PERSON_MODEL_SCHEMA_VERSION: Final = 3
+#: The schema ADR-0395's say and level wrote (ADR-0395 §4:1, §4:5): the profile, each change
+#: and each suggestion carry their say and level. A file at either earlier version is
+#: upgraded through it.
+SAID_PERSON_MODEL_SCHEMA_VERSION: Final = 3
+
+#: The schema this code writes: ADR-0401's step (§3:1), which changes no shape. Every change
+#: and suggestion a file at 3 holds is read again as sure, and the profile as its fields
+#: stand at those changes (ADR-0401 §2:5, ADR-0400 §2:2); no say moves. A file at any
+#: earlier version is upgraded to it when the store opens; an earlier build, which opens
+#: version 3 and upgrades 1 and 2, refuses it (ADR-0326 §5:3).
+PERSON_MODEL_SCHEMA_VERSION: Final = 4
 
 #: How many times a write re-mints an id that a held record already carries before it
 #: fails as a store fault.
@@ -815,14 +824,15 @@ class SqlitePersonModelStore:
             known = {
                 UNSCORED_PERSON_MODEL_SCHEMA_VERSION,
                 SCORED_PERSON_MODEL_SCHEMA_VERSION,
+                SAID_PERSON_MODEL_SCHEMA_VERSION,
                 PERSON_MODEL_SCHEMA_VERSION,
             }
             if not tables[0] or version not in known:
                 msg = (
                     f"the person-model store at {self._path!r} has schema version "
                     f"{version}; this build opens version {PERSON_MODEL_SCHEMA_VERSION} and "
-                    f"upgrades versions {UNSCORED_PERSON_MODEL_SCHEMA_VERSION} and "
-                    f"{SCORED_PERSON_MODEL_SCHEMA_VERSION}"
+                    f"upgrades versions {UNSCORED_PERSON_MODEL_SCHEMA_VERSION}, "
+                    f"{SCORED_PERSON_MODEL_SCHEMA_VERSION} and {SAID_PERSON_MODEL_SCHEMA_VERSION}"
                 )
                 raise PersonModelStoreError(msg)
             if version == UNSCORED_PERSON_MODEL_SCHEMA_VERSION:
@@ -832,6 +842,8 @@ class SqlitePersonModelStore:
                 SCORED_PERSON_MODEL_SCHEMA_VERSION,
             }:
                 self._upgrade_to_said(conn)
+            if version != PERSON_MODEL_SCHEMA_VERSION:
+                self._upgrade_to_sure(conn)
             return
         for statement in _SCHEMA:
             conn.execute(statement)
@@ -969,9 +981,54 @@ class SqlitePersonModelStore:
                 )
                 counts.count("profile", fields[1])
         conn.execute(_CHANGES_APPEND_ONLY_UPDATE)
+        conn.execute(f"PRAGMA user_version = {SAID_PERSON_MODEL_SCHEMA_VERSION}")
+        _log.info("person_model_upgraded", version=SAID_PERSON_MODEL_SCHEMA_VERSION)
+        log_said(counts, store=_STORE_CODE)
+
+    @staticmethod
+    def _upgrade_to_sure(conn: sqlite3.Connection) -> None:
+        """Version 3 to 4, in the caller's transaction (ADR-0401 §2:5, §3:1).
+
+        ADR-0401's one step for this store, run after :meth:`_upgrade_to_said` where the
+        file was at 1 or 2, so the upgrades chain. A suggestion and its change are records
+        a work or a producer wrote, never what arrived, so each one the file holds, decided
+        and removed ones included, is read again as sure: a level that lowers nothing. The
+        **profile** then takes its fields' as ADR-0400 §2:2 gives them, each field holding
+        a value at its latest change as this step leaves it (:func:`_fields_said`), which
+        is sure. **Only the level columns move**, and only where they are not sure already:
+        no say, and no mark a suggestion's proposal carries. A row :meth:`_upgrade_to_said`
+        left with no level, for the read to refuse as corrupt, stays as it is, and so does
+        a profile whose fields :func:`_fields_said` cannot read. The change log's guard
+        against an update is lifted for this one write and put back as it was, in the same
+        transaction. The label then advances, so an older build, which opens 3 and upgrades
+        1 and 2, refuses the file (ADR-0326 §5:3), and one log event gives the counts
+        (ADR-0401 §3:2).
+        """
+        sure = _LEVEL.dump_json(SURE).decode()
+        counts = SureCounts()
+        conn.execute("DROP TRIGGER changes_append_only_update")
+        for table, kind in (("suggestions", "suggestion"), ("changes", "change")):
+            for (level,) in conn.execute(
+                f"SELECT level FROM {table} WHERE level IS NOT NULL ORDER BY seq"  # noqa: S608 — only constants are interpolated
+            ).fetchall():
+                counts.count(kind, before=level, after=sure)
+            conn.execute(
+                f"UPDATE {table} SET level = ? WHERE level IS NOT NULL AND level IS NOT ?",  # noqa: S608 — only constants are interpolated
+                (sure, sure),
+            )
+        for seq, person_id, level in conn.execute(
+            "SELECT seq, id, profile_level FROM persons ORDER BY seq"
+        ).fetchall():
+            fields = None if _home_of(person_id) is None else _fields_said(conn, person_id)
+            if fields is None or level is None:
+                continue
+            after = _LEVEL.dump_json(fields[1]).decode()
+            if counts.count("profile", before=level, after=after):
+                conn.execute("UPDATE persons SET profile_level = ? WHERE seq = ?", (after, seq))
+        conn.execute(_CHANGES_APPEND_ONLY_UPDATE)
         conn.execute(f"PRAGMA user_version = {PERSON_MODEL_SCHEMA_VERSION}")
         _log.info("person_model_upgraded", version=PERSON_MODEL_SCHEMA_VERSION)
-        log_said(counts, store=_STORE_CODE)
+        log_sure(counts, store=_STORE_CODE)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).

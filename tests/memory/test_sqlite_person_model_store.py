@@ -452,7 +452,7 @@ def test_a_new_store_writes_its_schema_version(tmp_path: Path) -> None:
     _open(path).close()
 
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == PERSON_MODEL_SCHEMA_VERSION == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == PERSON_MODEL_SCHEMA_VERSION == 4
 
 
 def test_a_path_that_cannot_be_opened_is_the_seams_error(tmp_path: Path) -> None:

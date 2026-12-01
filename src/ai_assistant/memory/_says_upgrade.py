@@ -71,6 +71,7 @@ _log = structlog.get_logger(__name__)
 __all__ = [
     "SaidCounts",
     "SaidLevels",
+    "joined_parties",
     "log_said",
     "outside_episode",
     "provisional_said",
@@ -226,7 +227,7 @@ def outside_episode(record: EpisodicMemory) -> bool:
     if parties_are_outside(processing.trigger.parties, relayed=relayed):
         return True
     for one in processing.joined:
-        parties = _joined_parties(one)
+        parties = joined_parties(one)
         if parties != () and parties_are_outside(parties, relayed=one.relayed):
             return True
     return any(
@@ -234,8 +235,11 @@ def outside_episode(record: EpisodicMemory) -> bool:
     ) or any(one.notes_marked for one in processing.rounds)
 
 
-def _joined_parties(joined: JoinedInput) -> tuple[Any, ...] | None:
-    """A joined input's parties, its messages' (ADR-0351 §2:6); none on the approvals."""
+def joined_parties(joined: JoinedInput) -> tuple[Any, ...] | None:
+    """A joined input's parties, its messages' (ADR-0351 §2:6); none on the approvals.
+
+    ``None`` where a message's party is unknown. ADR-0401's step reads them as this does.
+    """
     if joined.channel.channel_type == _APPROVALS:
         return ()
     if any(one.party is None for one in joined.messages):
