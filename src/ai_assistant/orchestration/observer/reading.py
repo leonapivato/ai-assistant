@@ -120,6 +120,7 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.protocols import MemoryStore, PlanStore, StoryStore
     from ai_assistant.core.types import (
+        ActivationDigest,
         ActivationEffect,
         ActivationUnderstanding,
         ApprovalRequest,
@@ -865,23 +866,21 @@ class EpisodeReader:
     async def _remembered(
         self, records: Sequence[EpisodicMemory], history: Mapping[str, Memory]
     ) -> dict[str, tuple[SayField, LevelField]]:
-        """The say and level of each memory an evidence item of ``records`` rests on (§4:4).
+        """The say and level of each memory a digest of ``records`` may have read (§4:4).
 
-        Read from ``history`` where the leaving episode's labels already named it, and
-        otherwise once more through the store; a memory the store does not give back is
-        left out, and an item resting on it counts as anyone's voice.
+        Every memory an episode with evidence labels, read from ``history`` where the
+        leaving episode's labels already named it, and otherwise once more through the
+        store; a memory the store does not give back is left out, and counts as anyone's
+        voice.
         """
         wanted: dict[str, None] = {}
         for record in records:
             processing = record.processing_record
-            if processing is None:  # pragma: no cover — the reading reads only such records
+            if processing is None or not any(one.evidence for one in processing.digests):
                 continue
-            named = {one.label: one.id for one in processing.labels if one.kind is LabelKind.MEMORY}
-            for digest in processing.digests:
-                for item in digest.evidence:
-                    memory_id = named.get(item.source)
-                    if memory_id is not None:
-                        wanted[memory_id] = None
+            for one in processing.labels:
+                if one.kind is LabelKind.MEMORY:
+                    wanted[one.id] = None
         missing = [one for one in wanted if one not in history]
         found = {**history, **(await self._memory.get_history(missing) if missing else {})}
         return {
@@ -1411,17 +1410,31 @@ class _Shown:
         return read
 
     def _evidence_said(
-        self, processing: EpisodeProcessingRecord, source: str
+        self, processing: EpisodeProcessingRecord, digest: ActivationDigest
     ) -> tuple[SayField, LevelField]:
-        """An evidence item's voices, by the record its source label names (§4:4).
+        """Every evidence item's voices of ``digest``: those of what it read (§4:4).
 
-        Each item rests on one record and names it (ADR-0308 §4:15): a result held as it
-        arrived is a source's text, anyone's voice; a memory record carries its own.
+        Set from the record, never from which record an item cites, so no model's choice
+        of citation takes a voice out (ADR-0371 §4:4). A digest of a result held as it
+        arrived read that one result, a source's text: anyone's voice. Recall's digest, or
+        a look-up's held by its records, read memory records the episode's labels name;
+        the record keeps no list of which, so it carries the voices of every memory the
+        episode labels, taken together, a superset of what it read, and anyone's for one
+        the store does not give back or an item citing anything but a memory.
         """
-        named = next((one for one in processing.labels if one.label == source), None)
-        if named is not None and named.kind is LabelKind.MEMORY:
-            return self._remembered.get(named.id, _ANYONES)
-        return _ANYONES
+        kinds = {one.label: one for one in processing.labels}
+        cited = [kinds.get(item.source) for item in digest.evidence]
+        memories = [one for one in cited if one is not None and one.kind is LabelKind.MEMORY]
+        if digest.result is not None and not memories:
+            return _ANYONES
+        voices = [
+            self._remembered.get(one.id, _ANYONES)
+            for one in processing.labels
+            if one.kind is LabelKind.MEMORY
+        ]
+        if len(memories) < len(cited) or not voices:
+            voices.append(_ANYONES)
+        return said_taken_together(voices)
 
     def episode(self, record: EpisodicMemory, answers: Mapping[str, str]) -> ReadEpisode:
         """One episode and its parts, each labelled (ADR-0329 §8:6)."""
@@ -1440,6 +1453,7 @@ class _Shown:
             for one in processing.rounds:
                 parts.extend(self._messages(record, one, origin, said))
             for index, digest in enumerate(processing.digests):
+                voices = self._evidence_said(processing, digest)
                 parts.extend(
                     self._part(
                         EvidenceItemPart(episode=record.id, digest=index, item=position),
@@ -1447,7 +1461,7 @@ class _Shown:
                         text=item.text,
                         origin=SupportOrigin.EVIDENCE,
                         when=digest.recorded_at,
-                        said=self._evidence_said(processing, item.source),
+                        said=voices,
                         question=digest.question,
                     )
                     for position, item in enumerate(digest.evidence)

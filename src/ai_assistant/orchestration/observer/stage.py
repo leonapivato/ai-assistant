@@ -222,6 +222,7 @@ from ai_assistant.orchestration.observer.writing import (
     outcome_of,
 )
 from ai_assistant.orchestration.remembering import is_remember
+from ai_assistant.orchestration.said import UNREAD
 from ai_assistant.orchestration.upkeep import PERSON_DOMAINS, upkeep_run
 from ai_assistant.orchestration.work_facts import held_senders
 from ai_assistant.orchestration.writes import MemoryWriteStage
@@ -1391,8 +1392,8 @@ class Observer:
         the person's domain; it is logged as not written, under a code-owned reason. A pin
         suggestion is judged where it is recorded (:meth:`_suggested`).
 
-        **A pin suggestion carries the voices of the memory it pins**, as framing gave
-        them from the parts it rests on (ADR-0407 §4:6); a style mark carries neither
+        **A pin suggestion carries the voices of the memory it pins**, the one the write
+        left (ADR-0407 §4:6, :func:`_pinned_said`); a style mark carries neither
         (ADR-0395 §4:1).
 
         Args:
@@ -1415,6 +1416,7 @@ class Observer:
             return
         styled = [memory_id for one in framed_memories if one.style for memory_id in one.kept]
         foreign = await _of_another_home(seen.memory, person, styled)
+        pinned = await _pinned_said(seen.memory, framed_memories)
         for one in framed_memories:
             if not (one.style or one.pin):
                 continue
@@ -1436,7 +1438,7 @@ class Observer:
                         home=home,
                         seen=seen,
                         score=score,
-                        said=_carrying((one.memory.say, one.memory.level)),
+                        said=_carrying(pinned[memory_id]),
                     )
 
     async def _call[T: BaseModel](  # noqa: PLR0913 — step, route, request, shape, finding, flag
@@ -1708,6 +1710,35 @@ async def _of_another_home(
     return {
         one for one in wanted if (record := found.get(one)) is not None and record.home != domain
     }
+
+
+async def _pinned_said(
+    memory: Bound[MemoryStore], framed_memories: Sequence[FramedMemory]
+) -> dict[str, tuple[SayField, LevelField]]:
+    """The voices each pin suggestion carries, by the memory it pins (ADR-0407 §4:6).
+
+    The memory the write left, the one installed or each it was folded into, as the store
+    holds it now, taken with the framed memory's own: a pin rests on that memory, so it
+    never carries fewer voices than it holds. One the store no longer gives back is
+    counted with anyone's voice beside the framed memory's, never as fewer.
+
+    Raises:
+        MemoryStoreError: If the memories cannot be read.
+    """
+    wanted = list(dict.fromkeys(i for one in framed_memories if one.pin for i in one.kept))
+    found = await memory.get_history(wanted) if wanted else {}
+    said: dict[str, tuple[SayField, LevelField]] = {}
+    for one in framed_memories:
+        if not one.pin:
+            continue
+        own = (one.memory.say, one.memory.level)
+        for memory_id in one.kept:
+            held = found.get(memory_id)
+            other = (UNREAD.say, UNREAD.level) if held is None else (held.say, held.level)
+            said[memory_id] = said_taken_together(
+                (own, other, *([said[memory_id]] if memory_id in said else []))
+            )
+    return said
 
 
 async def _recovered(
