@@ -702,17 +702,8 @@ class PersonBlocks:
             _log.warning("person_block_unread", stage="person_block", reason="memory_fault")
             return None
         # ADR-0410 §6:1: how many items the voices left out, by kind, or would leave out
-        # where their ground counts, in numbers alone.
-        voices = (
-            {}
-            if chosen_by is None
-            else {
-                "voices": "decide" if chosen_by.decides else "count",
-                "voices_left_out_fields": out.fields,
-                "voices_left_out_memories": out.memories,
-                "voices_left_out_suggestions": out.suggestions,
-            }
-        )
+        # where their ground counts (``count``), in numbers alone; ``none`` where no
+        # voices were handed, and nothing was chosen.
         _log.info(
             "person_block",
             stage="person_block",
@@ -720,7 +711,10 @@ class PersonBlocks:
             kept=len(block.kept),
             left_out=block.left_out,
             suggestions=len(block.suggestions),
-            **voices,
+            voices="none" if chosen_by is None else "decide" if chosen_by.decides else "count",
+            voices_left_out_fields=out.fields,
+            voices_left_out_memories=out.memories,
+            voices_left_out_suggestions=out.suggestions,
         )
         return block
 

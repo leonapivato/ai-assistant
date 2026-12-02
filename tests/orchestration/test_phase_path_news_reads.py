@@ -20,12 +20,14 @@ from test_activation_state import _admitted
 from test_planning import _episode
 
 from ai_assistant.core.errors import MemoryStoreError
-from ai_assistant.core.types import LOWERS_NOTHING, ChannelIdentity, Profile
+from ai_assistant.core.types import LOWERS_NOTHING, ChannelIdentity, Profile, Sureness
 from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.cut import ChosenBy, CutMode
 from ai_assistant.orchestration.disclosure import UnboundedAudienceSupply
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.planning import NewsShown, PlanningWork
+from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
@@ -89,6 +91,8 @@ def _path(memory: _Memory) -> PhasePath:
     path._matters = cast("Any", _Matters())
     path._story_reads = None
     path._person_blocks = None
+    # ADR-0394 §6:1: the engine's mode, which the news's re-read chooses by (ADR-0410 §2:4).
+    path._cut_mode = CutMode.DECIDE
     return path
 
 
@@ -150,6 +154,7 @@ class _Blocks:
             del person_id
             return SimpleNamespace(
                 standing_pins=self.pins,
+                changes=(),
                 profile=Profile(
                     name="Leo", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
                 ),
@@ -186,6 +191,8 @@ async def test_a_pin_past_the_slots_budget_is_not_shown_and_still_reached() -> N
         ),
         work_facts=OWNERS_FACTS,
         held_senders=(OWNER_SENDER,),
+        # ADR-0410 §2:4: the voices the block was chosen by, the owner's at normal.
+        shown_chosen_by=ChosenBy(said=Said(say=OWNERS_SAY, level=Sureness.NORMAL), decides=True),
     )
 
     # The reads are the running work's, by its sight (ADR-0383 §7:7).
