@@ -121,6 +121,13 @@ _log = structlog.get_logger(__name__)
 #: itself (ADR-0361 §2:9). One that needs a yes is not done.
 _NEVER_ASKED: Final = frozenset({TEXT_CAPABILITY, REQUEST_APPROVAL_CAPABILITY})
 
+#: The calls that run only in a person's work, whatever their bar: ``request_approval``
+#: asks the work's person for a yes (ADR-0361 §2:5), and the Task Scheduler's calls run
+#: only in an activation offered spawn, a person's (ADR-0350 §3:4, ADR-0368 §9:5). Anyone's
+#: voice may make them in a person's work (ADR-0407 §8:2); a work that is no person's has
+#: no one to ask and no task list.
+_A_PERSONS_WORK_ALONE: Final = TASK_SCHEDULER_CAPABILITIES | {REQUEST_APPROVAL_CAPABILITY}
+
 #: The outcomes that leave a call not done, whoever would be asked (ADR-0367 §4:2).
 _REFUSED: Final = frozenset({CheckOutcomeKind.NOT_DONE_LIMIT, CheckOutcomeKind.NOT_DONE_NO_GRANT})
 
@@ -183,13 +190,11 @@ def _comes_to_a_run(
 ) -> bool:
     """Whether a checked call could run: allowed, or by a card in a person's work.
 
-    ``request_approval`` asks the work's person for a yes, so it runs only in a person's
-    work (ADR-0361 §2:5, ADR-0368 §9:5), whatever its bar: anyone's voice may make it
-    (ADR-0407 §8:1), and a work that is no person's has no one to ask.
+    A call of :data:`_A_PERSONS_WORK_ALONE` runs only in a person's work, whatever its bar.
     """
     if made.kind is not CallCheckKind.CHECKED:
         return False
-    if capability == REQUEST_APPROVAL_CAPABILITY and person is None:
+    if capability in _A_PERSONS_WORK_ALONE and person is None:
         return False
     kinds = {one.outcome.kind for one in made.runs}
     needs = frozenset(kinds & CHECK_NEEDS_A_YES)
