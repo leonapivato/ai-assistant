@@ -288,7 +288,8 @@ async def test_a_later_join_lowers_the_cut_and_makes_nothing_re_run_once_decidin
     assert not held.keeps(LEVEL_ALONE)
     assert not held.keeps(SAY_ALONE)
 
-    state.take_inputs((_joined(STRANGER, Sureness.WEAK),), merged=())
+    # ADR-0407 §5:2: anyone's voice alone is at none, so the weak join names the owner too.
+    state.take_inputs((_joined(BOTH, Sureness.WEAK),), merged=())
 
     assert state.cut_said == Said(say=BOTH, level=Sureness.WEAK)
     assert not state.rerun_owed

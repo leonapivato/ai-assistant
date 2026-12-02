@@ -8,7 +8,7 @@ writer makes of them (§2:5), and the fold no write takes anyone out of or raise
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from pydantic import ValidationError
@@ -50,6 +50,9 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory
+
+if TYPE_CHECKING:
+    from ai_assistant.core.types import LevelField, SayField
 
 _AT: Final = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="owner-line")
@@ -126,14 +129,15 @@ def _trigger(
     )
 
 
-def test_an_input_recording_messages_carries_their_says_together_and_their_lowest() -> None:
+def test_an_input_recording_messages_carries_them_taken_together() -> None:
+    """ADR-0407 §5:2: the forward's anyone's voice lowers no level its sender's words hold."""
     messages = (_message(_OWNER, Sureness.NORMAL), _message(_STRANGER, Sureness.NONE))
-    trigger = _trigger(messages, _BOTH, Sureness.NONE)
-    assert (trigger.say, trigger.level) == (_BOTH, Sureness.NONE)
+    trigger = _trigger(messages, _BOTH, Sureness.NORMAL)
+    assert (trigger.say, trigger.level) == (_BOTH, Sureness.NORMAL)
     with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
-        _trigger(messages, _OWNER, Sureness.NONE)
+        _trigger(messages, _OWNER, Sureness.NORMAL)
     with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
-        _trigger(messages, _BOTH, Sureness.NORMAL)
+        _trigger(messages, _BOTH, Sureness.NONE)
     with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
         JoinedInput(
             joined_at=_AT, channel=_LINE, messages=messages, say=_OWNER, level=Sureness.NORMAL
@@ -251,7 +255,8 @@ def test_an_input_built_round_its_validation_out_of_step_with_its_messages_is_re
 
 def test_a_fold_takes_the_says_together_and_the_lower_level() -> None:
     held = memory("m1", "c", say=_OWNER, level=Sureness.NORMAL)
-    assert said_folded(held, _STRANGER, Sureness.WEAK) == (_BOTH, Sureness.WEAK)
+    assert said_folded(held, _STRANGER, Sureness.NONE) == (_BOTH, Sureness.NORMAL)
+    assert said_folded(held, _OWNER, Sureness.WEAK) == (_OWNER, Sureness.WEAK)
     assert said_folded(held, ADDS_NO_ONE, LOWERS_NOTHING) == (_OWNER, Sureness.NORMAL)
     unlowered = memory("m2", "c", say=_OWNER, level=LOWERS_NOTHING)
     assert said_folded(unlowered, _OWNER, Sureness.STRONG) == (_OWNER, Sureness.STRONG)
@@ -277,16 +282,22 @@ def test_a_say_is_kept_only_where_no_one_is_taken_out(
 @pytest.mark.parametrize(
     ("before", "after", "kept"),
     [
-        (Sureness.NORMAL, Sureness.WEAK, True),
-        (Sureness.WEAK, Sureness.WEAK, True),
-        (Sureness.WEAK, Sureness.NORMAL, False),
-        (LOWERS_NOTHING, Sureness.STRONG, True),
-        (Sureness.NONE, LOWERS_NOTHING, False),
+        ((_OWNER, Sureness.NORMAL), (_OWNER, Sureness.WEAK), True),
+        ((_OWNER, Sureness.WEAK), (_OWNER, Sureness.WEAK), True),
+        ((_OWNER, Sureness.WEAK), (_OWNER, Sureness.NORMAL), False),
+        ((_OWNER, LOWERS_NOTHING), (_OWNER, Sureness.STRONG), True),
+        ((_OWNER, Sureness.NONE), (_OWNER, LOWERS_NOTHING), False),
+        ((_OWNER, Sureness.NONE), (_BOTH, Sureness.NORMAL), False),
+        ((_STRANGER, Sureness.NONE), (_BOTH, Sureness.NORMAL), True),
+        ((_STRANGER, Sureness.NONE), (_STRANGER, Sureness.WEAK), False),
+        ((ADDS_NO_ONE, Sureness.WEAK), (_OWNER, Sureness.NORMAL), False),
+        ((ADDS_NO_ONE, LOWERS_NOTHING), (_OWNER, Sureness.STRONG), True),
     ],
 )
 def test_a_level_is_kept_only_where_it_does_not_rise(
-    before: Sureness, after: Sureness, *, kept: bool
+    before: tuple[SayField, LevelField], after: tuple[SayField, LevelField], *, kept: bool
 ) -> None:
+    """ADR-0395 §3:5 as ADR-0407 §5:2 folds: anyone's voice alone bounds no person's level."""
     assert levels_kept(before, after) is kept
 
 

@@ -179,7 +179,6 @@ from ai_assistant.core.types import (
     episode_view,
     home_people,
     home_score,
-    level_field_of,
     message_said,
     named_domain,
     owners_act_may_name,
@@ -188,7 +187,7 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     said_folded,
-    say_field_of,
+    said_taken_together,
     score_of,
     secret_value,
     start_level_arguments,
@@ -7535,12 +7534,10 @@ class Engine:
             senders=tuple(taken.senders.values()),
             # ADR-0395 §3:1, §3:3, §4:2: the input's say and level as a whole, its
             # messages' as the transcript write set them when they arrived and the store
-            # keeps them, never the links as they read now: one decision, made once.
+            # keeps them, never the links as they read now: one decision, made once,
+            # taken together as ADR-0407 §5:2 folds them.
             said=(
-                (
-                    say_field_of(one.say for one in taken.messages),
-                    level_field_of(one.level for one in taken.messages),
-                )
+                said_taken_together((one.say, one.level) for one in taken.messages)
                 if taken.messages
                 else None
             ),

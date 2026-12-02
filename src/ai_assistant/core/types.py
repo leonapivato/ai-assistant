@@ -3753,7 +3753,7 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
 
     Every say it carries is one :func:`say_field_may_be_written` allows, every level one
     :func:`level_field_may_be_written` allows, and each input that records messages
-    carries their says taken together and the lowest of their levels. The one judgment
+    carries them taken together (:func:`inputs_said_as_messages`). The one judgment
     every memory store makes before it writes, so a record built round its validators is
     refused as one that failed them is.
 
@@ -3786,8 +3786,9 @@ def said_kept(stored: EpisodicMemory | Memory, record: EpisodicMemory | Memory) 
 
     No write takes anyone out of a stored record's say or raises its level: a write over
     a stored record carries a say naming everyone the stored one names, and a level no
-    higher. Judged on the two records' own fields alone; an input's are fixed by the
-    episode's extension rule.
+    higher than the two taken together leave it (ADR-0407 §5:2, :func:`levels_kept`), so
+    a stored text naming no person bounds no level. Judged on the two records' own fields
+    alone; an input's are fixed by the episode's extension rule.
 
     Args:
         stored: The record the store holds at the id.
@@ -3796,7 +3797,9 @@ def said_kept(stored: EpisodicMemory | Memory, record: EpisodicMemory | Memory) 
     Returns:
         Whether the write keeps them.
     """
-    return says_kept(stored.say, record.say) and levels_kept(stored.level, record.level)
+    return says_kept(stored.say, record.say) and levels_kept(
+        (stored.say, stored.level), (record.say, record.level)
+    )
 
 
 def said_folded(
@@ -3804,8 +3807,10 @@ def said_folded(
 ) -> tuple[SayField, LevelField]:
     """A stored record's say and level once a write under ``say`` and ``level`` changes it.
 
-    ADR-0395 §3:5: its say taken together with the say the write's own rule gives, and
-    the lower of the two levels, so no write takes anyone out or raises it.
+    ADR-0395 §3:5 as ADR-0407 §5:2 and §5:3 fold it: its say taken together with the say
+    the write's own rule gives, and the lowest of the levels of the two that name a
+    person, so no write takes anyone out or raises it, and anyone's voice alone lowers
+    no level (:func:`said_taken_together`).
 
     Args:
         record: The record as stored.
@@ -3815,7 +3820,7 @@ def said_folded(
     Returns:
         The say and the level the changed record carries.
     """
-    return say_field_of((record.say, say)), level_field_of((record.level, level))
+    return said_taken_together(((record.say, record.level), (say, level)))
 
 
 def home_say(home: RecordHome) -> Say:
@@ -4491,17 +4496,81 @@ def says_kept(before: SayField, after: SayField) -> bool:
     return says_taken_together(before, after) == after
 
 
-def levels_kept(before: LevelField, after: LevelField) -> bool:
-    """Whether a level field ``after`` is no higher than ``before`` (ADR-0395 §3:5).
+def said_taken_together(
+    texts: Iterable[tuple[SayField, LevelField]],
+) -> tuple[SayField, LevelField]:
+    """Texts' says and levels **taken together**: the one fold (ADR-0407 §5:2, §5:3).
 
-    A level that lowers nothing may take any value; a level is kept where ``after`` is a
-    level no higher than it.
+    Wherever code takes texts together, on a work's state, in an input of several
+    messages, in a write that folds a stored record, or in a producer's record, it takes
+    them by this function. Their people are taken together, with a stranger where any
+    holds one (:func:`say_field_of`). The level is the lowest of the levels of the texts
+    that **name a person**:
+
+    - a text naming no person, anyone's voice alone, lowers no level, whatever level it
+      holds;
+    - a text naming a person whose level lowers nothing, as the owner's own act, adds
+      that person and lowers no level (§5:3);
+    - a text carrying no voice passes as ADR-0395 §2:4 has it, field by field: its say
+      adds no one, and a level it holds, as a work's sureness passed among the values
+      does (ADR-0395 §5:1), counts as the lowest counts it;
+    - where the texts holding a voice name no person, the level is
+      :attr:`Sureness.NONE`, and where none holds a voice, their levels give it as
+      :func:`level_field_of` does.
+
+    So the owner at ``normal`` taken with anyone's voice alone is the owner and a
+    stranger at ``normal``, never ``none``. The order of the texts never matters, but
+    their grouping can: texts naming no person fold to ``none``, so a level carrying no
+    voice folded into them first is not carried on to a person taken with them later.
+    A caller holding such a level takes it in the same call as the texts naming a person.
+
+    Args:
+        texts: Each text's say field and level field, as ``(say, level)`` pairs, in any
+            order.
+
+    Returns:
+        The say field and the level field the texts hold together;
+        ``(ADDS_NO_ONE, LOWERS_NOTHING)`` for none.
+
+    Raises:
+        TypeError: If a say is neither a say nor :data:`ADDS_NO_ONE`, or a level neither
+            a level nor :data:`LOWERS_NOTHING`.
     """
-    if before is LOWERS_NOTHING:
-        return True
-    if not isinstance(before, Sureness) or not isinstance(after, Sureness):
+    held = tuple(texts)
+    say = say_field_of(one for one, _ in held)
+    level_field_of(one for _, one in held)  # Judges every level's type, counted or not.
+    voiced = [one for one, _ in held if one is not ADDS_NO_ONE]
+    if voiced and not any(isinstance(one, Say) and one.people for one in voiced):
+        return say, Sureness.NONE
+    return say, level_field_of(
+        level for one, level in held if one is ADDS_NO_ONE or (isinstance(one, Say) and one.people)
+    )
+
+
+def levels_kept(before: tuple[SayField, LevelField], after: tuple[SayField, LevelField]) -> bool:
+    """Whether a text ``after`` holds a level no higher than ``before`` leaves it (§3:5).
+
+    ADR-0395 §3:5 as ADR-0407 §5:2 folds: ``after``'s level is no higher than the level
+    ``before`` and ``after`` hold taken together (:func:`said_taken_together`). A level
+    that lowers nothing there may take any value; otherwise ``after``'s must be a level no
+    higher than it. So a text naming no person, anyone's voice alone, bounds no level a
+    person is named at, and a person's level never rises over a text that named them.
+
+    Args:
+        before: The say field and level field the stored text holds.
+        after: The say field and level field a write would give it.
+
+    Returns:
+        Whether the level is kept.
+    """
+    try:
+        _, folded = said_taken_together((before, after))
+    except TypeError:
         return False
-    return after <= before
+    if folded is LOWERS_NOTHING:
+        return True
+    level = after[1]
+    return isinstance(level, Sureness) and isinstance(folded, Sureness) and level <= folded
 
 
 def sender_said(sender: InputSender | None) -> tuple[Say, Sureness]:
@@ -5578,8 +5647,11 @@ def inputs_said_as_messages(
     """Whether an input's say and level are its messages' (ADR-0395 §3:3), where it has any.
 
     An input that records no messages holds whatever its arrival gave it; one that does
-    holds their says taken together and the lowest of their levels as a whole. Judged
-    by exact value, so a writer reads it over a record built round validation too.
+    holds them taken together as a whole, as ADR-0407 §5:2 folds texts
+    (:func:`said_taken_together`): their says together, and the lowest of the levels of the
+    messages naming a person, so a forward's anyone's voice lowers no level its sender's
+    words hold. Judged by exact value, so a writer reads it over a record built round
+    validation too.
 
     Args:
         say: The input's say field.
@@ -5592,8 +5664,7 @@ def inputs_said_as_messages(
     if not messages:
         return True
     try:
-        said = say_field_of(one.say for one in messages)
-        leveled = level_field_of(one.level for one in messages)
+        said, leveled = said_taken_together((one.say, one.level) for one in messages)
     except TypeError, ValueError:
         return False
     return said == say and leveled is level
@@ -5653,9 +5724,8 @@ class RecordedChannelTrigger(BaseModel):
     **Its say and level** (ADR-0395 §3, §4:2): whose say its words as a whole were
     written under and how sure the hub is of who they come from, set by code when it
     arrives and fixed after; required, with no default. Where it records messages, they
-    are its messages' says taken together and the lowest of their levels (§3:3,
-    :func:`say_field_of`, :func:`level_field_of`). Nothing reads either to decide
-    anything yet (§6:1).
+    are its messages' taken together (§3:3), as ADR-0407 §5:2 folds them
+    (:func:`said_taken_together`). Nothing reads either to decide anything yet (§6:1).
 
     **It checks no combination per channel type** (§3:2). Which payloads, reply
     shapes and options a channel accepts is checked at admission, by
@@ -5698,8 +5768,8 @@ class RecordedChannelTrigger(BaseModel):
 
     @model_validator(mode="after")
     def _said_as_its_messages(self) -> Self:
-        # ADR-0395 §3:3: an input recording its messages apart carries their says taken
-        # together and the lowest of their levels as a whole.
+        # ADR-0395 §3:3: an input recording its messages apart carries them taken
+        # together as a whole, as ADR-0407 §5:2 folds them.
         if not inputs_said_as_messages(self.say, self.level, self.messages):
             msg = "an input's say and level are its messages' taken together (ADR-0395 §3:3)"
             raise ValueError(msg)
@@ -7365,7 +7435,7 @@ class JoinedInput(BaseModel):
     input taken from another activation keeps the labels it arrived with.
 
     ``say`` and ``level`` are its words' as a whole (ADR-0395 §3, §4:2): its messages'
-    says taken together and the lowest of their levels (§3:3), each message carrying the
+    taken together (§3:3, ADR-0407 §5:2, :func:`said_taken_together`), each carrying the
     say and level it arrived with, and carried with the input wherever it joins.
     Required, with no default; nothing reads either to decide anything yet (§6:1).
 

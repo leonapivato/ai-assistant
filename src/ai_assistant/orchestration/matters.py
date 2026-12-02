@@ -94,11 +94,10 @@ from ai_assistant.core.types import (
     PeopleSet,
     RecordedChannelTrigger,
     SupportHolder,
-    level_field_of,
     parties_are_assistants,
     parties_are_outside,
     parties_are_persons_own,
-    say_field_of,
+    said_taken_together,
 )
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -1505,6 +1504,10 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
     activation_id = state.activation_id
     if place is None or activation_id is None or not state.input_messages:
         return ()
+    # ADR-0395 §3:3, §4:2: its messages' say and level taken together, each as it
+    # arrived, as ADR-0407 §5:2 folds them; an expiry's adds no one and lowers nothing
+    # (§3:2), and a tap's carries its tapper's taken with its request's (ADR-0402 §3:1).
+    say, level = said_taken_together((one.say, one.level) for one in state.input_messages)
     return (
         JoinedInput(
             joined_at=at,
@@ -1514,12 +1517,8 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
             relayed=relayed_by(state.understanding),
             # ADR-0393 §5:2: the trigger's input keeps the labels its intake fixed.
             labels=state.trigger.labels,
-            # ADR-0395 §3:3, §4:2: its messages' says taken together and the lowest of
-            # their levels, each as it arrived; an expiry's adds no one and lowers nothing
-            # (§3:2), and a tap's carries its tapper's taken with its request's (ADR-0402
-            # §3:1).
-            say=say_field_of(one.say for one in state.input_messages),
-            level=level_field_of(one.level for one in state.input_messages),
+            say=say,
+            level=level,
         ),
         *(one.model_copy(update={"taken_over_from": activation_id}) for one in state.joined),
     )
