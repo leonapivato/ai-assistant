@@ -10,7 +10,9 @@ it pinned and nothing of the score's step.
 The head then upgrades it to ``3`` (ADR-0395 §4:5), which adds a say and a level column to
 the profile's row, the change log and the suggestions. Those are taken out too, each say
 held to be its home's people's, the owner's, and each level the upgrade's, weak or lowers
-nothing; ``test_person_model_store_upgrade_says.py`` pins which.
+nothing; ``test_person_model_store_upgrade_says.py`` pins which. ADR-0401's step, under
+ADR-0407 §11:1, then gives every change, suggestion and set profile normal;
+``test_person_model_store_upgrade_voices.py`` pins it.
 """
 
 from __future__ import annotations
@@ -37,13 +39,19 @@ UPGRADED_SCORE: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSette
 #: Each score column the upgrade adds, the profile's on its person's row.
 SCORE_COLUMNS: Final = frozenset({"placement", "profile_placement"})
 
+#: The levels the steps to ``3`` and ``4`` may leave: ADR-0395 §3's last row's, weak or
+#: lowers nothing, and ADR-0407 §11:1's normal.
+_LEVELS: Final = frozenset(
+    {f'"{LOWERS_NOTHING.value}"', f'"{Sureness.WEAK.value}"', f'"{Sureness.NORMAL.value}"'}
+)
+
 #: Each say and level column the step to ``3`` adds, the profile's on its person's row,
-#: and the values it may write in each (ADR-0395 §3's last row).
+#: and the values it and the step to ``4`` may leave in each.
 SAID_COLUMNS: Final = {
     "say": frozenset({Say.owner().model_dump_json()}),
     "profile_say": frozenset({Say.owner().model_dump_json()}),
-    "level": frozenset({f'"{LOWERS_NOTHING.value}"', f'"{Sureness.WEAK.value}"'}),
-    "profile_level": frozenset({f'"{LOWERS_NOTHING.value}"', f'"{Sureness.WEAK.value}"'}),
+    "level": _LEVELS,
+    "profile_level": _LEVELS,
 }
 
 

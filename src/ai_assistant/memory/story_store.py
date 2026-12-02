@@ -89,9 +89,10 @@ after. A row whose say or level is missing or does not read as one is corrupt. T
 upgrade to the layout that added them (:func:`_migrate_8`) writes into every note and
 version the file holds its story's home's people's say, never a stranger's, and a level
 weak where it is marked as resting on outside content and lowering nothing otherwise
-(§4:5), and logs one count event (§6:3). ADR-0401's step (:func:`_migrate_9`) then reads
-every note's and version's level again as sure, whatever its mark, which stays stored, and
-logs one count event of its own (ADR-0401 §2:5, §3:2).
+(§4:5), and logs one count event (§6:3). ADR-0401's step (:func:`_migrate_9`), under
+ADR-0407 §11's rule, then gives every note and version its story's home's people's say at
+normal, whatever its mark, which stays stored, and logs one count event of its own
+(ADR-0407 §11:1, §11:4).
 
 **A write stays in its home** (ADR-0383 §4:7). Inside the write's transaction, once every
 story it names is found standing, a create, a link or a split naming a story member of
@@ -195,8 +196,15 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
-from ai_assistant.memory._sure_upgrade import SURE, SureCounts, json_level, log_sure, read_level
 from ai_assistant.memory._transactions import transaction
+from ai_assistant.memory._voices_upgrade import (
+    VoicesCounts,
+    homes_said,
+    log_voices,
+    read_said,
+    said_json,
+    said_text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -223,9 +231,10 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: ADR-0383's, which :func:`_migrate_7` carries to ADR-0393's score, ADR-0393 §8:1's one
 #: step for this store (§8:2), and version 8, ADR-0393's, which :func:`_migrate_8` carries
 #: to ADR-0395's say and level, ADR-0395 §4:5's one step for this store, a step of its
-#: own, and version 9, ADR-0395's, which :func:`_migrate_9` carries to ADR-0401's levels,
-#: ADR-0401 §3:1's one step for this store: every note and summary version is sure, and
-#: no shape moves. The build before it serves 0 to 9 and refuses a file at 10.
+#: own, and version 9, ADR-0395's, which :func:`_migrate_9` carries to ADR-0407 §11's
+#: voices, ADR-0401 §3:1's one step for this store: every note and summary version is its
+#: story's home's people's at normal, and no shape moves. The build before it serves 0 to
+#: 9 and refuses a file at 10.
 _SCHEMA_VERSION: Final = 10
 
 #: The columns a story's header is read from, in :func:`_header_from`'s order.
@@ -572,52 +581,75 @@ def _said_version(record: object, say: str | None) -> tuple[str, LevelField] | N
 
 
 def _migrate_9(conn: sqlite3.Connection) -> None:
-    """Read every note's and version's level again as sure (ADR-0401 §2:5, §3:1).
+    """Give every note and version its home's people's say at normal (ADR-0407 §11:1).
 
-    A note and a summary version are records a work or a producer wrote, never what
-    arrived, so each is sure: a level that lowers nothing, whatever it was written at and
-    whatever its ``outside`` mark, which stays stored as it is. **Only the level moves**,
-    and only where it is not sure already: a note's in its row's ``level`` column, a
-    version's under its record's ``level`` key, each other byte of the record kept; no say,
-    story, log line or kept summary moves. A note or version :func:`_migrate_8` left with
-    neither, and one whose level does not read as one, is left as it is, for the decoder to
-    refuse as corrupt. The version log's
-    trigger is dropped for that rewrite alone, and :data:`_SCHEMA` creates it again in the
-    same transaction, as :func:`_migrate_8` does. One log event gives the counts
-    (ADR-0401 §3:2), by kind of record, ``note`` and ``summary_version``.
+    ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule. A note and a
+    summary version are records a work or a producer wrote, never what arrived, and take
+    their story's home (ADR-0383 §3:2), so each is given that home's people's say at normal
+    (:func:`~ai_assistant.memory._voices_upgrade.homes_said`), whatever it was written at
+    and whatever its ``outside`` mark, which stays stored as it is. **Only the say and the
+    level move**, and only where they change: a note's in its row's ``say`` and ``level``
+    columns, a version's under its record's ``say`` and ``level`` keys, each other byte of
+    the record kept; no story, log line or kept summary moves. A note or version
+    :func:`_migrate_8` left with neither, one either of whose does not read as one, and one
+    of a story whose home does not read or gives no say a write may carry, are left as they
+    are, for the decoder to judge as before. The version log's trigger is dropped for that
+    rewrite alone, and :data:`_SCHEMA` creates it again in the same transaction, as
+    :func:`_migrate_8` does. One log event gives the counts (ADR-0407 §11:4), by kind of
+    record, ``note`` and ``summary_version``.
     """
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    counts = SureCounts()
+    counts = VoicesCounts()
+    homes = _homes_said(conn) if "stories" in tables else {}
     if "notes" in tables:
-        sure = _LEVEL.dump_json(SURE).decode()
-        for note_id, level in conn.execute(
-            "SELECT id, level FROM notes WHERE level IS NOT NULL ORDER BY id"
+        for note_id, story_id, say, level in conn.execute(
+            "SELECT id, story_id, say, level FROM notes ORDER BY id"
         ).fetchall():
-            stored = read_level(level, column=True)
-            if stored is not None and counts.count("note", before=stored, after=SURE):
-                conn.execute("UPDATE notes SET level = ? WHERE id = ?", (sure, note_id))
+            held = read_said(say, level, column=True)
+            home = homes.get(story_id)
+            if held is None or home is None:
+                continue
+            if counts.count("note", before=held, after=home):
+                conn.execute(
+                    "UPDATE notes SET say = ?, level = ? WHERE id = ?", (*said_text(home), note_id)
+                )
     if "versions" in tables:
         conn.execute("DROP TRIGGER IF EXISTS versions_never_rewritten")
-        for version, record in conn.execute(
-            "SELECT version, record FROM versions ORDER BY version"
+        for version, story_id, record in conn.execute(
+            "SELECT version, story_id, record FROM versions ORDER BY version"
         ).fetchall():
-            held = _sure_version(record)
-            if held is None:
+            stored = _said_version_record(record)
+            home = homes.get(story_id)
+            if stored is None or home is None:
                 continue
-            level = read_level(held["level"], column=False)
-            if level is not None and counts.count("summary_version", before=level, after=SURE):
-                held["level"] = json_level(SURE)
+            held = read_said(stored["say"], stored["level"], column=False)
+            if held is not None and counts.count("summary_version", before=held, after=home):
+                stored["say"], stored["level"] = said_json(home)
                 conn.execute(
-                    "UPDATE versions SET record = ? WHERE version = ?", (json.dumps(held), version)
+                    "UPDATE versions SET record = ? WHERE version = ?",
+                    (json.dumps(stored), version),
                 )
-    log_sure(counts, store=STORE_CODE)
+    log_voices(counts, store=STORE_CODE)
 
 
-def _sure_version(record: object) -> dict[str, Any] | None:
-    """A version's stored record, or ``None`` where it holds no level to read again.
+def _homes_said(conn: sqlite3.Connection) -> dict[str, tuple[SayField, LevelField]]:
+    """Each story's home's people's say at normal, for each story whose home gives one."""
+    homes: dict[str, tuple[SayField, LevelField]] = {}
+    for story_id, kind, home_id in conn.execute(
+        "SELECT id, home_kind, home_id FROM stories"
+    ).fetchall():
+        home = homes_said(stored_home(kind, home_id))
+        if home is not None:
+            homes[story_id] = home
+    return homes
 
-    ``None`` where the record is not a JSON object carrying a ``level`` key, as a version
-    :func:`_migrate_8` left with neither is: that row is left exactly as it was.
+
+def _said_version_record(record: object) -> dict[str, Any] | None:
+    """A version's stored record, or ``None`` where it holds no say and level to give again.
+
+    ``None`` where the record is not a JSON object carrying a ``say`` and a ``level`` key,
+    as a version :func:`_migrate_8` left with neither is: that row is left exactly as it
+    was.
     """
     if type(record) is not str:
         return None
@@ -625,7 +657,7 @@ def _sure_version(record: object) -> dict[str, Any] | None:
         held = json.loads(record)
     except ValueError:
         return None
-    if not isinstance(held, dict) or "level" not in held:
+    if not isinstance(held, dict) or "say" not in held or "level" not in held:
         return None
     return held
 

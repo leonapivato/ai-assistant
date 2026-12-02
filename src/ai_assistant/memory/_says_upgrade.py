@@ -238,7 +238,7 @@ def outside_episode(record: EpisodicMemory) -> bool:
 def joined_parties(joined: JoinedInput) -> tuple[Any, ...] | None:
     """A joined input's parties, its messages' (ADR-0351 §2:6); none on the approvals.
 
-    ``None`` where a message's party is unknown. ADR-0401's step reads them as this does.
+    ``None`` where a message's party is unknown.
     """
     if joined.channel.channel_type == _APPROVALS:
         return ()

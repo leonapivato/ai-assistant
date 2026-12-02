@@ -85,11 +85,14 @@ _OUTSIDE_ACCEPTED: Final = "suggestion-before-adr-0395-1"
 def _held_at_the_said_label(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hold off ADR-0401's step, so this module pins ADR-0395's step alone.
 
-    The step chains after this one and reads every level again as sure (ADR-0401 §2:5,
-    §3:1), which would hide each level this step writes; it is pinned on its own by
-    ``test_person_model_store_upgrade_sure.py``, through the file this step leaves.
+    The step chains after this one and gives every record its home's people's say at
+    normal (ADR-0407 §11:1, ADR-0401 §3:1), which would hide each level this step writes;
+    it is pinned on its own by ``test_person_model_store_upgrade_voices.py``, through the
+    file this step leaves.
     """
-    monkeypatch.setattr(SqlitePersonModelStore, "_upgrade_to_sure", staticmethod(lambda conn: None))
+    monkeypatch.setattr(
+        SqlitePersonModelStore, "_upgrade_to_voices", staticmethod(lambda conn: None)
+    )
 
 
 @pytest.fixture

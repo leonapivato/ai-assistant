@@ -92,6 +92,14 @@ def _tables(path: Path) -> dict[str, tuple[tuple[str, ...], list[tuple[Any, ...]
     return held
 
 
+#: The level each author's message ends at once ADR-0401's step, under ADR-0407 §11, has
+#: chained after this one.
+_CHAINED_LEVEL: Final = {
+    MessageAuthor.USER: LOWERS_NOTHING,
+    MessageAuthor.ASSISTANT: Sureness.NORMAL,
+}
+
+
 @pytest.fixture
 def legacy(tmp_path: Path) -> Path:
     """A copy of the file the previous release wrote, so the fixture itself never changes."""
@@ -174,7 +182,9 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
 
 async def test_every_message_takes_the_last_row(legacy: Path) -> None:
     """ADR-0395 §3's last row: its home's people's say, the owner's, never a stranger's,
-    and, with no mark to read, a level that lowers nothing; every read gives it back."""
+    and, with no mark to read, a level that lowers nothing; every read gives it back. The
+    step chained after it gives the assistant's message normal (ADR-0407 §11:1) and leaves
+    a user's message as this step wrote it (§11:2)."""
     store = _open(legacy)
     try:
         exported = await store.export()
@@ -185,10 +195,13 @@ async def test_every_message_takes_the_last_row(legacy: Path) -> None:
     assert {one.home for one in exported.messages} == {RecordHome.owners(), RecordHome.shared()}
     for message in exported.messages:
         assert message.say == Say.owner()
-        assert message.level is LOWERS_NOTHING
+        assert message.level is _CHAINED_LEVEL[message.author]
     assert page is not None
     standing = [one for one in page.entries if isinstance(one, TranscriptMessage)]
-    assert [(one.say, one.level) for one in standing] == [(Say.owner(), LOWERS_NOTHING)] * 3
+    assert [(one.say, one.level) for one in standing] == [
+        (Say.owner(), _CHAINED_LEVEL[one.author]) for one in standing
+    ]
+    assert {one.author for one in standing} == set(MessageAuthor)
 
 
 async def test_the_upgrade_writes_the_say_and_level_and_moves_nothing_else(
