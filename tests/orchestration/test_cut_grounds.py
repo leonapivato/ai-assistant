@@ -528,13 +528,14 @@ async def test_a_join_before_the_cut_is_taken_counts_as_one_after_it() -> None:
 
 async def test_a_relay_mark_is_not_taken_into_the_cut_s_say() -> None:
     """A relay mark changes no say recorded on an input (ADR-0391 §8:2): the work's own say
-    takes it, the cut's does not."""
+    takes it, the cut's does not; it adds anyone's voice and lowers no level (ADR-0407
+    §4:3, §5:2)."""
     state = _work(OWNER)
     state.take_inputs((_joined(OWNERS, Sureness.NORMAL, relayed=True),), merged=())
     await _run(state, _version(1), ())
 
     assert state.cut_say == OWNERS
-    assert (state.say, state.level) == (BOTH, Sureness.NONE)
+    assert (state.say, state.level) == (BOTH, Sureness.NORMAL)
 
 
 async def test_a_later_run_s_event_counts_what_the_say_s_ground_would_have_kept() -> None:

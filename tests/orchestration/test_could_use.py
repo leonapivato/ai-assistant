@@ -171,7 +171,7 @@ def test_the_owner_at_weak_could_use_a_normal_bar_by_a_card() -> None:
 @pytest.mark.parametrize(
     ("runs", "anyones"),
     [
-        (CheckedFor.anyone(), frozenset({"search_web"})),
+        (CheckedFor.anyone(), frozenset({"search_web", "list_tasks"})),
         (CheckedFor.no_one(), frozenset()),
     ],
     ids=["an unidentified sender, at none", "a work carrying no authority"],
@@ -182,13 +182,15 @@ def test_a_work_that_is_no_persons_could_use_only_a_reply_into_its_own_place(
     """ADR-0368 §7:2, §7:4, §7:5: no default grant above a bar of none applies to anyone at
     none, and no card is asked in a work that is no person's, so only a reply into its own
     place is left (§4:7), with what anyone's voice may do with no card: the search, and its
-    account (ADR-0407 §8:2)."""
+    account, and the look-up of the hub's own tasks and its place (ADR-0407 §8:2), which
+    acting still refuses in a work not offered spawn (ADR-0350 §3:4). ``request_approval``,
+    though anyone may make it, asks no one in a work that is no person's (ADR-0361 §2:5)."""
     authority = _no_ones(runs)
 
     assert _capabilities(authority) == {"send_text"} | anyones
     assert _capabilities(authority, own_place=False) == anyones
     could = _connections(authority, own=(_HERE,))
-    accounts = [_SEARCH] if anyones else []
+    accounts = [SCHEDULE_CONNECTION, _SEARCH] if anyones else []
     assert _shown(could) == [_HERE, *accounts]
     assert could.connections == frozenset(accounts)
 
@@ -209,9 +211,10 @@ def test_a_limit_on_one_connection_hides_it_and_nothing_else() -> None:
     assert "send_text" in _capabilities(authority, own_place=False)
 
 
-def test_a_message_or_a_request_needing_a_yes_is_not_usable_where_another_call_is() -> None:
-    """ADR-0356 §7:7, ADR-0361 §2:9: a message and ``request_approval`` are never asked
-    about, so a shortfall leaves them unusable where it leaves any other call to a card."""
+def test_a_message_needing_a_yes_is_not_usable_where_another_call_is() -> None:
+    """ADR-0356 §7:7, ADR-0361 §2:9: a message is never asked about, so a shortfall leaves
+    it unusable where it leaves any other call to a card. ``request_approval``, never asked
+    about either, needs no yes at none: anyone's voice may ask (ADR-0407 §8:2)."""
     authority = _owner(Sureness.NONE)
 
     usable = _capabilities(authority, own_place=False)
@@ -219,11 +222,11 @@ def test_a_message_or_a_request_needing_a_yes_is_not_usable_where_another_call_i
     assert "remember_fact" in usable
     assert "search_web" in usable
     assert "send_text" not in usable
-    assert "request_approval" not in usable
+    assert "request_approval" in usable
     could = _connections(authority)
     assert OWN_CHAT_CONNECTION not in could.connections
     assert _LINE not in _shown(could)
-    assert APPROVALS_CONNECTION not in _shown(could)
+    assert APPROVALS_CONNECTION in _shown(could)
     assert SCHEDULE_CONNECTION in _shown(could)
 
 
@@ -313,7 +316,7 @@ def test_a_ticket_the_work_holds_puts_its_call_in_the_offer_where_the_tap_could_
 
 def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could() -> None:
     """ADR-0368 §7:3: done only where the check allows it for every one; anyone's voice may
-    search with no card (ADR-0407 §8:2)."""
+    search and list the hub's tasks with no card (ADR-0407 §8:2)."""
     authority = WorkAuthority(
         lines=(),
         subject=CheckSubject(
@@ -325,7 +328,7 @@ def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could()
         person=None,
     )
 
-    assert _capabilities(authority) == {"send_text", "search_web"}
+    assert _capabilities(authority) == {"send_text", "search_web", "list_tasks"}
 
 
 def test_a_connection_no_call_is_made_on_is_shown_only_as_an_inputs_own() -> None:

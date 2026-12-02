@@ -10,9 +10,10 @@ built reader of a work's facts returns (§1:3, §7:2). Where the authorizer's mo
   and the sureness its activation's state holds, and whose authority the work would carry
   (:func:`would_carry`), a forward's and a relayed input's their author's (§2:3, §2:7),
   worked out beside ``started``, ``joined`` and ``persons_authority``, never in them.
-- **Whom the check would run for** (§2:2, §2:4, §6:5, :func:`runs_for`), at the level of
-  context; **the reply line** each kind declares (§6:1, :func:`reply_bar`), weighed as a
-  default line (§6:3, :func:`with_reply_line`); and **the join** in its order, the first
+- **Whom the check would run for** (§2:2, §2:4, §6:5, :func:`runs_for`), each voice at its
+  own strength (ADR-0407 §3:2, §3:3): each person at the level of context, and anyone's
+  voice at none; **the reply line** each kind declares (§6:1, :func:`reply_bar`), weighed
+  as a default line (§6:3, :func:`with_reply_line`); and **the join** in its order, the first
   card's bar and the grant a ruling names (§2:5, §2:6, §3, :func:`worked_out`).
 - **The mode** (§7:1, :class:`SayCheckMode`), fixed at the authorizer's construction, which
   refuses to be built deciding; and **the event** (§7:3, §7:5, :func:`counted`), in codes
@@ -320,9 +321,12 @@ class SayCheckFacts:
 
     @property
     def context_level(self) -> Sureness:
-        """The level the check would run at: the level of context, a level always.
+        """The level the check runs each person at: the level of context, a level always.
 
-        A level that lowers nothing is held only by a work with no facts, which carries no
+        The strength of the people in the work's voices (ADR-0407 §3:2, §5:2): the state's
+        fold takes the work's sureness with the texts naming a person, so anyone's voice
+        lowers none of it, and anyone's voice is run at none whatever it is (§3:3). A
+        level that lowers nothing is held only by a work with no facts, which carries no
         authority, so its sureness or none stands in for it.
         """
         if isinstance(self.level, Sureness):
@@ -388,13 +392,17 @@ class SayRun:
 
 
 def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
-    """Whom the check would run for (§2:2, §2:4, §6:5), at the level of the work's context.
+    """Whom the check runs for: once for each of the work's voices, at its own strength.
 
-    Each person whose authority the work would carry, and a member of anyone where it would
-    carry an unidentified sender's; then each other person its say names, and a member of
-    anyone where its say holds a stranger and none is run for already. A work that would
-    carry no one's authority runs for no one, and a reply in it for a member of anyone at
-    none.
+    ADR-0407 §3:2 and §3:3 over ADR-0397 §2:2, §2:4 and §6:5: each person whose authority
+    the work would carry, and a member of anyone where it would carry an unidentified
+    sender's; then each other person its say names, and a member of anyone where its say
+    holds a stranger and none is run for already. Each person runs at the work's level of
+    context (:attr:`SayCheckFacts.context_level`); anyone's voice runs as a member of
+    anyone at none, whatever else the work holds, so nothing a work reads gives it the
+    strength of the work's person. A run for the stranger the say holds counts as a run
+    for another in the say (§3:4). A work that would carry no one's authority runs for no
+    one, and a reply in it for a member of anyone at none.
 
     Args:
         facts: What the round reads.
@@ -409,7 +417,7 @@ def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
     level = facts.context_level
     runs = [SayRun(CheckedFor.for_person(one, level), carried=True) for one in carries.persons]
     if carries.unidentified:
-        runs.append(SayRun(CheckedFor.anyone(level), carried=True))
+        runs.append(SayRun(CheckedFor.anyone(), carried=True))
     say = facts.say
     if isinstance(say, Say):
         runs.extend(
@@ -418,7 +426,7 @@ def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
             if one not in carries.persons
         )
         if say.stranger and not carries.unidentified:
-            runs.append(SayRun(CheckedFor.anyone(level), carried=False))
+            runs.append(SayRun(CheckedFor.anyone(), carried=False))
     return tuple(runs)
 
 

@@ -120,7 +120,7 @@ pytestmark = pytest.mark.anyio
 _NOT_SURE_ENOUGH: Final = authorizer._NOT_SURE_ENOUGH
 _ASK_BOOK: Final[dict[str, Any]] = {"tool": "book", "arguments": {"q": "a table"}}
 _OWNER_AT_WEAK: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK)
-_OWNER_AT_NONE: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE)
+_OWNER_AT_NORMAL_RUN: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
 
 
 class _Hub:
@@ -287,24 +287,38 @@ async def test_after_a_search_a_look_up_runs_and_an_email_takes_the_first_card()
     assert _runs(email.check) == [(_OWNER_AT_WEAK, CheckOutcomeKind.NEEDS_YES_SHORTFALL)]
 
 
-async def test_a_forwards_call_above_none_takes_the_first_card() -> None:
-    """Row 3 (OUT-06, as amended): the owner at none and a member of anyone both fall short,
-    and one first card asks the owner, where built the check ran for no one."""
+async def test_a_forward_looks_up_and_takes_the_first_card_for_a_write() -> None:
+    """ADR-0407 §15's forward in the owner's chat: the owner at normal and anyone at none.
+    A look-up runs for both; a booking only the owner's grant covers falls short for anyone's
+    voice alone, and one first card asks the owner (§3:4), where built the check ran for no
+    one."""
     hub = _Hub()
     await hub.grant("book", Sureness.WEAK)
     decided = await hub.authorize(_calls("lookup", "book", check_for=_NO_ONE, say_check=_FORWARD))
     assert _said(decided) == [
-        ("c1", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
+        ("c1", Verdict.ALLOWED, None),
         ("c2", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
     ]
     lookup, book = decided.verdicts
     assert _runs(lookup.check) == [
-        (_OWNER_AT_NONE, CheckOutcomeKind.NEEDS_YES_SHORTFALL),
-        (CheckedFor.anyone(), CheckOutcomeKind.NEEDS_YES_SHORTFALL),
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+        (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
     ]
     assert _runs(book.check) == [
-        (_OWNER_AT_NONE, CheckOutcomeKind.NEEDS_YES_SHORTFALL),
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT),
         (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
+    ]
+
+
+async def test_a_forward_asks_the_first_card_for_an_email() -> None:
+    """ADR-0407 §15: a send is a person's (§8:3, §8:4); anyone at none falls short of the
+    email's bar of normal, and the owner is asked, at normal."""
+    decided = await _Hub().authorize(_calls("send_email", check_for=_NO_ONE, say_check=_FORWARD))
+    assert _said(decided) == [("c1", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)]
+    (email,) = decided.verdicts
+    assert _runs(email.check) == [
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+        (CheckedFor.anyone(), CheckOutcomeKind.NEEDS_YES_SHORTFALL),
     ]
 
 
@@ -314,19 +328,25 @@ async def test_a_forwards_call_its_author_holds_no_grant_for_is_not_done() -> No
     assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._NOT_GRANTED)]
 
 
-async def test_an_unidentified_senders_work_asks_no_one_as_today() -> None:
-    """Row 4: a member of anyone alone, at none; not done, no one asked (ADR-0368 §7:4)."""
-    given = _calls("lookup", check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED)
+async def test_an_unidentified_senders_work_looks_up_and_asks_no_one_for_a_send() -> None:
+    """Row 4, ADR-0407 §15's unknown sender: a member of anyone alone, at none. A look-up
+    runs (§8:2); a send is not done, no one asked (ADR-0368 §7:4)."""
+    given = _calls("lookup", "send_email", check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED)
     decided = await _Hub().authorize(given)
-    assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._NO_ONE_ASKED)]
-    (verdict,) = decided.verdicts
-    assert _runs(verdict.check) == [(CheckedFor.anyone(), CheckOutcomeKind.NEEDS_YES_SHORTFALL)]
-    assert verdict.check == (await _Hub(deciding=False).authorize(given)).verdicts[0].check
+    assert _said(decided) == [
+        ("c1", Verdict.ALLOWED, None),
+        ("c2", Verdict.NOT_DONE, authorizer._NO_ONE_ASKED),
+    ]
+    lookup, email = decided.verdicts
+    assert _runs(lookup.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
+    assert _runs(email.check) == [(CheckedFor.anyone(), CheckOutcomeKind.NEEDS_YES_SHORTFALL)]
+    built = (await _Hub(deciding=False).authorize(given)).verdicts
+    assert [one.check for one in decided.verdicts] == [one.check for one in built]
 
 
 async def test_a_task_whose_say_holds_a_stranger_asks_its_author_on_the_first_card() -> None:
-    """Row 5: its author at its level, and anyone; the booking only the owner's grant
-    covers falls short for the stranger, so its author is asked."""
+    """Row 5: its author at its level, and anyone at none (ADR-0407 §3:3); the booking only
+    the owner's grant covers falls short for the stranger, so its author is asked."""
     hub = _Hub()
     await hub.grant("book", Sureness.WEAK)
     given = _calls("book", check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
@@ -336,7 +356,7 @@ async def test_a_task_whose_say_holds_a_stranger_asks_its_author_on_the_first_ca
     owner = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
     assert _runs(verdict.check) == [
         (owner, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT),
-        (CheckedFor.anyone(Sureness.NORMAL), CheckOutcomeKind.NOT_DONE_NO_GRANT),
+        (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
     ]
 
 
@@ -403,7 +423,9 @@ async def test_a_ruling_names_a_made_grant_only_where_the_check_ran_for_one() ->
     a stranger, both allowed, it names none, so ADR-0021 §5's floor still asks."""
     hub = _Hub()
     made = await hub.grant("book", Sureness.WEAK)
-    await hub.grant("book", Sureness.WEAK, who=ANYONE_GROUP_ID)
+    # Anyone's voice is checked at none (ADR-0407 §3:3): only a grant to anyone at none
+    # covers it.
+    await hub.grant("book", Sureness.NONE, who=ANYONE_GROUP_ID)
     alone = await hub.authorize(_calls("book", check_for=_NO_ONE, say_check=_SEARCHED))
     ((call,),) = [[one.call.request.rests_on for one in alone.allowed]]
     assert call == made
@@ -558,14 +580,14 @@ async def test_a_reply_is_a_reply_into_each_place_its_inputs_came_from_as_handed
 
 async def test_a_forwards_reply_is_checked_under_the_reply_line_and_sent() -> None:
     """§6:3, §6:4: no message stays outside the check; the chat's reply line, at none,
-    covers the owner at none and a stranger alike."""
+    covers the owner and a stranger alike."""
     decided = await _Hub().authorize(_messages(place=_CHAT, check_for=_NO_ONE, say_check=_FORWARD))
     assert decided.message is not None
     assert decided.message.allowed
     (text,) = decided.call_messages
     assert text.allowed
     assert _runs(text.check) == [
-        (_OWNER_AT_NONE, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
         (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
     ]
 
@@ -680,18 +702,27 @@ async def test_request_approvals_own_check_runs_at_the_level_of_context() -> Non
     assert _runs(verdict.check) == [(_OWNER_AT_WEAK, CheckOutcomeKind.NOT_DONE_LIMIT)]
 
 
-async def test_in_a_work_at_none_request_approval_falls_short_and_is_not_asked_as_built() -> None:
-    """The open point the owner rules: ``request_approval``'s declared default grant is
-    allowed at weak, and it is never asked about (§5:4), so in a forward's work, at none,
-    its own check falls short and the first card the table promises cannot be asked. Built
-    as the clauses rule it: no bar changed, no exemption."""
-    decided = await _Hub().authorize(_asking(_ASK_LOOKUP, check_for=_NO_ONE, say_check=_FORWARD))
-    assert _said(decided) == [("ask-1", Verdict.NOT_DONE, authorizer._NOT_ASKABLE)]
+async def test_anyones_voice_may_ask_the_works_person_for_a_yes() -> None:
+    """ADR-0407 §8:1, §8:2: ``request_approval``'s default grant is to anyone at none, so in
+    a forward's work its own check allows it for the owner and for anyone, and the email it
+    asks about, which anyone's voice falls short of, is asked: the request is written."""
+    decided = await _Hub().authorize(_asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_FORWARD))
+    assert _said(decided) == [("ask-1", Verdict.ALLOWED, None)]
     (verdict,) = decided.verdicts
     assert _runs(verdict.check) == [
-        (_OWNER_AT_NONE, CheckOutcomeKind.NEEDS_YES_SHORTFALL),
-        (CheckedFor.anyone(), CheckOutcomeKind.NEEDS_YES_SHORTFALL),
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+        (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
     ]
+    assert [one.requested is not None for one in decided.allowed] == [True]
+
+
+async def test_in_a_work_that_is_no_persons_request_approval_asks_no_one() -> None:
+    """ADR-0407 §3:4, ADR-0368 §7:4: an unknown sender's work may make the call, but a send
+    it asks about needs a card no one can be asked, so no request is written."""
+    given = _asking(_ASK_EMAIL, check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED)
+    decided = await _Hub().authorize(given)
+    ((call, verdict, _),) = _said(decided)
+    assert (call, verdict) == ("ask-1", Verdict.NOT_DONE)
     assert decided.allowed == ()
 
 

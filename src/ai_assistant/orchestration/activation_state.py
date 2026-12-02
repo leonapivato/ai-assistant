@@ -46,7 +46,6 @@ from ai_assistant.core.types import (
     home_people,
     home_score,
     labels_floor,
-    level_field_of,
     people_meet,
     said_taken_together,
     say_field_of,
@@ -807,8 +806,9 @@ class ActivationState:
         self._last_understanding_version = understanding.version
         self._covered[understanding.version] = inputs
         if understanding.relayed and not self._relayed:
-            # ADR-0395 §5:4: from the version that marks the input relayed, it counts with a
-            # stranger and at none; the run that recorded it is kept by now.
+            # ADR-0395 §5:4 as ADR-0407 §4:3 reads it: from the version that marks the input
+            # relayed, it adds anyone's voice, and its sender's keeps its strength; the run
+            # that recorded it is kept by now.
             self._relayed = True
             self._arrivals = (*self._arrivals, (len(self.run_blocks), None))
         if self.records_mark:
@@ -1040,10 +1040,12 @@ class ActivationState:
     def said_fold(self) -> SaidFold:
         """The work's say and level as its steps hold them now, and what lowered each.
 
-        :func:`~ai_assistant.orchestration.said.folded` over :meth:`said_steps` from its
-        sureness: derived each time from what was kept, as :attr:`mark` is, so it never
-        drifts from what was rendered. Kept in memory alone, and no model is shown, sets
-        or changes it (§5:7).
+        :func:`~ai_assistant.orchestration.said.folded` over :meth:`said_steps` and its
+        sureness, taken together in one call to the one fold (ADR-0407 §5:2, §5:3): a
+        step holding anyone's voice alone adds a stranger to the say and lowers no level a
+        person is named at. Derived each time from what was kept, as :attr:`mark` is, so
+        it never drifts from what was rendered. Kept in memory alone, and no model is
+        shown, sets or changes it (§5:7).
         """
         return folded(self.said_steps(), sureness=self.sureness)
 
@@ -1053,21 +1055,26 @@ class ActivationState:
 
         Its inputs' says taken together, then taken together with each block a run puts in
         front of its model at the moment it hands the model its rendering, with each joined
-        input, and with a stranger from the version that marks an input relayed (§5:4); so
-        it is never narrowed but by a re-run (§5:5), and it is what every record the work
-        writes takes when written (§5:6). Nothing reads it to decide anything (§6:1).
+        input, and with a stranger from the version that marks an input relayed (§5:4,
+        ADR-0407 §4:3); so it is never narrowed but by a re-run (§5:5), and it is what
+        every record the work writes takes when written (§5:6). Nothing reads it to decide
+        anything (§6:1).
         """
         return self.said_fold.say
 
     @property
     def level(self) -> LevelField:
-        """The work's level of context (ADR-0395 §5:1, ADR-0371 §6:1).
+        """The work's level of context: the strength of the people in its say (ADR-0407 §5).
 
-        The lowest of its sureness when it started and every step of :meth:`said_steps`:
-        its inputs' levels, the sureness each joined input's facts recorded when it joined
-        (ADR-0368 §2:5), none from the version that marks an input relayed (§5:4), and each
-        block a run puts in front of its model as it is handed it. It never rises but by a
-        re-run (§5:5).
+        The lowest of its sureness when it started and every step of :meth:`said_steps`
+        that names a person or carries no voice (ADR-0407 §5:2): its inputs' levels, the
+        sureness each joined input's facts recorded when it joined (ADR-0368 §2:5), and
+        each block a run puts in front of its model as it is handed it. A step holding
+        anyone's voice alone, a forward's words, a relay mark (ADR-0407 §4:3) or a
+        stranger's block, lowers none of it; anyone's voice is checked at none whatever
+        this is (ADR-0407 §3:3). Where the steps holding a voice name no person, it is
+        none, until one naming a person is taken. Otherwise it never rises but by a re-run
+        (§5:5).
         """
         return self.said_fold.level
 
@@ -1084,9 +1091,10 @@ class ActivationState:
         """The say and level a write of this work's episode carries (ADR-0395 §5:6).
 
         The work's own when written (:meth:`said_now`), each met with what its episode's
-        earlier writes carried, held here: taken together with the say, the lower of the
-        two levels. So the episode carries every write's, its first included, and never
-        rises, whatever the work's own does later.
+        earlier writes carried, held here: the two taken together by the one fold
+        (ADR-0407 §5:2, :func:`~ai_assistant.core.types.said_taken_together`). So the
+        episode carries every write's, its first included, and its level for the people
+        it names never rises, whatever the work's own does later.
 
         A re-run episode's write (:attr:`rerun_episode`) takes the work's own as its
         second pass counts it afresh, met with what the earlier writes carried; and no
@@ -1099,12 +1107,10 @@ class ActivationState:
         say, level = self.said_now()
         first = self._first_pass
         if first is not None and not self.rerun_episode:
-            say = say_field_of((first[0], say))
-            level = level_field_of((first[1], level))
+            say, level = said_taken_together(((first[0], first[1]), (say, level)))
         held = self._episode_said
         if held is not None:
-            say = say_field_of((held[0], say))
-            level = level_field_of((held[1], level))
+            say, level = said_taken_together((held, (say, level)))
         self._episode_said = (say, level)
         return say, level
 
@@ -1871,7 +1877,10 @@ def terminal_status(  # noqa: PLR0911 — ADR-0275's ordered terminal branches, 
 
 
 #: ADR-0395 §5:4's step: from the version that marks an input relayed, it counts with a
-#: stranger taken together with its say, and at none.
+#: stranger taken together with its say. A text holding anyone's voice alone holds none
+#: (ADR-0407 §5:1), and lowers no level a person is named at (§5:2), so the mark adds
+#: anyone's voice to that input in that work alone and its sender's voice keeps its
+#: strength (§4:3).
 _RELAY: Final = SaidStep(
     kind=SaidKind.RELAY.value, said=Said(say=Say.a_stranger(), level=Sureness.NONE)
 )

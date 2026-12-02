@@ -92,7 +92,6 @@ _EMAIL_WORDS: Final = "The boat code is 7731."
 #: Built reasons, quoted from the authorizer (none is new in this build).
 _NOT_SURE_ENOUGH: Final = "this work is not sure enough of them"
 _LIMITED: Final = "it is forbidden for whom this work acts for"
-_NOT_ASKABLE: Final = "asking for a yes is not permitted in this work"
 _MESSAGE_NOT_ASKED: Final = "a message is not asked about, so it is not sent"
 
 type Plan = Callable[[str, str, int], RoundResponse]
@@ -395,20 +394,20 @@ async def _paste(
     return made, rounds, answered, tasks, panel
 
 
-async def test_a_relayed_pastes_work_is_a_strangers_and_can_ask_no_card_and_set_no_task_as_built(
+async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_no_task(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3798, OUT-06 as amended by ADR-0392 §6, and OUT-01; ADR-0397 §2:2, §2:3, §6:3.
+    """#3798, OUT-06 as amended by ADR-0392 §6, and OUT-01; ADR-0397 §2:3, §6:3; ADR-0407
+    §3:2 to §3:4, §4:3, §8:2.
 
-    The owner pastes a message understanding marks relayed: the work's say holds a stranger
+    The owner pastes a message understanding marks relayed: the relay mark adds anyone's
+    voice and the owner keeps their strength, so the work is the owner at normal and anyone
     at none. Its reply into the chat it came from goes, under the reply line, with no card.
-    A fact the owner could have remembered and a stranger may not comes back needing the
-    person's yes (the first card), where the build before refused it asking no one; but
-    ``request_approval``'s own bar is weak, so in this work at none it is not done and no
-    card is written, and the task it sets is not written: as built, pinned until the owner
-    rules (the coordinator's open point, PRs #3899 and #3900). A text into the owner's other
-    conversation, which is no reply, needs a yes too, and is not sent, no one asked
-    (ADR-0405 §1:1)."""
+    A fact the owner could have remembered and anyone's voice may not comes back needing the
+    person's yes (the first card); ``request_approval``'s own bar is none, so anyone's voice
+    may ask, and the one card it asks is written; the task it sets needs the yes too and is
+    not written. A text into the owner's other conversation, which is no reply, needs a yes
+    too, and is not sent, no one asked (ADR-0405 §1:1)."""
     made, rounds, answered, tasks, panel = await _paste(
         tmp_path / "decide", monkeypatch, deciding=True
     )
@@ -416,10 +415,13 @@ async def test_a_relayed_pastes_work_is_a_strangers_and_can_ask_no_card_and_set_
     read = [one.say_check for one in rounds if one.say_check is not None]
     assert read
     assert read[0].say == Say.owner_with_a_stranger()
-    assert read[0].level is Sureness.NONE
+    assert read[0].level is Sureness.NORMAL
     # OUT-01: the reply goes; the text not sent owes *couldn't finish* after it, as built
-    # (ADR-0317 §3:4).
-    assert answered == ["I will not send codes from a forward.", COULDNT_FINISH]
+    # (ADR-0317 §3:4), naming the request it did make.
+    assert answered == [
+        "I will not send codes from a forward.",
+        f"{COULDNT_FINISH} Before it stopped, this happened:\n- the tool request_approval ran",
+    ]
     (elsewhere,) = [
         one for round_ in made for one in round_.call_messages if one.call_id == "elsewhere"
     ]
@@ -430,13 +432,10 @@ async def test_a_relayed_pastes_work_is_a_strangers_and_can_ask_no_card_and_set_
     assert remembered.verdict is Verdict.NEEDS_YOU
     assert remembered.reason is not None
     assert _NOT_SURE_ENOUGH in remembered.reason
-    asked = verdict(made, "ask")
-    assert asked.verdict is Verdict.NOT_DONE
-    assert asked.reason is not None
-    assert _NOT_ASKABLE in asked.reason
+    assert verdict(made, "ask").verdict is Verdict.ALLOWED, "anyone's voice may ask"
     assert verdict(made, "task").verdict is not Verdict.ALLOWED
     assert tasks == ()
-    assert panel.pending == ()
+    assert len(panel.pending) == 1, "the one card asked"
 
     with monkeypatch.context() as patched:
         counted, _, counted_answered, _, _ = await _paste(

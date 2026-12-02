@@ -400,7 +400,8 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
 ) -> None:
     """ADR-0397 §7:1, ADR-0398 §6:1 to §6:3: in the audience switch's build, with
     ``SAY_CHECK_MODE`` counting as it was there, the owner's
-    work shown a message at level none falls to none, and still replies as built, the say
+    work shown a message at level none holds anyone's voice and keeps its level (ADR-0407
+    §5:2), and still replies as built, the say
     check counting whatever it works out exactly as the counting build's does; the cut's
     say's ground counts the re-run it would owe, the level's having left the event
     (ADR-0407 §16:3), and keeps nothing back. The work is shown, sends and writes what the
@@ -418,7 +419,8 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
     assert "level_below" not in cut
     assert _events(deciding.logs, GROUNDS_RUN_COUNTED), "and counts each later run"
     (said,) = _events(deciding.logs, "work_said_counted")
-    assert said["context_level"] == "none", "the work falls to the message's level"
+    assert said["context_level"] == "normal", "anyone's voice lowers no level (ADR-0407 §5:2)"
+    assert said["say"] == "both", "and adds a stranger to the say"
     record = deciding.run.episode.processing_record
     assert record is not None
     assert record.rerun is None, "nothing re-ran on those grounds"

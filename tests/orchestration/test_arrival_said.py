@@ -98,12 +98,10 @@ def test_admission_sets_each_messages_say_whatever_it_arrived_with() -> None:
     )
     said = [(one.say, one.level) for one in state.trigger.messages]
     assert said == [(_OWNER, Sureness.NORMAL), (_STRANGER, Sureness.NONE)]
-    # ADR-0407 §5:2: the input as a whole is the owner at normal with anyone.
+    # ADR-0407 §5:2: the input as a whole is the owner at normal with anyone, and so is
+    # the work's state: anyone's voice lowers no level the owner's words hold.
     assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NORMAL)
-    # Interim: the work's state still folds the forward's none in, until the state's fold
-    # takes texts as ADR-0407 §5:2 does (its §19:2 lane) and the check runs anyone's voice
-    # at none (§3:3), which replace this expectation.
-    assert (state.say, state.level) == (_BOTH, Sureness.NONE)
+    assert (state.say, state.level) == (_BOTH, Sureness.NORMAL)
 
 
 def test_an_unidentified_senders_input_is_a_strangers_at_none() -> None:
@@ -144,13 +142,18 @@ def test_a_join_widens_the_works_say_and_lowers_its_level_and_nothing_raises_eit
     assert (state.say, state.level) == (_OWNER, Sureness.NORMAL)
     first = state.episode_said()
 
+    # ADR-0407 §5:2: a forward's anyone's voice widens the say and lowers no level.
     state.take_inputs([_joined(OWNER_SENDER, forward=True)], merged=["act-0"])
-    assert (state.say, state.level) == (_BOTH, Sureness.NONE)
+    assert (state.say, state.level) == (_BOTH, Sureness.NORMAL)
+
+    weak = OWNER_SENDER.model_copy(update={"level": Sureness.WEAK})
+    state.take_inputs([_joined(weak)], merged=["act-0"])
+    assert (state.say, state.level) == (_BOTH, Sureness.WEAK), "the owner's words at weak"
 
     state.take_inputs([_joined(OWNER_SENDER)], merged=["act-0"])
-    assert (state.say, state.level) == (_BOTH, Sureness.NONE), "a later join never raises"
+    assert (state.say, state.level) == (_BOTH, Sureness.WEAK), "a later join never raises"
     assert first == (_OWNER, Sureness.NORMAL)
-    assert state.episode_said() == (_BOTH, Sureness.NONE)
+    assert state.episode_said() == (_BOTH, Sureness.WEAK)
 
 
 def test_the_episode_keeps_what_its_earlier_writes_carried() -> None:
