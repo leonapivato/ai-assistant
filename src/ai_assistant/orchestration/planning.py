@@ -1682,11 +1682,15 @@ class PersonNow:
         reached: The ids of every memory a pin now reaches under those rules, the budget
             aside, so a pin the budget leaves out is not told as no longer pinned;
             ``None`` takes ``pinned``'s.
+        withheld: The fields the voices the block was chosen by leave out (ADR-0410
+            §2:4), each cleared in ``profile``: the news names no change of theirs, and
+            never says one is not set (§2:6).
     """
 
     profile: Profile
     pinned: tuple[Memory, ...] = ()
     reached: frozenset[str] | None = None
+    withheld: frozenset[ProfileField] = frozenset()
 
     @property
     def pins_reach(self) -> frozenset[str]:
@@ -3025,7 +3029,7 @@ class _Request:
             kept=frozenset()
             if person is None
             else frozenset(one.id for one in person.pinned if self._keeps(BlockKind.MEMORY, one)),
-            profile=_profile_of(profile),
+            profile=_profile_of(profile, frozenset() if person is None else person.withheld),
             zone=self._zone.key,
             connections=frozenset(self._entries),
             connection_states=dict(self._states),
@@ -3495,9 +3499,10 @@ class _Request:
             first = (
                 f"- Now: {now}, in {who}'s time zone ({zone}). Every time below is in this zone."
             )
-        elif naming.person_id is not None and not self._profile_shown():
+        elif naming.person_id is not None and (not self._profile_shown() or self._zone_withheld()):
             # ADR-0353 §8:2: the profile the zone is read from was kept back by the cut,
-            # so the sentence saying the person set none is left out.
+            # or the voices left the zone out (ADR-0410 §2:6), so the sentence saying the
+            # person set none is left out.
             first = f"- Now: {now}, in the system's time zone ({zone})."
         elif naming.person_id is not None and self._inputs.person is not None:
             first = (
@@ -3541,6 +3546,11 @@ class _Request:
             origin=_line(_origin_name(self._origin)),
         )
         return [first, *(() if second is None else (second,)), third]
+
+    def _zone_withheld(self) -> bool:
+        """Whether the voices left the person's time zone out of their block (ADR-0410 §2:6)."""
+        person = self._inputs.person
+        return person is not None and ProfileField.TIME_ZONE in person.withheld
 
     def _profile_shown(self) -> bool:
         """Whether the person's profile, where the work holds one, is shown (ADR-0394 §2:3).
@@ -4183,7 +4193,8 @@ class _Request:
         who = _line(self._naming.who)
         lines = self._profile_lines(person)
         lines.extend(self._kept_in_mind(person))
-        if not person.kept:
+        if not person.kept and not person.slot_withheld:
+            # ADR-0410 §2:6: never where the voices left a memory of the slot out.
             lines.append(f"- {_upper(who)} keeps nothing in mind for the system yet.")
         if person.left_out:
             memories = "memory" if person.left_out == 1 else "memories"
@@ -4214,11 +4225,17 @@ class _Request:
         who = _line(self._naming.who)
         # ADR-0364 §4:2: who each ``P`` label is.
         label = self._naming.speaker
-        if name and assistant:
+        # ADR-0410 §2:6: a field the voices left out is said nothing of, and never that it
+        # is not set; the rest render as built.
+        withheld = person.withheld
+        named = bool(name) or ProfileField.NAME in withheld
+        if named and assistant:
             serves = (
                 f"- {label} is {who}, the one the system serves, and calls it {_line(assistant)}."
             )
-        elif name:
+        elif named and ProfileField.ASSISTANT_NAME in withheld:
+            serves = f"- {label} is {who}, the one the system serves."
+        elif named:
             serves = (
                 f"- {label} is {who}, the one the system serves, and has not set a name for "
                 f"it, so it is called {DEFAULT_ASSISTANT_NAME}."
@@ -4227,6 +4244,8 @@ class _Request:
             serves = (
                 f"- {label}, {who}, has not set a name, and calls the system {_line(assistant)}."
             )
+        elif ProfileField.ASSISTANT_NAME in withheld:
+            serves = f"- {label}, {who}, has not set a name."
         else:
             serves = (
                 f"- {label}, {who}, has not set a name, nor one for the system, so it is "
@@ -4234,18 +4253,25 @@ class _Request:
             )
         address = profile.value(ProfileField.ADDRESS)
         language = profile.value(ProfileField.LANGUAGE)
-        return [
-            serves,
-            f"- How {who} likes to be addressed: {_line(address)}."
-            if address
-            else f"- {_upper(who)} has not set how they like to be addressed.",
-            f"- The language {who} writes in: {_line(language)}."
-            if language
-            else f"- {_upper(who)} has not set the language they write in.",
-            # ADR-0356 §10:5: the block says that its fields outweigh any memory.
+        lines = [serves]
+        if ProfileField.ADDRESS not in withheld:
+            lines.append(
+                f"- How {who} likes to be addressed: {_line(address)}."
+                if address
+                else f"- {_upper(who)} has not set how they like to be addressed."
+            )
+        if ProfileField.LANGUAGE not in withheld:
+            lines.append(
+                f"- The language {who} writes in: {_line(language)}."
+                if language
+                else f"- {_upper(who)} has not set the language they write in."
+            )
+        # ADR-0356 §10:5: the block says that its fields outweigh any memory.
+        lines.append(
             f"- These fields are {who}'s current choice, and outweigh any memory stating "
-            "another value for them.",
-        ]
+            "another value for them."
+        )
+        return lines
 
     def _kept_in_mind(self, person: PersonBlock) -> list[str]:
         """The memories the person keeps in mind, each kept one (ADR-0394 §2:3)."""
@@ -5182,7 +5208,15 @@ class _Request:
                     shown.profile
                     if inputs.person_now is None
                     or not self._keeps(BlockKind.PROFILE, inputs.person_now.profile)
-                    else _profile_of(inputs.person_now.profile)
+                    # ADR-0410 §2:4: a field left out now keeps what was last shown of it.
+                    else tuple(
+                        {
+                            **dict(shown.profile),
+                            **dict(
+                                _profile_of(inputs.person_now.profile, inputs.person_now.withheld)
+                            ),
+                        }.items()
+                    )
                 ),
                 zone=shown.zone,
                 joined=max(shown.joined, len(inputs.joined)),
@@ -5451,7 +5485,7 @@ class _Request:
         kept = (shown.kept | own_pinned) - own_unpinned
         changed = [
             (name, value)
-            for name, value in _profile_of(person.profile)
+            for name, value in _profile_of(person.profile, person.withheld)
             if name in before and before[name] != value
         ]
         if changed and not self._hold(("profile", "now"), BlockKind.PROFILE, person.profile):
@@ -6689,11 +6723,17 @@ def _digests_by_call(
     return given
 
 
-def _profile_of(profile: Profile | None) -> tuple[tuple[str, str | None], ...]:
-    """A person's fields, each by name; none where there is no profile."""
+def _profile_of(
+    profile: Profile | None, withheld: frozenset[ProfileField] = frozenset()
+) -> tuple[tuple[str, str | None], ...]:
+    """A person's fields, each by name; none where there is no profile.
+
+    A field the voices left out (``withheld``, ADR-0410 §2:6) is not among them: it was
+    not shown, so it is neither shown as not set nor named as changed.
+    """
     if profile is None:
         return ()
-    return tuple((one.value, profile.value(one)) for one in ProfileField)
+    return tuple((one.value, profile.value(one)) for one in ProfileField if one not in withheld)
 
 
 def _projected_tag(

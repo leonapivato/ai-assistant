@@ -72,12 +72,13 @@ from ai_assistant.core.types import (
     Memory,
     MemoryStatus,
     PersonModelWriteKind,
+    ProfileField,
     RecordHome,
     SuggestionKind,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
-from ai_assistant.orchestration.said import Recorded
+from ai_assistant.orchestration.said import UNREAD, Recorded, Said, said_together
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -93,16 +94,17 @@ if TYPE_CHECKING:
         Pin,
         Placement,
         Profile,
-        ProfileField,
         Sight,
         StyleMark,
     )
     from ai_assistant.orchestration.bound_stores import Bound
+    from ai_assistant.orchestration.cut import ChosenBy
     from ai_assistant.orchestration.disclosure import TurnSupply
 
 __all__ = [
     "KEPT_IN_MIND_CHARS",
     "PLANNING_SUGGESTIONS",
+    "ChosenProfile",
     "KeptInMind",
     "PersonBlock",
     "PersonBlocks",
@@ -110,6 +112,8 @@ __all__ = [
     "Pinned",
     "ShownSuggestion",
     "Unpinned",
+    "chosen_profile",
+    "field_said",
     "person_zone",
     "still_held",
 ]
@@ -152,6 +156,86 @@ def person_zone(profile: Profile | None, *, stage: str) -> ZoneInfo | None:
     except ZoneInfoNotFoundError, ValueError:
         _log.warning("person_zone_unresolved", stage=stage, reason="person_zone")
         return None
+
+
+def field_said(model: PersonModel) -> dict[ProfileField, Said]:
+    """Each field holding a value, at its latest logged change's say and level (ADR-0410 §3:1).
+
+    The change log is in the order written, so a field's last entry is its latest; a field
+    holding a value no logged change set is read at the profile's own say and level, and a
+    field holding none is absent: it is shown as built (ADR-0338 §3:9).
+
+    Args:
+        model: The person's model as the store read it.
+
+    Returns:
+        Each field holding a value, with its say and level.
+    """
+    latest = {change.field: change for change in model.changes}
+    profile = model.profile
+    said: dict[ProfileField, Said] = {}
+    for one in ProfileField:
+        if profile.value(one) is None:
+            continue
+        change = latest.get(one)
+        said[one] = Said.of(profile if change is None else change)
+    return said
+
+
+@dataclass(frozen=True, slots=True)
+class ChosenProfile:
+    """A profile as a work is shown it without asking, field by field (ADR-0410 §3).
+
+    Attributes:
+        profile: The profile handed. As the store holds it where no field it shows is left
+            out, or where the voices' ground counts; otherwise a view of the fields it
+            shows, each other cleared, at their says and levels taken together by the one
+            fold (§3:2). The stored profile is untouched (§3:3).
+        withheld: The fields left out, which a stage never says are not set (§2:6).
+        out: How many fields the voices left out, or would leave out where their ground
+            counts (§6:1).
+    """
+
+    profile: Profile
+    withheld: frozenset[ProfileField] = frozenset()
+    out: int = 0
+
+
+def chosen_profile(
+    model: PersonModel,
+    by: ChosenBy | None,
+    *,
+    shows: frozenset[ProfileField] = frozenset(ProfileField),
+) -> ChosenProfile:
+    """The profile ``by`` puts in front, its fields chosen one by one (ADR-0410 §2:2, §3).
+
+    Each field of ``shows`` holding a value is put in front only where its say and level
+    (:func:`field_said`) are below none of the voices ``by`` holds. Where the voices'
+    ground decides, each left out is cleared, and the view counts at the fields it shows
+    (§3:2); where it counts, the profile is handed as built and the fields that would be
+    left out are counted (§2:8, §6:1).
+
+    Args:
+        model: The person's model as the store read it.
+        by: The voices the work's items are chosen by; ``None`` chooses nothing, as built.
+        shows: The fields the stage shows: every field for a person block; the name alone
+            for the name of the person whose place a work that is no person's is at
+            (ADR-0375 §6:3), whose view then shows the name alone.
+
+    Returns:
+        The profile handed, the fields left out and how many.
+    """
+    profile = model.profile
+    if by is None:
+        return ChosenProfile(profile=profile)
+    said = {one: held for one, held in field_said(model).items() if one in shows}
+    out = frozenset(one for one, held in said.items() if not by.puts_in_front(held))
+    if not by.decides or (not out and shows == frozenset(ProfileField)):
+        return ChosenProfile(profile=profile, out=len(out))
+    fold = said_together(held for one, held in said.items() if one not in out)
+    cleared = {one.value: None for one in ProfileField if one not in said or one in out}
+    view = profile.model_copy(update={**cleared, "say": fold.say, "level": fold.level})
+    return ChosenProfile(profile=view, withheld=out, out=len(out))
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +289,12 @@ class PersonBlock:
             memories.
         left_out: How many memories the budget left out of the slot (§6:2).
         suggestions: The pending suggestions planning is shown, newest first.
+        withheld: The fields of the profile the voices of the work's own inputs left out
+            (ADR-0410 §3:1), each cleared in :attr:`profile`: no stage says such a field
+            is not set (§2:6). Empty where nothing was left out, as where the voices'
+            ground counts.
+        slot_withheld: Whether the voices left a memory of the slot out, so no stage says
+            the person keeps or pinned nothing (§2:6). ``False`` where they count.
     """
 
     person_id: str
@@ -212,6 +302,8 @@ class PersonBlock:
     kept: tuple[KeptInMind, ...] = ()
     left_out: int = 0
     suggestions: tuple[ShownSuggestion, ...] = ()
+    withheld: frozenset[ProfileField] = frozenset()
+    slot_withheld: bool = False
 
     @property
     def pinned(self) -> tuple[Memory, ...]:
@@ -559,9 +651,22 @@ class PersonBlocks:
         return await still_held(block, self._stores.memory(sight))
 
     async def assemble(
-        self, person_id: str | None, *, supply: TurnSupply, sight: Sight
+        self,
+        person_id: str | None,
+        *,
+        supply: TurnSupply,
+        sight: Sight,
+        chosen_by: ChosenBy | None = None,
     ) -> PersonBlock | None:
         """The block for ``person_id``, or ``None`` where there is none to give.
+
+        **Chosen by the voices of the work's own inputs** (ADR-0410 §2:2, §3): each field
+        of the profile, each memory of the slot and each pending suggestion, a pin
+        suggestion's memory with it, is put in front only where it is below none of
+        ``chosen_by``'s voices; chosen once, here, before the slot's budget is spent and
+        the suggestions counted, so an item left out takes no room (§2:3). Where the
+        voices' ground counts, every item is handed as built, and the event counts what
+        would be left out (§2:8, §6:1).
 
         Args:
             person_id: The activation's person, as
@@ -573,6 +678,9 @@ class PersonBlocks:
             sight: The sight the work carries, which binds every read the assembly
                 makes (ADR-0383 §7:7): a person it does not see is one the store does
                 not hold, and a memory it does not see is shown nowhere (§8:2).
+            chosen_by: The voices the block's items are chosen by, fixed on the work's
+                state (:func:`~ai_assistant.orchestration.cut.shown_chosen_by`); ``None``
+                chooses nothing, and the event counts nothing of them.
 
         Returns:
             The block; ``None`` for no person, a person the store does not hold, or a
@@ -586,13 +694,25 @@ class PersonBlocks:
             if model is None:
                 _log.warning("person_block_unread", stage="person_block", reason="no_person")
                 return None
-            block = await self._assembled(model, supply, memory)
+            block, out = await self._assembled(model, supply, memory, chosen_by)
         except PersonModelStoreError:
             _log.warning("person_block_unread", stage="person_block", reason="store_fault")
             return None
         except MemoryStoreError:
             _log.warning("person_block_unread", stage="person_block", reason="memory_fault")
             return None
+        # ADR-0410 §6:1: how many items the voices left out, by kind, or would leave out
+        # where their ground counts, in numbers alone.
+        voices = (
+            {}
+            if chosen_by is None
+            else {
+                "voices": "decide" if chosen_by.decides else "count",
+                "voices_left_out_fields": out.fields,
+                "voices_left_out_memories": out.memories,
+                "voices_left_out_suggestions": out.suggestions,
+            }
+        )
         _log.info(
             "person_block",
             stage="person_block",
@@ -600,12 +720,17 @@ class PersonBlocks:
             kept=len(block.kept),
             left_out=block.left_out,
             suggestions=len(block.suggestions),
+            **voices,
         )
         return block
 
     async def _assembled(
-        self, model: PersonModel, supply: TurnSupply, store: Bound[MemoryStore]
-    ) -> PersonBlock:
+        self,
+        model: PersonModel,
+        supply: TurnSupply,
+        store: Bound[MemoryStore],
+        by: ChosenBy | None,
+    ) -> tuple[PersonBlock, _ChosenOut]:
         # The store reads each in the order made, so its position breaks a tie in time:
         # oldest pin first, and the most recent mark and suggestion first (§6:2, §7:3).
         pins = [pin for _, pin in sorted(enumerate(model.standing_pins), key=_made(_pinned))]
@@ -640,13 +765,24 @@ class PersonBlocks:
         admitted = {
             one.id for one in admitted_to_understanding(supply, [one.memory for one in candidates])
         }
-        kept, left_out = self._budgeted([one for one in candidates if one.memory.id in admitted])
-        return PersonBlock(
+        slot = [one for one in candidates if one.memory.id in admitted]
+        # ADR-0410 §2:2, §2:3: chosen before the budget is spent, so one left out takes no
+        # room; where the voices' ground counts, every one is handed and counted.
+        chosen = [one for one in slot if _shows(by, Said.of(one.memory))]
+        kept, left_out = self._budgeted(chosen if by is None or by.decides else slot)
+        profile = chosen_profile(model, by)
+        suggestions, suggestions_out = self._shown(pending, held, supply, by)
+        block = PersonBlock(
             person_id=model.person.id,
-            profile=model.profile,
+            profile=profile.profile,
             kept=kept,
             left_out=left_out,
-            suggestions=self._shown(pending, held, supply),
+            suggestions=suggestions,
+            withheld=profile.withheld,
+            slot_withheld=by is not None and by.decides and len(chosen) < len(slot),
+        )
+        return block, _ChosenOut(
+            fields=profile.out, memories=len(slot) - len(chosen), suggestions=suggestions_out
         )
 
     def _budgeted(self, candidates: Sequence[KeptInMind]) -> tuple[tuple[KeptInMind, ...], int]:
@@ -663,17 +799,21 @@ class PersonBlocks:
         pending: Sequence[PersonSuggestion],
         held: Mapping[str, MemoryRecord],
         supply: TurnSupply,
-    ) -> tuple[ShownSuggestion, ...]:
-        """The pending suggestions §7:9 admits, newest first, up to the count (§7:3)."""
-        shown: list[ShownSuggestion] = []
+        by: ChosenBy | None,
+    ) -> tuple[tuple[ShownSuggestion, ...], int]:
+        """The pending suggestions §7:9 admits, newest first, up to the count (§7:3).
+
+        Each chosen by ``by`` before it is counted (ADR-0410 §2:2, §2:3), a pin
+        suggestion's memory with it; with how many admitted it left out, or would where
+        the voices' ground counts.
+        """
+        admitted: list[ShownSuggestion] = []
         for one in pending:
-            if len(shown) == self._suggestions:
-                break
             proposed = one.proposed
             if proposed.kind is SuggestionKind.FIELD:
                 if proposed.rests_on_outside_content:
                     continue
-                shown.append(
+                admitted.append(
                     ShownSuggestion(
                         kind=proposed.kind,
                         recorded_at=one.recorded_at,
@@ -692,7 +832,7 @@ class PersonBlocks:
                 or not admitted_to_understanding(supply, [record])
             ):
                 continue
-            shown.append(
+            admitted.append(
                 ShownSuggestion(
                     kind=proposed.kind,
                     recorded_at=one.recorded_at,
@@ -701,7 +841,9 @@ class PersonBlocks:
                     id=one.id,
                 )
             )
-        return tuple(shown)
+        chosen = [one for one in admitted if _suggestion_shows(by, one)]
+        handed = chosen if by is None or by.decides else admitted
+        return tuple(handed[: self._suggestions]), len(admitted) - len(chosen)
 
     @staticmethod
     async def _reached(memory: MemoryStore, starts: Iterable[str]) -> dict[str, Memory]:
@@ -755,6 +897,32 @@ class PersonBlocks:
                 following[start] = successor
             at = following
         return reached
+
+
+@dataclass(frozen=True, slots=True)
+class _ChosenOut:
+    """How many items of each kind the voices left out, or would (ADR-0410 §6:1)."""
+
+    fields: int = 0
+    memories: int = 0
+    suggestions: int = 0
+
+
+def _shows(by: ChosenBy | None, said: Said) -> bool:
+    """Whether ``by`` puts an item of ``said`` in front: every item, where it is ``None``.
+
+    Read for what would be left out whatever the mode; the caller hands every item where
+    the voices' ground counts.
+    """
+    return by is None or by.puts_in_front(said)
+
+
+def _suggestion_shows(by: ChosenBy | None, one: ShownSuggestion) -> bool:
+    """Whether ``by`` puts a suggestion in front: it, and a pin suggestion's memory with it."""
+    score = one.score
+    return _shows(by, UNREAD if score is None else score.said) and (
+        one.memory is None or _shows(by, Said.of(one.memory))
+    )
 
 
 def _made[R](when: Callable[[R], datetime]) -> Callable[[tuple[int, R]], tuple[datetime, int]]:

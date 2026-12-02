@@ -406,6 +406,7 @@ from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
     BuiltFrom,
+    ChosenBy,
     CutMode,
     counted_digest,
     counted_round,
@@ -413,6 +414,7 @@ from ai_assistant.orchestration.cut import (
     handed_digest,
     handed_round,
     keeping,
+    shown_chosen_by,
 )
 from ai_assistant.orchestration.defects import ToleratedStageError, is_defect, log_defect
 from ai_assistant.orchestration.digesting import ActivationLabels, Digested, DigestingStage
@@ -454,6 +456,7 @@ from ai_assistant.orchestration.message_tools import (
 )
 from ai_assistant.orchestration.outside_content import joined_parties, rests_on_outside_content
 from ai_assistant.orchestration.permission_check import CheckSubject, place_connection
+from ai_assistant.orchestration.person_block import chosen_profile
 from ai_assistant.orchestration.person_calls import (
     PERSON_MODEL_CALLS,
     PERSON_MODEL_CAPABILITIES,
@@ -501,7 +504,7 @@ from ai_assistant.orchestration.remembering import (
     candidate_similar,
     is_candidate_result,
 )
-from ai_assistant.orchestration.said import Recorded
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import (
     SayCheckMode,
     ceiling_offer_counted,
@@ -4359,21 +4362,36 @@ async def place_name(
 
 
 async def place_named(
-    blocks: PersonBlocks | None, facts: WorkFacts | None, *, sight: Sight, stage: str
+    blocks: PersonBlocks | None,
+    facts: WorkFacts | None,
+    *,
+    sight: Sight,
+    stage: str,
+    chosen_by: ChosenBy | None = None,
 ) -> tuple[str, Profile] | None:
     """:func:`place_name`'s name, with the profile it was read from.
 
     The profile is what a block naming the person is rendered from, whose score is its
     people (ADR-0394 §2:1); nothing else of it is rendered.
 
+    **Chosen by the voices of the work's own inputs** (ADR-0410 §2:1, §2:2): where their
+    ground decides, the name is given only where its field's say and level, its latest
+    logged change's (§3:1), are below none of ``chosen_by``'s voices, and the profile
+    handed with it is a view of the name alone, counting at that field's say and level
+    (§3:2). Where it counts, or ``chosen_by`` is ``None``, the name and the profile are
+    as built.
+
     Args:
         blocks: The person blocks, whose store is read; ``None`` where none is wired.
         facts: The work's facts as they stand; ``None`` where none were recorded.
         sight: The sight the work carries, which binds the read.
         stage: The stage asking, named in the log entry of a read that failed.
+        chosen_by: The voices the work's items are chosen by, fixed on its state
+            (:func:`~ai_assistant.orchestration.cut.shown_chosen_by`); ``None`` chooses nothing.
 
     Returns:
-        The name and its profile, or ``None`` where :func:`place_name` gives none.
+        The name and its profile, or ``None`` where :func:`place_name` gives none or the
+        voices leave the name out.
     """
     if blocks is None or facts is None or facts.for_whom.kind is not WorkForKind.PERSON:
         return None
@@ -4387,8 +4405,9 @@ async def place_named(
         return None
     if model is None:
         return None
-    name = model.profile.value(ProfileField.NAME)
-    return None if name is None else (name, model.profile)
+    chosen = chosen_profile(model, chosen_by, shows=frozenset({ProfileField.NAME}))
+    name = chosen.profile.value(ProfileField.NAME)
+    return None if name is None else (name, chosen.profile)
 
 
 def failing_stage(state: ActivationState | None) -> ControllerStage | None:
@@ -5645,7 +5664,12 @@ class PhasePath:
         # place it is, with the profile it was read from (ADR-0394 §2:1).
         named = (
             await place_named(
-                self._person_blocks, state.work_facts, sight=work_sight(), stage="planning"
+                self._person_blocks,
+                state.work_facts,
+                sight=work_sight(),
+                stage="planning",
+                # ADR-0410 §2:3: chosen by the voices the first understanding run fixed.
+                chosen_by=shown_chosen_by(state, self._cut_mode),
             )
             if state is not None and no_persons
             else None
@@ -5826,6 +5850,11 @@ class PhasePath:
         would show are the oldest pins' within its budget (§6:1-§6:2). ``None`` for an
         activation the block does not reach, or a store that could not be read. Every
         read is of the stores bound to the work's sight (ADR-0383 §7:7).
+
+        **Chosen as the block was** (ADR-0410 §2:4): where the voices' ground decides, a
+        pinned memory and a field are put in front only where the voices the block was
+        chosen by would put them in front, so the news names no other; a pin that still
+        reaches a memory they leave out is not told as no longer pinned.
         """
         blocks = self._person_blocks
         if blocks is None or state is None or state.person_block is None:
@@ -5857,19 +5886,24 @@ class PhasePath:
             if memory is not None and not memory.rests_on_outside_content:
                 pinned.setdefault(memory.id, memory)
         admitted = admitted_to_understanding(given.supply, list(pinned.values()))
+        # ADR-0410 §2:4: the same voices the block was chosen by, before the budget.
+        by = shown_chosen_by(state, self._cut_mode)
+        chosen = [one for one in admitted if by.shows(Said.of(one))]
         # §6:1-§6:2: the slot stops before the first memory past its budget, and pins come
         # before any style memory, so the pins it would show are this prefix alone.
         shown: list[Memory] = []
         spent = 0
-        for memory in admitted:
+        for memory in chosen:
             spent += len(memory.content)
             if spent > blocks.budget_chars:
                 break
             shown.append(memory)
+        profile = chosen_profile(model, by)
         return PersonNow(
-            profile=model.profile,
+            profile=profile.profile,
             pinned=tuple(shown),
             reached=frozenset(one.id for one in admitted),
+            withheld=profile.withheld,
         )
 
     async def _matter_states(self, story_ids: Sequence[str]) -> dict[str, StorySummaryState | None]:

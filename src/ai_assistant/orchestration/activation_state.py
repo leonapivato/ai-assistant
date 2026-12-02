@@ -106,7 +106,7 @@ if TYPE_CHECKING:
         ToolCall,
         WorkFacts,
     )
-    from ai_assistant.orchestration.cut import Block, RerunGround, RunBlocks, TakenCut
+    from ai_assistant.orchestration.cut import Block, ChosenBy, RerunGround, RunBlocks, TakenCut
     from ai_assistant.orchestration.matters import InputStanding, Named, Offer
     from ai_assistant.orchestration.person_block import PersonBlock
 
@@ -409,6 +409,11 @@ class ActivationState:
     person_block: PersonBlock | None = field(default=None, init=False)
     #: Whether the block's assembly was made, whatever it gave: it is made once.
     person_block_assembled: bool = field(default=False, init=False)
+    #: ADR-0410 §2:2, §2:3: the voices what the work is shown without asking is chosen by,
+    #: read once, at the block's assembly or, in a work that is no person's, as its first
+    #: understanding run is built, and read by every later run. Set by
+    #: :func:`~ai_assistant.orchestration.cut.shown_chosen_by` alone; ``None`` until then.
+    shown_chosen_by: ChosenBy | None = field(default=None, init=False)
     #: ADR-0383 §6:4 to §6:6: the work's sight, made by code when its facts are first
     #: recorded and made again each time they are recorded again, never wider. Read through
     #: :attr:`sight`; made by :meth:`_see` alone, and by no stage (§9:2).
@@ -1255,10 +1260,26 @@ class ActivationState:
         taken = self.taken_cut
         if taken is None:
             return None
+        return said_together((*self._own_said_texts(), *taken.linked))
+
+    @property
+    def own_said(self) -> Said:
+        """The voices of the work's own inputs with its sureness, and no link's (ADR-0410 §2:2).
+
+        :attr:`cut_said`'s fold without what the first pass's links gave: the steps of the
+        inputs it holds now, its trigger's and each joined one's, and its sureness when it
+        started, taken together in one call to the one fold (ADR-0407 §5:2), read as the
+        cut reads them (ADR-0409 §2:2). What a work is shown without asking is chosen by
+        it, once (:func:`~ai_assistant.orchestration.cut.shown_chosen_by`). Derived each time
+        from what was kept.
+        """
+        return said_together(self._own_said_texts())
+
+    def _own_said_texts(self) -> tuple[Said, ...]:
+        """The own inputs' says and levels, then the sureness, as the cut's fold takes them."""
         sureness = self.sureness
         started = () if sureness is None else (Said(say=ADDS_NO_ONE, level=sureness),)
-        own = (one.said for one in self._own_input_steps())
-        return said_together((*own, *started, *taken.linked))
+        return (*(one.said for one in self._own_input_steps()), *started)
 
     def _own_input_steps(self) -> Iterator[SaidStep]:
         """The steps of the work's own inputs: its trigger's, then each joined one's.

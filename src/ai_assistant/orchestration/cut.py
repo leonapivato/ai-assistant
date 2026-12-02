@@ -150,6 +150,7 @@ __all__ = [
     "BlockList",
     "BlockSource",
     "BuiltFrom",
+    "ChosenBy",
     "CutMode",
     "Findings",
     "HeldSource",
@@ -186,6 +187,7 @@ __all__ = [
     "said_frozen",
     "said_of",
     "say_below",
+    "shown_chosen_by",
     "strength_below",
     "take_cut",
 ]
@@ -1851,3 +1853,67 @@ def keeping(
     if sender:
         return None
     return Keeping(bound=floor, against="floor", fetch_floor=floor)
+
+
+# --- what a work is shown without asking (ADR-0410 §2) -----------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ChosenBy:
+    """The voices what a work is shown without asking is chosen by (ADR-0410 §2:2).
+
+    The voices of the work's own inputs it holds as the choice is made, taken together
+    with its sureness, and no link's (the state's ``own_said``): fixed once on the work's
+    state (:func:`shown_chosen_by`), so every run of it reads one choice, and neither a
+    later join nor a story link adds an item back (§2:3). An item is put in front only
+    where it is below none of them on either limb of the voices' ground, read as the cut's
+    are (:func:`say_below`, :func:`strength_below`).
+
+    Attributes:
+        said: The own inputs' say and level, with the work's sureness.
+        decides: Whether the voices' ground decides for the work (ADR-0409 §7:2): only
+            then is an item left out; where it counts, every item is handed as built and
+            what would be left out is counted (ADR-0410 §2:8, §6:1).
+    """
+
+    said: Said
+    decides: bool
+
+    def puts_in_front(self, said: Said) -> bool:
+        """Whether an item of ``said`` is below none of the voices, on either limb (§2:2)."""
+        return not (say_below(said.say, self.said.say) or strength_below(said, self.said.level))
+
+    def shows(self, said: Said) -> bool:
+        """Whether an item of ``said`` is handed: always, where the voices' ground counts."""
+        return not self.decides or self.puts_in_front(said)
+
+
+def shown_chosen_by(state: ActivationState, mode: CutMode) -> ChosenBy:
+    """The voices what ``state``'s work is shown without asking is chosen by, fixed once.
+
+    Read at the first ask, which is the person block's assembly, before the work's first
+    understanding run (ADR-0410 §2:2, ADR-0338 §7:1), or, in a work that is no person's,
+    the name of the person whose place it is as that run is built; kept on the state, so
+    every later read takes the same voices (§2:3, §2:4). The ground decides where it
+    would decide at the cut (:attr:`TakenCut.grounds_decide`): this mode and the work's
+    reading of the check's both decide (ADR-0409 §7:2), for a work that would take a cut,
+    one with a floor and a sight.
+
+    Args:
+        state: The work's activation state.
+        mode: The engine's mode for ADR-0394's reads.
+
+    Returns:
+        The voices, as first read.
+    """
+    held = state.shown_chosen_by
+    if held is None:
+        held = ChosenBy(
+            said=state.own_said,
+            decides=mode is CutMode.DECIDE
+            and state.check_decides
+            and state.floor is not None
+            and state.sight is not None,
+        )
+        state.shown_chosen_by = held
+    return held
