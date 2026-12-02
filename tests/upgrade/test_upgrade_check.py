@@ -996,9 +996,10 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
     Taken over the file the previous release wrote with answered requests in it, from
     both surfaces (``tests/planning/legacy``). The base's read-back is each record as that
     release exported it, which is the stored blob; carried to shape 7, every answer gains
-    the request's person at no recorded level, every unanswered request is as it was, and
-    every record of it is read back by this build after the upgrade, the carry's values
-    held to what the head actually reads.
+    the request's person at no recorded level, and carried on past shape 10 that tapper is
+    at normal (ADR-0409 §5:5); every unanswered request is as it was, and every record of
+    it is read back by this build after the upgrade, the carry's values held to what the
+    head actually reads.
     """
     import shutil  # noqa: PLC0415
 
@@ -1027,21 +1028,23 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[6](base)
     # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
     carried = plans.carries[8](carried)
+    # And ADR-0401's step under ADR-0409 §5:5, which names each answer's tapper at normal.
+    carried = plans.carries[10](carried)
     head = asyncio.run(plans.read(tmp_path))
 
     assert plans.shape == 11
     assert upgrade_check.compare_records("plans", carried, head) == []
     # The head may read back more than the base did, so the carry is what holds it to
-    # these values: carried to a recorded level, the head reads back other than it says.
+    # these values: an answer carried at no recorded level, the head reads back other.
     line = carried["approval/q-before-line"]
     assert isinstance(line, dict)
     answer = line["answer"]
     assert isinstance(answer, dict)
-    normal = {
+    unrecorded = {
         **carried,
-        "approval/q-before-line": {**line, "answer": {**answer, "level": "normal"}},
+        "approval/q-before-line": {**line, "answer": {**answer, "level": None}},
     }
-    assert upgrade_check.compare_records("plans", normal, head) != []
+    assert upgrade_check.compare_records("plans", unrecorded, head) != []
     tappers = {
         key: None
         if value["answer"] is None
@@ -1052,9 +1055,9 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
         and (value["answer"] is None or isinstance(value["answer"], dict))
     }
     assert tappers == {
-        "approval/q-before-line": ("person:owner", None),
-        "approval/q-before-panel": ("person:owner", None),
-        "approval/q-before-void": ("person:owner", None),
+        "approval/q-before-line": ("person:owner", "normal"),
+        "approval/q-before-panel": ("person:owner", "normal"),
+        "approval/q-before-void": ("person:owner", "normal"),
         "approval/q-before-pending": None,
         "approval/q-before-expired": None,
     }
@@ -1127,9 +1130,10 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     (``tests/planning/legacy/plans-before-adr-0401.db``). The base's read-back is each
     record as that release exported it, which is the stored blob; carried to shape 11,
     every owner's task, request and observation record, and each framed memory, is the
-    owner's at normal, a task the owner set carries their voice at normal, a guest's
-    records keep what they hold, and nothing else moves, the carry's values held to what
-    the head actually reads.
+    owner's at normal, a task the owner set carries their voice at normal, a request's tap
+    names its tapper at normal and one naming no one keeps anyone's voice (ADR-0409 §5:5),
+    a guest's records keep what they hold, and nothing else moves, the carry's values held
+    to what the head actually reads.
     """
     import shutil  # noqa: PLC0415
 
@@ -1174,6 +1178,20 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     assert setter["setting_level"] == "normal"
     set_weak: Records = {**carried, "task/t-set-weak": {**setter, "setting_level": "weak"}}
     assert upgrade_check.compare_records("plans", set_weak, head) != []
+    # And a tap naming its tapper is at normal, one naming no one as it was (ADR-0409 §5:5).
+    tapped = carried["approval/r-tapped-weak"]
+    no_ones = carried["approval/r-owner-approved"]
+    assert isinstance(tapped, dict)
+    assert isinstance(no_ones, dict)
+    assert isinstance(tapped["answer"], dict)
+    assert isinstance(no_ones["answer"], dict)
+    assert (tapped["answer"]["person"], tapped["answer"]["level"]) == ("person:owner", "normal")
+    assert (no_ones["answer"]["person"], no_ones["answer"]["level"]) == (None, None)
+    tap_weak: Records = {
+        **carried,
+        "approval/r-tapped-weak": {**tapped, "answer": {**tapped["answer"], "level": "weak"}},
+    }
+    assert upgrade_check.compare_records("plans", tap_weak, head) != []
     guest = carried["task/t-guest"]
     assert isinstance(guest, dict)
     assert (guest["say"], guest["level"]) == (

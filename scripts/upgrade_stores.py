@@ -2100,10 +2100,11 @@ def _plans_sure_carry(records: Records) -> Records:
     memory's their own ``home``, and the shared things' people are the owner. A home naming
     anyone but the owner gives a say no write may carry (ADR-0407 §5:4), so its record reads
     back as it did. A task whose author's person is the owner, its person, carries the
-    owner's voice in advance at normal. A request's answer, its tap, keeps what it arrived
-    with (§11:2); no mark and nothing else moves, and an effect record carries no voice. A
-    record the base read back with no say (one before ADR-0395) is left so, as the head may
-    read back more.
+    owner's voice in advance at normal. A request's answer, its tap, names its tapper at
+    normal where it names a person, whatever level it records and where it records none,
+    and a tap naming no one keeps anyone's voice (ADR-0409 §5:5); no mark and nothing else
+    moves, and an effect record carries no voice. A record the base read back with no say
+    (one before ADR-0395) is left so, as the head may read back more.
     """
     carried: Records = {}
     for key, value in records.items():
@@ -2130,6 +2131,11 @@ def _plans_voiced(record: dict[str, Json]) -> Json:
     # reads back none, and the head's step still writes the owner's setting at normal.
     if owners and "setting_level" in held and held.get("author_person") == OWNER_PERSON_ID:
         held["setting_level"] = _PLANS_NORMAL
+    # ADR-0409 §5:5: a request's answer, its tap, names its tapper at normal where it
+    # names a person, whatever level it records and where it records none.
+    answer = held.get("answer")
+    if isinstance(answer, dict) and answer.get("person") is not None:
+        held["answer"] = {**answer, "level": _PLANS_NORMAL}
     findings = held.get("findings")
     if isinstance(findings, list):
         held["findings"] = [_plans_voiced_framed(one) for one in findings]
