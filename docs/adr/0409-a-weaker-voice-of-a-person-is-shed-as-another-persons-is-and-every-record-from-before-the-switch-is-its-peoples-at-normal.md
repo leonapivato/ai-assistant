@@ -1,6 +1,6 @@
 # 409. A weaker voice of a person is shed as another person's is, and every record from before the switch is its people's at normal
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0410 (§3:1, in *and the first pass is not narrowed for either*; §11's first item, in what is left out of what a work is shown)
 - Date: 2026-12-02
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -22,6 +22,7 @@
 - **Partially supersedes** ADR-0407 (§9:1, in *never strengths* and its last sentence; §11:2;
   §11:3; §15's table, in the rows §4 adds; §16:3, in the level's ground; and §17's rows for
   ADR-0398 §4:1, §4:3, §4:4 to §4:6 and §6:3), in the scope §9 gives.
+- Partially superseded: 2026-12-02 by [ADR-0410](0410-what-a-work-is-shown-without-asking-is-chosen-by-the-voices-of-its-own-inputs-and-anyone-may-note-what-it-relied-on.md) — §3:1, in *and the first pass is not narrowed for either (ADR-0394 §2:2 stands whole)*: what a work is shown without asking, its profile field by field, its kept-in-mind memories, its pending suggestions and the name of the person whose place it is, is put in front of it only where it is below none of the voices of the work's own inputs, chosen once, so it costs no re-run (ADR-0410 §2, §3); *no block is exempt from either limb* stands. §11's first item, in whether such an item is left out of what a work is shown: ruled by the owner (ADR-0410 §2, §11). Every other clause stands. This replacement takes effect on ratification of ADR-0410. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

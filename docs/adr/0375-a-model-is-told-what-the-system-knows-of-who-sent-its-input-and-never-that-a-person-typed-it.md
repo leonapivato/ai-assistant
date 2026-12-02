@@ -1,6 +1,6 @@
 # 375. A model is told what the system knows of who sent its input, and never that a person typed it
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0410 (§6:3, in the name's role as whose place it is)
 - Date: 2026-11-24
 - Scope: lane L5a of milestone 20, "The hub knows who is speaking" (acceptance
   [#3642](https://github.com/leonapivato/ai-assistant/issues/3642), lanes
@@ -33,6 +33,7 @@
   wire. It decides model-facing wording read from records the system already holds (§2:3).
 - **Partially supersedes** ADR-0338, ADR-0353, ADR-0356 and ADR-0364, in the clauses §10's first
   table names.
+- Partially superseded: 2026-12-02 by [ADR-0410](0410-what-a-work-is-shown-without-asking-is-chosen-by-the-voices-of-its-own-inputs-and-anyone-may-note-what-it-relied-on.md) — §6:3, in the name's role as whose place it is: rendered only where ADR-0410 §2:2 chooses it by the voices of the work's own inputs. Every other clause stands. This replacement takes effect on ratification of ADR-0410. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
