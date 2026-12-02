@@ -1,6 +1,6 @@
 # 410. What a work is shown without asking is chosen by the voices of its own inputs, and anyone may note what it relied on
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
