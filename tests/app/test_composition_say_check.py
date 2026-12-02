@@ -1,9 +1,11 @@
-"""The composition root's check for everyone in a work's say: counting, as composed.
+"""The composition root's check for everyone in a work's say: deciding, as composed.
 
-ADR-0397 §7:1: the root fixes the mode at :data:`~ai_assistant.app.composition.SAY_CHECK_MODE`,
-which this build sets to counting, and constructs the authorizer with it; the engine hands
-each round what the worked-out check reads, once (§2:1). The owner's own words in their own
-chat, with nothing outside, write no ``say_check_counted`` event (§7's evidence).
+ADR-0397 §7:1: the root fixes the mode at :data:`~ai_assistant.app.composition.SAY_CHECK_MODE`
+and constructs the authorizer with it; the engine hands each round what the check reads,
+once (§2:1). This build switches it to deciding (§7:6). The owner's own words in their own
+chat, with nothing outside, are checked for the owner at the level they were said at, their
+reply is sent as before, and no ``say_check_counted`` event is written, the count having
+stopped with the switch.
 
 **Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
 it built.
@@ -18,7 +20,7 @@ from phases_composition_support import REPLY, build_phased, wired_phases
 from structlog.testing import capture_logs
 
 from ai_assistant.app import composition
-from ai_assistant.core.types import OWNER_PERSON_ID, Say
+from ai_assistant.core.types import OWNER_PERSON_ID, Say, Sureness
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.say_check import SAY_CHECK_COUNTED, SayCheckMode, WouldCarry
 
@@ -31,17 +33,17 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 
-def test_this_build_counts() -> None:
-    """§7:1: the build that adds the check counts; a later build switches it."""
-    assert composition.SAY_CHECK_MODE is SayCheckMode.COUNT
+def test_this_build_decides() -> None:
+    """§7:1, §7:6: the build that added the check counted; this one switches it."""
+    assert composition.SAY_CHECK_MODE is SayCheckMode.DECIDE
 
 
 async def test_the_owners_reply_is_handed_what_it_reads_and_writes_no_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§2:1, §7:2: the authorizer is built counting, each round is handed the say, level and
-    would-be authority its activation's state holds, and the owner's reply into their own
-    chat is sent as today with nothing counted."""
+    """§2:1, §7:6: the authorizer is built deciding, each round is handed the say, level and
+    authority its activation's state holds, and the owner's reply into their own chat is
+    sent as before, with nothing counted."""
     handed: list[RoundToAuthorize] = []
     authorize = AuthorizingStage.authorize
 
@@ -55,7 +57,7 @@ async def test_the_owners_reply_is_handed_what_it_reads_and_writes_no_count(
     built = build_phased(tmp_path, monkeypatch)
     await built.engine.start()
     try:
-        assert wired_phases(built.engine)._authorizing.say_check is SayCheckMode.COUNT
+        assert wired_phases(built.engine)._authorizing.say_check is SayCheckMode.DECIDE
         conversation = await built.start_conversation()
         with capture_logs() as logs:
             await built.say("Hello?", conversation)
@@ -69,6 +71,7 @@ async def test_the_owners_reply_is_handed_what_it_reads_and_writes_no_count(
         read = given.say_check
         assert read is not None
         assert read.say == Say.owner()
+        assert read.level is Sureness.NORMAL
         assert read.carries == WouldCarry(persons=(OWNER_PERSON_ID,))
     assert logs, "the turn's logs are captured"
     assert [one for one in logs if one["event"] == SAY_CHECK_COUNTED] == []

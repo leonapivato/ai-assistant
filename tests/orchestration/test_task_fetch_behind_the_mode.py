@@ -5,8 +5,8 @@ work whose author in advance is a person is no work with no sender for ADR-0394 
 §2:4: its first pass is unbounded by its floor and its fetches return what is below it,
 within its sight (§5:1). The assistant's task's work, an approval's outcome's and an event's
 stay bounded (§5:3). While either mode counts, every one of them is a work with no sender,
-as built (§6:2). No composed hub decides: the authorizer refuses a deciding check, so each
-case here sets the modes where they are read.
+as built (§6:2). Each case here sets the modes where they are read, as it was built before
+the composition root's switch.
 """
 
 from __future__ import annotations
@@ -373,7 +373,7 @@ async def test_the_engine_bounds_every_other_work_no_person_sent_by_its_floor(
 
 
 async def test_the_engine_bounds_a_persons_task_by_its_floor_while_the_check_counts() -> None:
-    """§6:2: the cut deciding and the check counting, as this build's engine would be."""
+    """§6:2: the cut deciding and the check counting, as the audience switch's engine was."""
     harness, model = await _deciding(*_episodes())
     assert harness.engine._say_check is SayCheckMode.COUNT
     state = persons_task()

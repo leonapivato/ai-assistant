@@ -153,8 +153,8 @@ class SayCheckMode(StrEnum):
     """Every call, message, read and offer runs as built; each call or round's own message
     whose worked-out outcome differs from the built one writes an event (§7:2, §7:3)."""
     DECIDE = "decide"
-    """§2 to §6 decide (§7:6). The authorizer's construction refuses it until the switch;
-    its deciding arm is built behind it, and no composed hub holds it."""
+    """§2 to §6 decide (§7:6), and ADR-0398's switch with them (§6:1): the value the
+    composition root builds the authorizer with from the switch."""
 
 
 class BuiltOutcome(StrEnum):

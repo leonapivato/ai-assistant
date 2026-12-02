@@ -35,7 +35,7 @@ from phases_composition_support import (
     wired_binder,
 )
 from structlog.testing import capture_logs
-from test_composition_audience_switch import counting, understood_as
+from test_composition_audience_switch import audience_switched, counting, understood_as
 
 from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.types import (
@@ -446,10 +446,17 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
     what the owner said in the chat set to anyone, and none of the owner's other records:
     not the reply, scored the owner's, and not the memory, seen by its home alone
     (ADR-0399 §2:2). The counting build shows it nothing of the chat, and counts what sight
-    by score would have added."""
-    shown, planned, _ = await _unidentified_in_a_chat_set_to_anyone(
-        tmp_path / "decide", monkeypatch, deciding=True
-    )
+    by score would have added.
+
+    Built as the audience switch's build was, its authority half counting by hand: from the
+    authority switch, such a work re-runs once on the say's ground and only its first pass is
+    shown what the owner said there (ADR-0398 §4:2, ADR-0391 §8:3;
+    ``test_composition_authority_switch``)."""
+    with monkeypatch.context() as patched:
+        audience_switched(patched)
+        shown, planned, _ = await _unidentified_in_a_chat_set_to_anyone(
+            tmp_path / "decide", patched, deciding=True
+        )
     counted_shown, counted_planned, logs = await _unidentified_in_a_chat_set_to_anyone(
         tmp_path / "count", monkeypatch, deciding=False
     )

@@ -5,10 +5,14 @@ Milestone 23's first switch (#3798, half A). The root moves three values and no 
 :data:`~ai_assistant.app.composition.SEND_CHECK_MODE` decides (ADR-0396 §9:4), and
 :data:`~ai_assistant.app.composition.SCORE_SIGHT_MODE` adds (ADR-0393 §7:1, ADR-0399), so
 ADR-0393 §4:4 ends in this build (ADR-0396 §8:2). :data:`~ai_assistant.app.composition.SIGHT_MODE`
-and :data:`~ai_assistant.app.composition.SAY_CHECK_MODE` stay as they were.
+stays as it was. :data:`~ai_assistant.app.composition.SAY_CHECK_MODE` stayed counting in that
+build and decides from the authority switch, the build after it (ADR-0397 §7:6).
 
-The counting build these cases compare with is the same root with the three values set back,
-which is what starting the build before this one again amounts to.
+So the build these cases prove is the audience switch's own: the root with
+:data:`~ai_assistant.app.composition.SAY_CHECK_MODE` set back to counting by hand
+(:func:`audience_switched`). The counting build they compare with is the same root with all
+four values set back (:func:`counting`), which is what starting the build before it again
+amounts to. The authority switch's own proofs are ``test_composition_authority_switch.py``'s.
 
 Here, the pins and the owner's own work: in their own chat at its own level, at normal, with
 a link lowered to weak, and continuing a story, every rendered model input, the chat and the
@@ -89,10 +93,19 @@ _DATE: Final = re.compile(
 
 
 def counting(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set the root's three values back: the counting build, as it is live before this one."""
+    """Set the root's three values back, and ADR-0397's check with them: the counting build,
+    as it was live before the audience switch, both halves counting."""
     monkeypatch.setattr(composition, "CUT_MODE", CutMode.COUNT)
     monkeypatch.setattr(composition, "SEND_CHECK_MODE", SendCheckMode.COUNT)
     monkeypatch.setattr(composition, "SCORE_SIGHT_MODE", ScoreSightMode.COUNT)
+    monkeypatch.setattr(composition, "SAY_CHECK_MODE", SayCheckMode.COUNT)
+
+
+def audience_switched(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set ADR-0397's check back to counting alone: the audience switch's build, its three
+    values deciding and the authority half counting, as it was live before the authority
+    switch."""
+    monkeypatch.setattr(composition, "SAY_CHECK_MODE", SayCheckMode.COUNT)
 
 
 def understood_as(
@@ -122,14 +135,16 @@ def understood_as(
 # --- the pins -----------------------------------------------------------------------------
 
 
-def test_the_three_values_move_and_the_two_others_stay() -> None:
+def test_the_three_values_move_and_the_stores_sight_stays() -> None:
     """ADR-0394 §6:5, ADR-0396 §9:4, ADR-0393 §7:1: the switch is three values of the
-    root's; the stores' sight and ADR-0397's check stay where they were."""
+    root's; the stores' sight stays where it was. ADR-0397's check, which stayed counting in
+    the audience switch's build, decides from the authority switch (§7:6), which needs the
+    cut deciding."""
     assert composition.CUT_MODE is CutMode.DECIDE
     assert composition.SEND_CHECK_MODE is SendCheckMode.DECIDE
     assert composition.SCORE_SIGHT_MODE is ScoreSightMode.ADD
     assert composition.SIGHT_MODE is SightMode.WITHHOLD
-    assert composition.SAY_CHECK_MODE is SayCheckMode.COUNT
+    assert composition.SAY_CHECK_MODE is SayCheckMode.DECIDE
 
 
 async def test_the_engine_the_authorizer_and_the_conversation_store_are_built_in_them(
@@ -144,8 +159,8 @@ async def test_the_engine_the_authorizer_and_the_conversation_store_are_built_in
         phases = engine._phases
         assert phases is not None
         assert phases._authorizing._deciding is True
-        assert phases._authorizing.say_check is SayCheckMode.COUNT
-        assert phases.say_check_mode is SayCheckMode.COUNT
+        assert phases._authorizing.say_check is SayCheckMode.DECIDE
+        assert phases.say_check_mode is SayCheckMode.DECIDE
         assert engine._records_mark is True
         store = built.conversations
         assert isinstance(store, SqliteConversationStore)
@@ -194,9 +209,12 @@ async def owners_second_work(
     """The owner's first work and a kept memory, then a second work at ``level``.
 
     With ``story``, understanding names the matter it is shown, so the second work
-    continues the first's story.
+    continues the first's story. ``deciding`` is the audience switch's build
+    (:func:`audience_switched`); otherwise the build before it (:func:`counting`).
     """
-    if not deciding:
+    if deciding:
+        audience_switched(monkeypatch)
+    else:
         counting(monkeypatch)
     phased = build_phased(tmp_path, monkeypatch)
     if story:
@@ -335,9 +353,12 @@ async def owners_work_after_an_unidentified_turn(
     message's level is none; the lowering is withdrawn and the owner asks again.
 
     The third work, the owner's at normal in their own chat, is shown the second message:
-    a block below its cut on the level's ground (ADR-0398 §4), which only counts.
+    a block below its cut on the level's ground (ADR-0398 §4), which only counts in the
+    audience switch's build (``deciding``, :func:`audience_switched`).
     """
-    if not deciding:
+    if deciding:
+        audience_switched(monkeypatch)
+    else:
         counting(monkeypatch)
     phased = build_phased(tmp_path, monkeypatch)
     engine = phased.engine
@@ -377,7 +398,8 @@ def _events(logs: Sequence[dict[str, Any]], name: str) -> list[dict[str, Any]]:
 async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR-0397 §7:1, ADR-0398 §6:1 to §6:3: with ``SAY_CHECK_MODE`` counting, the owner's
+    """ADR-0397 §7:1, ADR-0398 §6:1 to §6:3: in the audience switch's build, with
+    ``SAY_CHECK_MODE`` counting as it was there, the owner's
     work shown a message at level none falls to none, and still replies as built, the say
     check counting whatever it works out exactly as the counting build's does; the cut's
     level ground counts the message below it and the re-run it would owe, and keeps
@@ -416,8 +438,10 @@ async def test_a_tasks_work_stays_one_with_no_sender(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ADR-0398 §5:1, §6:2: a task's work whose author in advance is a person is one with
-    a sender only where both the cut's and the say check's modes decide; this build's say
-    check counts, so the fetch arm is not live, whatever the work's facts carry."""
+    a sender only where both the cut's and the say check's modes decide; the audience
+    switch's say check counted, so the fetch arm was not live there, whatever the work's
+    facts carry."""
+    audience_switched(monkeypatch)
     # A task's work, as far as the one reading reads it: no sender among its inputs, and
     # facts carrying a person's authority in advance.
     state = cast("ActivationState", SimpleNamespace(held_senders=(), work_facts=None))
@@ -434,20 +458,12 @@ async def test_a_tasks_work_stays_one_with_no_sender(
         await built.engine.aclose()
 
 
-def test_no_hub_is_composed_with_the_say_check_deciding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The authorizer still refuses a deciding say check, with the switch's three values
-    deciding: the authority half is not switched here."""
-    monkeypatch.setattr(composition, "SAY_CHECK_MODE", SayCheckMode.DECIDE)
-    with pytest.raises(ValueError, match="decides only from its switch"):
-        build_phased(tmp_path, monkeypatch)
-
-
 async def _event_after_the_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    if not deciding:
+    if deciding:
+        audience_switched(monkeypatch)
+    else:
         counting(monkeypatch)
     phased = build_phased(tmp_path, monkeypatch)
     engine = phased.engine

@@ -326,11 +326,13 @@ CUT_MODE: Final = CutMode.DECIDE
 #: **Whether ADR-0397's check for everyone in a work's say decides or only counts** (§7:1):
 #: one value of orchestration's, beside :data:`SIGHT_MODE`, ADR-0393 §7:1's mode,
 #: :data:`CUT_MODE` and :data:`SEND_CHECK_MODE` and apart from each, the one the authorizer is
-#: constructed with, read from no setting and no running act. This build **counts**: every
-#: call, message, read and offer runs as built, and each call or round's own message whose
-#: worked-out outcome differs from the built one writes one ``say_check_counted`` event to
-#: the hub's log (§7:2, §7:3). A later build switches it, with ADR-0398's (§7:6).
-SAY_CHECK_MODE: Final = SayCheckMode.COUNT
+#: constructed with, read from no setting and no running act; the phases and the engine read
+#: it from the authorizer, so it is also ADR-0398's, which adds no mode (§6:1). This build
+#: **decides**: §2 to §6 decide together, the stand-in retires, §4's grounds decide and §5
+#: starts, and nothing else changes (ADR-0397 §7:6, ADR-0398 §6:6), in a build whose
+#: :data:`CUT_MODE` decides too. No ``say_check_counted`` event, nor any other of the two
+#: decisions' counts, is written. The build before counted (ADR-0397 §7:2, §7:3).
+SAY_CHECK_MODE: Final = SayCheckMode.DECIDE
 
 #: The composition root's numbers for a memory's situation labels (ADR-0345 §7:3,
 #: §7:5): at most eight labels on one memory, each at most eighty characters, and a new
@@ -3245,9 +3247,10 @@ def _build_phase_path(
             ),
             now=_utcnow,
             diagnostics=seams.diagnostics,
-            # ADR-0396 §9:1: the check of a send counts in this build.
+            # ADR-0396 §9:1, §9:4: the check of a send decides in this build.
             send_check=SEND_CHECK_MODE,
-            # ADR-0397 §7:1: the check for everyone in a work's say counts in this build.
+            # ADR-0397 §7:1, §7:6: the check for everyone in a work's say decides in this
+            # build, and with it ADR-0398's switch (§6:1, §6:6).
             say_check=SAY_CHECK_MODE,
         ),
         acting=ActingStage(
