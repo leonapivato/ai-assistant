@@ -18,8 +18,9 @@
   of the plan store's label (§6, §7), so it takes the adversarial and the architecture review.
   Building it is a breaking change under golden rule 5, through the `PlanStore` member.
 - **Partially supersedes** ADR-0405 (§1:2's first sentence, in part), and, each in the additions
-  alone, ADR-0321 (§2:5, §2:7), ADR-0356 (§7:7, §7:8) and ADR-0361 (§2:6, §2:8, §2:11, §8:1,
-  §8:2); and it ends, at its build, the replacements ADR-0405 made in ADR-0391 and ADR-0397 (§10).
+  alone, ADR-0321 (§2:5, §2:7), ADR-0350 (§6:7), ADR-0356 (§7:7, §7:8), ADR-0361 (§2:6, §2:8,
+  §2:11, §6:7, §8:1, §8:2), ADR-0364 (§9:4) and ADR-0402 (§5:1); and it ends, at its build, the
+  replacements ADR-0405 made in ADR-0391 and ADR-0397 (§10).
 
 ## Context
 
@@ -115,14 +116,21 @@ instructions would have to describe beside "there is no other route" (ADR-0361 �
 > again: the ticket's text goes into the place the request records, and its thing is the connection
 > that place is in (ADR-0376 §2:3, the place being what the label named).
 
-> **Normative.** A requested `send_text` into a place whose connection kind declares no name for a
-> person reading a card (§4:1) is not written, and comes back not done, saying why.
+> **Normative.** A requested `send_text` is written only where the name §4:1 gives its place tells it
+> apart from every other place a text could go into: where its place is the one the asking work's
+> input came from, or the only place of its connection kind the hub holds a connection for, that
+> kind declaring a name for a person reading a card. Any other is not written, and comes back not
+> done, saying why.
+
+> **Normative.** The system's own chat, whose conversations are many places of one connection
+> (ADR-0376 §2:4), is never the only place of its kind.
 
 ### 4. The card names the place and shows the text
 
 > **Normative.** A `send_text` call's exact line (ADR-0321 §2:5, ADR-0361 §2:11) shows, in place of
-> its connection's `L` label, the place's connection kind as a person reading a card is told it, as
-> the card already names where it was asked, and never the place's identifier (ADR-0323 §12:4).
+> its connection's `L` label, its place named for a person reading a card: as where it was asked,
+> where it is the place the asking work's input came from, and otherwise by its connection kind, as
+> the card already names where it was asked; never by the place's identifier (ADR-0323 §12:4).
 
 > **Normative.** It shows, in place of the words planning wrote, the text the send will carry: the
 > words with their exact parts read out and their tags removed, as ADR-0364 §9:6 to §9:9 send them
@@ -151,9 +159,12 @@ Expires 2026-12-03 18:04 UTC.
 Waiting for your answer.
 ```
 
-The connection's words follow the card's own "Asked …" line, `OriginKind.where_for_a_person`
-without its preposition: "the hub chat" for the system's own chat, "Telegram" for the line's chat.
-The words follow ADR-0338 §8:6's precedent, a `pin`'s exact line showing a memory's wording in place
+and one for a text into the hub chat conversation it was asked from shows `connection: "where this
+was asked"` on that line, beside "Asked in the hub chat." below it. A text into another hub chat
+conversation is not asked (§3:6, §3:7): "the hub chat" alone would name every conversation, and the
+card would not tell the person which one the yes sends into. The kind's words follow the card's own
+"Asked …" line, `OriginKind.where_for_a_person` without its preposition: "Telegram" for the line's
+chat. The words follow ADR-0338 §8:6's precedent, a `pin`'s exact line showing a memory's wording in place
 of its label. The exact words are the building lane's within §4:1 and §4:2. The wording step, which
 ADR-0357 §4:5 leaves to a later decision and no build has, would word a text before its card shows
 it, since §4:3 and ADR-0396 §5:2 have the card show the text the send carries; that is the later
@@ -170,9 +181,13 @@ decision's to settle.
 > it runs nothing, saying why, and its ticket stays as ADR-0361 §5:7 leaves an unused one.
 
 > **Normative.** Its place is checked again as it stands when the ticket runs: the place check admits
-> the place the request records, in place of the work's own places, where that place's connection
-> still takes a text message and is neither gone nor disconnected; otherwise the text is not sent,
-> saying why, as ADR-0350 §6:7 refuses a place gone since a list was built.
+> the place the request records, for that text alone and whatever place list or places the work
+> running the ticket holds (ADR-0350 §6:7, ADR-0361 §6:7, ADR-0364 §9:4), where that place's
+> connection still takes a text message and is neither gone nor disconnected; otherwise the text is
+> not sent, saying why, as ADR-0350 §6:7 refuses a place gone since a list was built.
+
+> **Normative.** Every other message of the work running the ticket, its round's own and each other
+> `send_text` call, keeps the place list and the places that work holds as merged.
 
 > **Normative.** The check and the mark run on it as on every call run under a ticket, when it runs,
 > the place's audience read then (ADR-0396 §3:1); this decision adds no rule to either.
@@ -246,8 +261,9 @@ On a one-owner hub with the default lines, nothing changes: no work reaches a ca
 (ADR-0405 §3). Where an owner's line on `send_text` asks, or sets a bar above a work's level, a text
 the work wants to send runs nothing; the work asks with `request_approval`, and the owner gets one
 card, on the line where its audience allows and always on the panel (ADR-0396 §5:3), naming where
-the text goes ("Telegram", "the hub chat") and showing the exact text. A no or an expiry sends
-nothing. A yes lets the approval's work send that text, once, into that place: if the place's
+the text goes ("Telegram", or "where this was asked") and showing the exact text. A text into a hub
+chat conversation other than the one it was asked from is not asked, and stays not sent, saying
+why, as ADR-0405 has every text today. A no or an expiry sends nothing. A yes lets the approval's work send that text, once, into that place: if the place's
 connection is gone or disconnected by then, it is not sent, saying why; if a line changed, the check
 decides as it stands, and a text that now needs another yes is not sent until it gets one; a place
 whose audience changed is checked against the mark as every call under a ticket is (ADR-0396 §4:7).
@@ -269,7 +285,8 @@ decision's build, from which ADR-0405 §1:1 ends on its own terms.
 ### 10. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its replacements on the status lines of ADR-0321,
-> ADR-0356, ADR-0361, ADR-0391, ADR-0397 and ADR-0405 and in a dated header note on each, under
+> ADR-0350, ADR-0356, ADR-0361, ADR-0364, ADR-0391, ADR-0397, ADR-0402 and ADR-0405 and in a dated
+> header note on each, under
 > ADR-0070 and ADR-0082, preserving their ratified bodies. They take effect on this ADR's
 > ratification.
 
@@ -293,6 +310,7 @@ Its own replacements:
 | ADR-0361 §2:11; ADR-0321 §2:5, §2:7 | In the additions alone: a `send_text`'s exact line shows its place's kind and the text it carries (§4:1, §4:2), which §2:7's test reads as the arguments the call sends |
 | ADR-0361 §8:1, §8:2 | In the additions alone: a message's effect may name a ticket, and `PlanStore` claims a text under one (§6) |
 | ADR-0356 §7:7, §7:8 | In the additions alone: a text run under a ticket goes into its request's place, checked again (§5:3), and is claimed by §6:2's step, its record naming the ticket |
+| ADR-0350 §6:7's *and into none off it*; ADR-0361 §6:7's *into places on that list alone*; ADR-0364 §9:4's *still send only where*; ADR-0402 §5:1's *an approval's work's place list* | In the addition alone: the text a ticket holds also goes into the place its request records, checked again as it stands (§5:3); every other message keeps the list (§5:4) |
 
 Read through and standing: ADR-0405 §1:1, which ends at this decision's build on its own terms, §1:3
 and §2; ADR-0396 §4:4, §4:7, §4:8, whose "once a text can be asked about at all" is this decision's
@@ -307,7 +325,7 @@ ADR-0361 §2:2 to §2:5, §2:10, §5; ADR-0367 §5:5; ADR-0391 §3:3; ADR-0326 �
 - How a call comes to need a yes, and for whom a ticket's call is checked: the decisions that govern
   every call (§1:3).
 - A card naming a place well enough to tell two places of one kind apart, such as two hub chat
-  conversations; on a one-owner hub today a text goes into the hub chat or the line's chat.
+  conversations, so that a text into one the asking work did not come from can be asked (§3:6).
 - A forward's work asking at all (ADR-0405 §7): its `request_approval` falls short at none, for a
   text as for any call.
 - The wording step (ADR-0357 §4:5).
@@ -326,7 +344,8 @@ words among them. To show the owner: the card's words (§4) and what a person se
 - A model has one rule for every call that needs a yes, a text included.
 - Building it costs a `core` type change, a `PlanStore` member with its triad, a plan-store label and
   three lanes; undoing it is a restore.
-- A card names a place by its kind alone, which tells the hub chat from Telegram and no more (§11).
+- A card names a place by its kind, or as where it was asked; a text into any other hub chat
+  conversation is not asked, as today, until a name tells conversations apart (§3:6, §11).
 
 ## Alternatives considered
 
@@ -339,5 +358,7 @@ words among them. To show the owner: the card's words (§4) and what a person se
 - **Rewriting the request's `connection` to the place.** `send_text`'s schema admits an `L` label
   alone, and `RequestedCall` checks its values against it; a place beside the values keeps the call
   the call the model wrote.
+- **Naming a hub chat conversation by its kind, or by when it started.** The first names every
+  conversation alike (§3:7); the second is no name a person chose, and no record holds one.
 - **Holding a text whose place's audience widened after the yes.** Not taken: ADR-0396 §4:7 passes
   the mark for every call under a ticket its person answered, and §1:3 adds nothing to it.
