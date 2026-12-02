@@ -558,7 +558,8 @@ async def test_a_story_and_a_note_are_read_at_their_own_say_and_level() -> None:
 
     (story,) = reading.stories
     (note,) = reading.notes
-    assert story.said == (Say.a_stranger(), Sureness.WEAK), "the version at the position"
+    # ADR-0407 §5:2: the first version's draft holds anyone's voice alone, so it folds to none.
+    assert story.said == (Say.a_stranger(), Sureness.NONE), "the version at the position"
     assert note.said == (Say.owner_with_a_stranger(), Sureness.NONE)
     assert story.said in reading.said
     assert note.said in reading.said
