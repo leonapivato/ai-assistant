@@ -82,8 +82,11 @@ this store: a note's as the ``say`` and ``level`` columns of its own row, each h
 JSON text, and a version's as two keys of the version's own record. A story, a log line
 and a kept summary carry neither. A note records the say and level it is handed, and a
 version those its draft carries folded with those of each note it takes in, each version
-its run read and the version it replaces: their says taken together and the lowest of
-their levels. Each is refused first with ``ValueError`` where
+its run read and the version it replaces, by ADR-0407 §5:2's one fold
+(:func:`~ai_assistant.core.types.said_taken_together`): their people together, a stranger
+where any holds one, and the lowest of the levels of those naming a person, so a text
+holding anyone's voice alone lowers no level beside one naming a person. Each is refused
+first with ``ValueError`` where
 :func:`~ai_assistant.core.types.checked_said` refuses it, and no write changes either
 after. A row whose say or level is missing or does not read as one is corrupt. The
 upgrade to the layout that added them (:func:`_migrate_8`) writes into every note and
@@ -188,8 +191,7 @@ from ai_assistant.core.types import (
     home_may_be_written,
     home_say,
     home_score,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
     stored_said,
     story_members,
     story_note_ids,
@@ -2673,6 +2675,11 @@ class SqliteStoryStore:
         # read before the version is ticked, so the version it replaces is this story's
         # newest (ADR-0393 §4:3, ADR-0395 §3's producer row).
         written_from = self._written_from(conn, story_id, draft)
+        # ADR-0407 §5:2's one fold: their people together, a stranger where any holds one,
+        # and the lowest of the levels of those naming a person.
+        say, level = said_taken_together(
+            ((draft.say, draft.level), *((one.say, one.level) for one in written_from))
+        )
         version = StorySummaryVersion(
             version=self._tick(conn),
             written_at=at,
@@ -2684,8 +2691,8 @@ class SqliteStoryStore:
             placement=Placement.narrowest_of(
                 (draft.placement, *(one.placement for one in written_from))
             ),
-            say=say_field_of((draft.say, *(one.say for one in written_from))),
-            level=level_field_of((draft.level, *(one.level for one in written_from))),
+            say=say,
+            level=level,
         )
         record = version.model_dump(mode="json", exclude={"version", "written_at"})
         conn.execute(

@@ -26,7 +26,9 @@ member takes the meet with it, each story holding a narrowed story narrowing in 
 (ADR-0390 §5:5). Each note and summary version carries the say and level its minting write
 hands it (ADR-0395 §4:1), refused with ``ValueError`` before any check or write where
 ``checked_said`` refuses either: a summary version's folded with those of the same records
-its score is met with, their says taken together and the lowest of their levels.
+its score is met with, by ADR-0407 §5:2's one fold
+(:func:`~ai_assistant.core.types.said_taken_together`): their people together, and the
+lowest of the levels of those naming a person.
 
 **Bound to a sight** (ADR-0383 §7), a fake is a copy sharing this one's records by
 reference, with the sight set: withholding, a story is held where its sight sees its home,
@@ -107,8 +109,7 @@ from ai_assistant.core.types import (
     checked_said,
     checked_score,
     home_may_be_written,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
     stored_said,
     story_members,
     story_note_ids,
@@ -1434,6 +1435,9 @@ class FakeStoryStore:
             ):
                 held.pending_since = None
                 took_notes.append(note_id)
+        say, level = said_taken_together(
+            ((draft.say, draft.level), *((one.say, one.level) for one in written_from))
+        )
         pending = state.stories[story_id].pending
         took_episodes: list[str] = []
         for activation in _unique(draft.took_in_episodes):
@@ -1452,8 +1456,8 @@ class FakeStoryStore:
             placement=Placement.narrowest_of(
                 (draft.placement, *(one.placement for one in written_from))
             ),
-            say=say_field_of((draft.say, *(one.say for one in written_from))),
-            level=level_field_of((draft.level, *(one.level for one in written_from))),
+            say=say,
+            level=level,
         )
         state.versions.append((story_id, version))
         summary = StorySummary(

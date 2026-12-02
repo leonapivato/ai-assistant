@@ -47,7 +47,9 @@ from ai_assistant.core.types import (
     PersonModelWriteKind,
     PersonRole,
     ProfileField,
+    Say,
     SightMode,
+    Sureness,
 )
 from ai_assistant.memory.person_model_store import (
     PERSON_MODEL_SCHEMA_VERSION,
@@ -918,3 +920,97 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
     finally:
         release.set()
         store.close()
+
+
+# --- the profile's fold (ADR-0407 §5:2, #3924) -------------------------------------
+
+_OWNER_NORMAL: Final = (OWNERS_SAY, Sureness.NORMAL)
+_ANYONE: Final = (Say.a_stranger(), Sureness.NONE)
+
+
+@pytest.mark.parametrize(
+    ("name", "language", "expected"),
+    [
+        pytest.param(
+            _OWNER_NORMAL,
+            _ANYONE,
+            (Say.owner_with_a_stranger(), Sureness.NORMAL),
+            id="owner-beside-anyone",
+        ),
+        pytest.param(
+            _OWNER_NORMAL,
+            (OWNERS_SAY, Sureness.WEAK),
+            (OWNERS_SAY, Sureness.WEAK),
+            id="owner-twice",
+        ),
+        pytest.param(_ANYONE, _ANYONE, _ANYONE, id="anyone-only"),
+    ],
+)
+async def test_the_profile_takes_its_fields_by_the_one_fold(
+    tmp_path: Path,
+    name: tuple[Say, Sureness],
+    language: tuple[Say, Sureness],
+    expected: tuple[Say, Sureness],
+) -> None:
+    """ADR-0407 §5:2 through ADR-0400 §2:2: a field holding anyone's voice alone adds the
+    stranger and lowers no level; between fields naming the owner the lower level holds;
+    fields holding anyone's voice alone give a stranger at none."""
+    store = _open(tmp_path / "person_model.db")
+    try:
+        for field, (say, level) in ((ProfileField.NAME, name), (ProfileField.LANGUAGE, language)):
+            await store.set_field(
+                OWNER_PERSON_ID,
+                field,
+                "Robin" if field is ProfileField.NAME else "English",
+                act=PANEL,
+                placement=OWNERS_SCORE,
+                say=say,
+                level=level,
+            )
+        profile = (await _owner(store)).profile
+    finally:
+        store.close()
+
+    assert (profile.say, profile.level) == expected
+
+
+async def test_an_accepted_suggestion_in_anyones_voice_leaves_the_owners_level(
+    tmp_path: Path,
+) -> None:
+    """#3924's case: a suggestion a producer wrote from a source, in anyone's voice at none,
+    accepted beside the owner's field at normal, gives the profile the owner and a stranger
+    at normal, never none (ADR-0407 §5:2, ADR-0395 §3:6)."""
+    store = _open(tmp_path / "person_model.db")
+    try:
+        await store.set_field(
+            OWNER_PERSON_ID,
+            ProfileField.NAME,
+            "Robin",
+            act=PANEL,
+            placement=OWNERS_SCORE,
+            say=OWNERS_SAY,
+            level=Sureness.NORMAL,
+        )
+        recorded = await store.record_suggestion(
+            OWNER_PERSON_ID,
+            field_suggestion(ProfileField.LANGUAGE, "Português"),
+            placement=OWNERS_SCORE,
+            say=Say.a_stranger(),
+            level=Sureness.NONE,
+        )
+        assert recorded.record_id is not None
+        await store.accept_suggestion(
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+        )
+        model = await _owner(store)
+    finally:
+        store.close()
+
+    assert [(one.say, one.level) for one in model.changes] == [
+        (OWNERS_SAY, Sureness.NORMAL),
+        (Say.a_stranger(), Sureness.NONE),
+    ]
+    assert (model.profile.say, model.profile.level) == (
+        Say.owner_with_a_stranger(),
+        Sureness.NORMAL,
+    )
