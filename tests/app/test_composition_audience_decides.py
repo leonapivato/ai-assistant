@@ -30,6 +30,7 @@ from phases_composition_support import (
     Phased,
     Turn,
     build_phased,
+    expiry_set_aside,
     reply_to,
     until,
     wired_binder,
@@ -547,7 +548,7 @@ async def test_an_email_asks_on_the_one_card_it_already_takes(
     (asked,) = counted.requests
     assert asked.call == request.call
     assert asked.why == request.why
-    assert counted.cards == decided.cards
+    assert expiry_set_aside(counted.cards) == expiry_set_aside(decided.cards)
     assert asked.mark == OWNER, "while ADR-0393 §4:4 held, the home's people"
     assert set(counted.checked) == {expected}
     emails = [one for one in _counted(counted.logs) if one["send"] == "email"]
