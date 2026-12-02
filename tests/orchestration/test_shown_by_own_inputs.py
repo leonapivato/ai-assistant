@@ -93,6 +93,7 @@ from ai_assistant.orchestration.planning import (
     CallOutcome,
     CallOutcomeKind,
     PersonNow,
+    PlanningInputs,
 )
 from ai_assistant.orchestration.reliance import MEMORIES_ARGUMENT, NOTE_RELIANCE, SHAPED_ARGUMENT
 from ai_assistant.orchestration.said import Said
@@ -621,6 +622,72 @@ async def test_a_field_left_out_and_then_put_in_front_is_news_once() -> None:
 
     assert "- Leo's language is now French." in first_news
     assert later.endswith(NOTHING_NEW)
+
+
+async def _three_reports(
+    given: PlanningInputs, first: RoundResponse, second_now: PersonNow, third_now: PersonNow
+) -> tuple[str, str]:
+    """The news of the reports after a first round and a second, with the re-read each sees."""
+    stage, completer = _stage(first, RoundResponse(calls=(_call("c9", "list_tasks"),)))
+    planned = await stage.plan(given)
+    second = replace(
+        given,
+        work=planned.work,
+        rounds=(planned.round,),
+        labels=planned.labels,
+        outcomes=tuple(
+            CallOutcome(round_id=planned.round.id, call_id=one.call_id, kind=CallOutcomeKind.DONE)
+            for one in first.calls
+        ),
+        person_now=second_now,
+    )
+    planned_two = await stage.plan(second)
+    await stage.plan(
+        replace(
+            second,
+            work=planned_two.work,
+            rounds=(planned.round, planned_two.round),
+            labels=(*planned.labels, *planned_two.labels),
+            outcomes=(
+                *second.outcomes,
+                CallOutcome(round_id=planned_two.round.id, call_id="c9", kind=CallOutcomeKind.DONE),
+            ),
+            person_now=third_now,
+        )
+    )
+    first_news, later = (one.report.news for one in completer.last_call.exchange.steps)
+    return first_news, later
+
+
+async def test_a_field_left_out_and_then_cleared_is_news_as_not_set() -> None:
+    """§2:4, ADR-0360 §4:1: a language left out of the block, then cleared on the panel, is
+    named once as no longer set, and then no more."""
+    left_out = replace(_block(), withheld=frozenset({ProfileField.LANGUAGE}))
+
+    first_news, later = await _three_reports(
+        _inputs(person=left_out),
+        RoundResponse(calls=(_call("c1", "list_tasks"),)),
+        _now(),
+        _now(),
+    )
+
+    assert "- Leo's language is no longer set." in first_news
+    assert later.endswith(NOTHING_NEW)
+
+
+async def test_an_own_write_the_re_read_leaves_out_is_the_baseline_a_reversal_is_news_to() -> None:
+    """§2:4, ADR-0360 §4:5: the round sets the language, its result saying so; the re-read
+    leaves the new value out, so nothing is news; the owner then sets the old value back on
+    the panel, which is news against what the result conveyed."""
+    first_news, later = await _three_reports(
+        _inputs(person=_block(language="English")),
+        RoundResponse(calls=(_call("c1", "set_profile_field", field="language", value="French"),)),
+        _now(withheld=frozenset({ProfileField.LANGUAGE})),
+        _now(language="English"),
+    )
+
+    assert first_news.endswith(NOTHING_NEW)
+    assert "- Leo's language is now English." in later
 
 
 async def test_a_field_left_out_and_still_left_out_is_never_news() -> None:
