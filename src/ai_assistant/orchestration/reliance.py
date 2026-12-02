@@ -87,7 +87,7 @@ NOTE_RELIANCE: Final = ToolDefinition(
     result=CapabilityResult.NONE,
     outcome_can_be_unknown=False,
     safe_to_repeat=True,
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
     parameters_schema={
         "type": "object",
         "properties": {
@@ -118,6 +118,8 @@ NOTE_RELIANCE: Final = ToolDefinition(
 - ``reversibility=REVERSIBLE``, ``idempotency=NATURAL``: nothing to undo, and noting
   twice is the same note.
 - ``risk_level=LOW``, ``cost=FREE``: nothing leaves the device and nothing is spent.
+- ``default_grant``: allowed at a bar of none (ADR-0410 §4, ADR-0407 §8:2's list), so
+  anyone's voice may call it with no card: it writes no record and sends nothing.
 """
 
 #: Which of its arguments name things by label (ADR-0307 §5:2), which planning's check
