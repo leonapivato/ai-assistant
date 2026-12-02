@@ -1,6 +1,6 @@
 # 407. A work's authority is the set of voices whose words it holds, each checked at its own strength, a fetch is an ordinary call, and the audience alone bounds what a work sees
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0409 (§9:1, in *never strengths* and its last sentence: the voices' ground compares a person's strength too; §11:2 and §11:3, whole; §15's table, in the rows ADR-0409 §4 adds; §16:3, in the level's ground; and §17's rows for ADR-0398 §4:1, §4:3, §4:4 to §4:6 and §6:3)
 - Date: 2026-12-02
 - Scope: the redo of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -29,6 +29,7 @@
   in the corpus's terms); ADR-0395 (§2:3, §3's table, §3:1, §3:4, §3:5, §4:3, §5:1, §5:4, §5:6);
   ADR-0397 (§2:2, the §2 table, §4, §6:3, §7:4, §7:6); ADR-0398 (§4:1, §4:3 to §4:6, §5:2, §6:3); ADR-0400
   (§3:1); ADR-0401 (§2, §4:1); and ADR-0402 (§2:3, §3:1), each in the scope §17 gives.
+- Partially superseded: 2026-12-02 by [ADR-0409](0409-a-weaker-voice-of-a-person-is-shed-as-another-persons-is-and-every-record-from-before-the-switch-is-its-peoples-at-normal.md) — §9:1, in *which compares people and anyone and never strengths* and *No block is below a work's cut for its level*: the voices' ground compares voices, a person's strength among them, so a block naming a person at a strength below that person's strength in the cut is below it (ADR-0409 §2). §11:2 and §11:3, whole: every record from before the switch, an input and each message in it among them, is its people's at normal, anyone's voice kept for words no person was established for (ADR-0409 §5). §15's table, in the rows ADR-0409 §4 adds. §16:3, in *the level's ground leaves* its three events: they carry the level's counts again (ADR-0409 §7:1). §17's rows for ADR-0398 §4:1, §4:3, §4:4 to §4:6 and §6:3: those clauses stand again, read through §5:2 (ADR-0409 §9). Every other clause stands, §9:2 among them, which ADR-0409 §3 leaves open. This replacement takes effect on ratification of ADR-0409. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
