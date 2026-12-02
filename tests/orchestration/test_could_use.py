@@ -171,7 +171,7 @@ def test_the_owner_at_weak_could_use_a_normal_bar_by_a_card() -> None:
 @pytest.mark.parametrize(
     ("runs", "anyones"),
     [
-        (CheckedFor.anyone(), frozenset({"search_web", "list_tasks"})),
+        (CheckedFor.anyone(), frozenset({"search_web"})),
         (CheckedFor.no_one(), frozenset()),
     ],
     ids=["an unidentified sender, at none", "a work carrying no authority"],
@@ -182,15 +182,15 @@ def test_a_work_that_is_no_persons_could_use_only_a_reply_into_its_own_place(
     """ADR-0368 §7:2, §7:4, §7:5: no default grant above a bar of none applies to anyone at
     none, and no card is asked in a work that is no person's, so only a reply into its own
     place is left (§4:7), with what anyone's voice may do with no card: the search, and its
-    account, and the look-up of the hub's own tasks and its place (ADR-0407 §8:2), which
-    acting still refuses in a work not offered spawn (ADR-0350 §3:4). ``request_approval``,
-    though anyone may make it, asks no one in a work that is no person's (ADR-0361 §2:5)."""
+    account (ADR-0407 §8:2). ``request_approval`` and ``list_tasks``, though anyone's voice
+    may make them in a person's work, run only in one: a work that is no person's has no
+    one to ask (ADR-0361 §2:5) and is offered no spawn (ADR-0350 §3:4)."""
     authority = _no_ones(runs)
 
     assert _capabilities(authority) == {"send_text"} | anyones
     assert _capabilities(authority, own_place=False) == anyones
     could = _connections(authority, own=(_HERE,))
-    accounts = [SCHEDULE_CONNECTION, _SEARCH] if anyones else []
+    accounts = [_SEARCH] if anyones else []
     assert _shown(could) == [_HERE, *accounts]
     assert could.connections == frozenset(accounts)
 
@@ -316,7 +316,8 @@ def test_a_ticket_the_work_holds_puts_its_call_in_the_offer_where_the_tap_could_
 
 def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could() -> None:
     """ADR-0368 §7:3: done only where the check allows it for every one; anyone's voice may
-    search and list the hub's tasks with no card (ADR-0407 §8:2)."""
+    search with no card (ADR-0407 §8:2), and this work is no person's, so it may not list
+    tasks (ADR-0350 §3:4)."""
     authority = WorkAuthority(
         lines=(),
         subject=CheckSubject(
@@ -328,7 +329,7 @@ def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could()
         person=None,
     )
 
-    assert _capabilities(authority) == {"send_text", "search_web", "list_tasks"}
+    assert _capabilities(authority) == {"send_text", "search_web"}
 
 
 def test_a_connection_no_call_is_made_on_is_shown_only_as_an_inputs_own() -> None:
@@ -519,3 +520,24 @@ async def test_a_connections_search_finds_where_an_approvals_request_was_asked()
     found = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=approvals.shows)
 
     assert [one.place for one in found.connections] == [place]
+
+
+def test_a_persons_work_holding_anyones_voice_lists_tasks_and_asks_with_no_card() -> None:
+    """ADR-0407 §8:2, §15's forward: the owner at normal and anyone at none. The list pull
+    and ``request_approval`` are allowed for both; a spawn, a write, is usable by the first
+    card to the owner (§8:3)."""
+    authority = WorkAuthority(
+        lines=(),
+        subject=CheckSubject(
+            runs=(
+                CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
+                CheckedFor.anyone(),
+            )
+        ),
+        person=OWNER_PERSON_ID,
+    )
+
+    usable = _capabilities(authority, own_place=False)
+
+    assert {"list_tasks", "request_approval", "spawn_task", "search_web"} <= usable
+    assert "send_text" not in usable, "a message is never asked about"
