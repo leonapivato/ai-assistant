@@ -627,6 +627,6 @@ async def test_an_unidentified_senders_work_in_a_chat_set_to_anyone_re_runs_on_t
     assert _SAID not in second_pass
     assert _SAID not in "".join(planned)
     (reran,) = [one for one in logs if one["event"] == GROUNDS_RERAN]
-    # ADR-0407 §16:3: the level's ground has left the event, so it carries no cut's level.
-    assert (reran["grounds"], reran["say"]) == (["say"], "stranger")
-    assert "cut_level" not in reran
+    # ADR-0409 §2:3, §7:1: anyone's voice alone is the people limb's; the cut's level is
+    # carried, and a cut of anyone's voice alone is at none.
+    assert (reran["grounds"], reran["say"], reran["cut_level"]) == (["say"], "stranger", "none")

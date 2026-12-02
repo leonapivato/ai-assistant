@@ -507,30 +507,34 @@ async def _after_a_weak_turn(
     return episode, shown, reply, [dict(one) for one in logs]
 
 
-async def test_an_unrelated_request_after_a_weak_turn_does_not_re_run_and_is_still_shown_it(
+async def test_an_unrelated_request_after_a_weak_turn_re_runs_once_and_is_as_sure_as_its_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3798, OUT-09 as ADR-0407 §9:1 replaces it: no block is below a work's cut for its
-    level, so what the owner said at weak is not shed from a request at normal that does
-    not continue it: no re-run, and its first pass and planning are shown it. Its reply's
-    and its episode's level are the fold's, which later lanes move (ADR-0407 §5:2)."""
-    episode, shown, _reply, logs = await _after_a_weak_turn(tmp_path, monkeypatch, continues=False)
+    """#3798, OUT-09 as ADR-0409 §2 brings it back (§4's first row, #3948): what the owner
+    said at weak names the owner below the strength of a request at normal that does not
+    continue it, so the work re-runs once on the strength limb; its second pass and
+    planning are not shown it, and its reply and its episode carry the request's own
+    strength, the owner at normal (ADR-0409 §2:6, ADR-0404 §2:1)."""
+    episode, shown, reply, logs = await _after_a_weak_turn(tmp_path, monkeypatch, continues=False)
 
     record = episode.processing_record
     assert record is not None
-    assert record.rerun is None
-    assert [one.version for one in record.understanding] == [1]
+    assert record.rerun is not None
+    assert [one.version for one in record.understanding] == [1, 2]
     assert _EARLIER in shown[0], "the first pass was shown it"
-    assert any(_EARLIER in one for one in shown[1:]), "and planning still is"
-    assert [one for one in logs if one["event"] == GROUNDS_RERAN] == []
+    assert not any(_EARLIER in one for one in shown[1:])
+    (reran,) = [one for one in logs if one["event"] == GROUNDS_RERAN]
+    assert reran["grounds"] == ["level"]
+    assert reply.level is Sureness.NORMAL
+    assert episode.level is Sureness.NORMAL
 
 
 async def test_a_request_continuing_the_weak_turn_does_not_re_run_and_keeps_weak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3798, OUT-10; ADR-0398 §4:2, §4:3: a request whose understanding links the weak turn
-    takes its level into the cut, so nothing is below it, nothing re-runs, and its reply and
-    episode keep weak."""
+    """#3798, OUT-10; ADR-0398 §4:2, §4:3, ADR-0409 §2:2 and §4's second row: a request
+    whose understanding links the weak turn takes its level into the cut, so nothing is
+    below it, nothing re-runs, and its reply and episode keep weak."""
     episode, shown, reply, logs = await _after_a_weak_turn(tmp_path, monkeypatch, continues=True)
 
     record = episode.processing_record

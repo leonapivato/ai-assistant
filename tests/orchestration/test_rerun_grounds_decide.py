@@ -1,19 +1,20 @@
-"""The re-run's say's ground decides where both modes do (ADR-0398 §4:5 to §4:7, §6).
+"""The re-run's voices' ground decides where both modes do (ADR-0398 §4:5 to §4:7, §6).
 
 On the activation's state: where the cut's mode and the work's one reading of the check's
 both decide, read once as the cut is taken
 (:attr:`~ai_assistant.orchestration.cut.TakenCut.grounds_decide`), the re-run is owed on
-either of the two grounds, the audience's and the say's, once whichever apply
+any of the three grounds, the audience's and the voices' ground's two limbs, its people
+(``say``) and its strength (``level``, ADR-0409 §2), once whichever apply
 (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.rerun_grounds`); every
-run after the cut keeps back a block below it on either, a fetch staying a fetch
-(:func:`~ai_assistant.orchestration.cut.keeping`); a later join widens the cut's say and
-makes nothing re-run; one event names the grounds of a re-run
+run after the cut keeps back a block below it on any, a fetch staying a fetch
+(:func:`~ai_assistant.orchestration.cut.keeping`); a later join widens the cut's say, lowers
+its level and makes nothing re-run; one event names the grounds of a re-run
 (:func:`~ai_assistant.orchestration.cut.grounds_reran`, the coordinator's ruling R2); and
 §6:3's two counting events stop. In every other build nothing changes (§6:2).
 
-No block is below a work's cut for its level (ADR-0407 §9:1): a block at a lower level than
-the work's owes no re-run and is kept back by no run, in any build, and no event names a
-level (§16:3).
+A block naming a person at a strength below the cut's is shed as a block naming another
+person is (ADR-0409 §2:1); a block naming no person, carrying no voice or lowering nothing
+is below no strength (§2:3); and what a work is shown without asking is no exception (§3:1).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from story_support import AT
+from story_support import AT, activation, memory_of
 from structlog.testing import capture_logs
 from test_cut_grounds import (
     BOTH,
@@ -38,6 +39,7 @@ from test_cut_grounds import (
     WORK_ID,
     _as_logged,
     _joined,
+    _said,
     _stories,
     _version,
 )
@@ -67,6 +69,7 @@ from ai_assistant.orchestration.cut import (
     counted_round,
     counted_run,
     grounds_reran,
+    handed_round,
     handed_understanding,
     keeping,
 )
@@ -106,8 +109,26 @@ AUDIENCE_ALONE: Final = Block(
 STRANGER_FOR_ANYONE: Final = Block(
     kind=BlockKind.MESSAGE, people=ANYONE, said=Said(say=STRANGER, level=Sureness.NORMAL)
 )
-#: What a fetch returned, below the cut on the say's ground: never kept back for it.
+#: Below the cut on the strength limb alone, anyone's: the owner's say, at weak.
+WEAK_FOR_ANYONE: Final = Block(
+    kind=BlockKind.MESSAGE, people=ANYONE, said=Said(say=OWNERS, level=Sureness.WEAK)
+)
+#: What a fetch returned, below the cut on the people limb: never kept back for it.
 FETCHED_FORWARD: Final = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True, said=FORWARD.said)
+#: What a look-up fetched, naming the owner at weak: never kept back for it (ADR-0409 §4).
+FETCHED_WEAK: Final = Block(
+    kind=BlockKind.MEMORY, people=OWNER, fetched=True, said=Said(say=OWNERS, level=Sureness.WEAK)
+)
+#: The owner's profile, one field of it set from a link the owner lowered to weak: one
+#: block at weak, shown without asking (ADR-0409 §3).
+WEAK_PROFILE: Final = Block(
+    kind=BlockKind.PROFILE, people=OWNER, said=Said(say=OWNERS, level=Sureness.WEAK)
+)
+#: A recall digest's findings in the owner's own chat: the voices of what it read, the
+#: owner's at normal (ADR-0407 §4:4).
+OWNERS_EVIDENCE: Final = Block(
+    kind=BlockKind.EVIDENCE, people=OWNER, said=Said(say=OWNERS, level=Sureness.NORMAL)
+)
 
 
 def _work(
@@ -176,17 +197,20 @@ def _events(logs: list[MutableMapping[str, Any]], *names: str) -> list[MutableMa
     ("block", "grounds"),
     [
         pytest.param(SAY_ALONE, (RerunGround.SAY,), id="the-say-alone"),
-        pytest.param(LEVEL_ALONE, (), id="a-lower-level-alone"),
-        pytest.param(REPLY_AFTER_SEARCH, (), id="a-reply-after-a-search"),
-        pytest.param(FORWARD, (RerunGround.SAY,), id="a-forward"),
+        pytest.param(LEVEL_ALONE, (RerunGround.LEVEL,), id="the-level-alone"),
+        pytest.param(REPLY_AFTER_SEARCH, (RerunGround.LEVEL,), id="a-reply-after-a-search"),
+        pytest.param(WEAK_PROFILE, (RerunGround.LEVEL,), id="a-weak-profile"),
+        pytest.param(FORWARD, (RerunGround.SAY,), id="a-forward-never-level"),
+        pytest.param(FETCHED_WEAK, (), id="a-weak-fetch"),
     ],
 )
-async def test_the_re_run_is_owed_on_the_say_s_ground_only_where_both_modes_decide(
+async def test_the_re_run_is_owed_on_the_voices_ground_only_where_both_modes_decide(
     block: Block, grounds: tuple[RerunGround, ...], *, counting: bool, decides: bool
 ) -> None:
     """§4:6 where both decide; §6:2 in every other build: no ground of §4 is answered on.
-    A block at a lower level than the work's owes no re-run for that, in any build
-    (ADR-0407 §9:1)."""
+    ADR-0409 §2: the owner's block at weak owes a re-run on ``level``, a profile among them
+    (§3:1); anyone's voice alone, at none, owes one on ``say`` and never on ``level``
+    (§2:3); and what a fetch returned owes none (§2:5)."""
     state = _work(OWNER, decides=decides)
 
     await _first_pass(state, (OWNERS_INPUT, block), counting=counting)
@@ -199,15 +223,45 @@ async def test_the_re_run_is_owed_on_the_say_s_ground_only_where_both_modes_deci
     assert state.rerun_owed is (deciding and bool(grounds))
 
 
-async def test_a_block_below_on_the_audience_s_and_another_on_the_say_s_owe_one_re_run() -> None:
-    """§4:6: a work re-runs once whichever grounds apply; never a second re-run."""
-    state = _work(ANYONE, decides=True)
-    await _first_pass(state, (OWNERS_INPUT, AUDIENCE_ALONE, STRANGER_FOR_ANYONE), counting=False)
+@pytest.mark.parametrize(
+    ("labels", "blocks", "grounds"),
+    [
+        pytest.param(
+            ANYONE,
+            (AUDIENCE_ALONE, STRANGER_FOR_ANYONE),
+            (RerunGround.AUDIENCE, RerunGround.SAY),
+            id="audience-and-say",
+        ),
+        pytest.param(
+            ANYONE,
+            (AUDIENCE_ALONE, WEAK_FOR_ANYONE),
+            (RerunGround.AUDIENCE, RerunGround.LEVEL),
+            id="audience-and-level",
+        ),
+        pytest.param(
+            OWNER,
+            (SAY_ALONE, LEVEL_ALONE),
+            (RerunGround.SAY, RerunGround.LEVEL),
+            id="both-limbs",
+        ),
+    ],
+)
+async def test_blocks_below_on_two_grounds_owe_one_re_run_naming_both(
+    labels: PeopleSet, blocks: tuple[Block, ...], grounds: tuple[RerunGround, ...]
+) -> None:
+    """§4:6, ADR-0409 §2:5: a work re-runs once whichever grounds apply, and the one event
+    names each; never a second re-run."""
+    state = _work(labels, decides=True)
+    await _first_pass(state, (OWNERS_INPUT, *blocks), counting=False)
 
     owed = state.rerun_grounds
+    with capture_logs() as logs:
+        grounds_reran(state)
     state.rerun_begins()
 
-    assert owed == (RerunGround.AUDIENCE, RerunGround.SAY)
+    assert owed == grounds
+    (event,) = logs
+    assert event["grounds"] == [one.value for one in grounds]
     assert not state.rerun_grounds
     assert not state.rerun_owed
     with pytest.raises(RuntimeError, match="re-runs once"):
@@ -218,16 +272,18 @@ async def test_a_block_below_on_the_audience_s_and_another_on_the_say_s_owe_one_
 async def test_the_owner_s_own_words_in_their_own_chat_owe_no_re_run_and_keep_everything(
     *, counting: bool, decides: bool
 ) -> None:
-    """#3798 "nothing changes", ADR-0398 §4's note: in the owner's private chat with nothing
-    outside every record is the owner's or adds no one; no ground answers, in any build,
-    and no run after the cut is shown less."""
+    """#3798 "nothing changes", ADR-0409 §2's note (the case COUNT-M23E's blocker was): in
+    the owner's own chat with every block at normal, every record names the owner at normal
+    or lowers nothing; no ground answers, in any build, and no run after the cut is shown
+    less: a work's own recall digest's evidence stays in front of its planning."""
     state = _work(OWNER, decides=decides)
-    shown = (OWNERS_INPUT, OWNERS_MESSAGE, OWNERS_PROFILE)
+    shown = (OWNERS_INPUT, OWNERS_MESSAGE, OWNERS_PROFILE, OWNERS_EVIDENCE)
 
     await _first_pass(state, shown, counting=counting)
 
-    assert state.cut_say == OWNERS
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
     assert state.rerun_grounds == ()
+    assert not state.rerun_owed
     held = _keeping(state, counting=counting, decides=decides)
     if counting:
         assert held is None
@@ -239,13 +295,13 @@ async def test_the_owner_s_own_words_in_their_own_chat_owe_no_re_run_and_keep_ev
 
 
 @BUILDS
-async def test_every_run_after_the_cut_keeps_back_a_block_below_it_on_either_ground_once_deciding(
+async def test_every_run_after_the_cut_keeps_back_a_block_below_it_on_any_ground_once_deciding(
     *, counting: bool, decides: bool
 ) -> None:
-    """§4:6: no later stage is put in front of a block below the cut on either ground; the
-    work's own input is never below it, and a fetch stays a fetch. A block at a lower level
-    than the work's is shed by no run, in any build (ADR-0407 §9:1). In every other build
-    the keeping is as built: none while the cut counts, the audience's alone otherwise."""
+    """§4:6, ADR-0409 §2:5: no later stage is put in front of a block below the cut on any
+    ground; the work's own input is never below it, and a fetch stays a fetch. In every
+    other build the keeping is as built: none while the cut counts, the audience's alone
+    otherwise."""
     state = _work(OWNER, decides=decides)
     await _first_pass(state, (OWNERS_INPUT, OWNERS_MESSAGE), counting=counting)
     held = _keeping(state, counting=counting, decides=decides)
@@ -254,18 +310,24 @@ async def test_every_run_after_the_cut_keeps_back_a_block_below_it_on_either_gro
         assert held is None
         return
     assert held is not None
-    for kept in (OWNERS_INPUT, OWNERS_MESSAGE, OWNERS_PROFILE, FETCHED_FORWARD):
+    for kept in (
+        OWNERS_INPUT,
+        OWNERS_MESSAGE,
+        OWNERS_PROFILE,
+        OWNERS_EVIDENCE,
+        FETCHED_FORWARD,
+        FETCHED_WEAK,
+    ):
         assert held.keeps(kept)
-    for lower in (LEVEL_ALONE, REPLY_AFTER_SEARCH):
-        assert held.keeps(lower)
-    further = (SAY_ALONE, FORWARD)
+    further = (SAY_ALONE, LEVEL_ALONE, REPLY_AFTER_SEARCH, WEAK_PROFILE, FORWARD)
     assert [held.keeps(one) for one in further] == [not decides] * len(further)
 
 
-async def test_a_record_is_kept_back_by_its_own_say_alone_once_deciding() -> None:
-    """A stage decides a record from its source (``keeps_source``), its say read from it as
-    its block is listed, never its level (ADR-0407 §9:1); a people set alone adds no one;
-    what a fetch returned is kept."""
+async def test_a_record_is_kept_back_by_its_own_say_and_level_once_deciding() -> None:
+    """A stage decides a record from its source (``keeps_source``), its say and level read
+    from it as its block is listed; findings carry the voices of what they read (ADR-0407
+    §4:4); a people set alone adds no one and lowers nothing; what a fetch returned is
+    kept."""
     state = _work(OWNER, decides=True)
     await _first_pass(state, (OWNERS_INPUT,), counting=False)
     held = _keeping(state, counting=False, decides=True)
@@ -274,9 +336,11 @@ async def test_a_record_is_kept_back_by_its_own_say_alone_once_deciding() -> Non
     weak = Recorded(people=OWNER, said=Said(say=OWNERS, level=Sureness.WEAK))
     stranger = Recorded(people=OWNER, said=Said(say=STRANGER, level=Sureness.NORMAL))
     owners = Recorded(people=OWNER, said=Said(say=OWNERS, level=Sureness.NORMAL))
-    assert held.keeps_source(BlockKind.MEMORY, weak)
+    assert not held.keeps_source(BlockKind.MEMORY, weak)
     assert not held.keeps_source(BlockKind.MEMORY, stranger)
     assert held.keeps_source(BlockKind.EVIDENCE, Findings(built_from=BuiltFrom((owners,))))
+    assert not held.keeps_source(BlockKind.EVIDENCE, Findings(built_from=BuiltFrom((weak,))))
+    assert held.keeps_source(BlockKind.MEMORY, weak, fetched=True)
     assert held.keeps_source(BlockKind.MEMORY, owners)
     assert held.keeps_source(BlockKind.STANDING, OWNER)
     assert held.keeps_source(BlockKind.RESULT, RawResult("search_web"), fetched=True)
@@ -284,37 +348,109 @@ async def test_a_record_is_kept_back_by_its_own_say_alone_once_deciding() -> Non
     assert held.keeps_source(BlockKind.EVIDENCE, findings, fetched=True)
 
 
+# --- a weaker voice, as a person meets it (ADR-0409 §2, §4) -------------------------------------
+
+
+async def test_a_weaker_voice_is_shed_and_the_work_runs_and_writes_at_its_own_strength() -> None:
+    """ADR-0409 §4's first row, §2:5, §2:6: the owner's request at normal, an earlier text
+    naming the owner at weak in its window, no story linking it: one re-run on ``level``,
+    the second pass and planning put in front of nothing below the cut, and the work's
+    voices, counted afresh, the owner at normal, which its episode's write carries."""
+    state = _work(OWNER, decides=True)
+    await _first_pass(state, (REPLY_AFTER_SEARCH,), counting=False)
+    assert state.said_now() == (OWNERS, Sureness.WEAK), "the first pass was shown it"
+    assert state.rerun_grounds == (RerunGround.LEVEL,)
+    state.rerun_found()
+
+    state.rerun_begins()
+    held = _keeping(state, counting=False, decides=True)
+    assert held is not None
+    assert not held.keeps(REPLY_AFTER_SEARCH)
+    second = tuple(one for one in (REPLY_AFTER_SEARCH, OWNERS_MESSAGE) if held.keeps(one))
+    handed_understanding(state, 2, second)
+    handed_round(state, "r-1", tuple(one for one in (REPLY_AFTER_SEARCH,) if held.keeps(one)))
+
+    assert second == (OWNERS_MESSAGE,)
+    assert state.said_now() == (OWNERS, Sureness.NORMAL)
+    assert not state.rerun_owed, "a work re-runs once"
+
+
+async def test_what_a_look_up_fetched_at_weak_is_not_shed_and_the_work_holds_weak() -> None:
+    """ADR-0409 §4's third row, §2:5: a fetch stays a fetch, below no cut on any ground; the
+    work is then the owner at weak (ADR-0407 §5:2), and nothing re-runs for it."""
+    state = _work(OWNER, decides=True)
+    await _first_pass(state, (OWNERS_MESSAGE,), counting=False)
+    held = _keeping(state, counting=False, decides=True)
+    assert held is not None
+    assert held.keeps(FETCHED_WEAK)
+
+    handed_round(state, "r-1", (FETCHED_WEAK,))
+
+    assert state.said_now() == (OWNERS, Sureness.WEAK)
+    assert not state.rerun_owed
+
+
+async def test_a_request_continuing_the_weak_text_holds_weak_and_sheds_nothing() -> None:
+    """ADR-0409 §4's second row, §2:2: the first pass's links name the weak text's episode,
+    so the cut is at weak, nothing is below it, nothing re-runs, and the work is the owner
+    at weak."""
+    state = _work(OWNER, decides=True)
+    version = _version(1, activation("a-search"))
+    state.understood(version, limit=8)
+    shown = (REPLY_AFTER_SEARCH,)
+    handed_understanding(state, 1, shown)
+    sight = state.sight
+    assert sight is not None
+    memory = await memory_of(_said("a-search", OWNERS, Sureness.WEAK))
+
+    await counted_run(
+        state,
+        version,
+        shown,
+        counting=False,
+        stories=_stories().bound(sight),
+        memory=memory.bound(sight),
+    )
+
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.WEAK)
+    assert state.rerun_grounds == ()
+    held = _keeping(state, counting=False, decides=True)
+    assert held is not None
+    assert held.keeps(REPLY_AFTER_SEARCH)
+    assert state.said_now() == (OWNERS, Sureness.WEAK)
+
+
 # --- a later join (§4:5) -------------------------------------------------------------------------
 
 
-async def test_a_later_join_widens_the_cut_s_say_and_makes_nothing_re_run_once_deciding() -> None:
-    """§4:5, as built by the count, holds once deciding: a join takes its say into the
-    cut's, owes no re-run, and later runs keep what it now admits."""
+async def test_a_later_join_lowers_the_cut_and_makes_nothing_re_run_once_deciding() -> None:
+    """§4:5, ADR-0409 §2:2, as built by the count, holds once deciding: a join takes its say
+    into the cut's and lowers its level, owes no re-run, and later runs keep what it now
+    admits."""
     state = _work(OWNER, decides=True)
     await _first_pass(state, (OWNERS_INPUT, OWNERS_MESSAGE), counting=False)
     held = _keeping(state, counting=False, decides=True)
     assert held is not None
-    assert held.keeps(LEVEL_ALONE)
+    assert not held.keeps(LEVEL_ALONE)
     assert not held.keeps(SAY_ALONE)
     assert not held.keeps(FORWARD)
 
-    # ADR-0407 §5:2: anyone's voice alone is at none, so the weak join names the owner too.
     state.take_inputs((_joined(BOTH, Sureness.WEAK),), merged=())
 
-    assert state.cut_say == BOTH
+    assert state.cut_said == Said(say=BOTH, level=Sureness.WEAK)
     assert not state.rerun_owed
     assert state.rerun_replaced is None
     later = _keeping(state, counting=False, decides=True)
     assert later is not None
     assert later.keeps(LEVEL_ALONE)
     assert later.keeps(SAY_ALONE)
-    assert later.keeps(FORWARD), "the cut's say now holds a stranger, and no level sheds it"
+    assert later.keeps(FORWARD), "the cut's say now holds a stranger, below no strength"
 
 
 async def test_a_join_after_a_re_run_was_owed_never_owes_a_second() -> None:
     """A join only takes blocks out of below the cut: a re-run owed stays one re-run."""
     state = _work(OWNER, decides=True)
-    await _first_pass(state, (OWNERS_INPUT, SAY_ALONE), counting=False)
+    await _first_pass(state, (OWNERS_INPUT, SAY_ALONE, LEVEL_ALONE), counting=False)
     state.rerun_begins()
 
     state.take_inputs((_joined(STRANGER, Sureness.NONE),), merged=())
@@ -325,15 +461,18 @@ async def test_a_join_after_a_re_run_was_owed_never_owes_a_second() -> None:
 # --- a task's work, a relayed work (§4's note, ruling R3) ---------------------------------------
 
 
-async def test_a_task_s_work_keeps_what_is_weaker_than_its_instruction() -> None:
-    """ADR-0407 §9:1: no block is below a task's work's cut for its level, so what is as
-    weak as its instruction, or weaker, is kept and owes no re-run; a stranger's say is still
-    below the cut on the say's ground."""
+async def test_a_task_whose_instruction_carries_weak_keeps_what_is_as_weak_as_it_is() -> None:
+    """ADR-0398 §4's note, ADR-0409 §2:2: the cut's level starts from the work's own
+    inputs, its instruction's level, so what names the owner as weak as it is is below it on
+    no ground: no re-run, kept; anyone's voice alone is still below the cut's people."""
     state = _work(OWNER, decides=True, said=(Say.owner(), Sureness.WEAK))
 
     await _first_pass(state, (OWNERS_INPUT, LEVEL_ALONE), counting=False)
 
-    assert state.cut_say == OWNERS
+    said = state.cut_said
+    assert said is not None
+    assert isinstance(said.level, Sureness)
+    assert said.level <= Sureness.WEAK
     assert not state.rerun_owed
     held = _keeping(state, counting=False, decides=True)
     assert held is not None
@@ -341,17 +480,22 @@ async def test_a_task_s_work_keeps_what_is_weaker_than_its_instruction() -> None
     assert not held.keeps(FORWARD), "a stranger's say is still below the cut's"
 
 
-async def test_a_relayed_work_shown_a_lower_level_alone_owes_no_re_run() -> None:
-    """The coordinator's ruling R3 (#3867), the level's half gone (ADR-0407 §9:1): the
-    cut's say is §4:2's as written, and a relay mark is not in it; a relayed work shown a
-    block of the owner's at weak re-runs on no ground. The relay mark adds anyone's voice
-    and the owner's block at weak gives the level (ADR-0407 §4:3, §5:2)."""
+async def test_a_relayed_work_shown_a_weaker_voice_re_runs_and_holds_its_own_strength() -> None:
+    """The coordinator's ruling R3 (#3867), read through ADR-0407 §4:3 and §5:2: the cut's
+    say and level are §4:2's and §4:3's, a relay mark in neither. A relayed work shown the
+    owner's block at weak re-runs on the strength limb; its second pass's voices are
+    counted afresh (ADR-0409 §2:6), so it holds the owner at normal with anyone's voice."""
     state = _work(OWNER, decides=True)
     await _first_pass(state, (OWNERS_INPUT, LEVEL_ALONE), counting=False, relayed=True)
 
-    assert state.cut_say == OWNERS
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
     assert (state.say, state.level) == (BOTH, Sureness.WEAK)
-    assert state.rerun_grounds == ()
+    assert state.rerun_grounds == (RerunGround.LEVEL,)
+
+    state.rerun_begins()
+
+    assert (state.say, state.level) == (BOTH, Sureness.NORMAL)
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
 
 
 # --- the events (§4:7, §6:3; rulings R2) ---------------------------------------------------------
@@ -379,11 +523,13 @@ async def test_the_grounds_counts_stop_where_the_grounds_decide(
 
 
 async def test_the_re_run_s_event_names_its_grounds_in_codes_alone() -> None:
-    """Ruling R2: one event, the grounds as codes, the cut's say's kind, and the work's kind
-    and bounds; no text, no identifier, kept whole through the redaction, and no level of
-    any key (ADR-0407 §16:3), though the forward's level is below the work's."""
+    """Ruling R2, ADR-0409 §7:1: one event, the grounds as codes, ``level`` among them, the
+    cut's say's kind and its level, and the work's kind and bounds; no text, no identifier,
+    kept whole through the redaction, and no ``level`` key, which is the log's own."""
     state = _work(ANYONE, decides=True)
-    await _first_pass(state, (OWNERS_INPUT, AUDIENCE_ALONE, FORWARD), counting=False)
+    await _first_pass(
+        state, (OWNERS_INPUT, AUDIENCE_ALONE, FORWARD, WEAK_FOR_ANYONE), counting=False
+    )
     sight = state.sight
     assert sight is not None
 
@@ -396,8 +542,9 @@ async def test_the_re_run_s_event_names_its_grounds_in_codes_alone() -> None:
     assert event == {
         "event": GROUNDS_RERAN,
         "log_level": "info",
-        "grounds": ["audience", "say"],
+        "grounds": ["audience", "say", "level"],
         "say": "owner",
+        "cut_level": "normal",
         "reader": sight.reader.value,
         "bounds": list(sight.codes),
     }

@@ -49,7 +49,6 @@ from ai_assistant.core.types import (
     labels_floor,
     people_meet,
     said_taken_together,
-    say_field_of,
     score_of,
     sender_said,
 )
@@ -64,6 +63,7 @@ from ai_assistant.orchestration.said import (
     SaidKind,
     SaidStep,
     folded,
+    said_together,
 )
 from ai_assistant.orchestration.work_facts import (
     held_senders,
@@ -1235,25 +1235,30 @@ class ActivationState:
             self._runs_at_cut = len(self.run_blocks)
 
     @property
-    def cut_say(self) -> SayField | None:
-        """The cut's say as it stands (ADR-0398 §4:2, §4:5): ``None`` until it is taken.
+    def cut_said(self) -> Said | None:
+        """The cut's say and level as they stand (ADR-0409 §2:2): ``None`` until it is taken.
 
-        The work's own inputs' says taken together, as :meth:`said_steps` takes them, with
-        what its first pass's links gave (:attr:`TakenCut.linked`). Each input that joined,
-        before the cut was taken or after it, counts with its say (§4:5), so a join only
-        widens it and makes nothing re-run. A relay mark (ADR-0395 §5:4) is no input's say
+        ADR-0398 §4:2's say and §4:3's level read through ADR-0407 §5:2: the work's own
+        inputs' says and levels, as :meth:`said_steps` takes them, its sureness when it
+        started, and what its first pass's links gave (:attr:`TakenCut.linked`), all taken
+        together in one call to the one fold, so a level carrying no voice is never folded
+        first into texts naming no person and lost. Each input that joined, before the cut
+        was taken or after it, counts with its say, its level and the sureness its facts
+        recorded when it joined (§4:5), so a join only widens the say and lowers the level,
+        and makes nothing re-run. A relay mark (ADR-0395 §5:4) is no input's say or level
         as recorded on it (ADR-0391 §8:2), so it is not taken. Derived each time from what
-        was kept, as :attr:`cut` is, so nothing drifts. The cut has no level: no block is
-        below a work's cut for its level (ADR-0407 §9:1). Only where ADR-0398 §4:2's ground
+        was kept, as :attr:`cut` is, so nothing drifts. Only where the voices' ground
         decides for the work (:attr:`TakenCut.grounds_decide`) is it read to decide: whether
         the re-run is owed (:attr:`rerun_grounds`) and what each run after the cut keeps
-        back (§4:6); in every other build nothing decides on it (§6:2).
+        back (§4:6, ADR-0409 §2:5); in every other build nothing decides on it (§6:2).
         """
         taken = self.taken_cut
         if taken is None:
             return None
-        own = folded(self._own_input_steps(), sureness=self.sureness)
-        return say_field_of((own.say, taken.linked))
+        sureness = self.sureness
+        started = () if sureness is None else (Said(say=ADDS_NO_ONE, level=sureness),)
+        own = (one.said for one in self._own_input_steps())
+        return said_together((*own, *started, taken.linked))
 
     def _own_input_steps(self) -> Iterator[SaidStep]:
         """The steps of the work's own inputs: its trigger's, then each joined one's.
@@ -1316,18 +1321,18 @@ class ActivationState:
         """Each ground on which the work's re-run is owed: none where it is not.
 
         Its cut is taken and it has not re-run; then the audience's (ADR-0394 §4:3), and,
-        where ADR-0398 §4:2's ground decides for the work (:attr:`TakenCut.grounds_decide`),
-        the say's (ADR-0398 §4:6), each against the cut as it stands (:attr:`cut`,
-        :attr:`cut_say`); never a level (ADR-0407 §9:1). A join only widens the cut's say,
-        so, as for its audience, it never puts a block of the first pass below it and makes
-        nothing re-run (§4:5). Where the say's ground does not decide, the audience's alone
-        answers, as built (§6:2).
+        where the voices' ground decides for the work (:attr:`TakenCut.grounds_decide`),
+        its people limb's and its strength limb's (ADR-0398 §4:6, ADR-0409 §2:1), each
+        against the cut as it stands (:attr:`cut`, :attr:`cut_said`). A join only widens
+        the cut's say and lowers its level, so, as for its audience, it never puts a block
+        of the first pass below them and makes nothing re-run (§4:5). Where the ground does
+        not decide, the audience's alone answers, as built (§6:2).
         """
         taken = self.taken_cut
         cut = self.cut
         if taken is None or cut is None or self.rerun_replaced is not None:
             return ()
-        return taken.below_on(cut, self.cut_say if taken.grounds_decide else None)
+        return taken.below_on(cut, self.cut_said if taken.grounds_decide else None)
 
     def rerun_begins(self) -> int:
         """Begin the work's re-run, its second pass (ADR-0394 §4:3, §4:4): once.

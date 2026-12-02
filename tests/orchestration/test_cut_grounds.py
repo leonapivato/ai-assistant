@@ -1,13 +1,14 @@
-"""The cut's say, taken with its audience and counted (ADR-0398 §4:2, §6:2, §6:3).
+"""The cut's say and level, taken with its audience and counted (ADR-0398 §4, ADR-0409 §2).
 
 :func:`~ai_assistant.orchestration.cut.take_cut` reads what a work's links give its cut's
-say in the reads it takes the audience by; the activation's state takes it with its own
-inputs' as they stand
-(:attr:`~ai_assistant.orchestration.activation_state.ActivationState.cut_say`); a block is
-below the cut on the say's ground by :func:`~ai_assistant.orchestration.cut.say_below`; and
-two events count it, whatever the cut mode is. No block is below a work's cut for its level
-(ADR-0407 §9:1): the cut has no level, and the events carry none (§16:3). Nothing here
-decides: the re-run, the keeping and every rendering are as the audience alone has them.
+say and level in the reads it takes the audience by; the activation's state takes them
+with its own inputs' and its sureness as they stand, by the one fold
+(:attr:`~ai_assistant.orchestration.activation_state.ActivationState.cut_said`); a block is
+below the cut on the voices' ground's people limb by
+:func:`~ai_assistant.orchestration.cut.say_below` and on its strength limb by
+:func:`~ai_assistant.orchestration.cut.strength_below` (ADR-0409 §2:1, §2:3, §2:4); and two
+events count them, whatever the cut mode is (ADR-0409 §7:1). Nothing here decides: the
+re-run, the keeping and every rendering are as the audience alone has them.
 """
 
 from __future__ import annotations
@@ -54,10 +55,12 @@ from ai_assistant.orchestration.cut import (
     handed_understanding,
     keeping,
     kept_back_on_say,
+    kept_back_on_strength,
     say_below,
+    strength_below,
     take_cut,
 )
-from ai_assistant.orchestration.said import Said
+from ai_assistant.orchestration.said import NOTHING, Said
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
@@ -97,7 +100,7 @@ FORWARD: Final = Block(
 SAY_ALONE: Final = Block(
     kind=BlockKind.MEMORY, people=OWNER, said=Said(say=BOTH, level=LOWERS_NOTHING)
 )
-#: At a lower level than the cut's, and the owner's say: below no cut (ADR-0407 §9:1).
+#: Below on the strength limb alone: the owner's say, at weak (ADR-0409 §2:1).
 LEVEL_ALONE: Final = Block(
     kind=BlockKind.MEMORY, people=OWNER, said=Said(say=OWNERS, level=Sureness.WEAK)
 )
@@ -225,86 +228,162 @@ def test_a_say_is_below_the_cut_s_where_it_names_or_holds_what_the_cut_s_does_no
     assert say_below(say, against) is is_below
 
 
-@pytest.mark.parametrize("level", [Sureness.WEAK, Sureness.NONE], ids=["weak", "none"])
-def test_a_block_at_a_lower_level_than_the_work_is_below_no_cut_for_that(level: Sureness) -> None:
-    """ADR-0407 §9:1: no block is below a work's cut for its level. A block of the owner's
-    say at a level lower than the work's is not below the cut's say, and a deciding keeping
-    of a cut of the owner's say keeps it."""
-    lower = Block(kind=BlockKind.MEMORY, people=OWNER, said=Said(say=OWNERS, level=level))
+@pytest.mark.parametrize(
+    ("said", "against", "is_below"),
+    [
+        pytest.param(Said(say=OWNERS, level=Sureness.WEAK), Sureness.NORMAL, True, id="weak"),
+        pytest.param(Said(say=OWNERS, level=Sureness.NONE), Sureness.WEAK, True, id="none"),
+        pytest.param(Said(say=BOTH, level=Sureness.WEAK), Sureness.NORMAL, True, id="both"),
+        pytest.param(Said(say=OWNERS, level=Sureness.NORMAL), Sureness.NORMAL, False, id="at"),
+        pytest.param(Said(say=OWNERS, level=Sureness.STRONG), Sureness.NORMAL, False, id="above"),
+        pytest.param(
+            Said(say=STRANGER, level=Sureness.NONE), Sureness.NORMAL, False, id="anyone-alone"
+        ),
+        pytest.param(
+            Said(say=ADDS_NO_ONE, level=Sureness.WEAK), Sureness.NORMAL, False, id="no-voice"
+        ),
+        pytest.param(
+            Said(say=OWNERS, level=LOWERS_NOTHING), Sureness.STRONG, False, id="lowers-nothing"
+        ),
+        pytest.param(
+            Said(say=OWNERS, level=Sureness.WEAK), LOWERS_NOTHING, False, id="a-cut-of-no-strength"
+        ),
+        pytest.param(
+            Said(say=OWNERS, level=Sureness.NONE), LOWERS_NOTHING, False, id="none-against-nothing"
+        ),
+    ],
+)
+def test_a_block_is_below_the_cut_s_strength_where_it_names_a_person_at_a_lower_one(
+    said: Said, against: LevelField, is_below: bool
+) -> None:
+    """ADR-0409 §2:1, §2:3, §2:4: below where the block names a person and its level is a
+    strength below the cut's. Not as ``level_below`` was: anyone's voice alone, at none, is
+    below no strength (the people limb's); a block carrying no voice, or whose level lowers
+    nothing, is below none; and a cut whose level is not a strength has nothing below it."""
+    assert strength_below(said, against) is is_below
 
-    assert not kept_back_on_say(lower, OWNERS)
-    assert cut.Keeping(bound=OWNER, against="cut", say=OWNERS).keeps(lower)
-    assert [one.value for one in cut.RerunGround] == ["audience", "say"]
+
+def test_the_ground_names_the_strength_limb_level() -> None:
+    """ADR-0409 §7:1: ``RerunGround.LEVEL`` is back, named ``level``."""
+    assert [one.value for one in cut.RerunGround] == ["audience", "say", "level"]
 
 
-def test_the_say_s_ground_keeps_back_neither_the_work_s_input_nor_a_fetch_s_return() -> None:
-    """ADR-0394 §2:3, §2:4, as ADR-0398 §4:6 keeps them: an input, and a fetch's return."""
-    fetched = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True, said=FORWARD.said)
-    for one in (OWNERS_INPUT, fetched):
+def test_neither_limb_keeps_back_the_work_s_own_input_or_what_a_fetch_returned() -> None:
+    """ADR-0394 §2:3, §2:4, as ADR-0398 §4:6 and ADR-0409 §2:5 keep them: an input, and a
+    fetch's return, whatever its strength."""
+    weak = Said(say=OWNERS, level=Sureness.WEAK)
+    fetched = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True, said=weak)
+    weak_input = Block(kind=BlockKind.INPUT, people=OWNER, said=weak)
+    for one in (OWNERS_INPUT, weak_input, fetched):
         assert not kept_back_on_say(one, OWNERS)
+        assert not kept_back_on_strength(one, Sureness.STRONG)
     assert kept_back_on_say(FORWARD, OWNERS)
+    assert not kept_back_on_strength(FORWARD, Sureness.NORMAL), "anyone's alone: say's"
+    assert kept_back_on_strength(LEVEL_ALONE, Sureness.NORMAL)
 
 
-# --- the cut's say as taken (§4:2, §4:4, §4:5) ----------------------------------------
+def test_a_deciding_keeping_sheds_a_weaker_voice_and_keeps_the_owner_at_normal() -> None:
+    """ADR-0409 §2:1, §2:5: a keeping of a cut of the owner at normal keeps the owner's
+    block at normal and one that lowers nothing, and sheds the owner's block at weak."""
+    keeps = cut.Keeping(bound=OWNER, against="cut", said=Said(say=OWNERS, level=Sureness.NORMAL))
+
+    assert keeps.keeps(OWNERS_MESSAGE)
+    assert keeps.keeps(OWNERS_PROFILE)
+    assert not keeps.keeps(LEVEL_ALONE)
+    assert not keeps.keeps(FORWARD)
+
+
+def test_a_keeping_of_a_cut_of_no_strength_sheds_nothing_on_strength() -> None:
+    """ADR-0409 §2:3: a cut whose level lowers nothing has nothing below it on strength."""
+    keeps = cut.Keeping(bound=OWNER, against="cut", said=Said(say=OWNERS, level=LOWERS_NOTHING))
+    assert keeps.keeps(LEVEL_ALONE)
+
+
+# --- the cut's say and level as taken (§4:2 to §4:5, ADR-0409 §2:2) --------------------------
 
 
 async def test_the_owner_s_private_chat_with_nothing_outside_holds_nothing_below() -> None:
-    """§4's note: in the owner's private chats every record is the owner's or adds no one,
-    so no block is below the cut on the say's ground; the event says so, and carries no
-    level (ADR-0407 §16:3)."""
+    """ADR-0409 §2's note: in the owner's own chats with nothing weak arrived, every record
+    names the owner at normal or lowers nothing, so no block is below the cut on either
+    limb; the event says so."""
     state = _work(OWNER)
 
     events = await _run(state, _version(1), (OWNERS_INPUT, OWNERS_MESSAGE, OWNERS_PROFILE))
 
-    assert state.cut_say == OWNERS
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
     (event,) = events
     assert event == {
         "event": GROUNDS_CUT_COUNTED,
         "log_level": "info",
         "stage": "understanding",
         "say": "owner",
+        "cut_level": "normal",
         "links": 0,
         "unread": 0,
         "blocks": 3,
         "say_below": _kinds(),
+        "level_below": _kinds(),
         "rerun_beyond_audience": False,
         "reader": "work",
         "bounds": list(state.sight.codes) if state.sight is not None else [],
     }
 
 
-@pytest.mark.parametrize("via_story", [None, False, True], ids=["no-link", "its-work", "its-story"])
-async def test_a_reply_after_a_search_is_below_no_cut_whatever_the_work_links(
-    via_story: bool | None,
+async def test_a_reply_after_a_search_in_a_work_that_links_no_story_is_below_its_level() -> None:
+    """OUT-09, ADR-0409 §2: the cut is at the work's own input's strength, so the owner's
+    weak reply is below it, and the work would have re-run on the strength limb where its
+    audience would not."""
+    state = _work(OWNER)
+
+    (event,) = await _run(state, _version(1), (OWNERS_INPUT, REPLY_AFTER_SEARCH))
+
+    assert (event["say"], event["cut_level"]) == ("owner", "normal")
+    assert event["say_below"] == _kinds()
+    assert event["level_below"] == _kinds(message=1)
+    assert event["rerun_beyond_audience"] is True
+
+
+@pytest.mark.parametrize("via_story", [False, True], ids=["the-search-s-work", "its-story"])
+async def test_a_work_that_links_the_search_takes_its_weak_level_and_holds_nothing_below(
+    via_story: bool,
 ) -> None:
-    """ADR-0407 §9:1, replacing OUT-09's level ground: the reply after a search, the owner's
-    at weak, is below no cut of a work at normal, whether or not the work links the search;
-    it would re-run on no ground the audience does not already give."""
+    """OUT-10, ADR-0409 §2:2: a work continuing the search links an episode naming the owner
+    at weak: the cut is weak, and nothing is below it."""
     stories = _stories()
     memory = await memory_of(_said("a-search", OWNERS, Sureness.WEAK))
-    links: tuple[StoryMember, ...] = ()
-    if via_story is not None:
-        links = (
-            story(await _story(stories, activation("a-search")))
-            if via_story
-            else activation("a-search"),
-        )
+    link = story(await _story(stories, activation("a-search"))) if via_story else None
     state = _work(OWNER)
 
     (event,) = await _run(
         state,
-        _version(1, *links),
+        _version(1, link or activation("a-search")),
         (OWNERS_INPUT, REPLY_AFTER_SEARCH),
         memory=memory,
         stories=stories,
     )
 
-    assert state.cut_say == OWNERS
-    assert (event["say"], event["links"], event["unread"]) == ("owner", len(links), 0)
-    assert event["say_below"] == _kinds()
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.WEAK)
+    assert (event["cut_level"], event["links"], event["unread"]) == ("weak", 1, 0)
+    assert event["level_below"] == _kinds()
     assert event["rerun_beyond_audience"] is False
-    assert "cut_level" not in event
-    assert "level_below" not in event
+
+
+async def test_a_link_to_anyone_s_voice_alone_lowers_no_strength() -> None:
+    """ADR-0407 §5:2 read into the cut (ADR-0409 §2:2): an episode holding anyone's voice
+    alone, at none, adds a stranger to the cut's say and lowers no strength the owner is
+    named at."""
+    memory = await memory_of(_said("a-forward", STRANGER, Sureness.NONE))
+    state = _work(OWNER)
+
+    (event,) = await _run(
+        state,
+        _version(1, activation("a-forward")),
+        (OWNERS_INPUT, REPLY_AFTER_SEARCH),
+        memory=memory,
+    )
+
+    assert state.cut_said == Said(say=BOTH, level=Sureness.NORMAL)
+    assert event["level_below"] == _kinds(message=1)
 
 
 async def test_a_forward_in_the_first_pass_is_below_on_the_say_s_ground() -> None:
@@ -314,12 +393,13 @@ async def test_a_forward_in_the_first_pass_is_below_on_the_say_s_ground() -> Non
     (event,) = await _run(state, _version(1), (OWNERS_INPUT, FORWARD))
 
     assert event["say_below"] == _kinds(message=1)
+    assert event["level_below"] == _kinds(), "anyone's alone is the people limb's"
     assert event["rerun_beyond_audience"] is True
 
 
-async def test_a_story_s_say_is_its_episodes_through_its_story_members() -> None:
-    """§4:4: its activation members' episodes' says taken together, each story member read
-    so, and a merged story as its target."""
+async def test_a_story_s_say_and_level_are_its_episodes_through_its_story_members() -> None:
+    """§4:4: its activation members' episodes' says and levels taken together by the one
+    fold, each story member read so, and a merged story as its target."""
     stories = _stories()
     inner = await _story(stories, activation("a-2"))
     absorbed = await _story(stories, activation("a-3"))
@@ -336,18 +416,18 @@ async def test_a_story_s_say_is_its_episodes_through_its_story_members() -> None
 
     taken = await _taken((story(outer), story(absorbed)), memory, stories)
 
-    # The stranger is the story member's.
-    assert taken.linked == BOTH
+    # The stranger is the story member's; weak is a-4's, the merge target's.
+    assert taken.linked == Said(say=BOTH, level=Sureness.WEAK)
     assert (taken.links, taken.unread) == (2, 0)
 
 
-async def test_an_activation_link_gives_its_episode_s_say() -> None:
+async def test_an_activation_link_gives_its_episode_s_say_and_level() -> None:
     memory = await memory_of(_said("a-1", STRANGER, Sureness.NONE))
     taken = await _taken((activation("a-1"),), memory, _stories())
-    assert taken.linked == STRANGER
+    assert taken.linked == Said(say=STRANGER, level=Sureness.NONE)
 
 
-async def test_a_member_not_given_back_adds_no_one() -> None:
+async def test_a_member_not_given_back_adds_no_one_and_lowers_nothing() -> None:
     """§4:4: as ADR-0394 §4:2 reads a story's audience."""
     stories = _stories()
     trip = await _story(stories, activation("a-1"), activation("gone"))
@@ -355,19 +435,19 @@ async def test_a_member_not_given_back_adds_no_one() -> None:
 
     taken = await _taken((story(trip), story("never"), activation("gone-too")), memory, stories)
 
-    assert taken.linked == OWNERS
+    assert taken.linked == Said(say=OWNERS, level=Sureness.NORMAL)
     assert taken.unread == 0
 
 
-async def test_with_no_link_nothing_is_added() -> None:
+async def test_with_no_link_nothing_is_added_and_nothing_lowered() -> None:
     taken = await _taken((), FakeMemoryStore(now=lambda: AT), _stories())
-    assert taken.linked is ADDS_NO_ONE
+    assert taken.linked == NOTHING
 
 
 # --- a link whose read fails (the lane's reading, flagged) ------------------------------------
 
 
-async def test_a_story_store_that_cannot_be_read_adds_no_one() -> None:
+async def test_a_story_store_that_cannot_be_read_adds_no_one_and_lowers_nothing() -> None:
     """The safe side sheds more: the cut stays as narrow as the work's own inputs make it."""
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
@@ -375,11 +455,11 @@ async def test_a_story_store_that_cannot_be_read_adds_no_one() -> None:
 
     taken = await _taken((story(trip), activation("a-1")), memory, failing(stories, "view"))
 
-    assert taken.linked is ADDS_NO_ONE
+    assert taken.linked == NOTHING
     assert (taken.unread, taken.unread_said) == (2, 2)
 
 
-async def test_a_memory_store_that_cannot_be_read_adds_no_one() -> None:
+async def test_a_memory_store_that_cannot_be_read_adds_no_one_and_lowers_nothing() -> None:
     memory = FakeMemoryStore(now=lambda: AT)
 
     async def fail(*_args: object, **_kwargs: object) -> Any:
@@ -391,10 +471,10 @@ async def test_a_memory_store_that_cannot_be_read_adds_no_one() -> None:
 
     taken = await take_cut(OWNER, (activation("a-1"),), first_pass=(), stories=None, memory=bound)
 
-    assert (taken.linked, taken.unread, taken.unread_said) == (ADDS_NO_ONE, 1, 1)
+    assert (taken.linked, taken.unread, taken.unread_said) == (NOTHING, 1, 1)
 
 
-async def test_a_deadline_that_passes_adds_no_one() -> None:
+async def test_a_deadline_that_passes_adds_no_one_and_lowers_nothing() -> None:
     import asyncio  # noqa: PLC0415 — one case's clock
 
     memory = await memory_of(_said("a-1", STRANGER, Sureness.NONE))
@@ -406,7 +486,7 @@ async def test_a_deadline_that_passes_adds_no_one() -> None:
         memory=memory.bound(_sight()),
         deadline=asyncio.get_running_loop().time() - 1,
     )
-    assert (taken.linked, taken.unread) == (ADDS_NO_ONE, 1)
+    assert (taken.linked, taken.unread) == (NOTHING, 1)
 
 
 async def test_a_story_walk_past_its_limit_adds_nothing_of_what_it_reached(
@@ -425,11 +505,11 @@ async def test_a_story_walk_past_its_limit_adds_nothing_of_what_it_reached(
 
     taken = await _taken((story(outer), activation("a-3")), memory, stories)
 
-    assert taken.linked == OWNERS
+    assert taken.linked == Said(say=OWNERS, level=Sureness.WEAK)
     assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 1, 1)
 
 
-async def test_a_story_read_whole_keeps_its_say_beside_one_past_the_limit(
+async def test_a_story_read_whole_keeps_its_say_and_level_beside_one_past_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each story link counts by itself: one read whole within the shared limit adds its
@@ -447,7 +527,8 @@ async def test_a_story_read_whole_keeps_its_say_beside_one_past_the_limit(
 
     taken = await _taken((story(read_whole), story(too_far)), memory, stories)
 
-    assert taken.linked == STRANGER
+    # ADR-0407 §5:2: anyone's voice alone is at none, whatever level it was stored at.
+    assert taken.linked == Said(say=STRANGER, level=Sureness.NONE)
     assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 2, 1)
 
 
@@ -465,82 +546,87 @@ async def test_a_later_link_read_from_stories_already_read_is_read_whole(
 
     taken = await _taken((story(outer), story(inner)), memory, stories)
 
-    assert taken.linked == BOTH
+    assert taken.linked == Said(say=BOTH, level=Sureness.WEAK)
     assert (taken.people, taken.unread, taken.unread_said) == (OWNER, 0, 0)
 
 
 async def test_a_story_link_where_no_story_store_is_wired_adds_nothing() -> None:
     memory = await memory_of(_said("a-1", OWNERS, Sureness.WEAK))
     taken = await _taken((story("s-1"), activation("a-1")), memory, None)
-    assert taken.linked == OWNERS
+    assert taken.linked == Said(say=OWNERS, level=Sureness.WEAK)
     assert (taken.unread, taken.unread_said) == (1, 1)
 
 
 async def test_an_unread_link_counts_as_unread_and_leaves_the_cut_at_the_inputs() -> None:
     stories = _stories()
     trip = await _story(stories, activation("a-search"))
-    memory = await memory_of(_said("a-search", STRANGER, Sureness.NONE))
+    memory = await memory_of(_said("a-search", OWNERS, Sureness.WEAK))
     state = _work(OWNER)
 
     (event,) = await _run(
         state,
         _version(1, story(trip)),
-        (OWNERS_INPUT, FORWARD),
+        (OWNERS_INPUT, REPLY_AFTER_SEARCH),
         memory=memory,
         stories=failing(stories, "view"),
     )
 
-    assert state.cut_say == OWNERS
-    assert (event["links"], event["unread"]) == (1, 1)
-    assert event["say_below"] == _kinds(message=1)
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
+    assert (event["links"], event["unread"], event["cut_level"]) == (1, 1, "normal")
+    assert event["level_below"] == _kinds(message=1)
 
 
 # --- joins, the relay mark, and later runs (§4:5, §6:3) --------------------------------------
 
 
-async def test_a_later_join_widens_the_say_and_makes_nothing_re_run() -> None:
-    """§4:5: the joined input's say taken with the cut's; derived from the state, so nothing
-    drifts. Its level lowers nothing of the cut, which has none (ADR-0407 §9:1)."""
+async def test_a_later_join_widens_the_say_lowers_the_level_and_makes_nothing_re_run() -> None:
+    """§4:5, ADR-0409 §2:2: the joined input's say and level taken with the cut's; derived
+    from the state, so nothing drifts, and a later join re-runs nothing."""
     state = _work(OWNER)
     await _run(state, _version(1), (OWNERS_INPUT, SAY_ALONE))
-    assert state.cut_say == OWNERS
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
     owed = state.rerun_owed
 
-    # ADR-0407 §5:2: anyone's voice alone is at none, so the weak join names the owner too.
     state.take_inputs((_joined(BOTH, Sureness.WEAK),), merged=())
 
-    assert state.cut_say == BOTH
+    assert state.cut_said == Said(say=BOTH, level=Sureness.WEAK)
     assert state.rerun_owed is owed is False
     events = await _run(state, _version(2), (SAY_ALONE, LEVEL_ALONE, FORWARD))
     (event,) = events
-    assert event["say"] == "both"
-    assert event["say_kept"] == _kinds()
+    assert (event["say"], event["cut_level"]) == ("both", "weak")
     assert event["kept"] == _kinds()
 
 
 async def test_a_join_before_the_cut_is_taken_counts_as_one_after_it() -> None:
     state = _work(OWNER)
-    # ADR-0407 §5:2: anyone's voice alone is at none.
+    state.take_inputs((_joined(OWNERS, Sureness.WEAK),), merged=())
+    await _run(state, _version(1), (LEVEL_ALONE,))
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.WEAK)
+
+
+async def test_a_stranger_s_join_lowers_no_strength_of_the_cut() -> None:
+    """ADR-0407 §5:2: anyone's voice alone adds a stranger and lowers no level the owner is
+    named at, so the cut stays at the owner's strength."""
+    state = _work(OWNER)
     state.take_inputs((_joined(STRANGER, Sureness.NONE),), merged=())
     await _run(state, _version(1), (FORWARD,))
-    assert state.cut_say == BOTH
+    assert state.cut_said == Said(say=BOTH, level=Sureness.NORMAL)
 
 
-async def test_a_relay_mark_is_not_taken_into_the_cut_s_say() -> None:
-    """A relay mark changes no say recorded on an input (ADR-0391 §8:2): the work's own say
-    takes it, the cut's does not; it adds anyone's voice and lowers no level (ADR-0407
-    §4:3, §5:2)."""
+async def test_a_relay_mark_is_not_taken_into_the_cut_s_say_or_level() -> None:
+    """A relay mark changes no say or level recorded on an input (ADR-0391 §8:2): the
+    work's own say takes it, the cut's does not; it adds anyone's voice and lowers no level
+    (ADR-0407 §4:3, §5:2)."""
     state = _work(OWNER)
     state.take_inputs((_joined(OWNERS, Sureness.NORMAL, relayed=True),), merged=())
     await _run(state, _version(1), ())
 
-    assert state.cut_say == OWNERS
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
     assert (state.say, state.level) == (BOTH, Sureness.NORMAL)
 
 
-async def test_a_later_run_s_event_counts_what_the_say_s_ground_would_have_kept() -> None:
-    """ADR-0407 §16:3: the block at a lower level alone is kept, and the event carries no
-    level."""
+async def test_a_later_run_s_event_counts_what_each_limb_would_have_kept() -> None:
+    """ADR-0409 §7:1: ``level_kept`` beside ``say_kept``, and ``kept`` counting either."""
     state = _work(OWNER)
     await _run(state, _version(1), (OWNERS_INPUT,))
 
@@ -551,9 +637,11 @@ async def test_a_later_run_s_event_counts_what_the_say_s_ground_would_have_kept(
         "log_level": "info",
         "stage": "understanding",
         "say": "owner",
+        "cut_level": "normal",
         "blocks": 4,
         "say_kept": _kinds(memory=1, message=1),
-        "kept": _kinds(memory=1, message=1),
+        "level_kept": _kinds(memory=1),
+        "kept": _kinds(memory=2, message=1),
         "reader": "work",
         "bounds": list(state.sight.codes) if state.sight is not None else [],
     }
@@ -569,18 +657,18 @@ async def test_a_planning_round_and_a_digest_are_later_runs() -> None:
 
     grounds = [_as_logged(one) for one in logs if one["event"] == GROUNDS_RUN_COUNTED]
     assert [(one["stage"], one["kept"]) for one in grounds] == [
-        ("planning", _kinds(memory=1)),
-        ("digesting", _kinds(message=1)),
+        ("planning", _kinds(memory=2)),
+        ("digesting", _kinds(memory=1, message=1)),
     ]
 
 
 async def test_no_cut_no_grounds_event() -> None:
-    """Before the cut is taken, nothing is counted against its say."""
+    """Before the cut is taken, nothing is counted against its say or level."""
     state = _work(OWNER)
     with capture_logs() as logs:
         counted_round(state, (LEVEL_ALONE,), briefing=True, counting=True)
         counted_digest(state, (FORWARD,), counting=True)
-    assert state.cut_say is None
+    assert state.cut_said is None
     assert not [one for one in logs if one["event"] in {GROUNDS_CUT_COUNTED, GROUNDS_RUN_COUNTED}]
 
 
@@ -589,17 +677,17 @@ async def test_no_cut_no_grounds_event() -> None:
 
 @pytest.mark.parametrize("mode", [CutMode.COUNT, CutMode.DECIDE])
 @pytest.mark.parametrize("block", [SAY_ALONE, LEVEL_ALONE], ids=["say-alone", "level-alone"])
-async def test_a_block_below_on_the_say_alone_makes_no_re_run_and_is_kept(
+async def test_a_block_below_on_one_limb_alone_makes_no_re_run_and_is_kept(
     mode: CutMode, block: Block
 ) -> None:
-    """§6:2: ``rerun_owed`` answers on no ground of ADR-0398 §4 and no keeping leaves the
-    block out, whatever the cut mode is, while the check counts; the say's ground still
-    counts it, and a block at a lower level alone is not even counted (ADR-0407 §9:1)."""
+    """§6:2, ADR-0409 §7:2: ``rerun_owed`` answers on neither limb and no keeping leaves the
+    block out, whatever the cut mode is, while the check counts; the ground still counts
+    it."""
     state = _work(OWNER)
 
     (event,) = await _run(state, _version(1), (OWNERS_INPUT, block), counting=mode is CutMode.COUNT)
 
-    assert event["rerun_beyond_audience"] is (block is SAY_ALONE)
+    assert event["rerun_beyond_audience"] is True
     assert state.rerun_owed is False
     held = keeping(state, mode, say_check=SayCheckMode.COUNT)
     if mode is CutMode.COUNT:
@@ -609,7 +697,7 @@ async def test_a_block_below_on_the_say_alone_makes_no_re_run_and_is_kept(
         assert held.keeps(block)
 
 
-async def test_the_taken_cut_with_its_say_is_taken_once() -> None:
+async def test_the_taken_cut_with_its_say_and_level_is_taken_once() -> None:
     state = _work(OWNER)
     await _run(state, _version(1), ())
     taken = state.taken_cut
@@ -619,19 +707,18 @@ async def test_the_taken_cut_with_its_say_is_taken_once() -> None:
             links=0,
             unread=0,
             first_pass=(),
-            linked=STRANGER,
+            linked=Said(say=OWNERS, level=Sureness.WEAK),
         )
     )
     assert state.taken_cut is taken
-    assert state.cut_say == OWNERS
+    assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
 
 
 # --- the events (§6:5) ------------------------------------------------------------------------
 
 
 async def test_the_events_carry_no_text_and_no_identifier() -> None:
-    """§6:5: codes and counts alone, each kept whole through the log's redaction; no
-    level (ADR-0407 §16:3)."""
+    """§6:5: codes, levels and counts alone, each kept whole through the log's redaction."""
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
     memory = await memory_of(_said("a-1", STRANGER, Sureness.WEAK))
@@ -649,10 +736,10 @@ async def test_the_events_carry_no_text_and_no_identifier() -> None:
     for forbidden in (WORDS, WORK_ID, trip, "a-1", "activation:", "c-1", "person:"):
         assert forbidden not in written
     assert "[redacted]" not in written
-    codes = {"owner", "stranger", "both", "understanding", "work"}
-    pairs = {"say_below", "say_kept", "kept"}
+    codes = {"owner", "stranger", "both", "none", "weak", "normal", "understanding", "work"}
+    pairs = {"say_below", "level_below", "say_kept", "level_kept", "kept"}
     for one in events:
-        assert not {"cut_level", "level_below", "level_kept"} & set(one)
+        assert {"cut_level"} <= set(one)
         for key, value in one.items():
             if key in {"event", "log_level"}:
                 continue

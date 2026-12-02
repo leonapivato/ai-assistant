@@ -172,7 +172,7 @@ def _first_pass_shown(state: ActivationState, *blocks: Block, linked: Say | None
             unread=0,
             first_pass=blocks,
             grounds_decide=True,
-            linked=OWNERS_SAY if linked is None else linked,
+            linked=Said(say=OWNERS_SAY if linked is None else linked, level=Sureness.NORMAL),
         )
     )
 

@@ -459,7 +459,7 @@ def test_a_taps_work_taking_another_taps_outcome_keeps_its_level(*, decides: boo
 
     assert (first.say, first.level) == (_OWNER, Sureness.NORMAL)
     assert first.episode_said() == (_OWNER, Sureness.NORMAL)
-    assert first.cut_say is None or first.cut_say == _OWNER
+    assert first.cut_said is None or first.cut_said.level is Sureness.NORMAL
     (taken,) = first.joined
     assert taken.facts == (first.tapped_facts if decides else _BUILT)
     assert say_check_facts(first).carries == WouldCarry(persons=(OWNER_PERSON_ID,))
