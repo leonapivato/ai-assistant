@@ -1,6 +1,6 @@
 # 400. A profile field counts at the write that set it, and the profile at its fields as they stand
 
-- Status: Partially superseded by ADR-0401 (§3:1, in "fixed", for each record written before the first start of the build in which ADR-0397 §7:6's switch lands, and for the one step ADR-0401 §3 runs in that build alone: a `ProfileChange` a work wrote is read again as sure)
+- Status: Partially superseded by ADR-0401 (§3:1, in "fixed", for each record written before the first start of the build in which ADR-0397 §7:6's switch lands, and for the one step ADR-0401 §3 runs in that build alone: a `ProfileChange` a work wrote is read again as sure) and ADR-0407 (§3:1, in "fixed", as ADR-0401 left it: ADR-0407 §11's step also gives a `ProfileChange` its say)
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -22,6 +22,7 @@
   `PersonModelStore` write of a field owes, so it takes the adversarial and the architecture review.
 - **Partially supersedes** ADR-0395 (§3:5 and §4:5, each for the profile alone), as §6 records.
 - Partially superseded: 2026-12-01 by [ADR-0401](0401-a-record-from-before-the-authority-switch-counts-as-sure-save-what-arrived-from-outside.md) — §3:1, in "Each `ProfileChange` keeps its write's, fixed", for each record written before the first start of the build in which ADR-0397 §7:6's switch lands, and for the one step ADR-0401 §3 runs in that build alone: a change is read again as sure, and the profile takes its fields' from its changes as §2:2 gives them (ADR-0401 §2). Every other clause stands. This replacement takes effect on ratification of ADR-0401. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-02 by [ADR-0407](0407-a-works-authority-is-the-set-of-voices-whose-words-it-holds-each-checked-at-its-own-strength-a-fetch-is-an-ordinary-call-and-the-audience-alone-bounds-what-a-work-sees.md) — §3:1, in "fixed", as ADR-0401 left it: ADR-0407 §11's one step gives a `ProfileChange` a work wrote its home's people's voices at normal, its say among them. Every other clause stands. This replacement takes effect on ratification of ADR-0407. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

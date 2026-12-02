@@ -1,6 +1,6 @@
 # 401. A record from before the authority switch counts as sure, save what arrived from outside
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0407 (§2, whole, and §4:1's digest row: a record from before the switch is its home's people's at normal, save what arrived from no established person)
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800) on the level of a
   record written before the authority half decides.
@@ -14,6 +14,7 @@
   upgrades that rewrites stored levels, so it takes both reviews.
 - **Partially supersedes** ADR-0395 (§3's last row, §3:1, §3:5, §4:5, §5:6), ADR-0371 (§5:3),
   ADR-0391 (§8:1) and ADR-0400 (§3:1), each for §2's records and §3's one step alone (§6).
+- Partially superseded: 2026-12-02 by [ADR-0407](0407-a-works-authority-is-the-set-of-voices-whose-words-it-holds-each-checked-at-its-own-strength-a-fetch-is-an-ordinary-call-and-the-audience-alone-bounds-what-a-work-sees.md) — §2, whole: the step gives every record from before the switch its home's people's voices at normal, its say among them; an input and a held record keep the voices they arrived with, and an episode takes its own inputs' with its home's people's (ADR-0407 §11). §4:1's *the digest row among it*: the digest row is ADR-0407 §4:4's. §3's step and its event stand, under ADR-0407 §11's rule. Every other clause stands. This replacement takes effect on ratification of ADR-0407. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below are preserved.
 
 ## Context
 

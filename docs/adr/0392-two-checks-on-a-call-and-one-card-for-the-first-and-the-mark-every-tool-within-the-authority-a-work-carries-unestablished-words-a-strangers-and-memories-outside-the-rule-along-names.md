@@ -1,6 +1,6 @@
 # 392. Two checks on a call and one card for the first and the mark, every tool within the authority a work carries, unestablished words a stranger's, and memories outside the rule along names
 
-- Status: Partially superseded by ADR-0402 (§6:5's *an approval's outcome's*, for an outcome a tap made: its work carries its tapper's authority) and ADR-0403 (§6:5's *an approval's outcome's*, as ADR-0402 left it for an expiry: an expiry starts no work)
+- Status: Partially superseded by ADR-0402 (§6:5's *an approval's outcome's*, for an outcome a tap made: its work carries its tapper's authority) and ADR-0403 (§6:5's *an approval's outcome's*, as ADR-0402 left it for an expiry: an expiry starts no work) and ADR-0407 (§6:6, in none: a person at none is anyone; and §5's reading in the corpus's terms)
 - Date: 2026-11-27
 - Scope: the amending decision from the owner's rulings of 2026-11-27: rows 2 and 3 of the third
   round of their review of ADR-0365 to ADR-0372, and their reading of ADR-0390, ADR-0391 and this
@@ -21,6 +21,7 @@
   §3:1, §3:2, §3:3, §5:2, §8:2), each in the scope §8 gives.
 - Partially superseded: 2026-12-01 by [ADR-0402](0402-a-tap-is-an-input-from-the-person-who-tapped-at-the-level-the-tap-came-by.md) — §6:5, in "an approval's outcome's", for an approval's outcome a person's tap made, approving or denying: its work carries its tapper's authority, so §6:5 reaches an expiry's work alone among approvals' (ADR-0402 §2:2, §4:1). Every other clause stands. This replacement takes effect on ratification of ADR-0402. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 - Partially superseded: 2026-12-01 by [ADR-0403](0403-an-expired-card-starts-no-work-and-its-card-alone-says-it-expired.md) — §6:5, in "an approval's outcome's", which ADR-0402 left reaching an expiry's work alone among approvals': an expiry starts no work, so it reaches none (ADR-0403 §2:1). Every other clause stands. This replacement takes effect on ratification of ADR-0403. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
+- Partially superseded: 2026-12-02 by [ADR-0407](0407-a-works-authority-is-the-set-of-voices-whose-words-it-holds-each-checked-at-its-own-strength-a-fetch-is-an-ordinary-call-and-the-audience-alone-bounds-what-a-work-sees.md) — §6:6, in none: a person at none is anyone, and none is no person's strength (ADR-0407 §2:2). §5's reading of the owner's worked case in the corpus's terms, unmarked, is replaced by ADR-0407 §15: the search adds anyone's voice, and the act asks one first card. Every other clause stands. This replacement takes effect on ratification of ADR-0407. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
