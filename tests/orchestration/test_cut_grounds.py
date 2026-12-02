@@ -520,7 +520,8 @@ async def test_a_later_join_widens_the_say_and_makes_nothing_re_run() -> None:
 
 async def test_a_join_before_the_cut_is_taken_counts_as_one_after_it() -> None:
     state = _work(OWNER)
-    state.take_inputs((_joined(STRANGER, Sureness.WEAK),), merged=())
+    # ADR-0407 §5:2: anyone's voice alone is at none.
+    state.take_inputs((_joined(STRANGER, Sureness.NONE),), merged=())
     await _run(state, _version(1), (FORWARD,))
     assert state.cut_say == BOTH
 
