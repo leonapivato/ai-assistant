@@ -13,11 +13,13 @@ the assistant's reply, which a counting work wrote at weak. Beside it,
 too.
 
 A message the assistant sent is its home's people's at normal (ADR-0407 §11:1), and a
-user's message, what arrived, keeps the say and level it arrived with (§11:2). The head
-opens a copy and steps it in place (ADR-0401 §3:1): it refuses nothing (ADR-0326 §5:1),
-drops nothing (§4:4), and reads every record back as that build did save each assistant's
-message's say and level, now the owner's at normal. One log event gives the counts
-(ADR-0407 §11:4). The live build, which serves 12 to 18, refuses the stepped file
+user's message, the hub chat's, is read by its stored say and level alone: the people its
+say names at normal, or anyone's at none where it was recorded at none or names no person
+(ADR-0409 §5:2). The head opens a copy and steps it in place, at the same label (ADR-0401
+§3:1, ADR-0409 §6:1): it refuses nothing (ADR-0326 §5:1), drops nothing (§4:4), and reads
+every record back as that build did save each message's say and level, now the owner's at
+normal, a user's at normal and at lowering nothing among them. One log event gives the
+counts (ADR-0407 §11:4). The live build, which serves 12 to 18, refuses the stepped file
 (ADR-0326 §5:3).
 """
 
@@ -69,6 +71,7 @@ _SURE: Final = LOWERS_NOTHING.value
 #: compact in its columns, as every write of a message stores them.
 _OWNER: Final = {"people": ["person:owner"], "stranger": False}
 _STRANGER: Final = {"people": [], "stranger": True}
+_BOTH: Final = {"people": ["person:owner"], "stranger": True}
 _NORMAL: Final = Sureness.NORMAL.value
 _SAY_COLUMN: Final = json.dumps(_OWNER, separators=(",", ":"))
 _LEVEL_COLUMN: Final = json.dumps(_NORMAL)
@@ -135,22 +138,23 @@ async def _read_back(path: Path) -> dict[str, Any]:
     return held
 
 
-def _assistants_voiced(value: Any) -> Any:
-    """``value`` with every message the assistant sent the owner's at normal, every other
-    as it is."""
+def _voiced(value: Any) -> Any:
+    """``value`` with every message the owner's at normal: each the assistant sent, and each
+    user's, every one of which the fixture holds under the owner's say and above none."""
     if isinstance(value, dict):
-        held = {key: _assistants_voiced(one) for key, one in value.items()}
-        if held.get("author") == MessageAuthor.ASSISTANT.value and "level" in held:
+        held = {key: _voiced(one) for key, one in value.items()}
+        if held.get("author") in {"assistant", "user"} and "level" in held:
+            assert held["say"] == _OWNER
             held["say"], held["level"] = _OWNER, _NORMAL
         return held
     if isinstance(value, list):
-        return [_assistants_voiced(one) for one in value]
+        return [_voiced(one) for one in value]
     return value
 
 
 def test_the_fixture_is_the_live_builds_file() -> None:
     """The file is at the label 18, holding an assistant's message at weak and a user's at
-    normal beside the rest."""
+    normal beside the rest, each lowering nothing, every one under the owner's say."""
     assert _label(_FIXTURE) == SAID_CONVERSATION_RECORD_FORMAT == 18
     columns, messages = _tables(_FIXTURE)["messages"]
     author, level = columns.index("author"), columns.index("level")
@@ -169,14 +173,14 @@ def test_the_fixture_is_the_live_builds_file() -> None:
 
 
 async def test_every_record_reads_back_as_the_live_build_read_it(legacy: Path) -> None:
-    """ADR-0326 §4:2, §4:4: nothing dropped, every user's message at the say and level it
-    arrived with, and every assistant's message the owner's at normal."""
+    """ADR-0326 §4:2, §4:4: nothing dropped, and every message, the user's and the
+    assistant's, the owner's at normal (ADR-0407 §11:1, ADR-0409 §5:2)."""
     head = await _read_back(legacy)
 
     assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 19
     previous = json.loads(_READ_BACK.read_text())
-    assert head != previous, "the fixture holds an assistant's message that is not normal"
-    assert head == _assistants_voiced(previous)
+    assert head != previous, "the fixture holds messages that are not normal"
+    assert head == _voiced(previous)
     levels = {
         (one.get("author"), one.get("level"))
         for one in head["transcript/conv-said-kept"]["entries"]
@@ -184,9 +188,9 @@ async def test_every_record_reads_back_as_the_live_build_read_it(legacy: Path) -
     assert ("user", Sureness.NORMAL.value) in levels
 
 
-async def test_only_an_assistants_messages_say_and_level_move(legacy: Path) -> None:
-    """ADR-0326 §4:4, ADR-0407 §11:2: the ``say`` and ``level`` columns of an assistant's
-    message alone; a user's message and a marker are not touched."""
+async def test_only_each_messages_say_and_level_move(legacy: Path) -> None:
+    """ADR-0326 §4:4: the ``say`` and ``level`` columns of a message alone, each the owner's
+    at normal; a marker is not touched."""
     before = _tables(legacy)
     _open(legacy).close()
     after = _tables(legacy)
@@ -204,7 +208,7 @@ async def test_only_an_assistants_messages_say_and_level_move(legacy: Path) -> N
         columns,
         [
             (*row[:say], _SAY_COLUMN, _LEVEL_COLUMN, *row[level + 1 :])
-            if row[author] == MessageAuthor.ASSISTANT.value
+            if row[author] in {MessageAuthor.ASSISTANT.value, MessageAuthor.USER.value}
             else row
             for row in messages
         ],
@@ -212,8 +216,8 @@ async def test_only_an_assistants_messages_say_and_level_move(legacy: Path) -> N
 
 
 async def test_the_step_writes_one_event_of_counts_and_codes_alone(legacy: Path) -> None:
-    """ADR-0407 §11:4: the store, and how many of the assistant's messages it changed and
-    how many it kept; no text, no identifier, and nothing the redaction masks."""
+    """ADR-0407 §11:4: the store, and how many of the assistant's and the user's messages it
+    changed and how many it kept; no text, no identifier, and nothing the redaction masks."""
     with structlog.testing.capture_logs() as logs:
         _open(legacy).close()
 
@@ -223,8 +227,8 @@ async def test_the_step_writes_one_event_of_counts_and_codes_alone(legacy: Path)
             "event": "store_voices_upgraded",
             "log_level": "info",
             "store": "conversations",
-            "changed": {"assistant_entry": 2},
-            "kept": {},
+            "changed": {"assistant_entry": 2, "user_entry": 3},
+            "kept": {"user_entry": 1},
         }
     ]
     (event,) = events
@@ -307,8 +311,8 @@ async def test_an_assistants_message_under_a_strangers_say_becomes_the_owners(
 ) -> None:
     """ADR-0407 §11:1: the step gives the say as well as the level. A reply a work for an
     unknown sender wrote, anyone's voice alone at none, is the owner's at normal after it,
-    and a user's message under it keeps it (§11:2); set out of band here, as the fixture
-    holds none."""
+    and a user's message under it keeps anyone's voice (ADR-0409 §5:2); set out of band
+    here, as the fixture holds none."""
     stranger = json.dumps(_STRANGER, separators=(",", ":"))
     with sqlite3.connect(legacy) as conn:
         conn.execute(
@@ -331,3 +335,77 @@ async def test_an_assistants_message_under_a_strangers_say_becomes_the_owners(
         (MessageAuthor.USER, Say.a_stranger(), Sureness.NONE),
         (MessageAuthor.ASSISTANT, Say.owner(), Sureness.NORMAL),
     }
+
+
+@pytest.mark.parametrize(
+    ("say", "level", "expected"),
+    [
+        (_OWNER, "weak", (Say.owner(), Sureness.NORMAL)),
+        (_OWNER, "strong", (Say.owner(), Sureness.NORMAL)),
+        (_OWNER, "lowers_nothing", (Say.owner(), Sureness.NORMAL)),
+        (_OWNER, "none", (Say.a_stranger(), Sureness.NONE)),
+        (_BOTH, "weak", (Say.owner_with_a_stranger(), Sureness.NORMAL)),
+        (_BOTH, "none", (Say.a_stranger(), Sureness.NONE)),
+        (_STRANGER, "weak", (Say.a_stranger(), Sureness.NONE)),
+        (_STRANGER, "none", (Say.a_stranger(), Sureness.NONE)),
+    ],
+)
+async def test_a_users_message_is_read_by_its_say_and_level_alone(
+    legacy: Path, say: dict[str, Any], level: str, expected: tuple[Say, Sureness]
+) -> None:
+    """ADR-0409 §5:1, §5:2: a user's message, the hub chat's, is the people its say names at
+    normal, whatever level it held, a weak one through the hub device (#3948) among them, or
+    anyone's at none where it was recorded at none or names no person; set out of band here
+    on every user's message of one conversation."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(
+            "UPDATE messages SET say = ?, level = ? WHERE conversation_id = ? AND author = ?",
+            (
+                json.dumps(say, separators=(",", ":")),
+                json.dumps(level),
+                "conv-said-kept",
+                MessageAuthor.USER.value,
+            ),
+        )
+
+    store = _open(legacy)
+    try:
+        transcript = await store.transcript("conv-said-kept")
+    finally:
+        store.close()
+    assert transcript is not None
+    users = {
+        (one.say, one.level)
+        for one in transcript.entries
+        if not isinstance(one, DeletedMessage) and one.author is MessageAuthor.USER
+    }
+    assert users == {expected}
+
+
+@pytest.mark.parametrize("level", ["weak", "none", "strong", "lowers_nothing", "normal"])
+async def test_no_message_leaves_the_step_naming_a_person_below_normal(
+    legacy: Path, level: str
+) -> None:
+    """ADR-0409 §5:1: with every message, the user's and the assistant's, the owner's at
+    ``level``, every message naming a person reads back at normal, and every other is
+    anyone's alone at none."""
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(
+            "UPDATE messages SET say = ?, level = ? WHERE deleted = 0",
+            (_SAY_COLUMN, json.dumps(level)),
+        )
+
+    head = await _read_back(legacy)
+
+    held = [
+        one
+        for one in head["transcript/conv-said-kept"]["entries"]
+        + head["transcript/conv-said-shared"]["entries"]
+        if "level" in one
+    ]
+    assert len(held) == 6
+    for one in held:
+        if one["say"]["people"]:
+            assert one["level"] == _NORMAL, one
+        else:
+            assert (one["say"], one["level"]) == (_STRANGER, "none"), one

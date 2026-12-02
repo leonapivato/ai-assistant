@@ -9,12 +9,12 @@ the record is marked ``outside`` and lowers nothing otherwise. These helpers tak
 and level back out, holding each to be the upgrade's, so each older test still pins what
 it pinned and nothing of this step.
 
-**ADR-0401's step chains after it**, under ADR-0407 §11's rule: a note, a summary version
-and a message the assistant sent are their home's people's at normal (§11:1), and a user's
-message keeps what it arrived with (§11:2), which the earlier step wrote as the owner's,
-lowering nothing; a deleted message's marker is not stepped. So every record these files
-hold ends the owner's, at normal or, for a user's message and a marker, lowering nothing,
-whatever its mark.
+**ADR-0401's step chains after it**, under ADR-0407 §11's rule as ADR-0409 §5 replaces it:
+a note, a summary version and a message the assistant sent are their home's people's at
+normal (ADR-0407 §11:1), and a user's message the people its say names at normal
+(ADR-0409 §5:2), which the earlier step wrote as the owner's; a deleted message's marker is
+not stepped. So every record these files hold ends the owner's, at normal or, for a
+marker, lowering nothing, whatever its mark.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any, Final
 
-from ai_assistant.core.types import LOWERS_NOTHING, MessageAuthor, Say, Sureness
+from ai_assistant.core.types import LOWERS_NOTHING, Say, Sureness
 
 _SAY: Final = "say"
 _LEVEL: Final = "level"
@@ -33,18 +33,18 @@ UPGRADED_SAY_JSON: Final = Say.owner().model_dump(mode="json")
 type Tables = dict[str, tuple[tuple[str, ...], list[tuple[Any, ...]]]]
 
 
-#: The authors whose records the chained steps leave lowering nothing: a user's message,
-#: and a deleted message's marker, which has none.
-_KEPT_AUTHORS: Final = frozenset({MessageAuthor.USER.value, None})
+#: The authors whose records the chained steps leave lowering nothing: a deleted message's
+#: marker, which has none.
+_KEPT_AUTHORS: Final = frozenset({None})
 
 
 def upgraded_level(outside: object, *, author: object = "") -> str:
     """The level the chained steps leave on a record by ``author``, marked ``outside`` or not.
 
     ADR-0395's step gives a marked record weak, and ADR-0401's, under ADR-0407 §11, then
-    gives every note, summary version and message the assistant sent normal, and leaves a
-    user's message and a marker as ADR-0395's step wrote them, lowering nothing, no message
-    carrying the mark (``outside`` is the mark alone).
+    gives every note, summary version and message, the assistant's and a user's, normal
+    (ADR-0409 §5:2), and leaves a marker as ADR-0395's step wrote it, lowering nothing, no
+    message carrying the mark (``outside`` is the mark alone).
 
     Args:
         outside: The record's ``outside`` mark, where it carries one.

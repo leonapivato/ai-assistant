@@ -252,6 +252,7 @@ from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory._voices_upgrade import (
     VoicesCounts,
     homes_said,
+    hub_chat_voices,
     log_voices,
     read_said,
     said_text,
@@ -499,9 +500,12 @@ _SAID_COLUMNS: Final = ("say TEXT", "level TEXT")
 #: redaction does not mask, as ``message`` and ``transcript`` are among its key parts.
 _SAID_KIND: Final = "chat_entry"
 
-#: The kind ADR-0407 §11:4's event counts a message the assistant sent under: the one kind
-#: of this store's records its step gives voices to, a user's message keeping its own.
+#: The kind ADR-0407 §11:4's event counts a message the assistant sent under.
 _VOICES_KIND: Final = "assistant_entry"
+
+#: The kind it counts a user's message under (ADR-0409 §5:2): a code the log's redaction
+#: does not mask, as ``message`` and ``username`` are among its key parts.
+_USER_VOICES_KIND: Final = "user_entry"
 
 #: The table whose ``conversation_deleted`` rows carry ADR-0389 §3:1's home, as
 #: :data:`_HOME_COLUMNS`: the home of the conversation the deletion is of, which outlives
@@ -1740,23 +1744,28 @@ class SqliteConversationStore:
 
     @staticmethod
     def _upgrade_to_voices(conn: sqlite3.Connection, found: int | None) -> None:
-        """Give every message the voices ADR-0407 §11 names, and move the label to 19.
+        """Give every message the voices ADR-0409 §5 names, and move the label to 19.
 
-        ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule. Runs inside
+        ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule as ADR-0409 §5
+        replaces its §11:2, in place at the same label (ADR-0409 §6:1). Runs inside
         :meth:`_setup`'s ``BEGIN IMMEDIATE``, after :meth:`_upgrade_to_said` has carried a
         file to 18 and every message row holds a say and a level, so the upgrades chain
         (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3). A
-        message the assistant sent is its home's people's at normal (§11:1,
-        :func:`~ai_assistant.memory._voices_upgrade.homes_said`), and a user's message is
-        what arrived, the hub chat's input's own message, and keeps the say and level it
-        arrived with (§11:2). So **only the ``say`` and ``level`` columns of an assistant's
-        message move**, and only where they change: no user's message, and no deleted
-        message's marker, whose author is gone and whose say and level no read gives back.
-        A row with no say or level, one :meth:`_upgrade_to_said` left for the decoder to
-        refuse, one either of whose does not read as one, and one whose home gives no say
-        a write may carry, stay as they are, for every read to judge as before. The label
-        then advances, so an older build, which reads 12 to 18, refuses the file (§5:3),
-        and one log event gives the counts (§11:4).
+        message the assistant sent is its home's people's at normal (ADR-0407 §11:1,
+        :func:`~ai_assistant.memory._voices_upgrade.homes_said`). A user's message is the
+        hub chat's, read by its stored say and level alone (ADR-0409 §5:2,
+        :func:`~ai_assistant.memory._voices_upgrade.hub_chat_voices`): the people its say
+        names at normal, whatever level it held, or anyone's at none where it was recorded
+        at none or names no person; so none is left naming a person below normal or at
+        strong (§5:1). **Only the ``say`` and ``level`` columns of a message move**, and
+        only where they change: no deleted message's marker, whose author is gone and whose
+        say and level no read gives back. A row with no say or level, one
+        :meth:`_upgrade_to_said` left for the decoder to refuse, one either of whose does
+        not read as one, and an assistant's message whose home gives no say a write may
+        carry, stay as they are, for every read to judge as before. The label then
+        advances, so an older build, which reads 12 to 18, refuses the file (§5:3), and one
+        log event gives the counts (ADR-0407 §11:4), by kind: ``assistant_entry`` and
+        ``user_entry``.
 
         Args:
             conn: The connection, inside :meth:`_setup`'s transaction.
@@ -1766,19 +1775,25 @@ class SqliteConversationStore:
         if found is None or found >= CONVERSATION_RECORD_FORMAT:
             return
         counts = VoicesCounts()
-        for rowid, kind, home_id, say, level in conn.execute(
-            "SELECT rowid, home_kind, home_id, say, level FROM messages "
-            "WHERE author = ? AND deleted = 0 ORDER BY rowid",
-            (MessageAuthor.ASSISTANT.value,),
+        for rowid, author, kind, home_id, say, level in conn.execute(
+            "SELECT rowid, author, home_kind, home_id, say, level FROM messages "
+            "WHERE author IN (?, ?) AND deleted = 0 ORDER BY rowid",
+            (MessageAuthor.ASSISTANT.value, MessageAuthor.USER.value),
         ).fetchall():
             held = read_said(say, level, column=True)
-            home = homes_said(stored_home(kind, home_id))
-            if held is None or home is None:
+            if held is None:
                 continue
-            if counts.count(_VOICES_KIND, before=held, after=home):
+            if author == MessageAuthor.USER.value:
+                code, given = _USER_VOICES_KIND, hub_chat_voices(held)
+            else:
+                code, home = _VOICES_KIND, homes_said(stored_home(kind, home_id))
+                if home is None:
+                    continue
+                given = home
+            if counts.count(code, before=held, after=given):
                 conn.execute(
                     "UPDATE messages SET say = ?, level = ? WHERE rowid = ?",
-                    (*said_text(home), rowid),
+                    (*said_text(given), rowid),
                 )
         conn.execute("UPDATE episode_record_format SET version = ?", (CONVERSATION_RECORD_FORMAT,))
         log_voices(counts, store=_STORE_CODE)

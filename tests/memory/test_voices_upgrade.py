@@ -1,13 +1,16 @@
-"""ADR-0407 §11's voices for a record from before the switch, limb by limb.
+"""ADR-0409 §5's voices for a record from before the switch, limb by limb.
 
 Each case starts from a record the live build read back from
 ``tests/memory/legacy/memory-before-adr-0401.json`` and changes the one thing its limb
-reads: every record is its home's people's at normal (§11:1); a message ADR-0395's upgrade
-gave a person's say where no person was established for its words is anyone's at none
-again, every other message kept, and an input that records messages is folded again from
-them by §5:2 (§11:2, as the coordinator read it on PR #3927); an episode is
-its home's people at normal taken with its own inputs' (§11:3), nothing else it carries,
-its stored level and its relay mark among them, being read.
+reads. Every record is its home's people's at normal (ADR-0407 §11:1). A message naming a
+person is that person at normal, whatever level it held, and one whose words no person was
+established for, a forward, an outside or unknown party's off the hub chat and an
+approval's, one recorded at none there, and one naming no person, is anyone's at none; a
+hub chat message and an approval's outcome's are read by their stored say and level alone
+(§5:2). An input that records messages is folded again from them by ADR-0407 §5:2, and one
+that records none names its people at normal, a source's report anyone's (§5:3). An
+episode is its home's people at normal taken with its inputs' voices, and anyone's where
+it marks an input relayed (§5:4).
 """
 
 from __future__ import annotations
@@ -39,11 +42,13 @@ from ai_assistant.memory._voices_upgrade import (
     HOMES_LEVEL,
     Refolded,
     VoicesCounts,
+    at_normal,
     episode_said,
     homes_said,
+    hub_chat_voices,
+    message_voices,
     read_said,
     record_voices,
-    rederives,
     refold_inputs,
     said_json,
     said_text,
@@ -55,6 +60,20 @@ _HOME: Final = (Say.owner(), Sureness.NORMAL)
 _OWNER: Final = {"people": [OWNER_PERSON_ID], "stranger": False}
 _STRANGER: Final = {"people": [], "stranger": True}
 _BOTH: Final = {"people": [OWNER_PERSON_ID], "stranger": True}
+_HUB_CHAT: Final = {"kind": "channel", "channel_type": "conversation", "instance_id": "conv-1"}
+_OUTSIDE: Final = {"kind": "outside_source", "identifier": "77", "claimed": True, "made": None}
+_UNKNOWN: Final = {"kind": "unknown", "identifier": None, "claimed": None, "made": None}
+_PERSON: Final = {"kind": "person", "identifier": OWNER_PERSON_ID, "claimed": None, "made": None}
+_FORWARD: Final = {"name": "Sam", "account_id": 77}
+_APPROVALS: Final = {"kind": "channel", "channel_type": "approvals", "instance_id": "approvals"}
+_SCHEDULE: Final = {"kind": "channel", "channel_type": "task_scheduler", "instance_id": "schedule"}
+_EVENTS: Final = {"kind": "channel", "channel_type": "informational_event", "instance_id": "cal"}
+_SOURCE: Final = {
+    "kind": "outside_source",
+    "identifier": "informational_event:cal",
+    "claimed": False,
+    "made": None,
+}
 
 
 def _previous() -> dict[str, Any]:
@@ -120,7 +139,13 @@ def test_a_memory_is_its_homes_peoples_at_normal_whatever_it_holds(record_id: st
         assert held.rests_on_outside_content
 
 
-# --- §11:3: an episode by its home and its own inputs ------------------------------------
+# --- §5:4: an episode by its home, its own inputs and its relay mark ------------------
+
+
+def _stepped(stored: dict[str, Any]) -> EpisodicMemory:
+    """``stored`` as the memory store's step reads it: its inputs given their voices first."""
+    assert refold_inputs(stored) is not None
+    return EpisodicMemory.model_validate(stored)
 
 
 def test_an_episode_with_no_processing_record_is_its_homes_peoples_at_normal() -> None:
@@ -130,26 +155,38 @@ def test_an_episode_with_no_processing_record_is_its_homes_peoples_at_normal() -
         assert episode_said(held, _HOME) == _HOME
 
 
-def test_the_owners_own_input_lowering_nothing_gives_normal() -> None:
-    assert episode_said(_episode("activation:own"), _HOME) == _HOME
+def test_the_owners_own_input_gives_normal() -> None:
+    assert episode_said(_stepped(_previous()["activation:own"]), _HOME) == _HOME
 
 
 def test_an_episodes_own_say_and_level_as_stored_are_not_read() -> None:
     """§11:1: given again, never kept: a stranger at none stored on the owner's own."""
-    held = _episode("activation:own").model_copy(
+    held = _stepped(_previous()["activation:own"]).model_copy(
         update={"say": Say.a_stranger(), "level": Sureness.NONE}
     )
     assert episode_said(held, _HOME) == _HOME
 
 
-def test_the_relay_mark_is_not_read() -> None:
-    """§4:3: a relay mark adds anyone's voice in its own work alone."""
+def test_a_relay_mark_on_the_trigger_adds_anyones_voice() -> None:
+    """ADR-0409 §5:4, ADR-0351 §5:10: an understanding version marking the trigger's input
+    relayed adds anyone's voice, which lowers no level."""
     held = _episode(
         "activation:own",
         understanding=[_relayed().model_dump(mode="json")],
         understanding_omitted=None,
     )
-    assert episode_said(held, _HOME) == _HOME
+    assert episode_said(held, _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+
+
+def test_a_relay_mark_on_a_joined_input_adds_anyones_voice() -> None:
+    """ADR-0409 §5:4, ADR-0351 §5:14: a joined input appended relayed adds anyone's voice."""
+    stored = _previous()["activation:joined"]
+    joined = stored["processing_record"]["joined"][0]
+    message = {**joined["messages"][0], "forwarded_from": None, "party": _PERSON}
+    joined.update(messages=[message], relayed=True)
+    assert episode_said(_stepped(stored), _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+    joined["relayed"] = False
+    assert episode_said(_stepped(stored), _HOME) == _HOME
 
 
 def test_the_marks_alone_give_no_voice() -> None:
@@ -157,7 +194,7 @@ def test_the_marks_alone_give_no_voice() -> None:
     for record_id in ("activation:external", "activation:noted"):
         held = EpisodicMemory.model_validate(_previous()[record_id])
         assert held.level is Sureness.WEAK
-        assert episode_said(held, _HOME) == _HOME
+        assert episode_said(_stepped(_previous()[record_id]), _HOME) == _HOME
 
 
 @pytest.mark.parametrize(
@@ -165,34 +202,40 @@ def test_the_marks_alone_give_no_voice() -> None:
     [
         (_OWNER, "strong", (Say.owner(), Sureness.NORMAL)),
         (_OWNER, "normal", (Say.owner(), Sureness.NORMAL)),
-        (_OWNER, "weak", (Say.owner(), Sureness.WEAK)),
-        (_OWNER, "none", (Say.owner(), Sureness.NONE)),
+        (_OWNER, "weak", (Say.owner(), Sureness.NORMAL)),
         (_OWNER, "lowers_nothing", (Say.owner(), Sureness.NORMAL)),
+        (_OWNER, "none", (Say.owner_with_a_stranger(), Sureness.NORMAL)),
         (_STRANGER, "none", (Say.owner_with_a_stranger(), Sureness.NORMAL)),
-        (_BOTH, "weak", (Say.owner_with_a_stranger(), Sureness.WEAK)),
+        (_STRANGER, "weak", (Say.owner_with_a_stranger(), Sureness.NORMAL)),
+        (_BOTH, "weak", (Say.owner_with_a_stranger(), Sureness.NORMAL)),
     ],
 )
 def test_the_episode_takes_its_triggers_voices_with_its_homes(
     say: dict[str, Any], level: str, expected: tuple[SayField, LevelField]
 ) -> None:
-    """§11:3, §5:2: anyone's voice alone adds a stranger and lowers no level; a person's
-    level lowers the home's normal, and lowering nothing lowers nothing."""
-    trigger = _input(say, level, (say, level))
-    assert episode_said(_episode("activation:own", trigger=trigger), _HOME) == expected
+    """§5:4, §5:2: the owner's message at any level is the owner at normal, one recorded
+    at none and anyone's voice alone add a stranger, and nothing lowers the home's normal."""
+    stored = _previous()["activation:own"]
+    stored["processing_record"]["trigger"] = _input(say, level, (say, level))
+    assert episode_said(_stepped(stored), _HOME) == expected
 
 
 @pytest.mark.parametrize("record_id", ["activation:approval", "activation:task"])
-def test_an_approval_or_a_task_starting_it_gives_its_own_voices(record_id: str) -> None:
-    """§11:3: ADR-0401 §2:4's exception is superseded: an approval's outcome stored naming
-    the owner at none, and a task's instruction at weak, are taken as any input is."""
-    held = EpisodicMemory.model_validate(_previous()[record_id])
+def test_an_approval_or_a_task_starting_it_is_its_peoples_at_normal(record_id: str) -> None:
+    """§5:3: an approval's outcome stored naming the owner at none, and a task's instruction
+    at weak, each record no messages and name the owner at normal."""
+    stored = _previous()[record_id]
+    trigger = stored["processing_record"]["trigger"]
+    assert trigger["level"] in {"none", "weak"}
+    held = _stepped(stored)
     assert held.processing_record is not None
-    trigger = held.processing_record.trigger
-    assert episode_said(held, _HOME) == (Say.owner(), trigger.level)
+    assert (held.processing_record.trigger.say, held.processing_record.trigger.level) == _HOME
+    assert episode_said(held, _HOME) == _HOME
 
 
 def test_a_joined_inputs_voices_are_taken_with_the_triggers() -> None:
-    """§11:3: each joined input, its say and level as §11:2 leaves them."""
+    """§5:4: each joined input, its say and level as §5:3 leaves them: anyone's voice adds
+    a stranger, and the owner's message at weak is the owner at normal."""
     joined = _previous()["activation:joined"]["processing_record"]["joined"][0]
     stranger = {
         **joined,
@@ -200,34 +243,40 @@ def test_a_joined_inputs_voices_are_taken_with_the_triggers() -> None:
         "level": "none",
         "messages": [{**joined["messages"][0], "say": _STRANGER, "level": "none"}],
     }
-    held = _episode("activation:own", joined=[stranger])
-    assert episode_said(held, _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+    stored = _previous()["activation:own"]
+    stored["processing_record"]["joined"] = [stranger]
+    assert episode_said(_stepped(stored), _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
     weak = {**stranger, "say": _OWNER, "level": "weak"}
-    weak["messages"] = [{**stranger["messages"][0], "say": _OWNER, "level": "weak"}]
-    held = _episode("activation:own", joined=[stranger, weak])
-    assert episode_said(held, _HOME) == (Say.owner_with_a_stranger(), Sureness.WEAK)
+    weak["messages"] = [
+        {**stranger["messages"][0], "forwarded_from": None, "party": _PERSON}
+        | {"say": _OWNER, "level": "weak"}
+    ]
+    stored = _previous()["activation:own"]
+    stored["processing_record"]["joined"] = [stranger, weak]
+    assert episode_said(_stepped(stored), _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
 
 
-# --- §11:2: an input folded again from its messages, on the stored record ----------------
+# --- §5:3: an input, on the stored record ---------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("messages", "expected"),
     [
         (((_OWNER, "normal"), (_STRANGER, "none")), (_BOTH, "normal")),
-        (((_OWNER, "strong"), (_STRANGER, "none")), (_BOTH, "strong")),
-        (((_STRANGER, "none"), (_OWNER, "weak")), (_BOTH, "weak")),
+        (((_OWNER, "strong"), (_STRANGER, "none")), (_BOTH, "normal")),
+        (((_STRANGER, "none"), (_OWNER, "weak")), (_BOTH, "normal")),
         (((_STRANGER, "none"),), (_STRANGER, "none")),
         (((_STRANGER, "none"), (_STRANGER, "none")), (_STRANGER, "none")),
-        (((_OWNER, "lowers_nothing"), (_OWNER, "weak")), (_OWNER, "weak")),
-        (((_OWNER, "lowers_nothing"), (_STRANGER, "none")), (_BOTH, "lowers_nothing")),
+        (((_OWNER, "lowers_nothing"), (_OWNER, "weak")), (_OWNER, "normal")),
+        (((_OWNER, "lowers_nothing"), (_STRANGER, "none")), (_BOTH, "normal")),
+        (((_OWNER, "none"), (_OWNER, "weak")), (_BOTH, "normal")),
     ],
 )
 def test_an_input_is_folded_again_from_its_messages(
     messages: tuple[tuple[dict[str, Any], str], ...], expected: tuple[dict[str, Any], str]
 ) -> None:
-    """§5:2: their people together, a stranger where any holds one, and the lowest of the
-    levels of those naming a person; the old fold's value is replaced, the messages kept."""
+    """§5:3, ADR-0407 §5:2: each message given its voices, then their people together, a
+    stranger where any holds one, at normal; the old fold's value is replaced."""
     old_level = min(
         (Sureness(level) for _, level in messages if level != "lowers_nothing"),
         default=None,
@@ -235,20 +284,23 @@ def test_an_input_is_folded_again_from_its_messages(
     stored = _previous()["activation:own"]
     trigger = _input(expected[0], old_level.value if old_level else "lowers_nothing", *messages)
     stored["processing_record"]["trigger"] = trigger
-    kept = copy.deepcopy(trigger["messages"])
 
     folded = refold_inputs(stored)
 
     assert folded is not None
     assert (trigger["say"], trigger["level"]) == expected
-    assert trigger["messages"] == kept
+    for message, (say, level) in zip(trigger["messages"], messages, strict=True):
+        named = bool(say["people"]) and level != "none"
+        assert (message["say"], message["level"]) == (
+            (say, "normal") if named else (_STRANGER, "none")
+        )
     ((_, after),) = folded.inputs
     assert said_json(after) == expected
     EpisodicMemory.model_validate(stored)
 
 
 @pytest.mark.parametrize("record_id", ["activation:owner-normal", "activation:unknown"])
-def test_an_input_already_folded_so_is_not_written(record_id: str) -> None:
+def test_an_input_already_given_its_voices_is_not_written(record_id: str) -> None:
     """A row the step keeps is not rewritten (ADR-0326 §4:4): the stored values stay as
     stored, not even serialised again."""
     stored = _previous()[record_id]
@@ -261,15 +313,52 @@ def test_an_input_already_folded_so_is_not_written(record_id: str) -> None:
     assert stored == before
 
 
-def test_an_input_recording_no_messages_keeps_what_it_holds() -> None:
-    """§11:2: an approval's outcome, a task's occurrence and the hub chat's input record no
-    messages; each keeps its own."""
-    for record_id in ("activation:approval", "activation:task", "activation:chat"):
-        stored = _previous()[record_id]
-        before = copy.deepcopy(stored)
-        folded = refold_inputs(stored)
-        assert folded is not None
-        assert stored == before
+@pytest.mark.parametrize(
+    ("record_id", "level"),
+    [
+        ("activation:approval", "none"),
+        ("activation:task", "weak"),
+        ("activation:chat", "lowers_nothing"),
+    ],
+)
+def test_an_input_recording_no_messages_names_its_people_at_normal(
+    record_id: str, level: str
+) -> None:
+    """§5:3: an approval's outcome, a task's occurrence and the hub chat's input record no
+    messages; each names its people at normal, whatever level it held."""
+    stored = _previous()[record_id]
+    trigger = stored["processing_record"]["trigger"]
+    assert (trigger["say"], trigger["level"]) == (_OWNER, level)
+
+    folded = refold_inputs(stored)
+
+    assert folded is not None
+    before = read_said(_OWNER, level, column=False)
+    assert before is not None
+    assert folded.inputs == ((before, _HOME),)
+    assert (trigger["say"], trigger["level"]) == (_OWNER, "normal")
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ((_BOTH, "weak"), (_BOTH, "normal")),
+        ((_OWNER, "strong"), (_OWNER, "normal")),
+        ((_STRANGER, "weak"), (_STRANGER, "none")),
+        ((_STRANGER, "none"), (_STRANGER, "none")),
+    ],
+)
+def test_an_input_recording_none_keeps_anyones_voice_beside_its_people(
+    said: tuple[dict[str, Any], str], expected: tuple[dict[str, Any], str]
+) -> None:
+    """§5:3: with anyone's voice where it holds one; anyone's voice alone is at none."""
+    stored = _previous()["activation:task"]
+    trigger = stored["processing_record"]["trigger"]
+    trigger["say"], trigger["level"] = said
+
+    assert refold_inputs(stored) is not None
+    assert (trigger["say"], trigger["level"]) == expected
+    EpisodicMemory.model_validate(stored)
 
 
 def test_a_record_with_no_processing_record_has_no_input() -> None:
@@ -307,7 +396,7 @@ def test_a_record_with_no_processing_record_has_no_input() -> None:
 )
 def test_a_record_no_build_wrote_is_left_as_it_is(spoil: Any) -> None:
     """ADR-0326 §4:4: a row whose inputs or messages do not read is not touched, for the
-    decoder to refuse as before; nothing of it is given anyone's voice."""
+    decoder to refuse as before; nothing of it is given anyone's voice or normal."""
     stored = _previous()["activation:mixed"]
     spoil(stored["processing_record"])
     before = copy.deepcopy(stored)
@@ -316,148 +405,222 @@ def test_a_record_no_build_wrote_is_left_as_it_is(spoil: Any) -> None:
     assert stored == before
 
 
-# --- §11:2: a message the old upgrade gave a person's say, where no person spoke ----------
+def test_a_hub_chat_messages_party_no_build_wrote_is_left_as_it_is() -> None:
+    """ADR-0326 §4:4: a hub chat message is read by its say and level alone, but a party
+    that does not read leaves the row as it is, as on every other kind."""
+    stored = _previous()["activation:joined"]
+    joined = stored["processing_record"]["joined"][0]
+    message = {**joined["messages"][0], "forwarded_from": None, "party": {"kind": "nope"}}
+    joined.update(channel=_HUB_CHAT, messages=[message])
+    before = copy.deepcopy(stored)
 
-_HUB_CHAT: Final = {"kind": "channel", "channel_type": "conversation", "instance_id": "conv-1"}
-_OUTSIDE: Final = {"kind": "outside_source", "identifier": "77", "claimed": True, "made": None}
-_UNKNOWN: Final = {"kind": "unknown", "identifier": None, "claimed": None, "made": None}
-_PERSON: Final = {"kind": "person", "identifier": OWNER_PERSON_ID, "claimed": None, "made": None}
-_FORWARD: Final = {"name": "Sam", "account_id": 77}
-_APPROVALS: Final = {"kind": "channel", "channel_type": "approvals", "instance_id": "approvals"}
-_SCHEDULE: Final = {"kind": "channel", "channel_type": "task_scheduler", "instance_id": "schedule"}
-_EVENTS: Final = {"kind": "channel", "channel_type": "informational_event", "instance_id": "cal"}
-_SOURCE: Final = {
-    "kind": "outside_source",
-    "identifier": "informational_event:cal",
-    "claimed": False,
-    "made": None,
-}
+    assert refold_inputs(stored) is None
+    assert stored == before
+
+
+# --- §5:1, §5:2: a message --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ((Say.owner(), Sureness.WEAK), (Say.owner(), Sureness.NORMAL)),
+        ((Say.owner(), Sureness.STRONG), (Say.owner(), Sureness.NORMAL)),
+        ((Say.owner(), LOWERS_NOTHING), (Say.owner(), Sureness.NORMAL)),
+        ((Say.owner(), Sureness.NONE), (Say.owner(), Sureness.NORMAL)),
+        (
+            (Say.owner_with_a_stranger(), Sureness.WEAK),
+            (Say.owner_with_a_stranger(), Sureness.NORMAL),
+        ),
+        ((Say.a_stranger(), Sureness.WEAK), ANYONES),
+        ((Say.a_stranger(), Sureness.NONE), ANYONES),
+        ((ADDS_NO_ONE, LOWERS_NOTHING), (ADDS_NO_ONE, LOWERS_NOTHING)),
+        ((ADDS_NO_ONE, Sureness.WEAK), (ADDS_NO_ONE, Sureness.NORMAL)),
+    ],
+)
+def test_an_old_text_names_its_people_at_normal(
+    said: tuple[SayField, LevelField], expected: tuple[SayField, LevelField]
+) -> None:
+    """§5:1: the people it names at normal, a stranger kept beside them; anyone's voice alone
+    at none; a text adding no one keeps its say, a level it holds given normal."""
+    assert at_normal(said) == expected
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ((Say.owner(), Sureness.WEAK), (Say.owner(), Sureness.NORMAL)),
+        ((Say.owner(), Sureness.STRONG), (Say.owner(), Sureness.NORMAL)),
+        ((Say.owner(), LOWERS_NOTHING), (Say.owner(), Sureness.NORMAL)),
+        ((Say.owner(), Sureness.NONE), ANYONES),
+        ((Say.owner_with_a_stranger(), Sureness.NONE), ANYONES),
+        ((Say.a_stranger(), Sureness.NONE), ANYONES),
+    ],
+)
+def test_a_hub_chat_message_is_read_by_its_say_and_level_alone(
+    said: tuple[SayField, LevelField], expected: tuple[SayField, LevelField]
+) -> None:
+    """§5:2: the people its say names at normal, save one recorded at none or naming no
+    person, which is anyone's."""
+    assert hub_chat_voices(said) == expected
 
 
 @pytest.mark.parametrize(
     ("message", "said", "channel_type", "expected"),
     [
-        # (i) a forward naming a person: never an arrival's, wherever it is.
+        # A forward naming a person: anyone's, wherever it is.
         (
             {"forwarded_from": _FORWARD, "party": _OUTSIDE},
             (Say.owner(), Sureness.WEAK),
-            False,
-            True,
+            None,
+            ANYONES,
         ),
         (
             {"forwarded_from": _FORWARD, "party": _OUTSIDE},
             (Say.owner(), Sureness.WEAK),
             "conversation",
-            True,
+            ANYONES,
         ),
         (
             {"forwarded_from": _FORWARD, "party": _PERSON},
             (Say.owner(), Sureness.NORMAL),
-            False,
-            True,
+            "approvals",
+            ANYONES,
         ),
-        # (ii) an outside or unknown party naming a person, off the hub chat.
-        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), "telegram", True),
-        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), "telegram", True),
-        ({"party": None}, (Say.owner(), LOWERS_NOTHING), "telegram", True),
-        ({}, (Say.owner_with_a_stranger(), Sureness.WEAK), "telegram", True),
-        # The hub chat: its party read at the take and its say at the write, so kept.
-        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), "conversation", False),
-        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), "conversation", False),
-        # An approval's outcome carries no one's words, its party none: kept.
-        ({"party": None}, (Say.owner(), LOWERS_NOTHING), "approvals", False),
-        # A person's own message, and one already anyone's or adding no one: kept.
-        ({"party": _PERSON}, (Say.owner(), Sureness.WEAK), "telegram", False),
-        ({"party": _OUTSIDE}, (Say.a_stranger(), Sureness.NONE), "telegram", False),
-        ({"forwarded_from": _FORWARD}, (Say.a_stranger(), Sureness.NONE), "telegram", False),
-        ({"party": _OUTSIDE}, (ADDS_NO_ONE, LOWERS_NOTHING), "telegram", False),
+        # An outside or unknown party off the hub chat and the approvals: anyone's.
+        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), "telegram", ANYONES),
+        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), "telegram", ANYONES),
+        ({"party": None}, (Say.owner(), LOWERS_NOTHING), "telegram", ANYONES),
+        ({}, (Say.owner_with_a_stranger(), Sureness.WEAK), "telegram", ANYONES),
+        # A sender recorded at none: anyone's.
+        ({"party": _PERSON}, (Say.owner(), Sureness.NONE), "telegram", ANYONES),
+        # A person's own message: that person at normal, whatever level it held.
+        ({"party": _PERSON}, (Say.owner(), Sureness.WEAK), "telegram", _HOME),
+        ({"party": _PERSON}, (Say.owner(), Sureness.STRONG), "telegram", _HOME),
+        ({"party": _PERSON}, (Say.owner(), LOWERS_NOTHING), "telegram", _HOME),
+        # The hub chat: by its say and level alone, never its party.
+        ({"party": _UNKNOWN}, (Say.owner(), Sureness.WEAK), "conversation", _HOME),
+        ({"party": _OUTSIDE}, (Say.owner(), Sureness.NORMAL), "conversation", _HOME),
+        ({"party": _PERSON}, (Say.owner(), Sureness.NONE), "conversation", ANYONES),
+        # An approval's outcome: by its say alone, its request's people at normal.
+        ({"party": None}, (Say.owner(), LOWERS_NOTHING), "approvals", _HOME),
+        ({"party": None}, (Say.owner(), Sureness.NONE), "approvals", _HOME),
+        ({"party": None}, (Say.owner(), Sureness.WEAK), "approvals", _HOME),
+        (
+            {"party": None},
+            (ADDS_NO_ONE, LOWERS_NOTHING),
+            "approvals",
+            (ADDS_NO_ONE, LOWERS_NOTHING),
+        ),
+        # Already anyone's, or adding no one: kept.
+        ({"party": _OUTSIDE}, (Say.a_stranger(), Sureness.NONE), "telegram", ANYONES),
+        ({"forwarded_from": _FORWARD}, (Say.a_stranger(), Sureness.NONE), "telegram", ANYONES),
+        (
+            {"party": _OUTSIDE},
+            (ADDS_NO_ONE, LOWERS_NOTHING),
+            "telegram",
+            (ADDS_NO_ONE, LOWERS_NOTHING),
+        ),
+        # A party no build wrote: left for the decoder.
+        ({"party": {"kind": "nope"}}, (Say.owner(), Sureness.WEAK), "telegram", None),
+        ({"party": {"kind": "nope"}}, (Say.owner(), Sureness.WEAK), "conversation", None),
     ],
 )
-def test_which_messages_are_given_anyones_voice(
+def test_each_message_is_given_its_voices(
     message: dict[str, Any],
     said: tuple[SayField, LevelField],
-    channel_type: str,
-    expected: bool,
+    channel_type: str | None,
+    expected: tuple[SayField, LevelField] | None,
 ) -> None:
-    """§11:2, as the coordinator read it (PR #3927): a stored say naming a person on a
-    forward, or on an outside or unknown party's message off the hub chat, is ADR-0395's
-    upgrade's and no arrival's; it is given anyone's voice at none."""
-    assert rederives(message, said, channel_type=channel_type) is expected
+    """§5:1, §5:2: a message naming a person is that person at normal, and one whose words
+    no person was established for is anyone's at none."""
+    assert message_voices(message, said, channel_type=channel_type) == expected
 
 
 def test_a_forward_the_old_upgrade_gave_the_owners_say_is_given_anyones_voice() -> None:
-    """The fixture's forward: the forwarded message anyone's at none, the owner's own kept,
-    and the input folded again to the owner with anyone's voice."""
+    """The fixture's forward: the forwarded message anyone's at none, the owner's own at
+    normal, and the input folded again to the owner at normal with anyone's voice."""
     stored = _previous()["activation:forward"]
     trigger = stored["processing_record"]["trigger"]
-    own = copy.deepcopy(trigger["messages"][0])
 
     folded = refold_inputs(stored)
 
     assert folded is not None
-    assert trigger["messages"][0] == own
-    forward = trigger["messages"][1]
+    own, forward = trigger["messages"]
+    assert (own["say"], own["level"]) == (_OWNER, "normal")
     assert (forward["say"], forward["level"]) == said_json(ANYONES)
-    assert (trigger["say"], trigger["level"]) == (_BOTH, "lowers_nothing")
-    assert [one != two for one, two in folded.messages] == [False, True]
+    assert (trigger["say"], trigger["level"]) == (_BOTH, "normal")
+    assert [one != two for one, two in folded.messages] == [True, True]
     EpisodicMemory.model_validate(stored)
 
 
-def test_a_hub_chat_message_whose_party_is_unknown_keeps_the_owners_say() -> None:
-    """A hub chat message taken in after its sender's link no longer read as the owner's:
-    its party unknown, its say the owner's as written. Arrival writes that pair, so it is
-    kept, and the joined input folds to it."""
+@pytest.mark.parametrize(("party", "level"), [(_UNKNOWN, "weak"), (_OUTSIDE, "normal")])
+def test_a_hub_chat_message_whose_party_is_outside_keeps_the_owner_at_normal(
+    party: dict[str, Any], level: str
+) -> None:
+    """§5:2: a hub chat message taken in after its sender's link no longer read as the
+    owner's: its party unknown or outside, its say the owner's as written. Read by its say
+    and level alone, it is the owner at normal, and the joined input folds to it."""
     stored = _previous()["activation:joined"]
     joined = stored["processing_record"]["joined"][0]
-    message = {
-        **joined["messages"][0],
-        "forwarded_from": None,
-        "party": _UNKNOWN,
-        "say": _OWNER,
-        "level": "normal",
-    }
-    joined.update(channel=_HUB_CHAT, messages=[message], say=_OWNER, level="normal")
-    before = copy.deepcopy(stored)
+    message = {**joined["messages"][0], "forwarded_from": None, "party": party, "say": _OWNER}
+    message["level"] = level
+    joined.update(channel=_HUB_CHAT, messages=[message], say=_OWNER, level=level)
 
-    folded = refold_inputs(stored)
-
-    assert folded is not None
-    assert stored == before
-    held = EpisodicMemory.model_validate(stored)
+    assert refold_inputs(stored) is not None
+    held = _stepped(stored)
     assert held.processing_record is not None
     (one,) = held.processing_record.joined
-    assert (one.say, one.level) == (Say.owner(), Sureness.NORMAL)
+    assert (one.say, one.level) == _HOME
+    assert [(each.say, each.level) for each in one.messages] == [_HOME]
 
 
-def test_a_joined_approval_the_old_upgrade_gave_the_owners_say_is_kept() -> None:
-    """ADR-0361 §3:6: a joined approval's outcome carries no one's words, its message's
-    party none; ADR-0395's upgrade gave it the owner's say lowering nothing, which is kept,
-    and adds no stranger to the episode."""
+def test_a_hub_chat_message_recorded_at_none_is_anyones() -> None:
+    """§5:2: a hub chat message recorded at none is anyone's, whatever its say names."""
     stored = _previous()["activation:joined"]
     joined = stored["processing_record"]["joined"][0]
-    message = {
-        **joined["messages"][0],
-        "forwarded_from": None,
-        "party": None,
-        "say": _OWNER,
-        "level": "lowers_nothing",
-    }
-    joined.update(channel=_APPROVALS, messages=[message], say=_OWNER, level="lowers_nothing")
-    before = copy.deepcopy(stored)
+    message = {**joined["messages"][0], "forwarded_from": None, "party": _PERSON}
+    message.update(say=_OWNER, level="none")
+    joined.update(channel=_HUB_CHAT, messages=[message], say=_OWNER, level="none")
 
-    folded = refold_inputs(stored)
-
-    assert folded is not None
-    assert stored == before
-    held = EpisodicMemory.model_validate(stored)
-    assert episode_said(held, _HOME) == _HOME
+    assert refold_inputs(stored) is not None
+    assert (message["say"], message["level"]) == said_json(ANYONES)
+    assert (joined["say"], joined["level"]) == said_json(ANYONES)
+    assert episode_said(_stepped(stored), _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
 
 
-def test_an_informational_events_input_the_old_upgrade_gave_the_owners_say_is_anyones() -> None:
-    """ADR-0395 §3, ADR-0351 §3:5: a source's report records no messages and arrives as
-    anyone's at none; ADR-0395's upgrade gave one the owner's say at weak by its outside
-    party. It is anyone's at none again, and the episode its home's people with anyone's
-    voice, not the owner at weak."""
+@pytest.mark.parametrize(
+    ("say", "level", "expected"),
+    [
+        (_OWNER, "lowers_nothing", (_OWNER, "normal")),
+        (_OWNER, "none", (_OWNER, "normal")),
+        (_OWNER, "weak", (_OWNER, "normal")),
+        ("adds_no_one", "lowers_nothing", ("adds_no_one", "lowers_nothing")),
+    ],
+)
+def test_a_joined_approvals_outcome_is_its_requests_people_at_normal(
+    say: Any, level: str, expected: tuple[Any, str]
+) -> None:
+    """§5:2, ADR-0361 §3:6: a joined approval's outcome carries no one's words, its
+    message's party none; read by its say alone, the people its say names at normal, and
+    one adding no one kept. It adds no stranger to the episode."""
+    stored = _previous()["activation:joined"]
+    joined = stored["processing_record"]["joined"][0]
+    message = {**joined["messages"][0], "forwarded_from": None, "party": None}
+    message.update(say=say, level=level)
+    joined.update(channel=_APPROVALS, messages=[message], say=say, level=level)
+
+    assert refold_inputs(stored) is not None
+    assert (message["say"], message["level"]) == expected
+    assert (joined["say"], joined["level"]) == expected
+    assert episode_said(_stepped(stored), _HOME) == _HOME
+
+
+@pytest.mark.parametrize("said", [(_OWNER, "weak"), (_OWNER, "normal"), (_STRANGER, "none")])
+def test_a_sources_report_is_anyones(said: tuple[dict[str, Any], str]) -> None:
+    """§5:3, ADR-0351 §3:5: a source's report records no messages and arrives as anyone's at
+    none; ADR-0395's upgrade gave one the owner's say at weak by its outside party. It is
+    anyone's at none, and the episode its home's people with anyone's voice."""
     stored = _previous()["activation:own"]
     trigger = stored["processing_record"]["trigger"]
     trigger.update(
@@ -466,34 +629,15 @@ def test_an_informational_events_input_the_old_upgrade_gave_the_owners_say_is_an
         messages=[],
         senders=[],
         parties=[_SOURCE],
-        say=_OWNER,
-        level="weak",
+        say=said[0],
+        level=said[1],
     )
-    held = EpisodicMemory.model_validate(stored)
-    assert episode_said(held, _HOME) == (Say.owner(), Sureness.WEAK)
 
     folded = refold_inputs(stored)
 
     assert folded is not None
     assert (trigger["say"], trigger["level"]) == said_json(ANYONES)
-    assert folded.inputs == (((Say.owner(), Sureness.WEAK), ANYONES),)
-    held = EpisodicMemory.model_validate(stored)
-    assert episode_said(held, _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
-
-
-@pytest.mark.parametrize("channel", [_APPROVALS, _SCHEDULE], ids=["approval", "task"])
-def test_an_approvals_or_a_tasks_input_naming_a_person_is_kept(channel: dict[str, str]) -> None:
-    """An approval's outcome and a task's occurrence arrive with their request's and their
-    task's say: one naming a person is an arrival's, and kept."""
-    stored = _previous()["activation:task"]
-    trigger = stored["processing_record"]["trigger"]
-    trigger.update(target=channel, channel=channel)
-    before = copy.deepcopy(stored)
-
-    folded = refold_inputs(stored)
-
-    assert folded is not None
-    assert stored == before
+    assert episode_said(_stepped(stored), _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
 
 
 @pytest.mark.parametrize("kind", [[], {}, 7, None], ids=["list", "dict", "number", "null"])
