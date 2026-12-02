@@ -18,18 +18,24 @@ the file holds the **voices** §11 names, its **say as well as its level** (ADR-
   ADR-0395's upgrade gave its home's people's say where no person was established for
   its words: a message whose stored say names a person is **given anyone's voice at
   none** where it carries ``forwarded_from``, or where its party is outside or unknown
-  and its input is not the hub chat's (:func:`rederives`). No arrival writes either
-  pair: every forward arrives as anyone's, and off the hub chat a message's party and
-  say come from the one sender read; the hub chat's party is read when the message is
-  taken in and its say when it was written, so one there is kept as written. An input
-  that records messages then holds them **folded again** by §5:2
+  and its input is neither the hub chat's nor an approval's (:func:`rederives`). No
+  arrival writes either pair: every forward arrives as anyone's, and on the line a
+  message's party and say come from the one sender read. The hub chat's party is read
+  when the message is taken in and its say when it was written, so one there is kept as
+  written; and an approval's outcome carries no one's words (ADR-0361 §3:6), its party
+  none, so one ADR-0395's upgrade gave the home's say is kept too. Likewise an
+  **informational event's input**, which records no messages and always arrives as
+  anyone's at none, is given anyone's voice where ADR-0395's upgrade gave it a person's
+  say. An input that records messages then holds them **folded again** by §5:2
   (:func:`refold_inputs`, through :func:`~ai_assistant.core.types.said_taken_together`),
   so a person's message beside a forward is that person at their message's level with
   anyone's voice, never ``none``. A file the build before this one wrote folds them the
   old way, which the input's own validator now refuses, so the memory store does both
-  **on the stored JSON, before anything validates the record**. An input that records no
-  messages keeps what it holds. These two are the coordinator's reading of §11:2 for
-  records from before voices were recorded (PR #3927), not an owner ruling.
+  **on the stored JSON, before anything validates the record**. Any other input that
+  records no messages keeps what it holds. The re-derivation is the coordinator's reading
+  of §11:2 for records from before voices were recorded (PR #3927), not an owner ruling;
+  the approval's exclusion and the informational event's input are this module's, from
+  the same reading.
 - **An episode takes its home's people at normal with its own inputs' voices** (§11:3),
   its trigger's and each joined input's as §11:2 leaves them, by the same fold
   (:func:`episode_said`). Nothing it was shown, called, digested or recalled adds to it,
@@ -101,9 +107,14 @@ ANYONES: Final[Said] = (Say.a_stranger(), Sureness.NONE)
 #: How a stored message's party is read.
 _PARTY: Final[TypeAdapter[SupportHolder]] = TypeAdapter(SupportHolder)
 
-#: The hub chat's channel type, whose message's party is read at its take and its say at
-#: its write, so the two may part at arrival.
-_HUB_CHAT: Final = "conversation"
+#: The channel types whose message's party says nothing of who wrote its words: the hub
+#: chat's, read at its take while its say is read at its write, so the two may part at
+#: arrival; and an approval's outcome's, which carries no one's words (ADR-0361 §3:6).
+_PARTY_APART: Final = frozenset({"conversation", "approvals"})
+
+#: The channel type whose input records no messages and always arrives as anyone's at
+#: none, a connected source's report (ADR-0351 §3:5, ADR-0395 §3).
+_A_SOURCES_REPORT: Final = "informational_event"
 
 
 @dataclass(slots=True)
@@ -242,17 +253,17 @@ class Refolded:
     messages: tuple[tuple[Said, Said], ...] = ()
 
 
-def rederives(message: dict[str, Any], said: Said, *, hub_chat: bool) -> bool | None:
+def rederives(message: dict[str, Any], said: Said, *, channel_type: object) -> bool | None:
     """Whether §11:2 gives a stored message anyone's voice at none, as its arrival would.
 
     Its stored say names a person, and it carries ``forwarded_from``, or its party is
-    outside or unknown and its input is not the hub chat's: ADR-0395's upgrade's pair,
-    which no arrival writes (the module's note).
+    outside or unknown and its input is neither the hub chat's nor an approval's:
+    ADR-0395's upgrade's pair, which no arrival writes (the module's note).
 
     Args:
         message: The message as stored.
         said: Its stored say and level, as read.
-        hub_chat: Whether its input is the hub chat's.
+        channel_type: Its input's channel type, as stored.
 
     Returns:
         Whether it is given anyone's voice; ``None`` where its party does not read as
@@ -268,7 +279,9 @@ def rederives(message: dict[str, Any], said: Said, *, hub_chat: bool) -> bool | 
         held = None if party is None else _PARTY.validate_python(party)
     except ValidationError:
         return None
-    return not hub_chat and parties_are_outside(None if held is None else (held,))
+    if channel_type in _PARTY_APART:
+        return False
+    return parties_are_outside(None if held is None else (held,))
 
 
 def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
@@ -281,8 +294,9 @@ def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
     :class:`~ai_assistant.core.types.JoinedInput` now refuse. Each message
     :func:`rederives` gives anyone's voice at none, every other keeps its own; then each
     input that records messages takes their says together and the lowest of the levels
-    of those naming a person (:func:`~ai_assistant.core.types.said_taken_together`), and
-    an input that records none keeps what it holds.
+    of those naming a person (:func:`~ai_assistant.core.types.said_taken_together`). An
+    informational event's input naming a person is given anyone's voice at none, and any
+    other input that records none keeps what it holds.
 
     Args:
         stored: The record as stored, decoded from its JSON blob.
@@ -304,12 +318,13 @@ def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
     messages: list[tuple[dict[str, Any], Said, Said]] = []
     for one, held in inputs:
         before = read_said(one.get("say"), one.get("level"), column=False)
-        given = _messages_given(held, hub_chat=_channel_type(one) == _HUB_CHAT)
+        channel_type = _channel_type(one)
+        given = _messages_given(held, channel_type=channel_type)
         if before is None or given is None:
             return None
         messages.extend(given)
         voices = [after for _, _, after in given]
-        folded.append((before, said_taken_together(voices) if voices else before))
+        folded.append((before, _input_given(before, voices, channel_type=channel_type)))
     for message, said, after in messages:
         if after != said:
             message["say"], message["level"] = said_json(after)
@@ -322,8 +337,23 @@ def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
     )
 
 
+def _input_given(before: Said, voices: list[Said], *, channel_type: object) -> Said:
+    """An input's say and level as §11:2 gives them: its messages' folded, where it has any.
+
+    An informational event's input, which records none and always arrives as anyone's at
+    none, is anyone's where ADR-0395's upgrade gave it a person's say; any other input that
+    records none keeps ``before``.
+    """
+    if voices:
+        return said_taken_together(voices)
+    say = before[0]
+    if channel_type == _A_SOURCES_REPORT and isinstance(say, Say) and say.people:
+        return ANYONES
+    return before
+
+
 def _messages_given(
-    messages: list[dict[str, Any]], *, hub_chat: bool
+    messages: list[dict[str, Any]], *, channel_type: object
 ) -> list[tuple[dict[str, Any], Said, Said]] | None:
     """Each stored message beside its say and level as stored and as §11:2 gives them.
 
@@ -332,7 +362,7 @@ def _messages_given(
     given: list[tuple[dict[str, Any], Said, Said]] = []
     for message in messages:
         said = read_said(message.get("say"), message.get("level"), column=False)
-        anyones = None if said is None else rederives(message, said, hub_chat=hub_chat)
+        anyones = None if said is None else rederives(message, said, channel_type=channel_type)
         if said is None or anyones is None:
             return None
         given.append((message, said, ANYONES if anyones else said))

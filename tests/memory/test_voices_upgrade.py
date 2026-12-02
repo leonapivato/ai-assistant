@@ -323,10 +323,19 @@ _OUTSIDE: Final = {"kind": "outside_source", "identifier": "77", "claimed": True
 _UNKNOWN: Final = {"kind": "unknown", "identifier": None, "claimed": None, "made": None}
 _PERSON: Final = {"kind": "person", "identifier": OWNER_PERSON_ID, "claimed": None, "made": None}
 _FORWARD: Final = {"name": "Sam", "account_id": 77}
+_APPROVALS: Final = {"kind": "channel", "channel_type": "approvals", "instance_id": "approvals"}
+_SCHEDULE: Final = {"kind": "channel", "channel_type": "task_scheduler", "instance_id": "schedule"}
+_EVENTS: Final = {"kind": "channel", "channel_type": "informational_event", "instance_id": "cal"}
+_SOURCE: Final = {
+    "kind": "outside_source",
+    "identifier": "informational_event:cal",
+    "claimed": False,
+    "made": None,
+}
 
 
 @pytest.mark.parametrize(
-    ("message", "said", "hub_chat", "expected"),
+    ("message", "said", "channel_type", "expected"),
     [
         # (i) a forward naming a person: never an arrival's, wherever it is.
         (
@@ -335,7 +344,12 @@ _FORWARD: Final = {"name": "Sam", "account_id": 77}
             False,
             True,
         ),
-        ({"forwarded_from": _FORWARD, "party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), True, True),
+        (
+            {"forwarded_from": _FORWARD, "party": _OUTSIDE},
+            (Say.owner(), Sureness.WEAK),
+            "conversation",
+            True,
+        ),
         (
             {"forwarded_from": _FORWARD, "party": _PERSON},
             (Say.owner(), Sureness.NORMAL),
@@ -343,30 +357,32 @@ _FORWARD: Final = {"name": "Sam", "account_id": 77}
             True,
         ),
         # (ii) an outside or unknown party naming a person, off the hub chat.
-        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), False, True),
-        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), False, True),
-        ({"party": None}, (Say.owner(), LOWERS_NOTHING), False, True),
-        ({}, (Say.owner_with_a_stranger(), Sureness.WEAK), False, True),
+        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), "telegram", True),
+        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), "telegram", True),
+        ({"party": None}, (Say.owner(), LOWERS_NOTHING), "telegram", True),
+        ({}, (Say.owner_with_a_stranger(), Sureness.WEAK), "telegram", True),
         # The hub chat: its party read at the take and its say at the write, so kept.
-        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), True, False),
-        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), True, False),
+        ({"party": _UNKNOWN}, (Say.owner(), Sureness.NORMAL), "conversation", False),
+        ({"party": _OUTSIDE}, (Say.owner(), Sureness.WEAK), "conversation", False),
+        # An approval's outcome carries no one's words, its party none: kept.
+        ({"party": None}, (Say.owner(), LOWERS_NOTHING), "approvals", False),
         # A person's own message, and one already anyone's or adding no one: kept.
-        ({"party": _PERSON}, (Say.owner(), Sureness.WEAK), False, False),
-        ({"party": _OUTSIDE}, (Say.a_stranger(), Sureness.NONE), False, False),
-        ({"forwarded_from": _FORWARD}, (Say.a_stranger(), Sureness.NONE), False, False),
-        ({"party": _OUTSIDE}, (ADDS_NO_ONE, LOWERS_NOTHING), False, False),
+        ({"party": _PERSON}, (Say.owner(), Sureness.WEAK), "telegram", False),
+        ({"party": _OUTSIDE}, (Say.a_stranger(), Sureness.NONE), "telegram", False),
+        ({"forwarded_from": _FORWARD}, (Say.a_stranger(), Sureness.NONE), "telegram", False),
+        ({"party": _OUTSIDE}, (ADDS_NO_ONE, LOWERS_NOTHING), "telegram", False),
     ],
 )
 def test_which_messages_are_given_anyones_voice(
     message: dict[str, Any],
     said: tuple[SayField, LevelField],
-    hub_chat: bool,
+    channel_type: str,
     expected: bool,
 ) -> None:
     """§11:2, as the coordinator read it (PR #3927): a stored say naming a person on a
     forward, or on an outside or unknown party's message off the hub chat, is ADR-0395's
     upgrade's and no arrival's; it is given anyone's voice at none."""
-    assert rederives(message, said, hub_chat=hub_chat) is expected
+    assert rederives(message, said, channel_type=channel_type) is expected
 
 
 def test_a_forward_the_old_upgrade_gave_the_owners_say_is_given_anyones_voice() -> None:
@@ -411,6 +427,73 @@ def test_a_hub_chat_message_whose_party_is_unknown_keeps_the_owners_say() -> Non
     assert held.processing_record is not None
     (one,) = held.processing_record.joined
     assert (one.say, one.level) == (Say.owner(), Sureness.NORMAL)
+
+
+def test_a_joined_approval_the_old_upgrade_gave_the_owners_say_is_kept() -> None:
+    """ADR-0361 §3:6: a joined approval's outcome carries no one's words, its message's
+    party none; ADR-0395's upgrade gave it the owner's say lowering nothing, which is kept,
+    and adds no stranger to the episode."""
+    stored = _previous()["activation:joined"]
+    joined = stored["processing_record"]["joined"][0]
+    message = {
+        **joined["messages"][0],
+        "forwarded_from": None,
+        "party": None,
+        "say": _OWNER,
+        "level": "lowers_nothing",
+    }
+    joined.update(channel=_APPROVALS, messages=[message], say=_OWNER, level="lowers_nothing")
+    before = copy.deepcopy(stored)
+
+    folded = refold_inputs(stored)
+
+    assert folded is not None
+    assert stored == before
+    held = EpisodicMemory.model_validate(stored)
+    assert episode_said(held, _HOME) == _HOME
+
+
+def test_an_informational_events_input_the_old_upgrade_gave_the_owners_say_is_anyones() -> None:
+    """ADR-0395 §3, ADR-0351 §3:5: a source's report records no messages and arrives as
+    anyone's at none; ADR-0395's upgrade gave one the owner's say at weak by its outside
+    party. It is anyone's at none again, and the episode its home's people with anyone's
+    voice, not the owner at weak."""
+    stored = _previous()["activation:own"]
+    trigger = stored["processing_record"]["trigger"]
+    trigger.update(
+        target=_EVENTS,
+        channel=_EVENTS,
+        messages=[],
+        senders=[],
+        parties=[_SOURCE],
+        say=_OWNER,
+        level="weak",
+    )
+    held = EpisodicMemory.model_validate(stored)
+    assert episode_said(held, _HOME) == (Say.owner(), Sureness.WEAK)
+
+    folded = refold_inputs(stored)
+
+    assert folded is not None
+    assert (trigger["say"], trigger["level"]) == said_json(ANYONES)
+    assert folded.inputs == (((Say.owner(), Sureness.WEAK), ANYONES),)
+    held = EpisodicMemory.model_validate(stored)
+    assert episode_said(held, _HOME) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+
+
+@pytest.mark.parametrize("channel", [_APPROVALS, _SCHEDULE], ids=["approval", "task"])
+def test_an_approvals_or_a_tasks_input_naming_a_person_is_kept(channel: dict[str, str]) -> None:
+    """An approval's outcome and a task's occurrence arrive with their request's and their
+    task's say: one naming a person is an arrival's, and kept."""
+    stored = _previous()["activation:task"]
+    trigger = stored["processing_record"]["trigger"]
+    trigger.update(target=channel, channel=channel)
+    before = copy.deepcopy(stored)
+
+    folded = refold_inputs(stored)
+
+    assert folded is not None
+    assert stored == before
 
 
 # --- the stored forms and the counts -----------------------------------------------------
