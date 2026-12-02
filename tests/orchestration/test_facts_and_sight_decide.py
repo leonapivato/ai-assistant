@@ -1,4 +1,4 @@
-"""A work's facts and sight behind the check's mode (ADR-0397 §2:3, §2:7, §4, §7:4).
+"""A work's facts and sight behind the check's mode (ADR-0397 §2:3, §2:7, ADR-0407 §7).
 
 Every case runs in both modes, the mode set on the work as the engine's one reading hands it
 in at admission (``check_decides``), or on the engine by hand as the switch's build would
@@ -10,18 +10,18 @@ read it from its phases (``test_phases_tap_carries_authority`` does the same):
   ADR-0392 §6:4 gives its author, at a start and at a join (§2:3), every reader built on
   ``persons_authority`` reads them so and a task such a work sets is its author's (§2:7);
   the stranger such words add reaches the check through the say alone, never the facts.
-  The work's sight takes its say (§4:1) and is made again at each step that changes it
-  (§4:2), afresh at a re-run (§4:6), and nothing shown before it narrowed leaves the
-  work's context (§4:3). The freezing count stops (§7:4).
-- **In either mode** an unidentified sender's own work, and the owner's own words with
-  nothing outside, are the same, facts and sight alike (#3798).
+- **In either mode** the work's sight takes no bound from its say (ADR-0407 §7:2, which
+  replaces ADR-0397 §4 whole): a stranger in it, at a start, a run, a join, a relay mark
+  or a re-run, leaves the sight as its facts and senders give it, so the work still reads
+  what its audience allows, and the freezing count of the sight a stranger would have
+  capped is never written (ADR-0407 §16:3). An unidentified sender's own work, and the
+  owner's own words with nothing outside, are the same, facts and sight alike (#3798).
 """
 
 from __future__ import annotations
 
 import ast
 import json
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -83,7 +83,7 @@ from ai_assistant.orchestration.phase_path import (
 )
 from ai_assistant.orchestration.planning import PlaceWindow
 from ai_assistant.orchestration.said import Said
-from ai_assistant.orchestration.say_check import CAPPED_SIGHT_COUNTED, SayCheckMode
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.work_facts import check_runs_for, persons_authority
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -118,6 +118,9 @@ _OWNERS_NOW: Final = WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PE
 _FOR_THE_OWNER: Final = WorkFor.for_person(OWNER_PERSON_ID)
 _THE_OWNER: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
 _OWNERS_HOME: Final = RecordHome.of_work(_FOR_THE_OWNER)
+
+#: ADR-0397 §7:4's first event, which ADR-0407 §16:3 says is no longer written.
+_CAPPED_SIGHT_COUNTED: Final = "capped_sight_counted"
 
 #: Each mode a build runs the check in: counting, as this build's, and deciding, as the
 #: switch's (ADR-0397 §7:6).
@@ -306,7 +309,7 @@ def test_a_paste_a_model_marks_relayed_keeps_its_authority_once_the_check_decide
 ) -> None:
     """§2:7, ADR-0368 §2:4: the relay mark changes no fact in either mode; while counting
     the readers take the authority away, as built; deciding, they read the facts. Its sight
-    takes the stranger the mark adds to the say once it decides (§4:2), from the mark."""
+    takes nothing from the stranger the mark adds to the say, in either (ADR-0407 §7:2)."""
     state = _in_the_chat(decides=decides)
     working = _working(state, own_input=True, authored_input=True)
     before = state.work_facts
@@ -320,8 +323,8 @@ def test_a_paste_a_model_marks_relayed_keeps_its_authority_once_the_check_decide
     assert state.say == Say.owner_with_a_stranger()
     assert working.authority == (OWNER_PERSON_ID if decides else None)
     assert working.check_subject().runs == ((_THE_OWNER,) if decides else (CheckedFor.no_one(),))
-    assert _holds_anyone(state.sight) is decides
-    assert (state.sight == sight) is not decides
+    assert not _holds_anyone(state.sight)
+    assert state.sight == sight
     senders = state.held_senders
     assert persons_authority(before, senders, relayed=True, decides=decides) == (
         OWNER_PERSON_ID if decides else None
@@ -395,48 +398,56 @@ def test_the_owners_own_words_with_nothing_outside_are_the_same_in_both_modes() 
     assert _sees_the_owners(deciding)
 
 
-# --- §4: the sight takes the say ------------------------------------------------------------
+# --- ADR-0407 §7: the sight takes no bound from the say ----------------------------------
 
 
 @_MODES
-def test_a_run_shown_a_stranger_narrows_the_sight_before_the_next_read(*, decides: bool) -> None:
-    """§4:1, §4:2: once the run has handed its model a block holding a stranger, the work's
-    say holds one, and, deciding, its sight is made again with an anyone bound before any
-    read after it, which no longer sees the owner's domain (ADR-0397 §4:4). Counting, the
-    sight stays as built."""
+def test_a_run_shown_a_stranger_leaves_the_sight_as_its_facts_give_it(*, decides: bool) -> None:
+    """ADR-0407 §7:2: once a run has handed its model a block holding a stranger, the work's
+    say holds one, and in either mode its sight is not made again: it holds no anyone bound
+    for the stranger, and a read after it still sees the owner's domain, what the work's
+    audience allows."""
     state = _in_the_chat(decides=decides)
+    start = state.sight
     assert _sees_the_owners(state)
 
     handed_round(state, "r-1", (_block(Say.owner_with_a_stranger(), Sureness.WEAK),))
 
     assert state.say == Say.owner_with_a_stranger()
-    assert _holds_anyone(state.sight) is decides
-    assert _sees_the_owners(state) is not decides
+    assert state.sight == start
+    assert not _holds_anyone(state.sight)
+    assert _sees_the_owners(state)
 
 
 @_MODES
-def test_a_join_that_brings_a_stranger_narrows_the_sight(*, decides: bool) -> None:
-    """§4:2 at a join: an owner's forward joining adds a stranger to the say."""
+def test_a_join_that_brings_a_stranger_leaves_the_sight_unbounded_by_it(*, decides: bool) -> None:
+    """ADR-0407 §7:2 at a join: an owner's forward joining adds a stranger to the say, and
+    nothing to the sight, which is made again from the joined input's facts and sender
+    alone (ADR-0383 §6:6)."""
     state = _on_the_line(_message(), decides=decides)
     state.take_inputs((_joining(_message("see this", forwarded=True)),), merged=("act-0",))
 
     assert state.say == Say.owner_with_a_stranger()
-    assert _holds_anyone(state.sight) is decides
+    assert not _holds_anyone(state.sight)
+    assert _sees_the_owners(state)
 
 
 @_MODES
-def test_a_forwards_work_starts_with_its_sight_capped(*, decides: bool) -> None:
-    """§4:1 at the start: the forward's stranger is in the say from admission."""
+def test_a_forward_the_owner_sends_sees_what_the_owner_sees(*, decides: bool) -> None:
+    """ADR-0407 §6:2, §7:2 at the start: the forward's stranger is in the say from
+    admission, and the work, which is for the owner, sees what the owner sees."""
     state = _on_the_line(_message("see this", forwarded=True), decides=decides)
-    assert _holds_anyone(state.sight) is decides
+
+    assert isinstance(state.say, Say)
+    assert state.say.stranger
+    assert not _holds_anyone(state.sight)
+    assert _sees_the_owners(state)
 
 
 @_MODES
-def test_what_a_work_was_shown_before_its_sight_narrowed_stays_in_its_context(
-    *, decides: bool
-) -> None:
-    """§4:3, ADR-0391 §3:5: the run shown the owner's records before the narrowing, and
-    every step of its say, are kept as they were; only later reads are bound."""
+def test_what_a_work_was_shown_stays_in_its_context_when_its_say_grows(*, decides: bool) -> None:
+    """ADR-0391 §3:5's kept part: the run shown the owner's records before a stranger came,
+    and every step of its say, are kept as they were."""
     state = _in_the_chat(decides=decides)
     shown = _block(Say.owner())
     handed_understanding(state, 1, (shown,))
@@ -452,67 +463,52 @@ def test_what_a_work_was_shown_before_its_sight_narrowed_stays_in_its_context(
 
 
 @_MODES
-def test_after_a_re_run_the_sight_is_made_from_its_inputs_and_its_second_pass(
-    *, decides: bool
-) -> None:
-    """§4:6, ADR-0391 §8:4: the first pass was shown a stranger; at the re-run, deciding,
-    the sight is made afresh from the inputs and the say the second pass counts, not met
-    with the first pass's. A later run of the second pass narrows it again as any run does.
-    Counting, it is left as it was."""
+def test_a_re_run_leaves_the_sight_as_its_inputs_gave_it(*, decides: bool) -> None:
+    """ADR-0407 §7:2, §17 (ADR-0391 §8:4 from its inputs alone): the first pass was shown a
+    stranger, the second pass is shown the owner's and then a stranger again; at no step,
+    the re-run included, is the sight made again from the say."""
     state = _in_the_chat(decides=decides)
     start = state.sight
     handed_understanding(state, 1, (_block(Say.a_stranger(), Sureness.NONE),))
     _version(state)
-    assert _holds_anyone(state.sight) is decides
+    assert state.sight == start
 
     state.rerun_begins()
 
     assert state.sight == start
-    assert _sees_the_owners(state)
     handed_understanding(state, 2, (_block(Say.owner()),))
-    assert state.sight == start, "the second pass shown the owner's alone"
     handed_round(state, "r-2", (_block(Say.a_stranger(), Sureness.NONE),))
-    assert _holds_anyone(state.sight) is decides
+    assert state.sight == start
+    assert _sees_the_owners(state)
 
 
 @_MODES
-def test_a_relay_mark_still_holds_after_a_re_run(*, decides: bool) -> None:
-    """§4:6 with ADR-0395 §5:4: a relay mark holds for the rest of the work, its second pass
-    included, so the sight made afresh still holds its anyone bound."""
+def test_a_relay_mark_leaves_the_sight_unbounded_before_and_after_a_re_run(
+    *, decides: bool
+) -> None:
+    """ADR-0407 §7:2 with ADR-0395 §5:4: a relay mark holds for the rest of the work, its
+    second pass included, in the say; the sight takes nothing from it."""
     state = _in_the_chat(decides=decides)
+    start = state.sight
     handed_understanding(state, 1, (_block(Say.owner()),))
     _version(state, relayed=True)
+    assert state.sight == start
 
     state.rerun_begins()
 
     assert state.say == Say.owner_with_a_stranger()
-    assert _holds_anyone(state.sight) is decides
-
-
-@_MODES
-def test_what_was_shown_is_rechecked_by_the_sight_its_facts_alone_give(*, decides: bool) -> None:
-    """§4:3: whether a record the work already showed is still held is read by the sight
-    its facts and senders give, which a stranger in its say does not narrow, so a record
-    the narrowed sight withholds is not read as forgotten. While counting, it is the sight
-    itself."""
-    state = _in_the_chat(decides=decides)
-    handed_round(state, "r-1", (_block(Say.a_stranger(), Sureness.NONE),))
-
-    assert state.shown_sight is not None
-    assert state.shown_sight.sees(_OWNERS_HOME)
-    assert (state.shown_sight is state.sight) is not decides
-    assert not _holds_anyone(state.shown_sight)
+    assert state.sight == start
+    assert not _holds_anyone(state.sight)
 
 
 @_MODES
 async def test_a_pin_understanding_was_shown_reaches_planning_after_a_relay_mark(
     *, decides: bool
 ) -> None:
-    """§4:3 through the engine, a memory store that withholds: the owner's pinned memory is
-    shown to understanding, which marks the paste relayed. Once the check decides the
-    work's sight is capped from the mark, and the block planning is shown still holds the
-    pin: a memory the narrowed sight withholds is not dropped as forgotten (ADR-0338
-    §7:10). The same in both modes."""
+    """ADR-0407 §7:2 through the engine, a memory store that withholds: the owner's pinned
+    memory is shown to understanding, which marks the paste relayed. The mark adds a
+    stranger to the work's say and nothing to its sight, so the block planning is shown
+    still holds the pin, the owner's still held (ADR-0338 §7:10). The same in both modes."""
     from test_phases_person_block import DIET, PANEL, _planned  # noqa: PLC0415 — its world
 
     memory_store = FakeMemoryStore(now=lambda: HARNESS_AT, sight_mode=SightMode.WITHHOLD)
@@ -542,10 +538,10 @@ async def test_a_pin_understanding_was_shown_reaches_planning_after_a_relay_mark
 async def test_a_memory_recall_showed_understanding_reaches_planning_after_a_relay_mark(
     *, decides: bool
 ) -> None:
-    """§4:3 through the engine, a memory store that withholds: recall keeps the owner's
-    memory and understanding is shown it, then marks the paste relayed. Once the check
-    decides the work's sight is capped from the mark, and planning, which fetches recall's
-    records again, is still shown the memory as understanding was. The same in both modes."""
+    """ADR-0407 §7:2 through the engine, a memory store that withholds: recall keeps the
+    owner's memory and understanding is shown it, then marks the paste relayed. Planning,
+    which fetches recall's records again by the work's sight, a stranger in its say leaving
+    it as it was, is still shown the memory. The same in both modes."""
     from ai_assistant.testing.memories import memory  # noqa: PLC0415 — one record
 
     store = FakeMemoryStore(now=lambda: HARNESS_AT, sight_mode=SightMode.WITHHOLD)
@@ -577,27 +573,18 @@ async def test_a_memory_recall_showed_understanding_reaches_planning_after_a_rel
 
 
 @_MODES
-async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after_a_relay_mark(
-    *, decides: bool
-) -> None:
-    """§4:3 for the stories, stores that withhold: understanding was shown the owner's story
-    the work belongs to as a candidate, then marked the paste relayed. Once the check
-    decides, planning's read by the work's capped sight no longer brings it, and it is kept
-    as understanding was shown it, among the cited short views, with only the episodes still
-    held and admitted, one forgotten or expired since left out, and only the notes still
-    pending (ADR-0282 §2:6). Counting, the read brings it whole, as built, and nothing is
-    added."""
-    from story_support import activation, episode  # noqa: PLC0415 — its world
+async def test_planning_still_reads_the_owners_story_after_a_relay_mark(*, decides: bool) -> None:
+    """ADR-0407 §7:1, §7:2 for the stories, stores that withhold: understanding marked the
+    owner's paste relayed, so the work's say holds a stranger; planning's read of its
+    stories, by the work's sight, still brings the owner's story the work belongs to, what
+    its audience allows. The same in both modes."""
+    from story_support import activation  # noqa: PLC0415 — its world
     from understanding_support import bound_stores  # noqa: PLC0415
 
-    from ai_assistant.core.types import StoryActor, StoryNoteAuthor  # noqa: PLC0415
+    from ai_assistant.core.types import StoryActor  # noqa: PLC0415
     from ai_assistant.orchestration.disclosure import BoundedAudienceSupply  # noqa: PLC0415
     from ai_assistant.orchestration.phase_path import StoryReads  # noqa: PLC0415
-    from ai_assistant.orchestration.story_links import (  # noqa: PLC0415
-        Candidates,
-        ShortView,
-        StoryCandidates,
-    )
+    from ai_assistant.orchestration.story_links import StoryCandidates  # noqa: PLC0415
 
     stories = FakeStoryStore(now=lambda: _AT, new_id=lambda: "1", sight_mode=SightMode.WITHHOLD)
     memory_store = FakeMemoryStore(now=lambda: _AT, sight_mode=SightMode.WITHHOLD)
@@ -616,39 +603,8 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
         [activation(_ID)], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
     )
     assert created.story_id is not None
-    # Its episodes as understanding was shown them: one still held, one forgotten since, one
-    # expired since; and a note still pending and one no longer.
-    held, forgotten, expired = (episode(one, at=_AT) for one in ("e-held", "e-gone", "e-old"))
-    await memory_store.add(held)
-    await memory_store.add(expired.model_copy(update={"expires_at": _AT}))
-    written = await stories.append_note(
-        created.story_id,
-        "Booked the site.",
-        author=StoryNoteAuthor.PLANNING,
-        written_during="earlier",
-        outside=False,
-        placement=OWNERS_SCORE,
-        say=Say.owner(),
-        level=Sureness.NORMAL,
-    )
-    assert written.refusal is None
-    summary = await stories.current_summary(created.story_id)
-    assert summary is not None
-    (note,) = summary.pending_notes
-    taken = note.model_copy(update={"note_id": note.note_id + 100})
-    candidate = ShortView(
-        story_id=created.story_id,
-        lines=(),
-        notes=(note, taken),
-        episodes=(held, forgotten, expired),
-    )
     _version(state, relayed=True)
-    audience = BoundedAudienceSupply(speakable_attested_sources=frozenset())
-    given = SimpleNamespace(
-        story_candidates=Candidates(views=(candidate,)), understanding=None, supply=audience
-    )
-    path = SimpleNamespace(_stores=stores, _story_reads=reads)
-    working = _working(state, own_input=True, authored_input=True)
+    assert state.say == Say.owner_with_a_stranger()
 
     token = CURRENT_ACTIVATION.set(ActivationScope(state))
     try:
@@ -657,20 +613,13 @@ async def test_a_candidate_story_understanding_was_shown_stays_in_planning_after
             _ID,
             sight=state.sight,
             understanding=None,
-            audience=audience,
+            audience=BoundedAudienceSupply(speakable_attested_sources=frozenset()),
             owner_records=True,
-        )
-        planned = await PhasePath._kept_shown_stories(
-            cast("PhasePath", path), read, cast("PhasePass", given), working
         )
     finally:
         CURRENT_ACTIVATION.reset(token)
 
-    belonged = [one.story_id for one in read.stories]
-    assert belonged == ([] if decides else [created.story_id])
-    kept = replace(candidate, notes=(note,), episodes=(held,))
-    assert planned.cited == ((kept,) if decides else ())
-    assert planned.stories == read.stories
+    assert [one.story_id for one in read.stories] == [created.story_id]
 
 
 # --- the one reading, at every admission ----------------------------------------------------
@@ -748,10 +697,10 @@ def _events(logs: Sequence[MutableMapping[str, Any]], name: str) -> list[Mutable
 async def test_a_relayed_paste_through_the_engine(
     monkeypatch: pytest.MonkeyPatch, *, decides: bool
 ) -> None:
-    """§2:7, §7:4 through the engine: the owner's paste, its model marking it relayed. Its
-    rounds are checked for no one while counting, as built, and for the owner at their
-    level once the check decides; its episode records the same facts in both; and the
-    freezing count is written only while the check counts."""
+    """§2:7 through the engine: the owner's paste, its model marking it relayed. Its rounds
+    are checked for no one while counting, as built, and for the owner at their level once
+    the check decides; its episode records the same facts in both; and the freezing count
+    of a capped sight is written in neither (ADR-0407 §16:3)."""
     handed = _noting(monkeypatch)
     harness = phases_harness(
         replying(),
@@ -774,7 +723,7 @@ async def test_a_relayed_paste_through_the_engine(
     assert handed
     expected = _THE_OWNER if decides else CheckedFor.no_one()
     assert {run for one in handed for run in one.check_for.runs} == {expected}
-    assert len(_events(logs, CAPPED_SIGHT_COUNTED)) == (0 if decides else 1)
+    assert _events(logs, _CAPPED_SIGHT_COUNTED) == []
 
 
 @_MODES
@@ -802,7 +751,7 @@ async def test_the_owners_own_chat_turn_through_the_engine_is_the_same_in_both_m
     reads = _events(logs, "sight_counted")
     assert reads
     assert {tuple(one["bounds"]) for one in reads if one["reader"] == "work"} == {("person_owner",)}
-    assert _events(logs, CAPPED_SIGHT_COUNTED) == []
+    assert _events(logs, _CAPPED_SIGHT_COUNTED) == []
 
 
 def _spawner(state: ActivationState, working: PhaseWorking) -> Spawner:
@@ -847,16 +796,16 @@ def test_a_task_a_forwards_work_sets_takes_its_author_once_the_check_decides(
 
 
 @_MODES
-async def test_a_relayed_pastes_work_writes_no_task_once_deciding_as_the_adrs_build_it(
+async def test_a_relayed_pastes_work_sets_a_task_whose_sight_it_does_not_cap(
     *, decides: bool
 ) -> None:
-    """§4:1 with ADR-0388 §6:2, through the engine: a spawn's task lands in its person's
-    domain, which a work's sight must see at the write. While the check counts, the owner's
-    relayed paste sets the assistant's task, as built. Once it decides, the stranger the
-    relay mark adds to the say caps the work's sight, which no longer sees the owner's
-    domain, so the spawn writes nothing and is answered as not offered: no task is set,
-    whoever would have authored it. Pinned as the ADRs build it, and to be ruled (the
-    coordinator's ruling 2 on #3900): nothing works round it."""
+    """ADR-0407 §7:2 with ADR-0388 §6:2, through the engine: a spawn's task lands in its
+    person's domain, which a work's sight must see at the write. The stranger the relay mark
+    adds to the say no longer caps the work's sight, so in either mode the sight still sees
+    the owner's domain and the spawn writes its task: the assistant's while the check
+    counts, as built, and the owner's once it decides (§2:7). Whether such a write asks the
+    first card is the check's (ADR-0407 §3, §8:3), never the sight's, and this harness
+    builds its authorizer counting."""
     completer = _responder(_spawning(delay_minutes=90), _silent)
     harness = phases_harness(
         completer,
@@ -872,11 +821,12 @@ async def test_a_relayed_pastes_work_writes_no_task_once_deciding_as_the_adrs_bu
         await harness.engine.aclose()
 
     assert [one.relayed for one in processing(episode).understanding] == [True]
+    (task,) = tasks
+    (done,) = reported(completer.calls[1], 0)
+    assert done["outcome"] == "done"
     if decides:
-        assert tasks == ()
-        (refused,) = reported(completer.calls[1], 0)
-        assert refused["outcome"] == "not done"
+        assert task.author is ScheduledTaskAuthor.PERSON
+        assert task.author_person == OWNER_PERSON_ID
     else:
-        (task,) = tasks
         assert task.author is ScheduledTaskAuthor.ASSISTANT
         assert task.author_person is None

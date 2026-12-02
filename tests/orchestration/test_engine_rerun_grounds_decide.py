@@ -1,12 +1,13 @@
-"""A whole work re-runs once on the say's or the level's ground, through the engine (ADR-0398 §4).
+"""A whole work re-runs once on the audience's or the say's ground, through the engine.
 
-Driven over a chat turn in the owner's chat at the owner's start level, recall finding
-what its first run finds, with the cut's mode and the check's set by hand, each build of
-the four as its engine reads them (the composition root's build is the one where both
-decide). Where
-both decide, a work whose first pass was shown a block below its cut on any ground re-runs
-once, its second pass and planning shown nothing below it, its level counted afresh; in
-every other build nothing changes (ADR-0398 §6:2).
+ADR-0398 §4 as ADR-0407 §9:1 leaves it. Driven over a chat turn in the owner's chat at the
+owner's start level, recall finding what its first run finds, with the cut's mode and the
+check's set by hand, each build of the four as its engine reads them (the composition
+root's build is the one where both decide). Where both decide, a work whose first pass was
+shown a block below its cut on either ground re-runs once, its second pass and planning
+shown nothing below it, its say and level counted afresh; in every other build nothing
+changes (ADR-0398 §6:2). In no build is a block at a lower level than the work's shed for
+that, and no work re-runs for it (ADR-0407 §9:1).
 """
 
 from __future__ import annotations
@@ -169,71 +170,63 @@ CONTINUES_THE_SEARCH: Final = json.dumps(
 THE_OWNERS: Final = {"placement": OWNERS_SCORE, "say": Say.owner(), "level": Sureness.NORMAL}
 
 
-# --- OUT-09: a later request linking no story holding the search ------------------------------
+# --- OUT-09, the level's ground gone: a later request linking no story holding the search ----
 
 
 @BUILDS
-async def test_after_a_search_a_request_linking_no_story_re_runs_once_without_it_only_once_deciding(
+async def test_after_a_search_a_request_linking_no_story_is_still_shown_it_and_re_runs_nothing(
     mode: CutMode, *, decides: bool
 ) -> None:
-    """OUT-09: the cut is at the request's own level, normal for the owner's chat, so the
-    search's episode, at weak, is below it; the work re-runs once without it, its level is
-    counted afresh from the second pass, and what it writes after carries normal: its reply,
-    and its episode, which ADR-0404 §2:1 has carry its second pass's. In every other build
-    the work does not re-run, is shown what it is shown today, and its episode is weak
-    (§6:2)."""
+    """ADR-0407 §9:1, replacing OUT-09's level ground: the search's episode, the owner's at
+    weak, is at a lower level than the request at normal, which sheds it for that in no
+    build: no re-run, understanding and planning are shown it, and no event names a level.
+    The work's say and level are its fold's, as built (ADR-0395 §5)."""
     chat = await _Chat(mode, decides=decides).searched()
 
     with capture_logs() as logs:
         written = await chat.turn()
     record = processing(written)
 
-    deciding = mode is CutMode.DECIDE and decides
+    assert _reran(record) == 0
+    assert record.rerun is None
+    assert len(chat.model.calls) == 1
     assert "Riverside" in chat.understood(0)
-    if deciding:
-        assert _reran(record) == 1
-        assert record.rerun is not None
-        assert "Riverside" not in chat.understood(1)
-        assert "Riverside" not in chat.briefing
-        assert await chat.replied() == [(Say.owner(), Sureness.NORMAL)]
-        assert (written.say, written.level) == (Say.owner(), Sureness.NORMAL)
-        (event,) = _events(logs, GROUNDS_RERAN)
-        assert event["grounds"] == ["level"]
-        assert not _events(logs, GROUNDS_CUT_COUNTED)
-        assert not _events(logs, GROUNDS_RUN_COUNTED)
+    assert "Riverside" in chat.briefing
+    assert not _events(logs, GROUNDS_RERAN)
+    for event in (*_events(logs, GROUNDS_CUT_COUNTED), *_events(logs, GROUNDS_RUN_COUNTED)):
+        assert not {"cut_level", "level_below", "level_kept"} & set(event)
+    counted = _events(logs, GROUNDS_CUT_COUNTED)
+    if mode is CutMode.DECIDE and decides:
+        assert counted == []
     else:
-        assert _reran(record) == 0
-        assert record.rerun is None
-        assert len(chat.model.calls) == 1
-        assert "Riverside" in chat.briefing
-        assert await chat.replied() == [(Say.owner(), Sureness.WEAK)]
-        assert (written.say, written.level) == (Say.owner(), Sureness.WEAK)
-        assert not _events(logs, GROUNDS_RERAN)
-        (counted,) = _events(logs, GROUNDS_CUT_COUNTED)
-        assert counted["rerun_beyond_audience"] is True
+        (cut,) = counted
+        assert cut["rerun_beyond_audience"] is False
 
 
-# --- a block below on the audience's ground and another on the level's: one re-run -----------
+# --- a block below on the audience's ground and another on the say's: one re-run -------------
 
 
-async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_level_s_re_run_once() -> (
+async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_say_s_re_run_once() -> (
     None
 ):
     """§4:6: a work re-runs once whichever grounds apply. Under a cut of anyone, the
-    owner's memory is below on the audience's ground, and anyone's weak one on the
-    level's: one re-run, its event naming both, and the second pass shown neither."""
+    owner's memory is below on the audience's ground, and anyone's holding a stranger on the
+    say's: one re-run, its event naming both, and the second pass shown neither."""
     chat = await _Chat(CutMode.DECIDE, decides=True, level=ANYONE).holding(
         "m-owners", "camping trip with Ada", **THE_OWNERS
     )
     await chat.holding(
-        "m-weak", "camping trip: Riverside has space", say=Say.owner(), level=Sureness.WEAK
+        "m-stranger",
+        "camping trip: Riverside has space",
+        say=Say.a_stranger(),
+        level=Sureness.NORMAL,
     )
 
     with capture_logs() as logs:
         episode = await chat.turn()
 
     record = processing(episode)
-    assert sorted(_found(record)) == ["m-owners", "m-weak"]
+    assert sorted(_found(record)) == ["m-owners", "m-stranger"]
     assert _reran(record) == 1
     assert record.rerun is not None
     assert record.rerun.replaced == 1
@@ -245,7 +238,8 @@ async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_level_s
         assert words not in chat.understood(1)
         assert words not in chat.briefing
     (event,) = _events(logs, GROUNDS_RERAN)
-    assert event["grounds"] == ["audience", "level"]
+    assert event["grounds"] == ["audience", "say"]
+    assert "cut_level" not in event
 
 
 # --- a forward's work sheds by the say's ground ------------------------------------------------
@@ -282,7 +276,7 @@ async def test_a_block_holding_a_stranger_is_shed_by_the_say_s_ground_once_decid
 async def test_the_owner_s_own_words_in_their_own_chat_re_run_nothing_and_are_shown_alike(
     mode: CutMode, *, decides: bool
 ) -> None:
-    """#3798 "nothing changes": nothing below the cut on any ground, no re-run, and the
+    """#3798 "nothing changes": nothing below the cut on either ground, no re-run, and the
     same shown in every build."""
     chat = await _Chat(mode, decides=decides).holding(
         "m-owners", "camping trip with Ada", **THE_OWNERS
@@ -308,8 +302,15 @@ async def test_the_episode_of_a_work_that_re_ran_on_the_grounds_records_its_re_r
     """§4:7, ADR-0394 §4:6: the first pass's version is kept, replaced by the re-run's,
     ``rerun`` beside the first pass's recall; nothing of the grounds is recorded, and the
     episode's say and level are ADR-0404 §2:1's: its second pass's, counted afresh, met with
-    the writes before the cut, nothing its first pass's run was shown met in."""
-    chat = await _Chat(CutMode.DECIDE, decides=True).searched()
+    the writes before the cut, nothing its first pass's run was shown met in. Here the re-run
+    is on the say's ground, a forward's words the first pass was shown."""
+    chat = await _Chat(CutMode.DECIDE, decides=True).holding(
+        "m-forwarded",
+        "camping trip, forwarded: bring the tent",
+        placement=OWNERS_SCORE,
+        say=Say.owner_with_a_stranger(),
+        level=Sureness.NORMAL,
+    )
 
     written = await chat.turn()
 
@@ -330,9 +331,9 @@ async def test_the_episode_of_a_work_that_re_ran_on_the_grounds_records_its_re_r
 async def test_a_request_continuing_the_search_s_story_keeps_weak_and_re_runs_nothing(
     mode: CutMode, *, decides: bool
 ) -> None:
-    """OUT-10: the request links the search's episode, at weak, so the cut's level is weak
-    (§4:3): nothing is below it on the level's ground, nothing is shed, no re-run, and the
-    work and its episode keep weak; alike in every build (ADR-0404 §5)."""
+    """OUT-10: the request links the search's episode, the owner's at weak: nothing is
+    below the cut on either ground, nothing is shed, no re-run, and the work and its episode
+    keep weak; alike in every build (ADR-0404 §5, ADR-0407 §9:1)."""
     chat = await _Chat(mode, decides=decides, reply=CONTINUES_THE_SEARCH).searched()
 
     with capture_logs() as logs:

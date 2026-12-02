@@ -39,7 +39,6 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     Say,
     Sight,
-    SightBound,
     SpeechChannelPayload,
     Sureness,
     UnderstandingOmission,
@@ -338,9 +337,8 @@ class ActivationState:
     #: every fact, sight and reader of this work is as built. ``True`` from the switch, and
     #: then: a tap's facts are its :attr:`started_facts` (ADR-0402 §1:2); a forward's input,
     #: and one holding words no medium establishes, records its author's authority at its
-    #: start and at a join (ADR-0397 §2:3); a relay mark takes no authority away (§2:7); and
-    #: the work's sight takes its say, made again at each step that changes the say and
-    #: afresh at its re-run (§4:1, §4:2, §4:6, :meth:`_see`).
+    #: start and at a join (ADR-0397 §2:3); and a relay mark takes no authority away
+    #: (§2:7). Its sight takes no bound from its say, whatever the mode (ADR-0407 §7:2).
     check_decides: bool = False
     #: The trigger's messages, each kept apart and dated, as the pass took them in: what
     #: an absorption or a take brings (ADR-0349 §7:7, §7:21). The line records the same
@@ -408,9 +406,6 @@ class ActivationState:
     #: recorded and made again each time they are recorded again, never wider. Read through
     #: :attr:`sight`; made by :meth:`_see` alone, and by no stage (§9:2).
     _sight: Sight | None = field(default=None, init=False, repr=False)
-    #: ADR-0397 §4:3: the sight a re-check of what the work was already shown reads by,
-    #: made by :meth:`_see` alone, beside :attr:`_sight`. Read through :attr:`shown_sight`.
-    _shown_sight: Sight | None = field(default=None, init=False, repr=False)
     #: Every memory of the person block the activation was given, to understanding or to
     #: a planning round, kept whatever is dropped from the block later (§7:10): what
     #: capture's placement inherits from (ADR-0309 §5:10, ADR-0217 §3), even where no
@@ -469,12 +464,6 @@ class ActivationState:
     #: began, so a count tells a join or a relay mark of the first pass from one of the
     #: second; ``None`` until it re-runs. Set by :meth:`rerun_begins` alone, once.
     _arrivals_at_rerun: int | None = field(default=None, init=False, repr=False)
-    #: ADR-0397 §7:4, as the coordinator's ruling on #3874 reads its reads: each store the
-    #: work's stages bound to its sight to read, as how many of :attr:`run_blocks` were
-    #: kept by then, the store's code, and whether the work's re-run had begun, in the
-    #: order bound. Kept in memory alone, a count's and no record; added by
-    #: :meth:`read_bound` alone.
-    bound_reads: tuple[tuple[int, str, bool], ...] = field(default=(), init=False, repr=False)
     #: ADR-0395 §5:6: the say and level the work's episode carries as its last write
     #: took them, each write's met with the one before; ``None`` before its first write.
     #: Set by :meth:`episode_said` alone.
@@ -694,8 +683,7 @@ class ActivationState:
         self.merge_covered += len(inputs)
         self.merged = (*self.merged, *(one for one in merged if one not in self.merged))
         # ADR-0383 §6:6: the facts are recorded again, so the sight is made again, as the
-        # meet of the one it had, and its senders now include the inputs that joined; once
-        # the check decides, its say too, which the join took in (ADR-0397 §4:2).
+        # meet of the one it had, and its senders now include the inputs that joined.
         self._see(at="join")
 
     def commit(self) -> Commitment:
@@ -823,10 +811,6 @@ class ActivationState:
             # stranger and at none; the run that recorded it is kept by now.
             self._relayed = True
             self._arrivals = (*self._arrivals, (len(self.run_blocks), None))
-            if self.check_decides:
-                # ADR-0397 §4:2: the relay mark changed the say, so the sight is made again
-                # before any read the work makes after it.
-                self._see(at="relay")
         if self.records_mark:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
@@ -916,35 +900,16 @@ class ActivationState:
             (*self.trigger.labels, *(label for one in self.joined for label in one.labels))
         )
 
-    def read_bound(self, store: str) -> None:
-        """Note that a stage bound ``store`` to the work's sight to read it (ADR-0397 §7:4).
-
-        Kept with how many runs were kept by then, and whether the work's re-run had
-        begun, so a count can say which reads came after a step of the work's say, a
-        read between a first pass's last run and its re-run told from the second pass's
-        first. Nothing reads it to decide anything.
-
-        Args:
-            store: The store's code, as ADR-0383 §11:1's event names it.
-        """
-        rerun = self.rerun_replaced is not None
-        self.bound_reads = (*self.bound_reads, (len(self.run_blocks), store, rerun))
-
     def ran(self, blocks: RunBlocks) -> None:
         """Keep one run's blocks, after every earlier run's (ADR-0394 §3:1).
 
-        Once the check's mode decides, the work's sight is made again here (ADR-0397 §4:2):
-        the run has handed its model its rendering, so its blocks are in the work's say
-        (ADR-0395 §5:1), and no read the work makes after it is bound by the sight it had
-        before them. A run whose blocks change no say, a digest's among them (§5:2), makes
-        it again as it was.
+        Nothing it was shown makes the work's sight again: its sight takes no bound from
+        its say (ADR-0407 §7:2).
 
         Args:
             blocks: The run's blocks.
         """
         self.run_blocks = (*self.run_blocks, blocks)
-        if self.check_decides:
-            self._see(at="run")
 
     @property
     def sureness(self) -> Sureness | None:
@@ -1225,27 +1190,25 @@ class ActivationState:
             self._runs_at_cut = len(self.run_blocks)
 
     @property
-    def cut_said(self) -> Said | None:
-        """The cut's say and level as they stand (ADR-0398 §4:2, §4:3, §4:5): ``None`` untaken.
+    def cut_say(self) -> SayField | None:
+        """The cut's say as it stands (ADR-0398 §4:2, §4:5): ``None`` until it is taken.
 
-        The work's own inputs' says taken together, and the lowest of its sureness when it
-        started and its inputs' levels, as :meth:`said_steps` takes them, each taken with
+        The work's own inputs' says taken together, as :meth:`said_steps` takes them, with
         what its first pass's links gave (:attr:`TakenCut.linked`). Each input that joined,
-        before the cut was taken or after it, counts with its say, its level and the
-        sureness its facts recorded when it joined (§4:5), so a join only widens the say
-        and lowers the level, and makes nothing re-run. A relay mark (ADR-0395 §5:4) is
-        no input's say or level as recorded on it (ADR-0391 §8:2), nor the level its state
-        held at its start, so it is not taken. Derived each time from what was kept, as
-        :attr:`cut` is, so nothing drifts. Only where ADR-0398 §4's grounds decide for the
-        work (:attr:`TakenCut.grounds_decide`) is it read to decide: whether the re-run is
-        owed (:attr:`rerun_grounds`) and what each run after the cut keeps back (§4:6); in
-        every other build nothing decides on it (§6:2).
+        before the cut was taken or after it, counts with its say (§4:5), so a join only
+        widens it and makes nothing re-run. A relay mark (ADR-0395 §5:4) is no input's say
+        as recorded on it (ADR-0391 §8:2), so it is not taken. Derived each time from what
+        was kept, as :attr:`cut` is, so nothing drifts. The cut has no level: no block is
+        below a work's cut for its level (ADR-0407 §9:1). Only where ADR-0398 §4:2's ground
+        decides for the work (:attr:`TakenCut.grounds_decide`) is it read to decide: whether
+        the re-run is owed (:attr:`rerun_grounds`) and what each run after the cut keeps
+        back (§4:6); in every other build nothing decides on it (§6:2).
         """
         taken = self.taken_cut
         if taken is None:
             return None
         own = folded(self._own_input_steps(), sureness=self.sureness)
-        return Said(say=own.say, level=own.level).taken_with(taken.linked)
+        return say_field_of((own.say, taken.linked))
 
     def _own_input_steps(self) -> Iterator[SaidStep]:
         """The steps of the work's own inputs: its trigger's, then each joined one's.
@@ -1308,18 +1271,18 @@ class ActivationState:
         """Each ground on which the work's re-run is owed: none where it is not.
 
         Its cut is taken and it has not re-run; then the audience's (ADR-0394 §4:3), and,
-        where ADR-0398 §4's grounds decide for the work (:attr:`TakenCut.grounds_decide`),
-        the say's and the level's (ADR-0398 §4:6), each against the cut as it stands
-        (:attr:`cut`, :attr:`cut_said`). A join only widens the cut's say and lowers its
-        level, so, as for its audience, it never puts a block of the first pass below them
-        and makes nothing re-run (§4:5). Where the grounds do not decide, the audience's
-        alone answers, as built (§6:2).
+        where ADR-0398 §4:2's ground decides for the work (:attr:`TakenCut.grounds_decide`),
+        the say's (ADR-0398 §4:6), each against the cut as it stands (:attr:`cut`,
+        :attr:`cut_say`); never a level (ADR-0407 §9:1). A join only widens the cut's say,
+        so, as for its audience, it never puts a block of the first pass below it and makes
+        nothing re-run (§4:5). Where the say's ground does not decide, the audience's alone
+        answers, as built (§6:2).
         """
         taken = self.taken_cut
         cut = self.cut
         if taken is None or cut is None or self.rerun_replaced is not None:
             return ()
-        return taken.below_on(cut, self.cut_said if taken.grounds_decide else None)
+        return taken.below_on(cut, self.cut_say if taken.grounds_decide else None)
 
     def rerun_begins(self) -> int:
         """Begin the work's re-run, its second pass (ADR-0394 §4:3, §4:4): once.
@@ -1327,11 +1290,9 @@ class ActivationState:
         Every understanding version recorded by now, elided ones counted, is its first
         pass's, replaced by the re-run; and the mark is met afresh from the floor, nothing
         kept so far counting toward it (:meth:`rerun_mark`). No recorded version changes.
-        Once the check's mode decides, the work's sight is made again from its inputs and
-        the say its second pass counts, its first pass's runs counting for nothing, and not
-        met with the sight its first pass held (ADR-0397 §4:6, ADR-0391 §8:4); while the
-        mode counts it is left as it was. Nothing of the grounds it re-runs on is recorded
-        (ADR-0398 §4:7).
+        Its sight is left as its inputs made it: it takes no bound from its say, so nothing
+        in it is made again (ADR-0407 §7:2). Nothing of the grounds it re-runs on is
+        recorded (ADR-0398 §4:7).
 
         Returns:
             How many versions it replaced.
@@ -1348,8 +1309,6 @@ class ActivationState:
         self.rerun_pending = False
         self._arrivals_at_rerun = len(self._arrivals)
         self.rerun_mark()
-        if self.check_decides:
-            self._see(at="rerun", afresh=True)
         return replaced
 
     def rerun_recalled(self, recall: ActivationRecall) -> None:
@@ -1496,22 +1455,7 @@ class ActivationState:
         """
         return self._sight
 
-    @property
-    def shown_sight(self) -> Sight | None:
-        """The sight a re-check of what the work was already shown reads by (ADR-0397 §4:3).
-
-        Whether a record the work already showed is still held, a memory of its person
-        block or one its rounds were shown, or a matter its exchange showed, is read by
-        this: the sight its facts and senders alone give, as :meth:`_see` makes it beside
-        :attr:`sight`, so a record a narrowed sight withholds is not read as forgotten, and
-        nothing shown before the narrowing is taken out of the work's context. Such a read
-        names only records already shown and brings no new one: every other read is bound
-        by :attr:`sight`. While the check's mode counts, it is :attr:`sight` itself.
-        ``None`` where :attr:`sight` is.
-        """
-        return self._shown_sight
-
-    def _see(self, *, at: str, afresh: bool = False) -> None:
+    def _see(self, *, at: str) -> None:
         """Make the work's sight from its facts as they now stand (ADR-0383 §6:4 to §6:6).
 
         :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`work_facts`,
@@ -1535,75 +1479,33 @@ class ActivationState:
         ``work_sight_degraded`` says so, with the reason ``identifier``, or ``facts``
         where it has no facts either.
 
-        **Once the check's mode decides** (:attr:`check_decides`, ADR-0397 §4:1), the sight
-        has beside those bounds the ones the work's say gives (:attr:`say`): a person bound
-        for each person in it and an anyone bound where it holds a stranger; a degraded
-        work's producer's sight takes the same. It is then made again at each step that
-        changes the say: at its start (``start``), at a join (``join``), after each run
-        (``run``, :meth:`ran`) and at a relay mark (``relay``, :meth:`understood`), each
-        before any read the work makes after it (§4:2); and at its re-run (``rerun``,
-        :meth:`rerun_begins`) it is made ``afresh``, from its inputs and the say its second
-        pass counts, not met with the sight its first pass held (§4:6).
-
-        **What it was already shown** (§4:3, ADR-0391 §3:5): nothing a work was shown
-        before its sight narrowed is taken out of its context, so a stage that re-checks
-        whether a record it already showed is still held reads by :attr:`shown_sight`, the
-        sight its facts and senders alone give, made here beside it, never afresh: what a
-        narrowed sight withholds is then not read as forgotten. While the mode counts no
-        say is handed, and the sight is exactly as built, the shown sight the same value.
+        **No bound from its say** (ADR-0407 §7:2): whatever the check's mode, ``of_work``
+        is handed no say, so the sight holds no person bound for a person in it and no
+        anyone bound for a stranger in it, and nothing in it is made again when the say
+        grows. Its bounds by sender, by whom it is for and by an author in advance stand.
 
         Args:
             at: The step it is made at, as ``work_sight_degraded`` names it.
-            afresh: Whether it is made without the meet of the sight it had: at a re-run,
-                once the check's mode decides, alone.
         """
         facts = self.work_facts
-        had = None if afresh else self._sight
-        decides = self.check_decides
-        said = self.said_fold.say if decides else None
-        say = said if isinstance(said, Say) else None
+        had = self._sight
         if facts is None:
             _log.warning("work_sight_degraded", at=at, reason="facts")
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
-            senders = self.held_senders
             self._sight = Sight.of_work(
-                facts, senders, activation=self.activation_id, had=had, say=say
-            )
-            # ADR-0397 §4:3: the facts' sight alone, for what the work was already shown.
-            self._shown_sight = (
-                Sight.of_work(facts, senders, activation=self.activation_id, had=self._shown_sight)
-                if decides
-                else self._sight
+                facts, self.held_senders, activation=self.activation_id, had=had
             )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
-        built = Sight.of_producer(facts, () if facts is None else self.held_senders)
-        made = built
-        if facts is not None and say is not None:
-            # ADR-0397 §4:1: the say's bounds, beside the facts', as ``of_work`` adds them.
-            made = Sight(
-                reader=built.reader,
-                bounds=(
-                    *built.bounds,
-                    *(SightBound.person(person) for person in say.people),
-                    *((SightBound.anyone(),) if say.stranger else ()),
-                ),
-            )
-        # Each is the meet of the one it had, where it had one of the same reader; otherwise
-        # the one it had stands: reading facts it no longer holds never widens it (§6:6).
+        made = Sight.of_producer(facts, () if facts is None else self.held_senders)
         if had is None:
             self._sight = made
         elif had.reader is made.reader:
             self._sight = had.meet(made)
-        shown = self._shown_sight
-        if not decides:
-            self._shown_sight = self._sight
-        elif shown is None:
-            self._shown_sight = built
-        elif shown.reader is built.reader:
-            self._shown_sight = shown.meet(built)
+        # Otherwise the work's sight it had stands: reading facts it no longer holds never
+        # widens it (§6:6).
 
     @property
     def home(self) -> RecordHome:
@@ -1714,24 +1616,6 @@ def work_sight() -> Sight:
     return sight
 
 
-def shown_sight() -> Sight:
-    """The sight a re-check of what this worker's work was already shown reads by.
-
-    Read, never made (ADR-0383 §9:2): :attr:`ActivationState.shown_sight` of
-    :func:`active_state`, for a stage that asks whether a record the work already showed
-    is still held (ADR-0397 §4:3). Every other read is by :func:`work_sight`.
-
-    Raises:
-        RuntimeError: Where no admitted work is running here, which has no sight.
-    """
-    state = active_state()
-    sight = None if state is None else state.shown_sight
-    if sight is None:
-        msg = "a stage reads a store only by its work's sight (ADR-0383 §7:7)"
-        raise RuntimeError(msg)
-    return sight
-
-
 def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, a tap's outcome's tap, the check's mode, and its messages' labels
     input: ChannelInput,  # noqa: A002 — channel contract parameter
     reply: ReplyCapability | None,
@@ -1793,8 +1677,8 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     engine's one reading of its mode, handed in at every place it admits a work and kept
     on the state as the work's one reading of it (:attr:`ActivationState.check_decides`).
     ``False``, the default, and everything here is as built. ``True``, and a tap's facts
-    are the ones recorded, a forward's input records its author's authority (§2:3), and
-    the work's sight takes its say (§4:1).
+    are the ones recorded, and a forward's input records its author's authority (§2:3).
+    The work's sight takes no bound from its say in either (ADR-0407 §7:2).
 
     **Through which devices** (ADR-0378 §7:1): ``message_devices`` are, for an input whose
     trigger records no messages, as the hub chat's, each message's device it came through

@@ -64,9 +64,14 @@ OWNER: Final = PeopleSet.owner()
 ANYONE: Final = PeopleSet.anyone()
 NO_ONE: Final = PeopleSet.no_one()
 BOTH: Final = Say.owner_with_a_stranger()
-#: The search's episode, the owner's at weak: below a cut at normal on the level's ground.
+#: The search's episode, the owner's at weak: below no cut for its level (ADR-0407 §9:1).
 WEAK_EPISODE: Final = Block(
     kind=BlockKind.EPISODE, people=OWNER, said=Said(say=OWNERS_SAY, level=Sureness.WEAK)
+)
+#: An episode holding a stranger, at weak: below a cut of the owner's say on the say's
+#: ground, and lowering the work's level as it is shown.
+STRANGER_AT_WEAK: Final = Block(
+    kind=BlockKind.EPISODE, people=OWNER, said=Said(say=BOTH, level=Sureness.WEAK)
 )
 #: A forward's words at normal: below a cut of the owner's say on the say's ground.
 FORWARDED: Final = Block(
@@ -201,6 +206,26 @@ def _never_rises(episodes: Sequence[EpisodicMemory]) -> None:
         assert level_field_of((before.level, after.level)) == after.level
 
 
+# --- ADR-0407 §9:1: no re-run for a level ------------------------------------------------------
+
+
+async def test_a_first_pass_shown_a_weaker_episode_alone_owes_no_re_run() -> None:
+    """ADR-0407 §9:1: the search's episode, the owner's at weak, is below no cut of the
+    owner's say for its level: the cut finds no re-run owed, and nothing of the work's
+    episode is withheld for one."""
+    work = _Work()
+    await work.admitted()
+    handed_understanding(work.state, 1, (WEAK_EPISODE,))
+    work.state.understood(_version(1, "the first pass's meaning"), limit=8)
+    work.state.take_cut(
+        TakenCut(people=OWNER, links=0, unread=0, first_pass=(WEAK_EPISODE,), grounds_decide=True)
+    )
+
+    assert work.state.rerun_grounds == ()
+    assert not work.state.rerun_owed
+    assert not work.state.episode_withheld
+
+
 # --- §2:3: the window -----------------------------------------------------------------------
 
 
@@ -210,7 +235,7 @@ async def test_no_open_write_is_made_from_the_finding_until_the_record_holds_bot
     so no write ever stored the first pass's version without the second's."""
     work = _Work()
     withheld: list[bool] = []
-    await work.first_pass(WEAK_EPISODE)
+    await work.first_pass(STRANGER_AT_WEAK)
     withheld.append(work.state.episode_withheld)
     await work.second_recall()
     withheld.append(work.state.episode_withheld)
@@ -240,8 +265,8 @@ async def test_no_open_write_is_made_from_the_finding_until_the_record_holds_bot
 @pytest.mark.parametrize(
     ("shown", "first"),
     [
-        pytest.param(WEAK_EPISODE, (OWNERS_SAY, Sureness.WEAK), id="the-level-s-ground"),
-        pytest.param(FORWARDED, (BOTH, Sureness.NORMAL), id="the-say-s-ground"),
+        pytest.param(STRANGER_AT_WEAK, (BOTH, Sureness.WEAK), id="a-stranger-at-weak"),
+        pytest.param(FORWARDED, (BOTH, Sureness.NORMAL), id="a-stranger-at-normal"),
     ],
 )
 async def test_a_re_run_episode_carries_its_second_pass_s_say_and_level(
@@ -269,7 +294,7 @@ async def test_a_re_run_episode_s_later_writes_still_never_rise() -> None:
     """ADR-0395 §5:6 stands for what follows: a round shown a weak block lowers every write
     after it, and a write after that does not rise."""
     work = _Work()
-    await work.first_pass(WEAK_EPISODE)
+    await work.first_pass(STRANGER_AT_WEAK)
     await work.second_recall()
     await work.second_understanding(OWNERS_MESSAGE)
     handed_understanding(work.state, 3, (WEAK_EPISODE,))
@@ -288,17 +313,17 @@ async def test_an_episode_whose_pass_ended_in_the_window_carries_its_first_pass_
     *, recalled: bool
 ) -> None:
     """§2:2: frozen before its second pass recorded a version, it carries its first pass's
-    weak, though the state counts afresh once the re-run begins; the freeze is the one
-    write made since the finding, and carries every stage end since."""
+    say and weak, though the state counts afresh once the re-run begins; the freeze is the
+    one write made since the finding, and carries every stage end since."""
     work = _Work()
-    await work.first_pass(WEAK_EPISODE)
+    await work.first_pass(STRANGER_AT_WEAK)
     if recalled:
         await work.second_recall()
         assert work.state.said_now() == (OWNERS_SAY, Sureness.NORMAL), "counted afresh"
 
     frozen = await work.frozen()
 
-    assert (frozen.say, frozen.level) == (OWNERS_SAY, Sureness.WEAK)
+    assert (frozen.say, frozen.level) == (BOTH, Sureness.WEAK)
     assert len(work.store.written) == 3
     assert _meanings(frozen) == ["the first pass's meaning"]
     assert len(_record(frozen).stages) == (4 if recalled else 3)
@@ -379,7 +404,7 @@ async def test_a_restart_in_the_window_closes_the_record_as_it_stands() -> None:
     version, which the next process closes as it stands: at its own say and level, which
     rise above nothing stored."""
     work = _Work()
-    await work.first_pass(WEAK_EPISODE)
+    await work.first_pass(STRANGER_AT_WEAK)
     await work.second_recall()
     stored = await work.store.get(ADDRESS)
     assert isinstance(stored, EpisodicMemory)

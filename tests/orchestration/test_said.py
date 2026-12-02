@@ -420,13 +420,18 @@ def test_from_the_version_that_marks_the_input_relayed_it_counts_with_a_stranger
     assert state.said_now() == (BOTH, Sureness.NONE)
 
 
+#: The first pass's block below the cut's say: the owner's with a stranger, at weak.
+_BELOW_THE_SAY: Final = Said(say=BOTH, level=Sureness.WEAK)
+
+
 def _found_owed(state: ActivationState) -> None:
-    """The first pass shown findings, at weak, below the cut's normal; the re-run found."""
-    findings = _block(BlockKind.EVIDENCE, Findings(BuiltFrom()))
-    handed_understanding(state, 1, (findings,))
+    """The first pass shown a block holding a stranger the cut's owner's say does not, at
+    weak; the re-run found on the say's ground, the level's being gone (ADR-0407 §9:1)."""
+    below = _block(BlockKind.MEMORY, Recorded(people=OWNER, said=_BELOW_THE_SAY))
+    handed_understanding(state, 1, (below,))
     state.understood(_version(1), limit=4)
     state.take_cut(
-        TakenCut(people=OWNER, links=0, unread=0, first_pass=(findings,), grounds_decide=True)
+        TakenCut(people=OWNER, links=0, unread=0, first_pass=(below,), grounds_decide=True)
     )
     assert state.rerun_owed
     state.rerun_found()
@@ -438,7 +443,7 @@ def test_a_re_run_counts_afresh_and_its_episode_carries_its_second_pass_s() -> N
     state = _work()
     before_the_cut = state.episode_said()
     _found_owed(state)
-    assert state.said_now() == (OWNERS_SAY, Sureness.WEAK), "the first pass counted"
+    assert state.said_now() == (BOTH, Sureness.WEAK), "the first pass counted"
     state.rerun_begins()
     assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL), "counted afresh"
     state.rerun_recalled(_FOUND_NOTHING)
@@ -462,7 +467,7 @@ def test_an_episode_whose_pass_ends_before_its_second_version_carries_its_first_
     if recalled:
         state.rerun_recalled(_FOUND_NOTHING)
     assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL)
-    assert state.episode_said() == (OWNERS_SAY, Sureness.WEAK)
+    assert state.episode_said() == (BOTH, Sureness.WEAK)
 
 
 def test_a_relay_mark_survives_the_re_run() -> None:

@@ -54,7 +54,6 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import GROUNDS_CUT_COUNTED, GROUNDS_RERAN, GROUNDS_RUN_COUNTED
 from ai_assistant.orchestration.say_check import (
-    CAPPED_SIGHT_COUNTED,
     CEILING_OFFER_COUNTED,
     SAY_CHECK_COUNTED,
     SayCheckMode,
@@ -520,12 +519,11 @@ async def owners_case(
 
 
 #: Every count event of the two decisions this switch stops (ADR-0397 §7:3, §7:4, ADR-0398
-#: §6:3, §6:4).
+#: §6:3, §6:4); ADR-0397 §7:4's first event is written in no build (ADR-0407 §16:3).
 _STOPPED: Final = frozenset(
     {
         SAY_CHECK_COUNTED,
         STAND_IN_COUNTED,
-        CAPPED_SIGHT_COUNTED,
         CEILING_OFFER_COUNTED,
         GROUNDS_CUT_COUNTED,
         GROUNDS_RUN_COUNTED,
@@ -629,4 +627,6 @@ async def test_an_unidentified_senders_work_in_a_chat_set_to_anyone_re_runs_on_t
     assert _SAID not in second_pass
     assert _SAID not in "".join(planned)
     (reran,) = [one for one in logs if one["event"] == GROUNDS_RERAN]
-    assert (reran["grounds"], reran["say"], reran["cut_level"]) == (["say"], "stranger", "none")
+    # ADR-0407 §16:3: the level's ground has left the event, so it carries no cut's level.
+    assert (reran["grounds"], reran["say"]) == (["say"], "stranger")
+    assert "cut_level" not in reran

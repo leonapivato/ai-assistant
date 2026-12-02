@@ -341,7 +341,6 @@ from ai_assistant.orchestration.activation_state import (
     CaptureFacts,
     Commitment,
     active_state,
-    shown_sight,
     work_sight,
 )
 from ai_assistant.orchestration.approval_calls import ApprovalAsker, ApprovalCalls, asking
@@ -5666,12 +5665,10 @@ class PhasePath:
         ids = sorted(work.shown.memories)
         if ids:
             try:
-                # ADR-0397 §4:3: whether a memory already shown is still held is read by the
-                # sight that does not take it out because the work's sight narrowed.
-                held = frozenset(await self._stores.memory(shown_sight()).get_history(ids))
+                held = frozenset(await self._work_memory().get_history(ids))
             except MemoryStoreError:
                 _log.warning("planning_memories_unread", stage="planning")
-        matters = await self._still_shown(await self._matter_states(sorted(work.shown.matters)))
+        matters = await self._matter_states(sorted(work.shown.matters))
         meanings, ended = await self._works_now(work.shown.running, state, given)
         person = await self._person_now(state, given)
         # ADR-0309 §5:10: a record the news shows is held among what the activation was
@@ -5749,34 +5746,6 @@ class PhasePath:
         except StoryStoreError:
             _log.warning("planning_stories_unreadable", stage="planning")
             return {}
-
-    async def _still_shown(
-        self, states: dict[str, StorySummaryState | None]
-    ) -> dict[str, StorySummaryState | None]:
-        """``states`` less each matter the work's narrowed sight alone withholds (ADR-0397 §4:3).
-
-        A matter the exchange showed that the work's sight no longer reads is gone only where
-        the sight its facts alone give does not read it either (:func:`~ai_assistant.
-        orchestration.activation_state.shown_sight`): one withheld by a sight that narrowed
-        is no news, so it is not named gone and what was seen of it stays, as for a matter
-        below the cut. That read asks only whether each is still held: what is said of a
-        matter still comes from ``states``, read by the work's sight. Where the second read
-        fails, none is named gone. While the check's mode counts, ``states`` as read.
-        """
-        state = active_state()
-        missing = sorted(story_id for story_id, one in states.items() if one is None)
-        if state is None or not state.check_decides or not missing or self._story_reads is None:
-            return states
-        try:
-            held = await self._story_reads.states(missing, sight=shown_sight())
-        except StoryStoreError:
-            _log.warning("planning_stories_unreadable", stage="planning")
-            return {story_id: one for story_id, one in states.items() if one is not None}
-        return {
-            story_id: one
-            for story_id, one in states.items()
-            if one is not None or held.get(story_id) is None
-        }
 
     async def _summary_scores(
         self, states: Mapping[str, StorySummaryState | None], *, deadline: float
@@ -5996,9 +5965,8 @@ class PhasePath:
         blocks = self._person_blocks
         if state is None or state.person_block is None or blocks is None:
             return None
-        # ADR-0383 §7:7: through the memory store bound to the work's sight; ADR-0397 §4:3:
-        # the sight a narrowing does not take what it was already shown out by.
-        state.person_block = await blocks.still_held(state.person_block, sight=shown_sight())
+        # ADR-0383 §7:7: through the memory store bound to the work's sight.
+        state.person_block = await blocks.still_held(state.person_block, sight=work_sight())
         state.gave_person_memories(state.person_block.memories)
         working.supplied.obtained(state.person_given)
         return state.person_block
@@ -6403,11 +6371,8 @@ class PhasePath:
                     for item in decision.result.items
                 )
             )
-            working.found = await self._kept_shown(
-                await fetch_held(
-                    self._work_memory(), episode_ids=None, recalled_ids=ids, audience=given.supply
-                ),
-                given,
+            working.found = await fetch_held(
+                self._work_memory(), episode_ids=None, recalled_ids=ids, audience=given.supply
             )
             working.supplied.obtained(working.found.recalled)
             _log.info(
@@ -6417,54 +6382,6 @@ class PhasePath:
                 missing=len(working.found.missing),
             )
         return working.found
-
-    async def _kept_shown(self, fetched: Fetched, given: PhasePass) -> Fetched:
-        """``fetched``, keeping each record understanding was shown that a narrowing withholds.
-
-        ADR-0397 §4:3, ADR-0391 §3:5: nothing a work was shown before its sight narrowed is
-        taken out of its context. Planning fetches recall's kept records again by the work's
-        sight, which a stranger in its say may have narrowed since understanding was shown
-        them; each record understanding's fetch held that this fetch did not bring back is
-        kept as understanding was shown it, where the sight its facts alone give still
-        fetches it (:func:`~ai_assistant.orchestration.activation_state.shown_sight`), so
-        one forgotten, expired or no longer admitted since is still left out (ADR-0282
-        §2:4 to §2:8). That second fetch names only records already shown, and brings
-        nothing new into the work: what it shows is the record as understanding was shown
-        it. While the check's mode counts, ``fetched`` as it is.
-
-        Args:
-            fetched: What the work's sight fetched.
-            given: The pass, whose understanding fetch says what understanding was shown.
-
-        Returns:
-            The fetch, each kept record in its place, and no longer missing.
-        """
-        state = active_state()
-        shown = given.understanding_fetch
-        if state is None or not state.check_decides or shown is None or not fetched.missing:
-            return fetched
-        missing = frozenset(fetched.missing)
-        before = {one.id: one for one in shown.recalled if one.id in missing}
-        if not before:
-            return fetched
-        again = await fetch_held(
-            self._stores.memory(shown_sight()),
-            episode_ids=None,
-            recalled_ids=tuple(before),
-            audience=given.supply,
-        )
-        kept = {one.id: before[one.id] for one in again.recalled}
-        if not kept:
-            return fetched
-        held = {one.id: one for one in fetched.recalled}
-        return Fetched(
-            episodes=fetched.episodes,
-            recalled=tuple(
-                one for id_ in fetched.fetched if (one := held.get(id_, kept.get(id_))) is not None
-            ),
-            fetched=fetched.fetched,
-            missing=tuple(id_ for id_ in fetched.missing if id_ not in kept),
-        )
 
     async def _searched(self, given: PhasePass, working: PhaseWorking) -> None:
         """Each memory search's records for planning, fetched by id once (ADR-0307 §6:6).
@@ -6514,100 +6431,9 @@ class PhasePath:
             deadline=given.deadline,
             keeps=self._standing_keeps(),
         )
-        read = await self._kept_shown_stories(read, given, working)
         # Held as they are read, whatever becomes of the round (ADR-0309 §5:10).
         working.supplied.obtained(_story_records(read))
         return read
-
-    async def _kept_shown_stories(
-        self, read: PlanningStories, given: PhasePass, working: PhaseWorking
-    ) -> PlanningStories:
-        """``read``, keeping each candidate understanding was shown that a narrowing withholds.
-
-        ADR-0397 §4:3, ADR-0391 §3:5: nothing a work was shown before its sight narrowed is
-        taken out of its context. Planning reads its stories by the work's sight, which a
-        stranger in its say may have narrowed since understanding was shown its candidates
-        (ADR-0300 §6:1); a candidate planning would show, one the work belongs to or one
-        understanding cited, that this read no longer brings is kept among the cited short
-        views as understanding was shown it, where the sight its facts alone give still
-        reads it (:func:`~ai_assistant.orchestration.activation_state.shown_sight`), so a
-        story gone since is still left out, and with it each of its episodes that sight no
-        longer fetches or the audience no longer admits, and each of its notes no longer
-        pending (ADR-0282 §2:6, §2:8). That second read asks only which stories, episodes
-        and notes are still held and which stories the work belongs to, and brings
-        nothing new into the work. Where it fails, nothing is kept. While the check's mode
-        counts, ``read`` as it is.
-
-        Args:
-            read: What the work's sight read.
-            given: The pass, whose candidates say what understanding was shown.
-            working: The working set, naming the work's activation.
-
-        Returns:
-            The stories, any kept candidate after the cited ones.
-        """
-        state = active_state()
-        candidates = given.story_candidates
-        if (
-            state is None
-            or not state.check_decides
-            or candidates is None
-            or read.unreadable
-            or self._story_reads is None
-        ):
-            return read
-        shown = {
-            *(one.story_id for one in read.stories),
-            *(inherited.story_id for one in read.stories for inherited in one.inherited),
-            *(one.story_id for one in read.cited),
-        }
-        left = [view for view in candidates.views if view.story_id not in shown]
-        if not left:
-            return read
-        sight = shown_sight()
-        member = StoryMember(kind=StoryMemberKind.ACTIVATION, id=working.activation_id)
-        try:
-            belongs = {
-                header.story_id
-                for header in await self._stores.stories(sight).stories_of(member)
-                if header.merged_into is None
-            }
-            held = await self._story_reads.states([one.story_id for one in left], sight=sight)
-        except StoryStoreError:
-            _log.warning("planning_stories_unreadable", stage="planning")
-            return read
-        wanted = belongs | set(_cited(given.understanding))
-        pending: dict[str, frozenset[int]] = {
-            story_id: frozenset(note.note_id for note in one.pending_notes)
-            for story_id, one in held.items()
-            if one is not None
-        }
-        kept = [view for view in left if view.story_id in wanted and view.story_id in pending]
-        episode_ids = tuple(dict.fromkeys(one.id for view in kept for one in view.episodes))
-        admitted: set[str] = set()
-        if episode_ids:
-            try:
-                again = await fetch_held(
-                    self._stores.memory(sight),
-                    episode_ids=None,
-                    recalled_ids=episode_ids,
-                    audience=given.supply,
-                )
-            except MemoryStoreError:
-                _log.warning("planning_stories_unreadable", stage="planning")
-                return read
-            admitted = {one.id for one in again.recalled}
-        # ADR-0282 §2:6, §2:8: each episode and note of a kept view only where it is still
-        # held, admitted and pending, as a short view read now would carry it.
-        carried = tuple(
-            replace(
-                view,
-                episodes=tuple(one for one in view.episodes if one.id in admitted),
-                notes=tuple(one for one in view.notes if one.note_id in pending[view.story_id]),
-            )
-            for view in kept
-        )
-        return replace(read, cited=(*read.cited, *carried)) if carried else read
 
     def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
         """Where the mode decides, whether a record a matter's briefing view reads is kept."""
@@ -6689,11 +6515,8 @@ class PhasePath:
         ids = working.recall_outside
 
         async def fetch() -> tuple[Memory, ...]:
-            fetched = await self._kept_shown(
-                await fetch_held(
-                    self._work_memory(), episode_ids=None, recalled_ids=ids, audience=given.supply
-                ),
-                given,
+            fetched = await fetch_held(
+                self._work_memory(), episode_ids=None, recalled_ids=ids, audience=given.supply
             )
             working.recall_digest_fetch = fetched
             working.supplied.obtained(fetched.recalled)
