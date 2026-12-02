@@ -26,8 +26,7 @@ from ai_assistant.core.types import (
     Placement,
     UtcInstant,
     encodable_text,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
 )
 from ai_assistant.planning.activation_effects import (
     refuse_unwritable_home,
@@ -169,13 +168,17 @@ def kept_score(held: ObservationRecord | None, record: ObservationRecord) -> Obs
 def kept_said(held: ObservationRecord | None, record: ObservationRecord) -> ObservationRecord:
     """Return ``record`` carrying the held one's say and level folded into its own.
 
-    ADR-0395 §3:5: a write that changes a stored record gives it its say taken together
-    with the say the write's own rule gives, and the lower of the two levels, so a record
-    written again never takes anyone out of the say it had or rises above its level,
-    whatever its writer hands. Taken by the store itself, inside its indivisible step and
-    from the record it holds, as :func:`kept_score` takes the score. A first record keeps
-    what it is given. The framed memories it holds are the observer's, written as it last
-    wrote them.
+    ADR-0395 §3:5 as ADR-0407 §5:2 folds it: a write that changes a stored record gives it
+    the two texts **taken together** (:func:`~ai_assistant.core.types.said_taken_together`):
+    its say with the say the write's own rule gives, a stranger where either holds one, at
+    the lowest of the levels of the two that name a person. So a record written again
+    never takes anyone out of the say it had, and no person it names rises above the level
+    it named them at, whatever its writer hands; anyone's voice alone lowers no level, so
+    the owner's record written again with anyone's beside it is the owner and a stranger at
+    the owner's level, never none. Taken by the store itself, inside its indivisible step
+    and from the record it holds, as :func:`kept_score` takes the score. A first record
+    keeps what it is given. The framed memories it holds are the observer's, written as it
+    last wrote them.
 
     Args:
         held: The record the store holds for the episode, or ``None`` where it holds none.
@@ -186,8 +189,7 @@ def kept_said(held: ObservationRecord | None, record: ObservationRecord) -> Obse
     """
     if held is None:
         return record
-    say = say_field_of((held.say, record.say))
-    level = level_field_of((held.level, record.level))
+    say, level = said_taken_together(((held.say, held.level), (record.say, record.level)))
     if (say, level) == (record.say, record.level):
         return record
     return record.model_copy(update={"say": say, "level": level})

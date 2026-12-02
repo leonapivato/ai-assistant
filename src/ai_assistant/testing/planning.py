@@ -67,11 +67,10 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
     home_may_be_written,
-    level_field_of,
     people_set_may_be_written,
     plan_record_people_sets,
     plan_record_said,
-    say_field_of,
+    said_taken_together,
     stored_said,
 )
 from ai_assistant.testing._approvals import (
@@ -862,10 +861,14 @@ class FakePlanStore:
                 if held is None
                 else Placement.narrowest_of((held.placement, written.placement))
             )
-            # ADR-0395 §3:5: and the say it had taken together with the one it is given, at
-            # the lower of the two levels.
-            say = written.say if held is None else say_field_of((held.say, written.say))
-            level = written.level if held is None else level_field_of((held.level, written.level))
+            # ADR-0395 §3:5 as ADR-0407 §5:2 folds it: and the two texts taken together,
+            # their people with a stranger where either holds one, at the lowest of the
+            # levels of the two that name a person; anyone's voice alone lowers no level.
+            say, level = (
+                (written.say, written.level)
+                if held is None
+                else said_taken_together(((held.say, held.level), (written.say, written.level)))
+            )
             stored = written.model_copy(
                 update={
                     "revision": self._issuer.last,

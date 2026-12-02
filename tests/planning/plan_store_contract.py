@@ -6241,25 +6241,119 @@ class PlanStoreContract:
         assert {(one.say, one.level) for one in (*tasks, *requests)} == {said}
 
     async def test_a_record_written_again_folds_its_say_and_level(self, store: PlanStore) -> None:
-        """§3:5: an observation record written again keeps the say it had taken together
-        with the one it is given, at the lower of the two levels: no write takes anyone out
-        or raises it, and one that lowers it lowers it."""
+        """§3:5 as ADR-0407 §5:2 folds it: an observation record written again keeps the say
+        it had taken together with the one it is given, at the lowest of the levels of the
+        two that name a person: no write takes anyone out or raises a person over the level
+        a text named them at, one naming them lower lowers it, and anyone's voice alone
+        lowers nothing."""
         first = await store.write_observation(
             _observation("activation:folded"), expected_revision=0
         )
         assert (first.say, first.level) == (OWNERS_SAY, LOWERS_NOTHING)
-        lowered = await store.write_observation(
+        with_anyone = await store.write_observation(
             first.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}),
             expected_revision=first.revision,
         )
-        assert (lowered.say, lowered.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-        raised = await store.write_observation(
+        assert (with_anyone.say, with_anyone.level) == (Say.owner_with_a_stranger(), LOWERS_NOTHING)
+        lowered = await store.write_observation(
+            with_anyone.model_copy(update={"say": OWNERS_SAY, "level": Sureness.WEAK}),
+            expected_revision=with_anyone.revision,
+        )
+        assert (lowered.say, lowered.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
+        not_raised = await store.write_observation(
             lowered.model_copy(update={"say": OWNERS_SAY, "level": LOWERS_NOTHING}),
             expected_revision=lowered.revision,
         )
-        assert (raised.say, raised.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        assert (not_raised.say, not_raised.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
         (held,) = await store.observations(["activation:folded"])
-        assert (held.say, held.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        assert (held.say, held.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
+
+    @pytest.mark.parametrize(
+        ("stored", "written", "folded"),
+        [
+            pytest.param(
+                (OWNERS_SAY, Sureness.NORMAL),
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.owner_with_a_stranger(), Sureness.NORMAL),
+                id="the-owner-at-normal-with-anyone-keeps-normal",
+            ),
+            pytest.param(
+                (OWNERS_SAY, Sureness.NORMAL),
+                (OWNERS_SAY, Sureness.WEAK),
+                (OWNERS_SAY, Sureness.WEAK),
+                id="the-owner-at-normal-with-the-owner-at-weak-is-weak",
+            ),
+            pytest.param(
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.a_stranger(), Sureness.NONE),
+                id="anyones-with-anyones-is-a-stranger-at-none",
+            ),
+            pytest.param(
+                (Say.a_stranger(), Sureness.NONE),
+                (OWNERS_SAY, Sureness.NORMAL),
+                (Say.owner_with_a_stranger(), Sureness.NORMAL),
+                id="anyones-with-the-owner-at-normal-takes-the-owners-level",
+            ),
+            pytest.param(
+                (Say.owner_with_a_stranger(), Sureness.NONE),
+                (OWNERS_SAY, Sureness.NORMAL),
+                (Say.owner_with_a_stranger(), Sureness.NONE),
+                id="a-person-named-at-none-is-never-raised",
+            ),
+            pytest.param(
+                (Say.owner_with_a_stranger(), Sureness.WEAK),
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.owner_with_a_stranger(), Sureness.WEAK),
+                id="anyone-again-lowers-nothing",
+            ),
+        ],
+    )
+    async def test_a_record_written_again_takes_the_two_texts_together(
+        self,
+        store: PlanStore,
+        stored: tuple[SayField, LevelField],
+        written: tuple[SayField, LevelField],
+        folded: tuple[SayField, LevelField],
+    ) -> None:
+        """ADR-0407 §5:2: the record as stored and the one written, taken together, row by
+        row; what is stored is what every read gives back."""
+        say, level = stored
+        first = await store.write_observation(
+            _observation("activation:folded").model_copy(update={"say": say, "level": level}),
+            expected_revision=0,
+        )
+        assert (first.say, first.level) == stored
+        say, level = written
+        again = await store.write_observation(
+            first.model_copy(update={"say": say, "level": level}),
+            expected_revision=first.revision,
+        )
+        assert (again.say, again.level) == folded
+        (held,) = await store.observations(["activation:folded"])
+        assert (held.say, held.level) == folded
+
+    @pytest.mark.parametrize(
+        "given",
+        [
+            (Say.a_stranger(), Sureness.NONE),
+            (Say.owner_with_a_stranger(), Sureness.WEAK),
+            (OWNERS_SAY, Sureness.NORMAL),
+        ],
+        ids=["anyones", "the-owner-with-anyone-at-weak", "the-owners-at-normal"],
+    )
+    async def test_a_first_record_keeps_the_say_and_level_it_is_given(
+        self, store: PlanStore, given: tuple[SayField, LevelField]
+    ) -> None:
+        """§3:5: a fold is of a stored record; a first write has none to fold."""
+        say, level = given
+        first = await store.write_observation(
+            _observation("activation:first").model_copy(update={"say": say, "level": level}),
+            expected_revision=0,
+        )
+        assert (first.say, first.level) == given
+        (held,) = await store.observations(["activation:first"])
+        assert (held.say, held.level) == given
 
     async def test_a_replace_takes_its_spawns_say_and_level_alone(self, store: PlanStore) -> None:
         """§4:1, §4:3: a replace's task is its own instruction's, never the replaced one's."""
