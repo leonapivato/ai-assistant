@@ -314,10 +314,13 @@ def test_an_approval_of_a_request_a_weak_work_wrote_runs_at_weak() -> None:
 
 
 def test_a_tapper_at_none_adds_a_stranger_at_none() -> None:
-    """§2:1, §2:3: read as an unidentified sender's words are (ADR-0395 §3's second row)."""
+    """§2:1, §2:3: read as an unidentified sender's words are (ADR-0395 §3's second row),
+    taken with its request's as ADR-0407 §5:2 folds them (§17's row for §2:3): anyone's
+    voice is added and lowers no level on the input; the work's sureness, none, still
+    lowers its state's."""
     state = _outcome(_answered(ApprovalRequestState.APPROVED, _tap(None)), decides=False)
 
-    assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NONE)
+    assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NORMAL)
     assert state.episode_said() == (_BOTH, Sureness.NONE)
     assert state.started_facts == _BUILT, "and decides nothing before the switch"
 

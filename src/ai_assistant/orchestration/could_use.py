@@ -151,7 +151,8 @@ class WorkAuthority:
             no person's, which asks no one (ADR-0368 §7:4, §9:5).
         replies: Where ADR-0397's check decides, each place a message is a reply into
             whose kind declares a reply line, with that line's bar (§6:1, §6:3, §6:6,
-            :func:`reply_lines`); and then ADR-0367 §4:7's exemption is read nowhere.
+            ADR-0407 §8:5, :func:`reply_lines`); and then ADR-0367 §4:7's exemption is
+            read nowhere.
             ``None``, the default, while the check counts, as built.
     """
 
@@ -171,8 +172,9 @@ def reply_lines(places: Iterable[str]) -> dict[str, Sureness]:
 
     Args:
         places: The places a message is a reply into: each one a work's own inputs came
-            from, and in an approval's work each one an input of the asking activation
-            came from (§6:3, §6:6).
+            from, in an approval's work each one an input of the asking activation came
+            from (§6:3, §6:6), and in a task's work each one on its place list (ADR-0407
+            §8:5).
 
     Returns:
         Each such place, once, in order, with its kind's reply bar; a place whose kind
@@ -312,9 +314,11 @@ def could_reply(authority: WorkAuthority, tool: ToolDefinition, *, place: str) -
     declares a reply line (:attr:`WorkAuthority.replies`): checked for each one the work's
     subject names, its thing the connection ``place`` is in, the reply line weighed beside
     every standing line and the tool's default line as a default line is (ADR-0379 §2), so
-    a limit still covers it (§2:2). It could run where every run allows it; a message is
-    never asked about (ADR-0356 §7:7), so one needing a yes could not. Lines that could not
-    be read leave it unusable, as every call.
+    a limit still covers it (§2:2). It could run as a reply where every run allows it; one
+    needing a yes is no reply that runs, a round's own message being never asked about
+    (ADR-0397 §3:6) and a ``send_text`` only through ``request_approval`` (ADR-0408 §2:1),
+    which the card check counts apart. Lines that could not be read leave it unusable, as
+    every call.
 
     Args:
         authority: What the work's calls are checked against.

@@ -224,11 +224,11 @@ class KeepPrivateCalls:
         memory = self._stores.memory(work_sight())
         try:
             try:
-                return await self._narrowed(memory, memory_id, state)
+                return await self._narrowed(memory, memory_id, state, call)
             except MemoryStoreStaleError:
                 # Another write landed between the read and the write, and nothing was
                 # written: the decision is made again on what the memory now carries.
-                return await self._narrowed(memory, memory_id, state)
+                return await self._narrowed(memory, memory_id, state, call)
         except MemoryStoreError:
             _log.warning("keep_private_not_done", stage="acting", reason="store_fault")
             return NotDone(reason=_STORE_FAULT)
@@ -239,9 +239,14 @@ class KeepPrivateCalls:
             return NotDone(reason=_STORE_FAULT)
 
     async def _narrowed(
-        self, memory: Bound[MemoryStore], memory_id: str, state: ActivationState
+        self, memory: Bound[MemoryStore], memory_id: str, state: ActivationState, call: ToolCall
     ) -> ToolResult | NotDone:
-        """Read the memory, decide §4:8's refusals on what it carries, and write once."""
+        """Read the memory, decide §4:8's refusals on what it carries, and write once.
+
+        The write folds what the call contributes into what the record carries
+        (``ActivationState.call_said``): the work's own, or under a ticket its tapper's
+        voice alone (ADR-0407 §10:2).
+        """
         record = await memory.get(memory_id)
         if not isinstance(record, Memory):
             return _not_done(_NOT_HELD, "not_held")
@@ -266,7 +271,7 @@ class KeepPrivateCalls:
             if held.reach.is_anyone:
                 return _not_done(_PERSONS_CHOICE, "a_persons_choice")
             return _not_done(_ALREADY_PRIVATE, "already_private")
-        say, level = said_folded(record, *state.said_now())
+        say, level = said_folded(record, *state.call_said(call))
         await memory.write_atomic(
             [
                 MemoryWrite(

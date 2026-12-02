@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     Sight,
     SpeechChannelPayload,
     Sureness,
+    TapOnCard,
     UnderstandingOmission,
     canonical_senders,
     home_people,
@@ -69,6 +70,7 @@ from ai_assistant.orchestration.work_facts import (
     record_joined,
     record_started,
     tapped_started,
+    tapper,
     unrecorded,
     work_home,
 )
@@ -101,6 +103,7 @@ if TYPE_CHECKING:
         SayField,
         ScheduledTask,
         StageEntry,
+        ToolCall,
         WorkFacts,
     )
     from ai_assistant.orchestration.cut import Block, RerunGround, RunBlocks, TakenCut
@@ -330,6 +333,11 @@ class ActivationState:
     #: (:attr:`worked_out_facts`), and by nothing that allows, refuses, asks or shows
     #: (ADR-0402 §1:2).
     tapped_facts: WorkFacts | None = None
+    #: ADR-0407 §10:2: the tap that answered each ticket this work has held, by its
+    #: request, as the round's tickets were read (:meth:`hold_taps`), never by a model:
+    #: what a call run under one contributes carries its tapper's voice alone
+    #: (:meth:`call_said`). Only added to, so a ticket spent stays readable.
+    ticket_taps: dict[str, ApprovalTap] = field(default_factory=dict, init=False)
     #: ADR-0397 §7:1, §7:6: whether the check's mode decides, the work's **one reading** of
     #: it, handed in by :func:`admit_channel` from the engine's mode at every place the
     #: engine admits a work, and never changed. ``False`` while the mode counts, and then
@@ -1086,6 +1094,35 @@ class ActivationState:
         """
         fold = self.said_fold
         return fold.say, fold.level
+
+    def hold_taps(self, taps: Iterable[tuple[str, ApprovalTap]]) -> None:
+        """Keep the tap that answered each ticket the work holds, by its request (§10:2).
+
+        Read where the round's tickets are read, from each request as the plan store holds
+        it: a request's answer is written once, when it is tapped, so a later read changes
+        nothing kept here.
+        """
+        for request, tap in taps:
+            self.ticket_taps.setdefault(request, tap)
+
+    def call_said(self, call: ToolCall) -> tuple[SayField, LevelField]:
+        """The say and level what ``call`` contributes carries when written (ADR-0407 §4:5).
+
+        The work's own when written (:meth:`said_now`), save for a call run under a ticket:
+        its tapper's voice alone, at the strength the tap came by, read as the tapper's own
+        act is (§10:2, :func:`~ai_assistant.core.types.sender_said`): the person saw the
+        exact call. The ticket's request names the tap, kept as the round's tickets were
+        read (:meth:`hold_taps`). Where none is kept, which authorizing never lets reach
+        acting, the work's own: never fewer voices than the work holds.
+        """
+        approval = call.decision.approval
+        if approval is None or not isinstance(approval.how, TapOnCard):
+            return self.said_now()
+        tap = self.ticket_taps.get(str(approval.how.request))
+        if tap is None:
+            _log.warning("ticket_tap_unheld", stage="acting")
+            return self.said_now()
+        return sender_said(tapper(tap))
 
     def episode_said(self) -> tuple[SayField, LevelField]:
         """The say and level a write of this work's episode carries (ADR-0395 §5:6).

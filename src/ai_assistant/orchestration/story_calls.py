@@ -980,13 +980,13 @@ class StoryCalls:
         if capability == START_STORY_CAPABILITY:
             await self._start(held, call)
         elif capability == NOTE_STORY_CAPABILITY:
-            await self._note(held, parameters)
+            await self._note(held, parameters, self._said(call))
         elif capability in {LINK_STORY_CAPABILITY, UNLINK_STORY_CAPABILITY}:
             await self._membership(held, parameters, link=capability == LINK_STORY_CAPABILITY)
         elif capability in _REORGANISING:
             await self._reorganise(held, capability, parameters)
         else:
-            await self._group(held, parameters)
+            await self._group(held, parameters, self._said(call))
 
     def _held(self, sight: Sight) -> _Held:
         """The stores a call reads and writes, bound to ``sight`` (ADR-0383 §7:7)."""
@@ -1054,7 +1054,7 @@ class StoryCalls:
             actor=StoryActor.PLANNING,
             trigger=activation,
             notes=_planning_notes(
-                notes, activation, outside=outside, placement=score, said=self._said()
+                notes, activation, outside=outside, placement=score, said=self._said(call)
             ),
         )
         if created.story_id is None:
@@ -1089,19 +1089,28 @@ class StoryCalls:
         if linked.story_id is None:
             raise _refused("the story was not placed inside the larger one")
 
-    async def _note(self, held: _Held, parameters: Mapping[str, FrozenJson]) -> None:
-        """Write a note by ``planning`` on a story, with its mark (ADR-0303 §9:3)."""
+    async def _note(
+        self,
+        held: _Held,
+        parameters: Mapping[str, FrozenJson],
+        said: tuple[SayField, LevelField],
+    ) -> None:
+        """Write a note by ``planning`` on a story, with its mark (ADR-0303 §9:3).
+
+        The note carries ``said``, what the call contributes (:meth:`_said`).
+        """
         header = await self._current_header(held, _text(parameters, STORY_ARGUMENT))
         note = _text(parameters, NOTE_ARGUMENT)
         activation = self._activation(parameters)
-        say, level = self._said()
+        say, level = said
         written = await held.stories.append_note(
             str(header.story_id),
             note,
             author=StoryNoteAuthor.PLANNING,
             # ADR-0393 §4:4: the note takes its story's home, and its people as its score.
             placement=self._score(header.home),
-            # ADR-0395 §5:6: a note the work writes takes its say and level when written.
+            # ADR-0395 §5:6: a note the work writes takes its say and level when written;
+            # one a ticket's call writes, its tapper's alone (ADR-0407 §10:2).
             say=say,
             level=level,
             written_during=activation,
@@ -1279,12 +1288,18 @@ class StoryCalls:
             notes=notes,
         )
 
-    async def _group(self, held: _Held, parameters: Mapping[str, FrozenJson]) -> None:
+    async def _group(
+        self,
+        held: _Held,
+        parameters: Mapping[str, FrozenJson],
+        said: tuple[SayField, LevelField],
+    ) -> None:
         """Group stories under a new larger one, then write its first notes (ADR-0303 §9:1).
 
         Everything is checked first, so a group naming a story not there makes nothing;
         once the larger story exists, a first note not written leaves the call
-        unfinished, never not done, as a start does (ADR-0306 §5:6, §5:11).
+        unfinished, never not done, as a start does (ADR-0306 §5:6, §5:11). Each first
+        note carries ``said``, what the call contributes (:meth:`_said`).
         """
         given = parameters.get(NOTES_ARGUMENT)
         # An empty list is no first notes, as main read it; anything else must read.
@@ -1306,8 +1321,8 @@ class StoryCalls:
             raise _store_refused(created)
         try:
             for note in notes:
-                # ADR-0395 §5:6: each note takes the work's say and level when written.
-                say, level = self._said()
+                # ADR-0395 §5:6, ADR-0407 §10:2: each note takes what the call contributes.
+                say, level = said
                 written = await held.stories.append_note(
                     str(created.story_id),
                     str(note),
@@ -1413,10 +1428,13 @@ class StoryCalls:
     # --- the parts ---
 
     @staticmethod
-    def _said() -> tuple[SayField, LevelField]:
-        """The say and level a record this work writes now carries (ADR-0395 §5:6).
+    def _said(call: ToolCall) -> tuple[SayField, LevelField]:
+        """The say and level a record ``call`` writes now carries (ADR-0395 §5:6).
 
-        The work's own when written, as its state holds them: fixed on the record (§3:1).
+        What the call contributes, as its work's state gives it, fixed on the record
+        (§3:1, ``ActivationState.call_said``): the work's own when written, or for a call
+        run under a ticket its tapper's voice alone, at the tap's strength (ADR-0407
+        §10:2).
         """
         state = active_state()
         if state is None:
@@ -1425,7 +1443,7 @@ class StoryCalls:
                 "no work is running, so a record has no say to be written with",
                 reason="no_work",
             )
-        return state.said_now()
+        return state.call_said(call)
 
     @staticmethod
     def _score(home: RecordHome) -> Placement:

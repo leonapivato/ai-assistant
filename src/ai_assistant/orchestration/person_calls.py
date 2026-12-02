@@ -530,34 +530,36 @@ class PersonModelCalls:
         capability = str(call.request.tool.capability)
         parameters = call.request.parameters
         if capability == SET_PROFILE_CAPABILITY:
-            return await self._set(person, parameters, act, sight, score)
+            return await self._set(person, parameters, act, sight, score, _work_said(call))
         if capability == PIN_CAPABILITY:
             return await self._pin(person, _memory_id(parameters), act, sight, score)
         if capability == UNPIN_CAPABILITY:
             return await self._unpin(person, _memory_id(parameters), sight, score)
         return _not_done(_MALFORMED, "not_a_person_model_call")
 
-    async def _set(
+    async def _set(  # noqa: PLR0913 — the field's person and value, its act, and the three a write carries
         self,
         person: str,
         parameters: Mapping[str, FrozenJson],
         act: PersonModelAct,
         sight: Sight,
         score: Placement,
+        said: tuple[SayField, LevelField],
     ) -> ToolResult | NotDone:
         """Set one field, or clear it; the store validates the value (ADR-0338 §3:2-§3:3).
 
         Written through the person-model store bound to the work's ``sight`` (ADR-0383
         §7:5): a person it does not see is refused ``unknown_person``, as one never held.
+        The change carries ``said``, what the call contributes: its tapper's voice alone,
+        at the tap's strength (ADR-0407 §10:2), which replaces the field's say and level
+        and no other's (ADR-0400 §2:1, §2:3).
         """
         field = ProfileField(str(parameters.get(FIELD_ARGUMENT)))
         value = parameters.get(VALUE_ARGUMENT)
         if value is not None and not isinstance(value, str):
             msg = "a field's value is text, or null to clear it"
             raise ValueError(msg)
-        # ADR-0395 §3, §5:6: what a work writes takes the say and level its state holds
-        # when it writes, here when acting runs the call.
-        say, level = _work_said()
+        say, level = said
         written = await self._blocks.people(sight).set_field(
             person, field, value, act=act, placement=score, say=say, level=level
         )
@@ -622,11 +624,12 @@ def _partly(removed: int, showing: int) -> NotDone:
     )
 
 
-def _work_said() -> tuple[SayField, LevelField]:
-    """The say and level the calling work's state holds now (ADR-0395 §3, §5:6).
+def _work_said(call: ToolCall) -> tuple[SayField, LevelField]:
+    """The say and level what ``call`` contributes carries (ADR-0395 §3, ADR-0407 §10:2).
 
-    What a work writes takes them when written: a field a ``set_profile`` call sets, read
-    as acting runs the call.
+    Read off the calling work's state as acting runs the call
+    (``ActivationState.call_said``): a field a ``set_profile`` call sets, which runs only
+    under a ticket, carries its tapper's voice alone, at the strength the tap came by.
 
     Raises:
         RuntimeError: Where no admitted work is running here, which has no say to write
@@ -636,7 +639,7 @@ def _work_said() -> tuple[SayField, LevelField]:
     if state is None:
         msg = "no work is running, so a field has no say to be written with"
         raise RuntimeError(msg)
-    return state.said_now()
+    return state.call_said(call)
 
 
 def _memory_id(parameters: Mapping[str, FrozenJson]) -> str:

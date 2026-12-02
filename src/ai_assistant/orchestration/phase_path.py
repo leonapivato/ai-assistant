@@ -2492,6 +2492,19 @@ def _taken_places(state: ActivationState | None, own: str | None) -> tuple[str, 
     )
 
 
+def _task_places(working: PhaseWorking) -> tuple[str, ...]:
+    """For a task's work, each place on its place list as last built (ADR-0407 §8:5).
+
+    The line's chat and each place its task suggests (ADR-0350 §6:7): a message into one is
+    a reply, under the reply line of that place's kind. Empty for every other work, an
+    approval's included, whose list stays as ADR-0397 §6:6 has it.
+    """
+    scheduling = working.scheduling
+    if scheduling is None or scheduling.task is None:
+        return ()
+    return tuple(scheduling.targets)
+
+
 def _ticket_text(
     request: ApprovalRequest,
 ) -> tuple[str, str, tuple[SayField, LevelField]] | None:
@@ -4880,10 +4893,19 @@ class PhasePath:
         self._tickets = tickets
 
     async def _held_tickets(self, state: ActivationState | None) -> tuple[Ticket, ...]:
-        """The tickets the activation holds, as the plan store holds them now (§5:6)."""
+        """The tickets the activation holds, as the plan store holds them now (§5:6).
+
+        Each one's tap is kept on the work's state as it is read (ADR-0407 §10:2), so what
+        a call run under it contributes carries its tapper's voice alone: authorizing runs
+        a ticket's call only where its request is among those read here for the round.
+        """
         if self._tickets is None or state is None:
             return ()
-        return await self._tickets(state)
+        held = await self._tickets(state)
+        state.hold_taps(
+            (one.request_id, one.request.answer) for one in held if one.request.answer is not None
+        )
+        return held
 
     def attach_cut_mode(self, mode: CutMode) -> None:
         """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction.
@@ -6252,9 +6274,10 @@ class PhasePath:
         that ceiling and whose work it is, whom a card would ask, are fixed as its first
         round is briefed (§5:2): a later round reads the lines and tickets again, never a
         fallen level, say or fact. A message into a place
-        an input came from is weighed under that place's reply line (§6:3, §6:6), in place
-        of ADR-0367 §4:7's exemption. And §7:4's count of the ceiling's offer is no longer
-        written (§7:4, which counts only while the check does).
+        an input came from, or in a task's work into a place on its place list (ADR-0407
+        §8:5, :func:`_task_places`), is weighed under that place's reply line (§6:3,
+        §6:6), in place of ADR-0367 §4:7's exemption. And §7:4's count of the ceiling's
+        offer is no longer written (§7:4, which counts only while the check does).
 
         Returns:
             At the first round, the capabilities it could use, by name; ``None`` on a
@@ -6286,7 +6309,7 @@ class PhasePath:
             lines=lines,
             subject=subject,
             person=person,
-            replies=reply_lines((*own, *asked)) if decides else None,
+            replies=reply_lines((*own, *asked, *_task_places(working))) if decides else None,
         )
         # ADR-0381 §6:3: a record is read only where an outcome needs its thing's yes.
         needed = records_it_needs(
@@ -6812,6 +6835,7 @@ class PhasePath:
             # ADR-0408 §3:6, §3:7: the places a text that needs a yes may be asked into,
             # of every connection the hub holds, as the Connections section was built.
             card_places=card_places(one.place for one in working.connections),
+            task_places=_task_places(working),
         )
         try:
             async with asyncio.timeout_at(given.deadline):
