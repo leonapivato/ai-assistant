@@ -281,6 +281,7 @@ from ai_assistant.orchestration.cut import (
     grounds_reran,
     handed_understanding,
     keeping,
+    shown_chosen_by,
 )
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.device_checks import DeviceChecks, device_changes
@@ -9936,6 +9937,9 @@ class Engine:
                         state.work_facts,
                         sight=working.sight,
                         stage="understanding",
+                        # ADR-0410 §2:2, §2:3: chosen by the voices fixed as the first
+                        # understanding run is built, which every run reads.
+                        chosen_by=shown_chosen_by(state, self._cut_mode),
                     )
                     if state is not None
                     and person is None
@@ -10125,6 +10129,9 @@ class Engine:
                 persons_work(state.work_facts, state.held_senders),
                 supply=working.supply,
                 sight=working.sight,
+                # ADR-0410 §2:2, §2:3: its items chosen once, here, by the voices of the
+                # work's own inputs it holds now and its sureness, and no link's.
+                chosen_by=shown_chosen_by(state, self._cut_mode),
             )
         elif state.person_block is not None:
             # §7:10, for an understanding run again on joined input as for a planning

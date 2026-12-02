@@ -1195,6 +1195,10 @@ class UnderstandingStage:
         # Whose words the input carries: its trigger's parties, or, where none is handed,
         # those its channel's kind declares (ADR-0351 §2:1, §3:1).
         parties = _parties_of(trigger, channel)
+        # ADR-0410 §2:6: a zone the voices left out is rendered as one the cut kept back,
+        # so nothing says the person set none.
+        if person is not None and ProfileField.TIME_ZONE in person.withheld:
+            kept_from = kept_from | {KeptFrom.TIME_ZONE}
         brief = _Renderer(
             excerpt_chars=self._excerpt_chars,
             zone=zone or _UTC,
@@ -1203,7 +1207,7 @@ class UnderstandingStage:
             channel=channel,
             now=moment,
             received_at=received_at or moment,
-            profiled=person is not None,
+            profiled=person is not None and ProfileField.TIME_ZONE not in person.withheld,
             relayed=relayed,
             input_messages=input_messages,
             kept_from=kept_from,
@@ -2187,19 +2191,50 @@ class _Renderer:
                 # §8:2: a profile the cut kept back; only that nothing is shown.
                 return [f"{_NOTHING_SHOWN}."]
             return [f"{_NOT_HELD}: no profile or pinned memory is read for this stimulus."]
+        who = _line(self._naming.who)
+        lines = self._profile_lines(person)
+        for memory in person.pinned:
+            label = self._mint("M")
+            lines.append(f"- {self._fact(label, memory, pinned=True)}")
+            self.labels[label] = UnderstandingReferent(
+                kind="memory", id=memory.id, source="memory", excerpt=_excerpt(memory.content)
+            )
+        if (
+            not person.pinned
+            and KeptFrom.ALWAYS_IN_MIND not in self._kept_from
+            and not person.slot_withheld
+        ):
+            # §8:2: left out where the cut may have kept back what they pinned, or the
+            # voices left out a memory of the slot (ADR-0410 §2:6).
+            lines.append(f"- {_upper(who)} has pinned nothing for the system to keep in mind.")
+        return lines
+
+    def _profile_lines(self, person: PersonBlock) -> list[str]:
+        """Who the person is to the system, and three of their fields (ADR-0338 §7:2).
+
+        ADR-0410 §2:6: a field the voices left out is said nothing of, and never that it is
+        not set; the rest render as built.
+        """
         profile = person.profile
         name = profile.value(ProfileField.NAME)
         assistant = profile.value(ProfileField.ASSISTANT_NAME)
         who = _line(self._naming.who)
-        if name and assistant:
-            serves = f"- {who} is the one the system serves, and calls it {_line(assistant)}."
-        elif name:
+        withheld = person.withheld
+        name_out = ProfileField.NAME in withheld
+        subject = _upper(who) if name_out else who
+        if (name or name_out) and assistant:
+            serves = f"- {subject} is the one the system serves, and calls it {_line(assistant)}."
+        elif (name or name_out) and ProfileField.ASSISTANT_NAME in withheld:
+            serves = f"- {subject} is the one the system serves."
+        elif name or name_out:
             serves = (
-                f"- {who} is the one the system serves, and has not set a name for it, so it "
-                f"is called {DEFAULT_ASSISTANT_NAME}."
+                f"- {subject} is the one the system serves, and has not set a name for it, so "
+                f"it is called {DEFAULT_ASSISTANT_NAME}."
             )
         elif assistant:
             serves = f"- {_upper(who)} has not set a name, and calls the system {_line(assistant)}."
+        elif ProfileField.ASSISTANT_NAME in withheld:
+            serves = f"- {_upper(who)} has not set a name."
         else:
             serves = (
                 f"- {_upper(who)} has not set a name, nor one for the system, so it is called "
@@ -2207,24 +2242,19 @@ class _Renderer:
             )
         address = profile.value(ProfileField.ADDRESS)
         language = profile.value(ProfileField.LANGUAGE)
-        lines = [
-            serves,
-            f"- How {who} likes to be addressed: {_line(address)}."
-            if address
-            else f"- {_upper(who)} has not set how they like to be addressed.",
-            f"- The language {who} writes in: {_line(language)}."
-            if language
-            else f"- {_upper(who)} has not set the language they write in.",
-        ]
-        for memory in person.pinned:
-            label = self._mint("M")
-            lines.append(f"- {self._fact(label, memory, pinned=True)}")
-            self.labels[label] = UnderstandingReferent(
-                kind="memory", id=memory.id, source="memory", excerpt=_excerpt(memory.content)
+        lines = [serves]
+        if ProfileField.ADDRESS not in withheld:
+            lines.append(
+                f"- How {who} likes to be addressed: {_line(address)}."
+                if address
+                else f"- {_upper(who)} has not set how they like to be addressed."
             )
-        if not person.pinned and KeptFrom.ALWAYS_IN_MIND not in self._kept_from:
-            # §8:2: left out where the cut may have kept back what they pinned.
-            lines.append(f"- {_upper(who)} has pinned nothing for the system to keep in mind.")
+        if ProfileField.LANGUAGE not in withheld:
+            lines.append(
+                f"- The language {who} writes in: {_line(language)}."
+                if language
+                else f"- {_upper(who)} has not set the language they write in."
+            )
         return lines
 
     def _fact(self, label: str, memory: Memory, *, pinned: bool = False, cut: bool = False) -> str:
