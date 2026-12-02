@@ -496,6 +496,17 @@ def test_an_approvals_or_a_tasks_input_naming_a_person_is_kept(channel: dict[str
     assert stored == before
 
 
+@pytest.mark.parametrize("kind", [[], {}, 7, None], ids=["list", "dict", "number", "null"])
+def test_a_channel_type_no_build_wrote_is_read_as_none(kind: object) -> None:
+    """A stored channel type that is not text, as no build wrote, is never hashed or
+    compared: the input is read as on no channel the module names, and nothing raises."""
+    stored = _previous()["activation:forward"]
+    stored["processing_record"]["trigger"]["channel"]["channel_type"] = kind
+    stored["processing_record"]["trigger"]["target"]["channel_type"] = kind
+
+    assert refold_inputs(stored) is not None
+
+
 # --- the stored forms and the counts -----------------------------------------------------
 
 

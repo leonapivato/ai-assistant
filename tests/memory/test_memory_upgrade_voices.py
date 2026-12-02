@@ -433,6 +433,36 @@ async def test_a_step_failing_part_way_leaves_the_file_as_it_found_it(legacy: Pa
     assert _rows(legacy) != before
 
 
+@pytest.mark.parametrize("kind", [[], {}], ids=["list", "dict"])
+async def test_a_row_whose_channel_type_no_build_wrote_is_left_for_the_read_to_refuse(
+    legacy: Path, kind: object
+) -> None:
+    """ADR-0326 §4:4: a row whose input's channel type is not text opens: the step does not
+    fail on it, leaves it exactly as it was, and every later read refuses it as before."""
+    with sqlite3.connect(legacy) as conn:
+        (data,) = conn.execute(
+            "SELECT data FROM records WHERE id = ?", ("activation:mixed",)
+        ).fetchone()
+        held = json.loads(data)
+        held["processing_record"]["trigger"]["channel"]["channel_type"] = kind
+        spoiled = json.dumps(held, separators=(",", ":"))
+        conn.execute("UPDATE records SET data = ? WHERE id = ?", (spoiled, "activation:mixed"))
+
+    store = _open(legacy)
+    try:
+        with pytest.raises(MemoryStoreError):
+            await store.get("activation:mixed")
+        assert await store.get("activation:forward") is not None
+    finally:
+        store.close()
+    assert _label(legacy) == MEMORY_RECORD_FORMAT
+    with sqlite3.connect(legacy) as conn:
+        (data,) = conn.execute(
+            "SELECT data FROM records WHERE id = ?", ("activation:mixed",)
+        ).fetchone()
+    assert data == spoiled
+
+
 async def test_a_record_written_after_the_step_keeps_what_it_is_handed(legacy: Path) -> None:
     """ADR-0401 §3:1, ADR-0407 §11:1: the step reads old records once; a later write is
     not stepped."""
