@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import count
@@ -483,3 +484,24 @@ def hold(
 def saying(text: str) -> Callable[[Any], bool]:
     """A pass whose input is ``text``."""
     return lambda working: getattr(working, "utterance", None) == text
+
+
+#: A card's expiry line (``approval_calls.card_text``): the instant its request expires,
+#: to the minute, a fixed span after the root's own clock wrote the request.
+_EXPIRY_LINE: Final = re.compile(r"^Expires \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\.$", re.MULTILINE)
+
+
+def expiry_set_aside(cards: Sequence[str]) -> list[str]:
+    """``cards``, each with the instant on its one expiry line set aside.
+
+    Two builds of one case write their requests one after the other on the real clock,
+    which the root takes no seam to fix, and a card renders its request's expiry to the
+    minute: a minute boundary between the builds changes that line and nothing else
+    (#3894, #3914). The rest of each card is compared whole, the line's place included.
+    """
+    plain: list[str] = []
+    for card in cards:
+        text, lines = _EXPIRY_LINE.subn("Expires #.", card)
+        assert lines == 1, f"a card shows when its request expires, once: {card!r}"
+        plain.append(text)
+    return plain

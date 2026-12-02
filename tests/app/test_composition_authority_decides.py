@@ -23,6 +23,7 @@ from phases_composition_support import (
     UNDERSTANDING_INSTRUCTIONS,
     Phased,
     build_phased,
+    expiry_set_aside,
     reply_to,
     until,
 )
@@ -269,7 +270,7 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
     assert counted_email.verdict is Verdict.NEEDS_YOU
     assert counted_email.reason is not None
     assert _NOT_SURE_ENOUGH not in counted_email.reason
-    assert counted_cards == cards
+    assert expiry_set_aside(counted_cards) == expiry_set_aside(cards)
 
 
 # --- no permission: not done, and no card stands in -------------------------------------------
