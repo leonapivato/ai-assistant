@@ -16,8 +16,10 @@ validators. ADR-0407 §11:1 gives every task, request and observation record, an
 memory an observation record holds as framed, its home's people's say at normal, its say as
 well as its level; a task's setting, the voice its work carries in advance, takes normal
 where it names its home's person. The plan store holds no input, message or episode, so
-§11:2 folds nothing here, and a request's answer, its tap, keeps what it arrived with. A
-guest's records, whose say no write may carry (§5:4), keep what they hold. The marks stay;
+nothing is folded here, and a request's answer, its tap, names its tapper at normal where
+it names a person, whatever level it records, a tap naming no one keeping anyone's voice
+(ADR-0409 §5:5). A guest's records, whose say no write may carry (§5:4), keep what they
+hold. The marks stay;
 no effect record changes; one event of counts (§11:4); and every other byte stays.
 
 The expected values are stated from the ADR here (:mod:`record_voices`), never read from
@@ -276,8 +278,8 @@ async def test_each_kind_of_record_takes_its_homes_people_at_normal(legacy: Path
 async def test_a_tasks_setting_and_a_requests_tap(legacy: Path) -> None:
     """A task's setting names its person at normal where its author is that person, and an
     assistant's task carries no one's (ADR-0368 §6:1); a request's answer is its tap, an
-    input from its tapper (ADR-0402 §2:1), and keeps what it arrived with (§11:2), a tap
-    whose level was never recorded included."""
+    input from its tapper (ADR-0402 §2:1), which names its tapper at normal, and a tap
+    naming no one keeps anyone's voice, unrecorded (ADR-0409 §5:5)."""
     store = _open(legacy)
     try:
         export = await store.export()
@@ -297,7 +299,7 @@ async def test_a_tasks_setting_and_a_requests_tap(legacy: Path) -> None:
     requests = {one.id: one for one in export.approval_requests}
     tapped = requests["r-tapped-weak"].answer
     assert tapped is not None
-    assert (tapped.person, tapped.level) == ("person:owner", Sureness.WEAK)
+    assert (tapped.person, tapped.level) == ("person:owner", Sureness.NORMAL)
     unrecorded = requests["r-owner-approved"].answer
     assert unrecorded is not None
     assert (unrecorded.person, unrecorded.level) == (None, None)
@@ -396,8 +398,8 @@ async def test_the_step_writes_one_event_of_counts_and_codes_alone(legacy: Path)
             "event": "store_voices_upgraded",
             "log_level": "info",
             "store": "plans",
-            "changed": {"framed": 8, "observation": 5, "request": 4, "task": 6},
-            "kept": {"request": 2, "task": 1},
+            "changed": {"framed": 8, "observation": 5, "request": 5, "task": 6},
+            "kept": {"request": 1, "task": 1},
         }
     ]
     (event,) = events
