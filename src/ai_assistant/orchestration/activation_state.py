@@ -1108,15 +1108,17 @@ class ActivationState:
     def call_said(self, call: ToolCall) -> tuple[SayField, LevelField]:
         """The say and level what ``call`` contributes carries when written (ADR-0407 §4:5).
 
-        The work's own when written (:meth:`said_now`), save for a call run under a ticket:
-        its tapper's voice alone, at the strength the tap came by, read as the tapper's own
-        act is (§10:2, :func:`~ai_assistant.core.types.sender_said`): the person saw the
-        exact call. The ticket's request names the tap, kept as the round's tickets were
-        read (:meth:`hold_taps`). Where none is kept, which authorizing never lets reach
-        acting, the work's own: never fewer voices than the work holds.
+        The work's own when written (:meth:`said_now`), save for a call run under a ticket
+        once the check's mode decides (§16:1 switches §10:2 with the check,
+        :attr:`check_decides`): its tapper's voice alone, at the strength the tap came by,
+        read as the tapper's own act is (§10:2,
+        :func:`~ai_assistant.core.types.sender_said`): the person saw the exact call. The
+        ticket's request names the tap, kept as the round's tickets were read
+        (:meth:`hold_taps`). Where none is kept, which authorizing never lets reach acting,
+        the work's own: never fewer voices than the work holds.
         """
         approval = call.decision.approval
-        if approval is None or not isinstance(approval.how, TapOnCard):
+        if not self.check_decides or approval is None or not isinstance(approval.how, TapOnCard):
             return self.said_now()
         tap = self.ticket_taps.get(str(approval.how.request))
         if tap is None:

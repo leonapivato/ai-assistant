@@ -61,6 +61,7 @@ from test_phases_task_scheduler import (
 from test_story_calls import _call as _story_call
 from test_story_calls import _calls as _story_calls
 from test_story_calls import _notes, _stores, _story
+from test_task_manager import _call as _task_call
 from test_task_manager import _spawned_task, _spawner, _ticket, _under, _World
 
 from ai_assistant.core.types import (
@@ -130,6 +131,9 @@ BOTH: Final = Say.owner_with_a_stranger()
 #: someone the work's mark does not hold.
 _THEIRS: Final = "conversation:c-theirs"
 _SOMEONE_ELSE: Final = PeopleSet.named(people=("person:someone-else",))
+#: Each mode a build runs the check in: counting, as built, and deciding, as the switch's
+#: (§16:1 switches §10:2 with the check).
+_MODES: Final = pytest.mark.parametrize("decides", [False, True], ids=["counting", "deciding"])
 #: Each strength a tap may come by, and what the record then carries.
 _TAPS: Final = pytest.mark.parametrize(
     "level", [Sureness.NORMAL, Sureness.WEAK], ids=["tapped-at-normal", "tapped-at-weak"]
@@ -390,35 +394,48 @@ def _tap(level: Sureness, *, at: datetime = AT) -> ApprovalTap:
 
 
 @contextlib.contextmanager
-def _after_a_search(*taps: tuple[str, ApprovalTap]) -> Iterator[ActivationState]:
+def _after_a_search(
+    *taps: tuple[str, ApprovalTap], decides: bool = True
+) -> Iterator[ActivationState]:
     """Inside the owner's work holding anyone's voice after a search (§4:4), the taps of the
-    tickets it holds kept as the round's tickets were read."""
+    tickets it holds kept as the round's tickets were read, the check's mode deciding where
+    ``decides``, as the switch's build reads it (§16:1)."""
     with in_a_work(at=AT) as state:
+        state.check_decides = decides
         _shown_findings(state, PAGE)
         assert state.said_now() == (BOTH, Sureness.NORMAL)
         state.hold_taps(taps)
         yield state
 
 
+def _written(level: Sureness, *, decides: bool) -> tuple[Say, Sureness]:
+    """What a ticket's call tapped at ``level`` writes: its tapper's voice alone once the
+    check decides (§10:2, switched with it by §16:1); the work's own while it counts."""
+    return (OWNER, level) if decides else (BOTH, Sureness.NORMAL)
+
+
+@_MODES
 @_TAPS
 async def test_a_reminder_set_on_a_card_after_a_search_carries_the_owner_alone(
-    level: Sureness,
+    level: Sureness, *, decides: bool
 ) -> None:
     """§15's row: the work that runs it holds anyone's voice; the task its ticket's spawn
     sets carries the owner alone at the tap's strength, no stranger, so when it fires its
-    work holds the owner alone and sheds nothing."""
+    work holds the owner alone and sheds nothing. While the check counts, as built."""
     world = _World()
     request = await _ticket(world, SPAWN, level=level)
     spawner = _spawner(activation(), authority=None, level=Sureness.NORMAL)
     call = _under(request, SPAWN, {"instruction": "check back", "delay_minutes": 30})
     effect = spawn_effect(spawner.activation_id).model_copy(update={"ticket": request.id})
-    with _after_a_search((str(request.id), _tap(level))), spawning(spawner):
+    with _after_a_search((str(request.id), _tap(level)), decides=decides), spawning(spawner):
         spawned = await world.calls.run_claiming(call, effect, match=None, deliberate_repeat=False)
 
     task = await _spawned_task(world, spawned)
-    assert (task.say, task.level) == (OWNER, level)
+    assert (task.say, task.level) == _written(level, decides=decides)
     (held,) = await world.plans.approval_requests([request.id])
     assert held.ticket is TicketState.USED, "set once"
+    if not decides:
+        return
     fires = admit_channel(
         ChannelInput(target=SCHEDULE, payload=TextChannelPayload(text=task.instruction)),
         None,
@@ -426,6 +443,7 @@ async def test_a_reminder_set_on_a_card_after_a_search_carries_the_owner_alone(
         id_factory=activation,
         task=task,
         said=(task.say, task.level),
+        check_decides=True,
     )
     assert fires.said_now() == (OWNER, level)
     assert not fires.rerun_owed
@@ -436,8 +454,6 @@ async def test_a_spawn_of_the_works_own_after_a_search_carries_the_works_voices(
     world = _World()
     spawner = _spawner(activation())
     with _after_a_search(), spawning(spawner):
-        from test_task_manager import _call as _task_call  # noqa: PLC0415 — beside its use
-
         spawned = await world.calls.run_claiming(
             _task_call(SPAWN, {"instruction": "check back", "delay_minutes": 30}),
             spawn_effect(spawner.activation_id),
@@ -463,19 +479,22 @@ def _ticketed(call: ToolCall, request: ApprovalRequest) -> ToolCall:
     return ToolCall(request=call.request, decision=decision)
 
 
+@_MODES
 @_TAPS
-async def test_a_note_written_under_a_ticket_carries_its_tapper_alone(level: Sureness) -> None:
+async def test_a_note_written_under_a_ticket_carries_its_tapper_alone(
+    level: Sureness, *, decides: bool
+) -> None:
     """§10:2: a story note a ticket's call writes carries the owner at the tap's strength."""
     world = _World()
     request = await _ticket(world, SPAWN)
     stories, memory_store = await _stores()
     trip = await _story(stories)
     plain = _story_call(NOTE_STORY, {STORY_ARGUMENT: trip, NOTE_ARGUMENT: "Next: the dog."})
-    with _after_a_search((str(request.id), _tap(level))):
+    with _after_a_search((str(request.id), _tap(level)), decides=decides):
         await _story_calls(stories=stories, memory=memory_store).run(_ticketed(plain, request))
 
     (note,) = await _notes(stories, trip)
-    assert (note.say, note.level) == (OWNER, level)
+    assert (note.say, note.level) == _written(level, decides=decides)
 
 
 async def test_a_ticket_whose_tap_is_not_held_falls_back_to_the_works_voices() -> None:
@@ -493,7 +512,10 @@ async def test_a_ticket_whose_tap_is_not_held_falls_back_to_the_works_voices() -
     assert (note.say, note.level) == (BOTH, Sureness.NORMAL)
 
 
-async def test_a_memory_narrowed_under_a_ticket_folds_its_tapper_with_what_it_carries() -> None:
+@_MODES
+async def test_a_memory_narrowed_under_a_ticket_folds_its_tapper_with_what_it_carries(
+    *, decides: bool
+) -> None:
     """§10:2's second sentence: a write that folds a stored record takes the tapper's voice
     with what the record carries (ADR-0395 §3:5), never the work's anyone's."""
     world = _World()
@@ -502,15 +524,21 @@ async def test_a_memory_narrowed_under_a_ticket_folds_its_tapper_with_what_it_ca
     await store.add(memory("m:diet", "Eats no meat."))
     calls = KeepPrivateCalls(stores=holder(memory=store), now=lambda: AT)
     plain = _story_call(KEEP_PRIVATE, {MEMORY_ARGUMENT: "m:diet"})
-    with _after_a_search((str(request.id), _tap(Sureness.WEAK))):
+    with _after_a_search((str(request.id), _tap(Sureness.WEAK)), decides=decides):
         await calls.run(_ticketed(plain, request))
 
     held = await store.get("m:diet")
     assert isinstance(held, Memory)
-    assert (held.say, held.level) == (OWNER, Sureness.WEAK)
+    assert (held.say, held.level) == _written(Sureness.WEAK, decides=decides)
 
 
 # --- §10:2 end to end: a request a work holding anyone's voice wrote, then a tap --------------
+
+
+def _deciding(harness: Harness, *, decides: bool) -> None:
+    """The engine's check mode, as the switch's build reads it: its works' one reading."""
+    if decides:
+        harness.engine._say_check = SayCheckMode.DECIDE
 
 
 async def _tapped_after_a_search(harness: Harness, level: Sureness) -> ApprovalRequest:
@@ -528,9 +556,10 @@ async def _tapped_after_a_search(harness: Harness, level: Sureness) -> ApprovalR
     return request
 
 
+@_MODES
 @_TAPS
 async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_owner_alone(
-    level: Sureness,
+    level: Sureness, *, decides: bool
 ) -> None:
     """§15's rows for a reminder set after a search and a card tapped: the approval's work
     holds anyone's voice, from its request; the task its ticket sets carries the owner
@@ -543,6 +572,7 @@ async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_owner_alon
         return RoundResponse(calls=(ask,))
 
     harness = _harness(_Planner(person, _run_each_ticket), task_scheduler=seams())
+    _deciding(harness, decides=decides)
     await harness.engine.start()
     try:
         await _start(harness, "find the trains, then remind me to check them")
@@ -554,13 +584,16 @@ async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_owner_alon
         await harness.engine.aclose()
 
     (task,) = tasks
-    assert (task.say, task.level) == (OWNER, level)
+    assert task.say == (OWNER if decides else BOTH)
+    if decides:
+        assert task.level is level
     assert approvals.say == BOTH, "the work's own voices hold anyone's, from its request"
 
 
+@_MODES
 @_TAPS
 async def test_a_profile_field_set_on_a_card_after_a_search_carries_the_owner_alone(
-    level: Sureness,
+    level: Sureness, *, decides: bool
 ) -> None:
     """§10:2, ADR-0400 §2: the field's change carries its tapper's voice alone, at the tap's
     strength, which the field then counts at."""
@@ -573,6 +606,7 @@ async def test_a_profile_field_set_on_a_card_after_a_search_carries_the_owner_al
         return RoundResponse(calls=(_asking("set_profile_field", "ask-1", **arguments),))
 
     harness = _harness(_Planner(person, _run_each_ticket), **people.stores)
+    _deciding(harness, decides=decides)
     await harness.engine.start()
     try:
         await _start(harness, "call me Leo")
@@ -583,5 +617,7 @@ async def test_a_profile_field_set_on_a_card_after_a_search_carries_the_owner_al
         await harness.engine.aclose()
 
     (change,) = [one for one in model.changes if one.field is ProfileField.ADDRESS]
-    assert (change.say, change.level) == (OWNER, level)
+    assert change.say == (OWNER if decides else BOTH)
+    if decides:
+        assert change.level is level
     assert (await _held(harness, str(request.id))).ticket is TicketState.USED
