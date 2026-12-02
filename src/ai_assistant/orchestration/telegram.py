@@ -410,8 +410,16 @@ def split_message(text: str, *, limit: int = TELEGRAM_MESSAGE_LIMIT) -> tuple[st
     Split at paragraph breaks; a paragraph longer than a part at line breaks, then
     between words; and at the limit only where a run of text has no break. Length is
     :func:`~ai_assistant.core.types.telegram_length`'s, UTF-16 code units, which is
-    never fewer than the characters a part holds. A break a split falls at is not
-    carried into either part, and a part that would be blank is not sent.
+    never fewer than the characters a part holds.
+
+    The one break a split falls at is not carried into either part, and a cut at the
+    limit drops nothing. Every other character is sent, in order: a run of spaces,
+    line breaks or blank lines inside a part arrives as written. Where a split falls
+    in a run of breaks, the run's other breaks go with the text either side of it, as
+    far as they fit there; only those that would make a part of their own are not
+    sent, because a part that would be blank is not sent. So, wherever no part would
+    be blank, the parts with the break each split fell at put back between them give
+    back the message exactly.
 
     Args:
         text: The message.
@@ -431,7 +439,13 @@ def split_message(text: str, *, limit: int = TELEGRAM_MESSAGE_LIMIT) -> tuple[st
 
 
 def _split(text: str, limit: int, level: int) -> list[str]:
-    """``text`` split at ``_BREAKS[level]`` and finer, packed into parts within ``limit``."""
+    """``text`` split at ``_BREAKS[level]`` and finer, packed into parts within ``limit``.
+
+    The parts, blank ones included, give back ``text`` exactly with one break put back
+    at each split and nothing at a cut; only a blank part, never sent, may run past
+    ``limit``. An empty chunk, between two breaks of a run, is packed like any other,
+    so the run stays whole inside a part.
+    """
     if telegram_length(text) <= limit:
         return [text]
     if level == len(_BREAKS):
@@ -440,24 +454,37 @@ def _split(text: str, limit: int, level: int) -> list[str]:
     parts: list[str] = []
     current: str | None = None
     for chunk in text.split(separator):
-        if not chunk:
-            continue  # a run of breaks is one break: nothing between them is sent
-        if telegram_length(chunk) > limit:
-            if current is not None:
-                parts.append(current)
-                current = None
-            parts.extend(_split(chunk, limit, level + 1))
-            continue
         joined = chunk if current is None else current + separator + chunk
         if telegram_length(joined) <= limit:
             current = joined
-        else:
-            if current is not None:
-                parts.append(current)
+            continue
+        if current is not None and current.strip():
+            parts.append(current)  # a split at this break
+            current = None
+        # What is left of ``current`` is blank, whitespace alone, and leads ``chunk``.
+        if telegram_length(chunk) > limit:
+            parts.extend(_split(chunk if current is None else joined, limit, level + 1))
+            current = None
+        elif current is None:
             current = chunk
+        else:
+            current = _led(parts, current + separator, chunk, limit)
     if current is not None:
         parts.append(current)
     return parts
+
+
+def _led(parts: list[str], lead: str, chunk: str, limit: int) -> str:
+    """``chunk`` led by as much of ``lead``, whitespace alone, as fits beside it in a part.
+
+    ``lead`` does not fit whole beside ``chunk``. What does not fit, its start, is
+    appended to ``parts`` as a blank part, which is not sent; the stretch is cut
+    there, as a run with no break is, so nothing more is dropped.
+    """
+    # Every whitespace character is in the Basic Multilingual Plane: one UTF-16 unit.
+    dropped = len(lead) - (limit - telegram_length(chunk))
+    parts.append(lead[:dropped])
+    return lead[dropped:] + chunk
 
 
 def _cut(text: str, limit: int) -> list[str]:
