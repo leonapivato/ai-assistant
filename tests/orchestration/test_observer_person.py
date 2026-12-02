@@ -736,6 +736,28 @@ async def test_a_mark_the_store_failed_is_made_when_the_retry_adds_to_the_memory
     assert [one.proposed.memory_id for one in model.suggestions] == [created.id]
 
 
+async def test_a_pin_on_a_stored_memory_carries_that_memorys_voices() -> None:
+    """ADR-0407 §4:6: framing asks a pin on a memory placed as restating a stored one, which
+    holds anyone's voice at none; the pin suggestion rests on that stored memory, so it
+    carries its voices with the framed memory's, never the framed memory's alone."""
+    harness = Harness()
+    store = _as_wide_as_the_episodes(_store(harness))
+    held = memory("m-seat", _CLAIM, said_support(address("one")))
+    await harness.hold(held.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}))
+    await _three(harness)
+    scout = FakeModelProvider.scripted(reply(findings=[{"claim": _CLAIM, "rests_on": ["P1"]}]))
+    commit = FakeModelProvider.scripted(
+        _create(pin=True), placing(("M1", "restates", "The same claim."))
+    )
+    observer = harness.observer(scout=scout, commit=commit, person_model=store)
+
+    await observer.run()
+
+    (suggestion,) = (await _model(store)).suggestions
+    assert suggestion.proposed.memory_id == "m-seat"
+    assert (suggestion.say, suggestion.level) == (Say.owner_with_a_stranger(), LOWERS_NOTHING)
+
+
 # --- names of another home (ADR-0383 §4:7, §5:2) --------------------------------------------
 
 
@@ -892,14 +914,13 @@ async def test_what_the_observer_writes_is_scored_for_the_meet_of_what_it_was_wr
 
 
 @pytest.mark.parametrize("profile", ["as-created", "written-by-a-weak-work"])
-async def test_what_the_observer_writes_takes_the_profile_s_own_say_and_level(
+async def test_what_the_observer_writes_carries_what_it_rests_on_not_the_profile(
     profile: str,
 ) -> None:
-    """ADR-0395 §3, a producer's row: the profile the steps were shown is a record they
-    were written from, read at its own say and level, no longer §3's last row (B2's
-    stand-in, ended here). A field suggestion and a pin suggestion each take every record
-    the attempt read taken together, at the lowest of their levels; so do the memory and
-    the observation record written from the same steps."""
+    """ADR-0407 §4:6: the profile the steps were shown is read for context, not what a
+    record's text restates or rests on, so it adds no voice. A field suggestion carries
+    its part's voices, a pin suggestion its memory's, and the memory and the observation
+    record the parts they rest on: the owner's words here, whatever the profile holds."""
     harness = Harness()
     store = _store(harness)
     if profile == "written-by-a-weak-work":
@@ -927,13 +948,9 @@ async def test_what_the_observer_writes_takes_the_profile_s_own_say_and_level(
     said = {(one.proposed.kind, one.say, one.level) for one in (await _model(store)).suggestions}
     (created,) = [one for one in await harness.memory.export() if isinstance(one, Memory)]
     (record,) = await harness.plans.observations([address("one")])
-    if profile == "as-created":
-        # The profile adds no one and lowers nothing: the episode's own reading decides.
-        wanted = (created.say, created.level)
-        assert wanted[0] != Say.owner_with_a_stranger()
-    else:
-        wanted = (Say.owner_with_a_stranger(), Sureness.WEAK)
-        assert (created.say, created.level) == wanted
+    # The owner's words in the episode, which carry the episode's own say and level.
+    wanted = (OWNERS_SAY, LOWERS_NOTHING)
+    assert (created.say, created.level) == wanted, profile
     assert said == {
         (SuggestionKind.FIELD, *wanted),
         (SuggestionKind.PIN, *wanted),
