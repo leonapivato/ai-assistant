@@ -37,7 +37,6 @@ from said_carry import unsaid, unsaid_tables
 from ai_assistant.core.errors import ConversationStoreError, IncompatibleStateError
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     MessageAuthor,
     NewMessage,
     RecordHome,
@@ -92,10 +91,10 @@ def _tables(path: Path) -> dict[str, tuple[tuple[str, ...], list[tuple[Any, ...]
     return held
 
 
-#: The level each author's message ends at once ADR-0401's step, under ADR-0407 §11, has
-#: chained after this one.
+#: The level each author's message ends at once ADR-0401's step, under ADR-0407 §11 as
+#: ADR-0409 §5 replaces it, has chained after this one.
 _CHAINED_LEVEL: Final = {
-    MessageAuthor.USER: LOWERS_NOTHING,
+    MessageAuthor.USER: Sureness.NORMAL,
     MessageAuthor.ASSISTANT: Sureness.NORMAL,
 }
 

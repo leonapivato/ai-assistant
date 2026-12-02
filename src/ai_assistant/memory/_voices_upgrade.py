@@ -1,51 +1,57 @@
-"""The one step for records from before the authority switch (ADR-0407 §11, ADR-0401 §3).
+"""The one step for records from before the authority switch (ADR-0407 §11, ADR-0409 §5).
 
 Each of the memory, story, conversation and person-model stores runs it once, as an
 upgrade under ADR-0326 §4, reading only its own file, and advances its label by one
-(ADR-0401 §3:1, which ADR-0407 §11:1 keeps under its own rule). It gives every record
-the file holds the **voices** §11 names, its **say as well as its level** (ADR-0407
-§17, on ADR-0391 §8:1):
+(ADR-0401 §3:1, which ADR-0407 §11:1 keeps under its own rule and ADR-0409 §6:1 keeps at
+the same labels). It gives every record the file holds the **voices** ADR-0409 §5 names,
+its **say as well as its level** (ADR-0407 §17, on ADR-0391 §8:1). **No old record keeps
+a person's strength below normal, and one at strong is given normal** (ADR-0409 §5:1):
+every text naming a person leaves the step naming them at normal, and only words no
+person was established for keep anyone's voice, alone and at none.
 
-- **Every record is its home's people's at normal** (§11:1): its home's people's say
-  (:func:`~ai_assistant.core.types.home_say`) at :attr:`Sureness.NORMAL`
-  (:func:`homes_said`), save what §11:2 and §11:3 give. A memory learnt from a web page
-  is its home's people's too, as the owner ruled (ADR-0407 §21, question 3). A writer
-  still refuses any person but the owner (§5:4), so a record whose home gives no say a
-  write may carry is left as it is.
-- **What arrived keeps what it arrived with** (§11:2): its sender at that sender's
-  strength, and anyone's voice for words no person was established for. A message keeps
-  the say and level stored on it, a user's transcript message among them, save one
-  ADR-0395's upgrade gave its home's people's say where no person was established for
-  its words: a message whose stored say names a person is **given anyone's voice at
-  none** where it carries ``forwarded_from``, or where its party is outside or unknown
-  and its input is neither the hub chat's nor an approval's (:func:`rederives`). No
-  arrival writes either pair: every forward arrives as anyone's, and on the line a
-  message's party and say come from the one sender read. The hub chat's party is read
-  when the message is taken in and its say when it was written, so one there is kept as
-  written; and an approval's outcome carries no one's words (ADR-0361 §3:6), its party
-  none, so one ADR-0395's upgrade gave the home's say is kept too. Likewise an
-  **informational event's input**, which records no messages and always arrives as
-  anyone's at none, is given anyone's voice where ADR-0395's upgrade gave it a person's
-  say. An input that records messages then holds them **folded again** by §5:2
-  (:func:`refold_inputs`, through :func:`~ai_assistant.core.types.said_taken_together`),
-  so a person's message beside a forward is that person at their message's level with
-  anyone's voice, never ``none``. A file the build before this one wrote folds them the
-  old way, which the input's own validator now refuses, so the memory store does both
-  **on the stored JSON, before anything validates the record**. Any other input that
-  records no messages keeps what it holds. The re-derivation is the coordinator's reading
-  of §11:2 for records from before voices were recorded (PR #3927), not an owner ruling;
-  the approval's exclusion and the informational event's input are this module's, from
-  the same reading.
-- **An episode takes its home's people at normal with its own inputs' voices** (§11:3),
-  its trigger's and each joined input's as §11:2 leaves them, by the same fold
-  (:func:`episode_said`). Nothing it was shown, called, digested or recalled adds to it,
-  and the relay mark adds anyone's voice in its own work alone (§4:3), so it is not read.
+- **Every record is its home's people's at normal** (ADR-0407 §11:1): its home's
+  people's say (:func:`~ai_assistant.core.types.home_say`) at :attr:`Sureness.NORMAL`
+  (:func:`homes_said`), save what ADR-0409 §5:4 gives an episode. A memory learnt from a
+  web page is its home's people's too, as the owner ruled (ADR-0407 §21, question 3). A
+  writer still refuses any person but the owner (§5:4), and none writes a group's home or
+  another person's, so a record whose home gives no say a write may carry is one no
+  build wrote, and is left as it is.
+- **A message** (ADR-0409 §5:1, §5:2, :func:`message_voices`) naming a person is that
+  person at normal, a stranger beside them kept, whatever level it holds; one whose words
+  no person was established for is **anyone's voice alone, at none**: one carrying
+  ``forwarded_from``, the one medium mark a stored message holds; one whose party is
+  outside or unknown; one whose sender was recorded at none, which a stored level of none
+  on a message naming a person is, since a message's level is its sender's (ADR-0368
+  §2:6); and one naming no person. Two kinds are read by their stored say and level
+  alone, never by their party: **the hub chat's** (:func:`hub_chat_voices`), whose party
+  is read at its take and its say and level at its write, the people its say names at
+  normal, save one recorded at none or naming no person, which is anyone's; and **an
+  approval's outcome's**, which carries no one's words (ADR-0361 §3:6) and whose people
+  are its request's, the people its say names at normal. A forward is read first on
+  every kind, so no reading gives a person's voice to one; no build records a forward on
+  either kind. A message that adds no one keeps its say (:func:`at_normal`).
+- **An input** (ADR-0409 §5:3) that records messages holds them **folded again** by
+  ADR-0407 §5:2 (:func:`refold_inputs`, through
+  :func:`~ai_assistant.core.types.said_taken_together`), so a person's message beside a
+  forward is that person at normal with anyone's voice. One that records none, a task's
+  occurrence, an approval's input and the hub chat's trigger among them, names its people
+  at normal with anyone's voice where it holds one (:func:`at_normal`), save **a source's
+  report**, an informational event's input, which is anyone's. A file the build before
+  this one wrote folds an input's messages the old way, which the input's own validator
+  now refuses, so the memory store does both **on the stored JSON, before anything
+  validates the record**.
+- **An episode** (ADR-0409 §5:4, :func:`episode_said`) takes its home's people at normal
+  with its trigger's and each joined input's voices, as the inputs are left, by the same
+  fold, and anyone's voice where its record marks one of its inputs relayed (ADR-0351
+  §5:10, §5:14). Nothing else it was shown, called, digested or recalled adds to it.
 
-The marks a record carries, such as ``derived_from_external`` or a note's ``outside``,
-stay stored as they are.
+Each limb reads a kind as it is stored, so no stored text is both "no person established"
+and "a person at a lower strength" (ADR-0409 §5's last paragraph). The marks a record
+carries, such as ``derived_from_external`` or a note's ``outside``, stay stored as they
+are.
 
-Each store writes one :func:`log_voices` event (§11:4): the store, and by kind of record
-how many it changed and how many it kept, codes and counts alone.
+Each store writes one :func:`log_voices` event (ADR-0407 §11:4): the store, and by kind of
+record how many it changed and how many it kept, codes and counts alone.
 """
 
 from __future__ import annotations
@@ -80,18 +86,20 @@ __all__ = [
     "Refolded",
     "Said",
     "VoicesCounts",
+    "at_normal",
     "episode_said",
     "homes_said",
+    "hub_chat_voices",
     "log_voices",
+    "message_voices",
     "read_said",
     "record_voices",
-    "rederives",
     "refold_inputs",
     "said_json",
     "said_text",
 ]
 
-#: The level §11:1 gives a record its home's people's say at.
+#: The level every old text naming a person is given (ADR-0407 §11:1, ADR-0409 §5:1).
 HOMES_LEVEL: Final = Sureness.NORMAL
 
 #: How a stored say and level are read and written.
@@ -101,19 +109,24 @@ _LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
 type Said = tuple[SayField, LevelField]
 """A text's say field and level field."""
 
-#: Anyone's voice, at none: what a message §11:2 re-derives is given.
+#: Anyone's voice alone, at none: what words no person was established for are given
+#: (ADR-0409 §5:2).
 ANYONES: Final[Said] = (Say.a_stranger(), Sureness.NONE)
 
 #: How a stored message's party is read.
 _PARTY: Final[TypeAdapter[SupportHolder]] = TypeAdapter(SupportHolder)
 
-#: The channel types whose message's party says nothing of who wrote its words: the hub
-#: chat's, read at its take while its say is read at its write, so the two may part at
-#: arrival; and an approval's outcome's, which carries no one's words (ADR-0361 §3:6).
-_PARTY_APART: Final = frozenset({"conversation", "approvals"})
+#: The hub chat's channel type: its message is read by its stored say and level alone,
+#: its party read at its take while its say and level are read at its write (ADR-0409 §5:2).
+_HUB_CHAT: Final = "conversation"
+
+#: An approval's channel type: its outcome's message carries no one's words (ADR-0361
+#: §3:6), and is read by its stored say and level alone (ADR-0409 §5:2).
+_APPROVALS: Final = "approvals"
 
 #: The channel type whose input records no messages and always arrives as anyone's at
-#: none, a connected source's report (ADR-0351 §3:5, ADR-0395 §3).
+#: none, a connected source's report (ADR-0351 §3:5, ADR-0395 §3), which ADR-0409 §5:3
+#: gives anyone's voice.
 _A_SOURCES_REPORT: Final = "informational_event"
 
 
@@ -168,36 +181,121 @@ def homes_said(home: RecordHome | None) -> Said | None:
     return say, HOMES_LEVEL
 
 
-def episode_said(record: EpisodicMemory, home: Said) -> Said:
-    """The voices §11:3 gives an episode: ``home`` with its own inputs', by §5:2's fold.
+def at_normal(said: Said) -> Said:
+    """An old text's say and level as ADR-0409 §5:1 gives them, by its say alone.
+
+    A say naming a person is kept, a stranger beside them among it, at normal, whatever
+    level it held: below normal, at strong, or lowering nothing (§5:1). A say naming no
+    person, anyone's voice alone, is anyone's at none (§5:2). A text that adds no one names
+    no person and holds no voice, so its say is kept; a level it holds is given normal, as
+    every old record's is, so it lowers no person's strength in any fold it is taken in,
+    and one lowering nothing is kept.
 
     Args:
-        record: The episode, its inputs already folded again by :func:`refold_inputs`.
+        said: The text's say and level as stored.
+
+    Returns:
+        Its say and level after the step.
+    """
+    say, level = said
+    if isinstance(say, Say):
+        return (say, HOMES_LEVEL) if say.people else ANYONES
+    return (say, HOMES_LEVEL) if isinstance(level, Sureness) else said
+
+
+def hub_chat_voices(said: Said) -> Said:
+    """A hub chat message's say and level after the step (ADR-0409 §5:2).
+
+    Read by its stored say and level alone, never by its party: the people its say names
+    at normal, save one recorded at none or naming no person, which is anyone's. The
+    memory store's step reads a hub chat message an input holds by it, and the
+    conversation store's a user's message.
+
+    Args:
+        said: The message's say and level as stored.
+
+    Returns:
+        Its say and level after the step.
+    """
+    if isinstance(said[0], Say) and said[1] is Sureness.NONE:
+        return ANYONES
+    return at_normal(said)
+
+
+def message_voices(message: dict[str, Any], said: Said, *, channel_type: str | None) -> Said | None:
+    """A stored message's say and level after the step (ADR-0409 §5:1, §5:2).
+
+    Anyone's voice alone, at none, where no person was established for its words: it
+    carries ``forwarded_from``, read first on every kind; or, off the hub chat and an
+    approval's outcome, its party is outside or unknown or its stored level, its sender's,
+    is none. A hub chat message by :func:`hub_chat_voices`, an approval's outcome's by
+    its say alone; every other by :func:`at_normal`. A message that adds no one keeps its
+    say whatever else it carries.
+
+    Args:
+        message: The message as stored.
+        said: Its stored say and level, as read.
+        channel_type: Its input's channel type, as stored.
+
+    Returns:
+        Its say and level; ``None`` where its party does not read as one, a message no
+        build wrote, which is left for the decoder to refuse.
+    """
+    party = message.get("party")
+    try:
+        held = None if party is None else _PARTY.validate_python(party)
+    except ValidationError:
+        return None
+    if not isinstance(said[0], Say):
+        return at_normal(said)
+    if message.get("forwarded_from") is not None:
+        return ANYONES
+    if channel_type == _HUB_CHAT:
+        return hub_chat_voices(said)
+    unestablished = channel_type != _APPROVALS and (
+        said[1] is Sureness.NONE or parties_are_outside(None if held is None else (held,))
+    )
+    return ANYONES if unestablished else at_normal(said)
+
+
+def episode_said(record: EpisodicMemory, home: Said) -> Said:
+    """The voices ADR-0409 §5:4 gives an episode: ``home`` with its own inputs'.
+
+    Args:
+        record: The episode, its inputs already given their voices by
+            :func:`refold_inputs`.
         home: Its home's people at normal (:func:`homes_said`).
 
     Returns:
         Its home's people at normal taken together with its trigger's and each joined
-        input's say and level, in one call of the fold; its home's people at normal
-        alone where it has no processing record.
+        input's voices, and anyone's voice where its record marks one of its inputs
+        relayed: the trigger's by an understanding version (ADR-0351 §5:10), a joined
+        input's by its own mark (§5:14); in one call of the fold. Its home's people at
+        normal alone where it has no processing record.
     """
     processing = record.processing_record
     if processing is None:
         return home
     texts: list[Said] = [home, (processing.trigger.say, processing.trigger.level)]
     texts.extend((one.say, one.level) for one in processing.joined)
+    relayed = any(one.relayed for one in processing.understanding) or any(
+        one.relayed for one in processing.joined
+    )
+    if relayed:
+        texts.append(ANYONES)
     return said_taken_together(texts)
 
 
 def record_voices(record: MemoryRecord, home: Said) -> Said:
-    """The voices §11 gives one record of the memory store.
+    """The voices ADR-0409 §5 gives one record of the memory store.
 
     Args:
-        record: An episode or a memory, decoded once its inputs are folded again.
+        record: An episode or a memory, decoded once its inputs are given theirs.
         home: Its home's people at normal (:func:`homes_said`).
 
     Returns:
         An episode's by :func:`episode_said`; ``home`` for a memory, whatever its
-        supports or its marks (§11:1).
+        supports or its marks (ADR-0407 §11:1).
     """
     if isinstance(record, EpisodicMemory):
         return episode_said(record, home)
@@ -253,50 +351,19 @@ class Refolded:
     messages: tuple[tuple[Said, Said], ...] = ()
 
 
-def rederives(message: dict[str, Any], said: Said, *, channel_type: str | None) -> bool | None:
-    """Whether §11:2 gives a stored message anyone's voice at none, as its arrival would.
-
-    Its stored say names a person, and it carries ``forwarded_from``, or its party is
-    outside or unknown and its input is neither the hub chat's nor an approval's:
-    ADR-0395's upgrade's pair, which no arrival writes (the module's note).
-
-    Args:
-        message: The message as stored.
-        said: Its stored say and level, as read.
-        channel_type: Its input's channel type, as stored.
-
-    Returns:
-        Whether it is given anyone's voice; ``None`` where its party does not read as
-        one, a message no build wrote.
-    """
-    say = said[0]
-    if not isinstance(say, Say) or not say.people:
-        return False
-    if message.get("forwarded_from") is not None:
-        return True
-    party = message.get("party")
-    try:
-        held = None if party is None else _PARTY.validate_python(party)
-    except ValidationError:
-        return None
-    if channel_type in _PARTY_APART:
-        return False
-    return parties_are_outside(None if held is None else (held,))
-
-
 def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
-    """Give each stored input its voices again from its messages, in place (§11:2, §5:2).
+    """Give each stored input and message its voices, in place (ADR-0409 §5:2, §5:3).
 
     Runs on the record exactly as stored, before anything validates it: a build before
     this one folded an input's messages by the lowest of every message's level, so a
     person's message beside a forward is stored at ``none``, which
     :class:`~ai_assistant.core.types.RecordedChannelTrigger` and
-    :class:`~ai_assistant.core.types.JoinedInput` now refuse. Each message
-    :func:`rederives` gives anyone's voice at none, every other keeps its own; then each
-    input that records messages takes their says together and the lowest of the levels
-    of those naming a person (:func:`~ai_assistant.core.types.said_taken_together`). An
-    informational event's input naming a person is given anyone's voice at none, and any
-    other input that records none keeps what it holds.
+    :class:`~ai_assistant.core.types.JoinedInput` now refuse. Each message is given its
+    voices by :func:`message_voices`; then each input that records messages takes their
+    says together and the lowest of the levels of those naming a person, as ADR-0407 §5:2
+    folds them (:func:`~ai_assistant.core.types.said_taken_together`). A source's report
+    that records none is anyone's, and any other input that records none names its people
+    at normal (:func:`at_normal`).
 
     Args:
         stored: The record as stored, decoded from its JSON blob.
@@ -338,34 +405,34 @@ def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
 
 
 def _input_given(before: Said, voices: list[Said], *, channel_type: str | None) -> Said:
-    """An input's say and level as §11:2 gives them: its messages' folded, where it has any.
+    """An input's say and level as ADR-0409 §5:3 gives them.
 
-    An informational event's input, which records none and always arrives as anyone's at
-    none, is anyone's where ADR-0395's upgrade gave it a person's say; any other input that
-    records none keeps ``before``.
+    Its messages' folded, where it records any. A source's report, an informational
+    event's input, which records none and always arrives as anyone's at none, is anyone's
+    (ADR-0395's upgrade gave one a person's say); any other input that records none names
+    its people at normal, with anyone's voice where it holds one (:func:`at_normal`).
     """
     if voices:
         return said_taken_together(voices)
-    say = before[0]
-    if channel_type == _A_SOURCES_REPORT and isinstance(say, Say) and say.people:
+    if channel_type == _A_SOURCES_REPORT:
         return ANYONES
-    return before
+    return at_normal(before)
 
 
 def _messages_given(
     messages: list[dict[str, Any]], *, channel_type: str | None
 ) -> list[tuple[dict[str, Any], Said, Said]] | None:
-    """Each stored message beside its say and level as stored and as §11:2 gives them.
+    """Each stored message beside its say and level as stored and as the step gives them.
 
     ``None`` where one holds a say, a level or a party that does not read as one.
     """
     given: list[tuple[dict[str, Any], Said, Said]] = []
     for message in messages:
         said = read_said(message.get("say"), message.get("level"), column=False)
-        anyones = None if said is None else rederives(message, said, channel_type=channel_type)
-        if said is None or anyones is None:
+        after = None if said is None else message_voices(message, said, channel_type=channel_type)
+        if said is None or after is None:
             return None
-        given.append((message, said, ANYONES if anyones else said))
+        given.append((message, said, after))
     return given
 
 

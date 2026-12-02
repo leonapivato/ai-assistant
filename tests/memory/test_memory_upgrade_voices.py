@@ -1,4 +1,4 @@
-"""ADR-0326 §4:2's test, for ADR-0401's step under ADR-0407 §11: a memory file the live build wrote.
+"""ADR-0326 §4:2's test, for ADR-0401's step under ADR-0409 §5: a memory file the live build wrote.
 
 ``tests/memory/legacy/memory-before-adr-0401.db`` was written by released builds' own
 ``SqliteMemoryStore`` at the label ``32``, never by hand-built SQL, with an eight-dimension
@@ -16,15 +16,19 @@ sender's input, anyone's voice alone; and a memory a stranger's work learnt, any
 alone. Beside it, ``memory-before-adr-0401.json`` is what the live build read back, written
 by that code too.
 
-The head opens a copy and steps it in place (ADR-0401 §3:1, ADR-0407 §11): it refuses
-nothing (ADR-0326 §5:1), drops nothing (§4:4), and reads every record back through its
-validators as the live build did, save each record's own say and level, each input folded
-again from its messages, and each message ADR-0395's upgrade gave the owner's say where no
-person was established for its words, now anyone's at none: an input by ADR-0407 §5:2
-(§11:2), which is what makes the old-folded inputs readable at all; a memory its home's
-people's at normal (§11:1); an episode its home's people at normal taken with its own
-inputs' (§11:3). No other message moves, and no mark. One log event gives the counts
-(§11:4). The live build, which serves 12 to 32, refuses the stepped file (ADR-0326 §5:3).
+The head opens a copy and steps it in place (ADR-0401 §3:1, ADR-0407 §11 as ADR-0409 §5
+replaces it, at the same label, ADR-0409 §6:1): it refuses nothing (ADR-0326 §5:1), drops
+nothing (§4:4), and reads every record back through its validators as the live build did,
+save the say and level of each record, input and message. A message naming a person is
+that person at normal, and one ADR-0395's upgrade gave the owner's say where no person was
+established for its words anyone's at none (ADR-0409 §5:2); an input that records messages
+is folded again from them by ADR-0407 §5:2, which is what makes the old-folded inputs
+readable at all, and one that records none names its people at normal (§5:3); a memory is
+its home's people's at normal (ADR-0407 §11:1); an episode its home's people at normal
+taken with its own inputs' (ADR-0409 §5:4). So no text naming a person is left below
+normal: an approval's and a task's episode, two of the kinds #3948 found weak, are the
+owner at normal. No mark moves. One log event gives the counts (ADR-0407 §11:4). The live
+build, which serves 12 to 32, refuses the stepped file (ADR-0326 §5:3).
 """
 
 from __future__ import annotations
@@ -43,7 +47,6 @@ from pydantic import ValidationError
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     EpisodicMemory,
     JoinedInput,
     Memory,
@@ -88,27 +91,28 @@ _VOICES: Final[dict[str, tuple[_Said, _Said]]] = {
     "activation:own": ((_OWNER, _SURE), (_OWNER, _NORMAL)),
     "activation:chat": ((_OWNER, _SURE), (_OWNER, _NORMAL)),
     "activation:open": ((_OWNER, _SURE), (_OWNER, _NORMAL)),
-    # Weak by the old marks alone, its inputs lowering nothing: normal.
+    # Weak by the old marks alone: normal.
     "activation:external": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
     "activation:noted": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
     # A forward ADR-0395's upgrade gave the owner's say at weak: the forward anyone's at
-    # none again, so the owner at normal with anyone's voice, as its arrival would be.
+    # none, so the owner at normal with anyone's voice, as its arrival would be.
     "activation:forward": ((_OWNER, _WEAK), (_BOTH, _NORMAL)),
     "activation:joined": ((_OWNER, _WEAK), (_BOTH, _NORMAL)),
     # Its input recorded at normal, stored weak by a counting work: normal.
     "activation:owner-normal": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
     # An outside party's message off the hub chat, stored naming the owner at none:
-    # anyone's at none again, and the episode its home's people with anyone's voice.
+    # anyone's at none, and the episode its home's people with anyone's voice.
     "activation:stranger": ((_OWNER, _NONE), (_BOTH, _NORMAL)),
     # Started by an approval's outcome recorded at none, and by a task's occurrence whose
-    # instruction is weak: each its input's, ADR-0401 §2:4's exception being superseded.
-    "activation:approval": ((_OWNER, _NONE), (_OWNER, _NONE)),
-    "activation:task": ((_OWNER, _WEAK), (_OWNER, _WEAK)),
+    # instruction is weak: each input names its people at normal (ADR-0409 §5:3), so the
+    # episode is the owner at normal (#3948's two records of the kind).
+    "activation:approval": ((_OWNER, _NONE), (_OWNER, _NORMAL)),
+    "activation:task": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
     # No processing record: the home's people at normal, whatever the provenance.
     "episode:external": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
     "episode:observed": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
-    # The owner's message beside a forward, folded the old way to none: the owner at the
-    # owner's message's normal with anyone's voice, the input's and the episode's.
+    # The owner's message beside a forward, folded the old way to none: the owner at
+    # normal with anyone's voice, the input's and the episode's.
     "activation:mixed": ((_BOTH, _NONE), (_BOTH, _NORMAL)),
     "activation:joined-mixed": ((_BOTH, _NONE), (_BOTH, _NORMAL)),
     # An unidentified sender's input keeps anyone's voice; the episode adds its home's people.
@@ -120,21 +124,38 @@ _VOICES: Final[dict[str, tuple[_Said, _Said]]] = {
     "mem-stranger": ((_STRANGER, _NONE), (_OWNER, _NORMAL)),
 }
 
-#: Each input the step folds again (§11:2): its episode, its place (``-1`` the trigger, else
-#: the joined input's index), and its say and level before and after.
+#: Each input the step changes (ADR-0409 §5:3): its episode, its place (``-1`` the trigger,
+#: else the joined input's index), and its say and level before and after. Every other
+#: input already held what the step gives it.
 _INPUTS: Final[dict[tuple[str, int], tuple[_Said, _Said]]] = {
+    # Each recording no messages: its people at normal.
+    ("activation:approval", -1): ((_OWNER, _NONE), (_OWNER, _NORMAL)),
+    ("activation:chat", -1): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:task", -1): ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
+    # Each folded again from its messages.
+    ("activation:own", -1): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:open", -1): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:external", -1): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:noted", -1): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:joined", -1): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
     ("activation:mixed", -1): ((_BOTH, _NONE), (_BOTH, _NORMAL)),
     ("activation:joined-mixed", 0): ((_BOTH, _NONE), (_BOTH, _NORMAL)),
-    ("activation:forward", -1): ((_OWNER, _WEAK), (_BOTH, _SURE)),
+    ("activation:forward", -1): ((_OWNER, _WEAK), (_BOTH, _NORMAL)),
     ("activation:joined", 0): ((_OWNER, _WEAK), (_STRANGER, _NONE)),
     ("activation:stranger", -1): ((_OWNER, _NONE), (_STRANGER, _NONE)),
 }
 
-#: Each message the step gives anyone's voice at none (§11:2, as the coordinator read it on
-#: PR #3927): its episode, its input's place, its index, and its say and level before and
-#: after. A forward, and an outside party's message off the hub chat, each stored by
-#: ADR-0395's upgrade naming the owner; every other message keeps what it holds.
+#: Each message the step changes (ADR-0409 §5:1, §5:2): its episode, its input's place, its
+#: index, and its say and level before and after. The owner's own message at normal; a
+#: forward, and an outside party's message off the hub chat, each stored by ADR-0395's
+#: upgrade naming the owner, anyone's at none. Every other already held what it is given.
 _MESSAGES: Final[dict[tuple[str, int, int], tuple[_Said, _Said]]] = {
+    ("activation:own", -1, 0): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:open", -1, 0): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:external", -1, 0): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:noted", -1, 0): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:joined", -1, 0): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
+    ("activation:forward", -1, 0): ((_OWNER, _SURE), (_OWNER, _NORMAL)),
     ("activation:forward", -1, 1): ((_OWNER, _WEAK), (_STRANGER, _NONE)),
     ("activation:joined", 0, 0): ((_OWNER, _WEAK), (_STRANGER, _NONE)),
     ("activation:stranger", -1, 0): ((_OWNER, _NONE), (_STRANGER, _NONE)),
@@ -200,7 +221,7 @@ def _input(record: dict[str, Any], place: int) -> dict[str, Any]:
 
 
 def _expected(previous: dict[str, Any]) -> dict[str, Any]:
-    """What the head reads back: the live build's read-back, with §11's voices."""
+    """What the head reads back: the live build's read-back, with ADR-0409 §5's voices."""
     for key, (_, (say, level)) in _VOICES.items():
         previous[key]["say"], previous[key]["level"] = say, level
     for (key, place), (_, (say, level)) in _INPUTS.items():
@@ -228,7 +249,7 @@ def test_the_fixture_is_the_live_builds_file() -> None:
 
 
 def test_this_build_refuses_an_input_the_live_build_folded_the_old_way() -> None:
-    """Why the step folds on the stored record (§11:2): this build's validator refuses the
+    """Why the step folds on the stored record (ADR-0409 §5:3): this build's validator refuses the
     stored inputs, the owner's message at normal beside a forward's at none, stored at none."""
     previous = json.loads(_READ_BACK.read_text())
     with pytest.raises(ValidationError, match=r"its messages. taken together"):
@@ -239,7 +260,7 @@ def test_this_build_refuses_an_input_the_live_build_folded_the_old_way() -> None
 
 async def test_every_record_reads_back_through_the_validators(legacy: Path) -> None:
     """ADR-0326 §4:2, §4:4: nothing dropped, every mark and message as it was, each input
-    folded again, and each record's own say and level as §11 gives them."""
+    folded again, and each text's say and level as ADR-0409 §5 gives them."""
     head = await _read_back(legacy)
 
     assert _label(legacy) == MEMORY_RECORD_FORMAT
@@ -249,8 +270,8 @@ async def test_every_record_reads_back_through_the_validators(legacy: Path) -> N
 async def test_an_old_input_holding_the_owners_message_beside_a_forward_reads(
     legacy: Path,
 ) -> None:
-    """§11:2, §5:2: each message keeps what it arrived with, the forward anyone's at none,
-    and the input is the owner at the owner's message's normal with anyone's voice."""
+    """ADR-0409 §5:2, §5:3, ADR-0407 §5:2: the owner's message at normal, the forward
+    anyone's at none, and the input the owner at normal with anyone's voice."""
     store = _open(legacy)
     try:
         mixed = await store.get("activation:mixed")
@@ -276,9 +297,10 @@ async def test_an_old_input_holding_the_owners_message_beside_a_forward_reads(
 async def test_a_forward_the_old_upgrade_gave_the_owners_say_is_anyones_again(
     legacy: Path,
 ) -> None:
-    """§11:2: ADR-0395's upgrade gave a forward the owner's say at weak; the step gives it
-    anyone's voice at none, as its arrival would, and the input and the episode fold again:
-    the owner with anyone's voice, the owner's own message lowering nothing, kept."""
+    """ADR-0409 §5:2: ADR-0395's upgrade gave a forward the owner's say at weak; the step
+    gives it anyone's voice at none, as its arrival would, the owner's own message the owner
+    at normal, and the input and the episode fold again: the owner at normal with anyone's
+    voice."""
     store = _open(legacy)
     try:
         held = await store.get("activation:forward")
@@ -290,15 +312,15 @@ async def test_a_forward_the_old_upgrade_gave_the_owners_say_is_anyones_again(
     trigger = held.processing_record.trigger
     own, forward = trigger.messages
     assert forward.forwarded_from is not None
-    assert (own.say, own.level) == (Say.owner(), LOWERS_NOTHING)
+    assert (own.say, own.level) == (Say.owner(), Sureness.NORMAL)
     assert (forward.say, forward.level) == (Say.a_stranger(), Sureness.NONE)
-    assert (trigger.say, trigger.level) == (Say.owner_with_a_stranger(), LOWERS_NOTHING)
+    assert (trigger.say, trigger.level) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
     assert (held.say, held.level) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
 
 
 async def test_an_unknown_senders_input_keeps_anyones_voice(legacy: Path) -> None:
-    """§11:2, §11:3: the input and its message stay anyone's at none; the episode holds
-    its home's people at normal with anyone's voice."""
+    """ADR-0409 §5:2 to §5:4: the input and its message stay anyone's at none; the episode
+    holds its home's people at normal with anyone's voice."""
     store = _open(legacy)
     try:
         held = await store.get("activation:unknown")
@@ -330,8 +352,8 @@ async def test_a_memory_learnt_from_outside_is_its_homes_peoples_at_normal(legac
 
 
 async def test_only_each_changed_records_say_and_level_move(legacy: Path) -> None:
-    """ADR-0407 §11, ADR-0326 §4:4: a row the step keeps is not rewritten, and one it
-    changes differs in its own say and level, and its folded inputs', alone."""
+    """ADR-0409 §5, ADR-0326 §4:4: a row the step keeps is not rewritten, and one it
+    changes differs in the say and level of itself, its inputs and its messages, alone."""
     before = _rows(legacy)
     _open(legacy).close()
     after = _rows(legacy)
@@ -384,8 +406,8 @@ async def test_the_step_writes_one_event_of_counts_and_codes_alone(legacy: Path)
             "event": "store_voices_upgraded",
             "log_level": "info",
             "store": "memory",
-            "changed": {"episode": 14, "input": 5, "input_part": 3, "statement": 3},
-            "kept": {"episode": 2, "input": 11, "input_part": 13, "statement": 1},
+            "changed": {"episode": 16, "input": 13, "input_part": 9, "statement": 3},
+            "kept": {"input": 3, "input_part": 7, "statement": 1},
         }
     ]
     (event,) = events
@@ -491,3 +513,144 @@ async def test_a_record_written_after_the_step_keeps_what_it_is_handed(legacy: P
         store.close()
     assert later is not None
     assert later.level is Sureness.WEAK
+
+
+# --- ADR-0409 §5:1: no row leaves the step naming a person below normal ------------------
+
+_HUB_CHAT: Final = {"kind": "channel", "channel_type": "conversation", "instance_id": "conv-1"}
+_APPROVALS: Final = {"kind": "channel", "channel_type": "approvals", "instance_id": "approvals"}
+_EVENTS: Final = {"kind": "channel", "channel_type": "informational_event", "instance_id": "cal"}
+_PERSON: Final = {"kind": "person", "identifier": "person:owner", "claimed": None, "made": None}
+_SOURCE: Final = {
+    "kind": "outside_source",
+    "identifier": "informational_event:cal",
+    "claimed": False,
+    "made": None,
+}
+_RELAYED: Final = {
+    "version": 1,
+    "recorded_at": "2026-11-30T09:00:01Z",
+    "producer": "interpretation",
+    "meaning": "Pass on what the plumber said.",
+    "relayed": True,
+}
+
+
+def _at(one: dict[str, Any], level: str) -> None:
+    """``one``, a stored text, set to the owner's say at ``level``."""
+    one["say"], one["level"] = _OWNER, level
+
+
+def _persons_message(record: dict[str, Any], level: str) -> None:
+    _at(record["processing_record"]["trigger"]["messages"][0], level)
+
+
+def _forward(record: dict[str, Any], level: str) -> None:
+    _at(record["processing_record"]["trigger"]["messages"][1], level)
+
+
+def _outside_party(record: dict[str, Any], level: str) -> None:
+    _at(record["processing_record"]["trigger"]["messages"][0], level)
+
+
+def _hub_chat_message(record: dict[str, Any], level: str) -> None:
+    joined = record["processing_record"]["joined"][0]
+    message = {**joined["messages"][0], "forwarded_from": None, "party": _PERSON}
+    _at(message, level)
+    joined.update(channel=_HUB_CHAT, messages=[message])
+
+
+def _approvals_message(record: dict[str, Any], level: str) -> None:
+    joined = record["processing_record"]["joined"][0]
+    message = {**joined["messages"][0], "forwarded_from": None, "party": None}
+    _at(message, level)
+    joined.update(channel=_APPROVALS, messages=[message])
+
+
+def _recording_none(record: dict[str, Any], level: str) -> None:
+    _at(record["processing_record"]["trigger"], level)
+
+
+def _sources_report(record: dict[str, Any], level: str) -> None:
+    trigger = record["processing_record"]["trigger"]
+    trigger.update(target=_EVENTS, channel=_EVENTS, messages=[], senders=[], parties=[_SOURCE])
+    _at(trigger, level)
+
+
+def _relayed(record: dict[str, Any], level: str) -> None:
+    record["processing_record"]["understanding"] = [_RELAYED]
+    _persons_message(record, level)
+
+
+def _own_alone(record: dict[str, Any], level: str) -> None:
+    """The record's own say and level alone, set below."""
+
+
+#: One stored row of each kind (ADR-0409 §5:1 to §5:4), by the fixture record it is made from.
+_KINDS: Final[dict[str, Any]] = {
+    "activation:own": _persons_message,
+    "activation:forward": _forward,
+    "activation:stranger": _outside_party,
+    "activation:joined": _hub_chat_message,
+    "activation:joined-mixed": _approvals_message,
+    "activation:approval": _recording_none,
+    "activation:task": _recording_none,
+    "activation:chat": _recording_none,
+    "activation:external": _sources_report,
+    "activation:open": _relayed,
+    "episode:external": _own_alone,
+    "mem-own": _own_alone,
+}
+
+
+def _texts(record: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Every text a read-back record holds: itself, each input and each input's messages."""
+    held = [("record", record)]
+    processing = record.get("processing_record")
+    if processing is not None:
+        for place, one in enumerate([processing["trigger"], *processing["joined"]]):
+            held.append((f"input {place - 1}", one))
+            held.extend((f"input {place - 1} part", part) for part in one["messages"])
+    return held
+
+
+@pytest.mark.parametrize("level", [_WEAK, _NONE, "strong", _SURE, _NORMAL])
+async def test_no_row_leaves_the_step_naming_a_person_below_normal(
+    legacy: Path, level: str
+) -> None:
+    """ADR-0409 §5:1: over a file holding one row of each kind with every text it holds the
+    owner's at ``level``, every text naming a person reads back at normal, an old one at
+    strong among them, and every other is anyone's alone at none or adds no one."""
+    with sqlite3.connect(legacy) as conn:
+        for record_id, made in _KINDS.items():
+            (data,) = conn.execute("SELECT data FROM records WHERE id = ?", (record_id,)).fetchone()
+            held = json.loads(data)
+            made(held, level)
+            _at(held, level)
+            conn.execute(
+                "UPDATE records SET data = ? WHERE id = ?",
+                (json.dumps(held, separators=(",", ":")), record_id),
+            )
+
+    head = await _read_back(legacy)
+
+    assert set(head) == set(_VOICES)
+    for record_id, record in head.items():
+        for name, text in _texts(record):
+            say, held_level = text["say"], text["level"]
+            if say != "adds_no_one" and say["people"]:
+                assert held_level == _NORMAL, (record_id, name, say, held_level)
+            elif say != "adds_no_one":
+                assert held_level == _NONE, (record_id, name, say, held_level)
+    for record_id in _KINDS:
+        if record_id.startswith("activation:"):
+            assert head[record_id]["say"]["people"] == ["person:owner"], record_id
+    # Words no person was established for keep anyone's voice, whatever level they held.
+    assert head["activation:forward"]["say"] == _BOTH
+    assert head["activation:stranger"]["say"] == _BOTH
+    assert head["activation:external"]["say"] == _BOTH
+    assert head["activation:open"]["say"] == _BOTH
+    hub_chat = head["activation:joined"]["processing_record"]["joined"][0]["messages"][0]
+    assert hub_chat["say"] == (_STRANGER if level == _NONE else _OWNER)
+    approvals = head["activation:joined-mixed"]["processing_record"]["joined"][0]["messages"][0]
+    assert approvals["say"] == _OWNER

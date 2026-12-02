@@ -2126,37 +2126,38 @@ class SqliteMemoryStore:
         log_said(counts)
 
     def _upgrade_to_voices(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Give every record the voices ADR-0407 §11 names, and move the label to 33.
+        """Give every record the voices ADR-0409 §5 names, and move the label to 33.
 
-        ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule. Runs inside
-        :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, after
+        ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule as ADR-0409 §5
+        replaces its §11:2 and §11:3, in place at the same label (ADR-0409 §6:1). Runs
+        inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, after
         :meth:`_upgrade_to_said` has carried a file to 32, so every row it reads is one the
         chain has carried to this build's record (ADR-0326 §4:5), and it completes or rolls
         back with the transaction (§4:3). For each episode and memory, on the row as stored
         (:mod:`~ai_assistant.memory._voices_upgrade`):
 
-        - **each input's messages and the input are given their voices first**, on the
-          stored JSON and before the record is decoded (§11:2, §5:2,
-          :func:`~ai_assistant.memory._voices_upgrade.refold_inputs`): a message ADR-0395's
-          upgrade gave its home's people's say where no person was established for its
-          words is given anyone's voice at none
-          (:func:`~ai_assistant.memory._voices_upgrade.rederives`), every other keeps its
-          own, and each input that records messages is folded again from them. A build
-          before this one stored a person's message beside a forward at ``none``, which
-          the input's validator now refuses, so decoding first would leave the row
-          unreadable;
+        - **each message and each input are given their voices first**, on the stored JSON
+          and before the record is decoded (ADR-0409 §5:2, §5:3,
+          :func:`~ai_assistant.memory._voices_upgrade.refold_inputs`): a message naming a
+          person is that person at normal, and one whose words no person was established
+          for anyone's at none (:func:`~ai_assistant.memory._voices_upgrade.message_voices`);
+          an input that records messages is folded again from them, and one that records
+          none names its people at normal, a source's report anyone's. A build before this
+          one stored a person's message beside a forward at ``none``, which the input's
+          validator now refuses, so decoding first would leave the row unreadable;
         - the record is then decoded, and its own say and level become its home's people's
-          at normal (§11:1), an episode's taken together with its trigger's and each
-          joined input's (§11:3,
-          :func:`~ai_assistant.memory._voices_upgrade.record_voices`).
+          at normal (ADR-0407 §11:1), an episode's taken together with its trigger's and
+          each joined input's, and with anyone's voice where it marks an input relayed
+          (ADR-0409 §5:4, :func:`~ai_assistant.memory._voices_upgrade.record_voices`).
 
+        So no row leaves it naming a person below normal or at strong (ADR-0409 §5:1).
         **Only those fields move**, and only on a row whose say or level they change: no
         other member of a message, no mark, revision or other column. A row whose inputs or
-        messages do not read, and one the decoder refuses once they are folded, are left
-        exactly as they are, for every later read to refuse as before; a record whose home
-        gives no say a write may carry keeps its own say and level, its inputs given theirs.
-        One log event gives the counts (§11:4), by kind: ``episode``, ``statement``, ``input`` and
-        ``input_part``, a message, changed where it was given anyone's voice.
+        messages do not read, and one the decoder refuses once they are given theirs, are
+        left exactly as they are, for every later read to refuse as before; a record whose
+        home gives no say a write may carry, which no build writes, keeps its own say and
+        level, its inputs given theirs. One log event gives the counts (ADR-0407 §11:4), by
+        kind: ``episode``, ``statement``, ``input`` and ``input_part``, a message.
 
         Args:
             conn: The connection, inside :meth:`_setup`'s transaction.

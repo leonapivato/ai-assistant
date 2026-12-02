@@ -268,11 +268,13 @@ SHOWN_RECORD_FORMAT: Final[int] = 31
 SAID_RECORD_FORMAT: Final[int] = 32
 
 #: The memory store's own label, the one this build writes. It advances to 33 for
-#: ADR-0401's step (§3:1) under ADR-0407 §11's rule, which changes no shape: every record
-#: a file at 32 holds is given its home's people's say at normal, an episode's taken
-#: together with its own inputs', each input that records messages folded again from
-#: them by ADR-0407 §5:2 and no message moving
-#: (:mod:`~ai_assistant.memory._voices_upgrade`). The label moves so the step runs once and
+#: ADR-0401's step (§3:1) under ADR-0407 §11's rule as ADR-0409 §5 replaces it, at the same
+#: label (ADR-0409 §6:1), which changes no shape: every record a file at 32 holds is given
+#: its home's people's say at normal, an episode's taken together with its own inputs',
+#: each message naming a person given that person at normal and one whose words no person
+#: was established for anyone's at none, and each input that records messages folded again
+#: from them by ADR-0407 §5:2 (:mod:`~ai_assistant.memory._voices_upgrade`). No text naming
+#: a person is left below normal. The label moves so the step runs once and
 #: an older build, which serves 12 to 32 and folds inputs the old way, refuses a file at
 #: 33 (ADR-0326 §5:3, ADR-0401 §3's note).
 MEMORY_RECORD_FORMAT: Final[int] = 33
@@ -385,12 +387,13 @@ SCORED_CONVERSATION_RECORD_FORMAT: Final[int] = 17
 SAID_CONVERSATION_RECORD_FORMAT: Final[int] = 18
 
 #: The conversation store's own label, the one this build writes. It advances to 19 for
-#: ADR-0401's step (§3:1) under ADR-0407 §11's rule, which changes no shape: every message
-#: the assistant sent that a file at 18 holds is given its home's people's say at normal,
-#: and every user's message keeps the say and level it arrived with (ADR-0407 §11:1,
-#: §11:2); a deleted message's marker, whose say and level no read gives back, is left as
-#: it is. The label moves so the step runs once and an older build, which serves 12 to
-#: 18, refuses a file at 19 (ADR-0326 §5:3).
+#: ADR-0401's step (§3:1) under ADR-0407 §11's rule as ADR-0409 §5 replaces it, at the same
+#: label (ADR-0409 §6:1), which changes no shape: every message the assistant sent that a
+#: file at 18 holds is given its home's people's say at normal (ADR-0407 §11:1), and every
+#: user's message the people its say names at normal, or anyone's at none where it was
+#: recorded at none or names no person (ADR-0409 §5:2); a deleted message's marker, whose
+#: say and level no read gives back, is left as it is. The label moves so the step runs
+#: once and an older build, which serves 12 to 18, refuses a file at 19 (ADR-0326 §5:3).
 CONVERSATION_RECORD_FORMAT: Final[int] = 19
 
 #: The conversation store's labels a build opens: its own, and each it upgrades from,
