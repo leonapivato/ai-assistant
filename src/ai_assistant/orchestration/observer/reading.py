@@ -106,6 +106,7 @@ from ai_assistant.orchestration.authorizer import (
 )
 from ai_assistant.orchestration.candidates import done_candidates
 from ai_assistant.orchestration.episode_reads import is_open_episode, without_open_episodes
+from ai_assistant.orchestration.planning import LOOKING_FOR
 from ai_assistant.orchestration.remembering import (
     FACT_ARGUMENT,
     STATEMENT_ARGUMENT,
@@ -1678,28 +1679,48 @@ def _unlisted_read(
     """What stands for the records a look-up's ``digest`` read that its items do not cite.
 
     The episode's own say and level, where the episode records a planning round after
-    the digest (ADR-0407 §4:6): a digest's own run counts nothing toward its work's say
-    and level, and its findings count once a later planning run is handed them, carrying
-    the voices of every record its model read (ADR-0395 §5:2,
-    :func:`~ai_assistant.orchestration.cut.findings_said`). A round is recorded only
-    once its model has been handed its rendering, which holds every finding recorded
-    before it, and the episode's say and level are its work's at each write, never
-    narrowed; so where one followed, they hold every voice the digest read.
-    "After" is read from the two recorded instants, strictly, on the one clock the hub
-    records both by: a round recorded at the digest's own instant is not after it.
+    the round that asked for the digest (ADR-0407 §4:6): a digest's own run counts
+    nothing toward its work's say and level, and its findings count once a later
+    planning run is handed them, carrying the voices of every record its model read
+    (ADR-0395 §5:2, :func:`~ai_assistant.orchestration.cut.findings_said`). A round's
+    digests are recorded in the step that acts on it, before the next round is planned;
+    a round is recorded only once its model has been handed its rendering, which holds
+    every finding recorded before it; and the episode's say and level are its work's at
+    each write, never narrowed. So where a round followed, they hold every voice the
+    digest read. Which round asked is read from the record, never from a clock
+    (:func:`_asked_in`).
 
     :data:`UNLISTED_MEMORY` otherwise: where no round followed, as where the round
     limit was reached, the deadline passed, the work was stopped or cancelled, or the
     next run failed before its rendering was handed over, nothing took the findings in,
-    and the episode's voices may miss what the digest read.
+    and the episode's voices may miss what the digest read; and where no round's call
+    is read as asking for it.
 
     Either is a superset on purpose: never a voice fewer than the digest read, and
     sometimes more, those of everything else the work read. The exact fix records what
     each digest read on the episode, a ``core`` change (#3940).
     """
-    if any(one.recorded_at > digest.recorded_at for one in processing.rounds):
+    asked = _asked_in(processing, digest)
+    if asked is not None and asked < len(processing.rounds) - 1:
         return record.say, record.level
     return UNLISTED_MEMORY
+
+
+def _asked_in(processing: EpisodeProcessingRecord, digest: ActivationDigest) -> int | None:
+    """The position of the last round with a call looking for what ``digest`` answered.
+
+    A result's digest answers its call's *looking for* (ADR-0308 §6:7), copied to it
+    unnormalised (ADR-0096 §2), and a round records its calls as proposed, that argument
+    among them (ADR-0307 §2:3): the round that asked for the digest is one whose call
+    carries it. Where several rounds do, the last is taken, which is never before the
+    one that asked; ``None`` where none does.
+    """
+    asked = [
+        position
+        for position, planned in enumerate(processing.rounds)
+        if any(call.arguments.get(LOOKING_FOR) == digest.question for call in planned.calls)
+    ]
+    return asked[-1] if asked else None
 
 
 def _input_said(

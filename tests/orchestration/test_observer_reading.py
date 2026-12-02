@@ -10,7 +10,7 @@ from the record (ADR-0329 §8:5, §8:6).
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import NoReturn
 
 import pytest
@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     PlacementSetter,
     PlanningLabel,
     PlanningRound,
+    ProposedCall,
     RecallCue,
     RecalledItem,
     RecallOutcome,
@@ -81,6 +82,7 @@ from ai_assistant.orchestration.observer.reading import (
     memory_then,
 )
 from ai_assistant.orchestration.planning import (
+    LOOKING_FOR,
     PLANNING_PROMPT,
     PlaceWindow,
     PlanningInputs,
@@ -691,17 +693,34 @@ async def test_evidence_resting_on_a_memory_the_store_does_not_give_back_holds_e
     assert evidence.said == UNLISTED_MEMORY
 
 
-#: When a look-up's round, its digest and a round after it were recorded, in that order.
-_LOOKED_UP = AT - timedelta(minutes=3)
+#: When the look-up's digest was recorded, and, on the clock, every round: a clock is
+#: never read for which round came after it.
 _DIGESTED = AT - timedelta(minutes=2)
-_AFTER = AT - timedelta(minutes=1)
+_LATER = AT - timedelta(minutes=1)
+
+#: What the owner's look-up was looking for, the question its digest answered.
+_LOOKING_FOR = "Where does the sister live?"
 
 
-def _rounds(*at: datetime) -> tuple[PlanningRound, ...]:
-    """A round recorded at each of ``at``, each following the one before."""
+def _rounds(*asks: bool) -> tuple[PlanningRound, ...]:
+    """One round for each of ``asks``, in order, each following the one before; one that
+    asks proposes a memory look-up looking for :data:`_LOOKING_FOR`."""
     return tuple(
-        PlanningRound(id=f"r{n}", follows=None if n == 1 else f"r{n - 1}", recorded_at=one)
-        for n, one in enumerate(at, 1)
+        PlanningRound(
+            id=f"r{n}",
+            follows=None if n == 1 else f"r{n - 1}",
+            recorded_at=_LATER,
+            calls=(
+                ProposedCall(
+                    call_id=f"c{n}",
+                    name="search_memories",
+                    arguments={"query": "sister", LOOKING_FOR: _LOOKING_FOR},
+                ),
+            )
+            if one
+            else (),
+        )
+        for n, one in enumerate(asks, 1)
     )
 
 
@@ -709,22 +728,23 @@ def _owners_look_up(
     cited: str,
     *,
     said_: tuple[Say, Sureness] = (OWNERS_SAY, Sureness.NORMAL),
-    after: tuple[datetime, ...] = (_AFTER,),
+    rounds: tuple[bool, ...] = (True, False),
 ) -> EpisodicMemory:
     """The owner's request in their own chat, a look-up of their records whose one item
-    cites ``cited`` as ``M1``, and a round recorded at each of ``after``; the episode at
-    ``said_``, the say and level its work held."""
+    cites ``cited`` as ``M1``, and a round for each of ``rounds``, those marked asking for
+    the look-up; the episode at ``said_``, the say and level its work held."""
     request = RecordedInputMessage(
         text="Where does my sister live?",
-        sent_at=_LOOKED_UP,
+        sent_at=_DIGESTED - timedelta(minutes=1),
         say=OWNERS_SAY,
         level=Sureness.NORMAL,
     )
     looked_up = _citing_the_owners("R1").model_copy(update={"recorded_at": _DIGESTED})
+    assert looked_up.question == _LOOKING_FOR
     return episode(
         "one",
         messages=(request,),
-        rounds=_rounds(_LOOKED_UP, *after),
+        rounds=_rounds(*rounds),
         labels=(
             _label("R1", LabelKind.RESULT, "result-1"),
             _label("M1", LabelKind.MEMORY, cited),
@@ -743,11 +763,19 @@ async def _look_ups_evidence(held: EpisodicMemory) -> tuple[SayField, LevelField
     return evidence.said
 
 
-async def test_the_owners_own_look_up_with_a_round_after_it_is_the_owner_at_normal_alone() -> None:
+@pytest.mark.parametrize(
+    "rounds",
+    [(True, False), (False, True, False), (True, True, False)],
+    ids=["the-next-round", "a-round-before-it-too", "asked-again-then-a-round"],
+)
+async def test_the_owners_own_look_up_with_a_round_after_it_is_the_owner_at_normal_alone(
+    rounds: tuple[bool, ...],
+) -> None:
     """ADR-0407 §4:6: the owner looks up their own records in their own chat, nothing from
-    outside, and a round after the look-up took its findings in, so the episode's voices
-    hold every voice its digest read and stand for what its items do not cite."""
-    said_ = await _look_ups_evidence(_owners_look_up("m-own"))
+    outside, and a round after the round that asked for the look-up took its findings in,
+    so the episode's voices hold every voice its digest read and stand for what its items
+    do not cite."""
+    said_ = await _look_ups_evidence(_owners_look_up("m-own", rounds=rounds))
 
     assert said_ == (OWNERS_SAY, Sureness.NORMAL)
 
@@ -765,18 +793,24 @@ async def test_a_look_up_after_a_web_search_carries_the_episodes_voices_a_supers
 
 
 @pytest.mark.parametrize(
-    "after",
-    [(), (_DIGESTED,), (_LOOKED_UP,)],
-    ids=["no-round-after-it", "a-round-at-its-own-instant", "a-round-before-it"],
+    "rounds",
+    [(True,), (False, True), (True, False, True), (False, False)],
+    ids=[
+        "the-last-round-asked",
+        "a-round-before-it-alone",
+        "asked-again-in-the-last-round",
+        "no-round-asked",
+    ],
 )
 async def test_a_look_up_no_round_took_in_still_carries_every_voice_a_memory_can_hold(
-    after: tuple[datetime, ...],
+    rounds: tuple[bool, ...],
 ) -> None:
-    """ADR-0407 §4:6: the look-up was the work's last round's, as where the round limit is
-    reached, so no planning run was handed its findings and the episode's voices may miss
-    what it read: ``UNLISTED_MEMORY`` stands for what its items do not cite. A round
-    recorded at the digest's own instant, or before it, is not after it."""
-    said_ = await _look_ups_evidence(_owners_look_up("m-own", after=after))
+    """ADR-0407 §4:6: the look-up was asked for in the work's last round, as where the
+    round limit is reached, so no planning run was handed its findings and the episode's
+    voices may miss what it read: ``UNLISTED_MEMORY`` stands for what its items do not
+    cite. Every round is recorded after the digest on the clock, as where a clock steps
+    back, and none counts for it; nor does any round where none is read as asking."""
+    said_ = await _look_ups_evidence(_owners_look_up("m-own", rounds=rounds))
 
     assert said_ == UNLISTED_MEMORY
 
@@ -801,7 +835,7 @@ async def test_a_round_after_recalls_or_a_pages_digest_changes_neither_evidences
     await harness.hold(
         episode(
             "one",
-            rounds=_rounds(_LOOKED_UP, _AFTER),
+            rounds=_rounds(True, False),
             labels=(
                 _label("M1", LabelKind.MEMORY, "m-own"),
                 _label("R1", LabelKind.RESULT, "result-1"),

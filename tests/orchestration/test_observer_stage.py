@@ -68,6 +68,7 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     PlanningLabel,
+    ProposedCall,
     Provenance,
     RecordedInputMessage,
     RecordHome,
@@ -82,6 +83,7 @@ from ai_assistant.core.types import (
 from ai_assistant.core.types import Message as MessageType
 from ai_assistant.orchestration.observer import RunOutcome
 from ai_assistant.orchestration.observer.replies import FramingReplyShape, ScoutReplyShape
+from ai_assistant.orchestration.planning import LOOKING_FOR
 from ai_assistant.orchestration.understanding import RecentEpisodes
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider
 from ai_assistant.testing.memories import memory, said_support
@@ -441,6 +443,7 @@ async def test_a_memory_learnt_after_a_search_carries_the_voices_it_was_written_
 
 #: What the owner's look-up of their own records found, citing their memory ``M1``.
 _LOOKED_UP_SAYS = "The user's dentist is Dr Lopes."
+_LOOKING_FOR_DENTIST = "Who is the user's dentist?"
 
 
 async def _the_owners_look_up(harness: Harness, *, round_after: bool) -> None:
@@ -453,7 +456,13 @@ async def _the_owners_look_up(harness: Harness, *, round_after: bool) -> None:
     words = RecordedInputMessage(
         text="Who is my dentist?", sent_at=looked_up, say=OWNERS_SAY, level=Sureness.NORMAL
     )
-    rounds = [said("r1", "", at=looked_up)]
+    # The round that asked for the look-up, its call looking for what the digest answered.
+    asked = ProposedCall(
+        call_id="c1",
+        name="search_memories",
+        arguments={"query": "dentist", LOOKING_FOR: _LOOKING_FOR_DENTIST},
+    )
+    rounds = [said("r1", "", at=looked_up, calls=(asked,))]
     if round_after:
         rounds.append(
             said("r2", "", at=AT - timedelta(minutes=3)).model_copy(update={"follows": "r1"})
@@ -471,7 +480,7 @@ async def _the_owners_look_up(harness: Harness, *, round_after: bool) -> None:
                 PlanningLabel(label="M1", kind=LabelKind.MEMORY, id="m-own"),
             ),
             digests=(
-                digest(_LOOKED_UP_SAYS, at=digested).model_copy(
+                digest(_LOOKED_UP_SAYS, at=digested, question=_LOOKING_FOR_DENTIST).model_copy(
                     update={"evidence": (EvidenceItem(text=_LOOKED_UP_SAYS, source="M1"),)}
                 ),
             ),
