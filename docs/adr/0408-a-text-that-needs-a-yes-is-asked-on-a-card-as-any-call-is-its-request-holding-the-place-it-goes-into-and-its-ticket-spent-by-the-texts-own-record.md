@@ -1,6 +1,6 @@
 # 408. A text that needs a yes is asked on a card as any call is, its request holding the place it goes into and its ticket spent by the text's own record
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Scope: the decision ADR-0405 §2 names, inside the redo of milestone 23's authority half
   (acceptance #3798, batch #3800): how a `send_text` call that needs a yes is asked on a card, what
