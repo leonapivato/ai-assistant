@@ -127,8 +127,9 @@ in it is logged and passed over.
 
 **Where ADR-0397's mode decides** (§7:6), read once for each round, its check takes the
 built check's place outside a ticket. Every call, ``request_approval``'s own and the call
-it asks about included, is checked once for each one §2:2 names, at the level of the
-work's context the round is handed once (§2:1), and decided in §2:5's order: not done,
+it asks about included, is checked once for each one §2:2 names, each voice at its own
+strength (ADR-0407 §3:2, §3:3): each person at the level of the work's context the round is
+handed once (§2:1), anyone's voice at none; and decided in §2:5's order: not done,
 asking no one, for a limit or no grant for one whose authority the work carries; the first
 card, needing the person, where one of them falls short or another in the say may not make
 it; the second card, the holder's yes as built; allowed otherwise, naming a made grant only
@@ -2427,9 +2428,9 @@ class AuthorizingStage:
 
         Worked out beside it as any call is, while ADR-0397's check counts (§7:2); since it
         is never asked about (§5:4), a card is not done, as a need of a yes is here. Where
-        the check decides, it runs at the level of the work's context as every call's does
-        (§2:1, §2:2), and a card it would need is not done, saying it is not askable: its
-        declared bar is not changed here.
+        the check decides, it runs for each voice at its own strength as every call's does
+        (§2:1, §2:2, ADR-0407 §3:2), and a card it would need is not done, saying it is not
+        askable; at its declared bar of none (ADR-0407 §8:2) it needs none.
         """
         if state.deciding is not None:
             thing = call_thing(str(tool.capability))
@@ -2976,8 +2977,9 @@ class AuthorizingStage:
     ) -> tuple[CallCheck, WorkedOut | None]:
         """Run ADR-0397's check for one call where it decides, and keep it for its verdict.
 
-        Once for each one §2:2 names, at the level of the work's context the round read once
-        (§2:1), a reply's kind's reply line weighed beside the lines (§6:3); its runs are
+        Once for each one §2:2 names, each person at the level of the work's context the
+        round read once (§2:1) and anyone's voice at none (ADR-0407 §3:3), a reply's kind's
+        reply line weighed beside the lines (§6:3); its runs are
         the call's check, recorded whole (ADR-0379 §3:2). It fails closed as the built
         check does: where the round was handed nothing it reads, or the check raises, it is
         recorded as failed, and where the lines cannot be read, or no line store is wired,

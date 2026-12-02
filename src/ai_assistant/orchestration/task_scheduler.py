@@ -243,6 +243,10 @@ def _declared(  # noqa: PLR0913 — the capability, its words, its schema, and t
     ``result=NO_OUTSIDE_TEXT``, for each of the three: what a call returns is the hub's
     own rendering of the stored record, with any text resting on outside content withheld
     (§4:7). Spawn and cancel write the person's tier; the list pull writes nothing.
+
+    The default grant is to anyone, at a bar of weak for spawn and cancel, which write and
+    so stay a person's (ADR-0407 §8:3), and at none for the list pull, which writes nothing
+    and reads only the hub's own records, so anyone's voice may make it (§8:1, §8:2).
     """
     if reversibility is None:
         # A write can be cancelled or replaced; a read has nothing to reverse.
@@ -264,7 +268,9 @@ def _declared(  # noqa: PLR0913 — the capability, its words, its schema, and t
         result=CapabilityResult.NO_OUTSIDE_TEXT,
         outcome_can_be_unknown=False,
         safe_to_repeat=safe_to_repeat,
-        default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+        default_grant=DefaultGrant(
+            how=GrantHow.ALLOWED, bar=Sureness.WEAK if writes else Sureness.NONE
+        ),
         parameters_schema=schema,
     )
 

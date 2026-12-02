@@ -344,12 +344,13 @@ async def test_a_task_s_work_keeps_what_is_weaker_than_its_instruction() -> None
 async def test_a_relayed_work_shown_a_lower_level_alone_owes_no_re_run() -> None:
     """The coordinator's ruling R3 (#3867), the level's half gone (ADR-0407 §9:1): the
     cut's say is §4:2's as written, and a relay mark is not in it; a relayed work shown a
-    block of the owner's at weak re-runs on no ground."""
+    block of the owner's at weak re-runs on no ground. The relay mark adds anyone's voice
+    and the owner's block at weak gives the level (ADR-0407 §4:3, §5:2)."""
     state = _work(OWNER, decides=True)
     await _first_pass(state, (OWNERS_INPUT, LEVEL_ALONE), counting=False, relayed=True)
 
     assert state.cut_say == OWNERS
-    assert (state.say, state.level) == (BOTH, Sureness.NONE)
+    assert (state.say, state.level) == (BOTH, Sureness.WEAK)
     assert state.rerun_grounds == ()
 
 

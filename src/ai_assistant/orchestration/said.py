@@ -38,8 +38,7 @@ from ai_assistant.core.types import (
     PeopleSet,
     Say,
     Sureness,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
 )
 
 if TYPE_CHECKING:
@@ -112,11 +111,8 @@ class Said:
         return cls(say=record.say, level=record.level)
 
     def taken_with(self, other: Said) -> Said:
-        """This and ``other``: their says taken together, and the lower of their levels."""
-        return Said(
-            say=say_field_of((self.say, other.say)),
-            level=level_field_of((self.level, other.level)),
-        )
+        """This and ``other`` taken together (ADR-0407 §5:2, :func:`said_together`)."""
+        return said_together((self, other))
 
 
 #: §3's row for a typed value, a value code sets and text the code ships for every work
@@ -139,12 +135,15 @@ UNREAD: Final = Said(say=Say.a_stranger(), level=Sureness.NONE)
 
 
 def said_together(saids: Iterable[Said]) -> Said:
-    """Every one of ``saids`` taken together and the lowest: :data:`NOTHING` for none (§5:3)."""
-    held = tuple(saids)
-    return Said(
-        say=say_field_of(one.say for one in held),
-        level=level_field_of(one.level for one in held),
-    )
+    """Every one of ``saids`` taken together: :data:`NOTHING` for none (§5:3).
+
+    By the one fold (ADR-0407 §5:2, :func:`~ai_assistant.core.types.said_taken_together`):
+    their says taken together, and the lowest of the levels of those naming a person, so
+    a part holding anyone's voice alone adds a stranger and lowers no level a person is
+    named at.
+    """
+    say, level = said_taken_together((one.say, one.level) for one in saids)
+    return Said(say=say, level=level)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +216,8 @@ class SaidFold:
 
     Attributes:
         say: Its say: every step's taken together.
-        level: Its level of context: the lowest of its sureness and every step's.
+        level: Its level of context: the lowest of its sureness and every step naming a
+            person's, none where the steps holding a voice name no person (ADR-0407 §5:2).
         say_lowered: How many steps changed the say, by kind, after the first that held one.
         level_lowered: How many steps lowered the level, by kind.
     """
@@ -231,11 +231,21 @@ class SaidFold:
 def folded(steps: Iterable[SaidStep], *, sureness: Sureness | None) -> SaidFold:
     """A work's say and level from its steps in order (§5:1), and what lowered each (§6:2).
 
+    Every step and the work's sureness taken together, in one call to the one fold
+    (ADR-0407 §5:2, :func:`~ai_assistant.core.types.said_taken_together`): the sureness
+    is a level carrying no voice, taken in the same call as the steps naming a person,
+    since a level folded first into texts naming no person is lost. So the say is every
+    step's taken together, and the level the lowest of the sureness and the levels of
+    the steps naming a person; a step holding anyone's voice alone adds a stranger and
+    lowers no level a person is named at, and where the steps holding a voice name no
+    person the level is none.
+
     The say starts as the first step's that holds one; each later step that changes it,
-    taking in a person or a stranger it did not hold, lowered it. The level starts at the
-    work's sureness, or with none at the first step's that holds one, and each step that
-    takes it lower lowered it. A step that adds no one or lowers nothing changes neither.
-    The values do not depend on the order; only the counts do.
+    taking in a person or a stranger it did not hold, lowered it. A step lowered the
+    level where the fold with it is below the fold before it and the step names a person
+    or carries no voice: a step naming no person lowers no level (§5:2), even where the
+    work holds no person and so stands at none. The values do not depend on the order;
+    only the counts do.
 
     Args:
         steps: The work's steps, in the order they came.
@@ -244,20 +254,35 @@ def folded(steps: Iterable[SaidStep], *, sureness: Sureness | None) -> SaidFold:
     Returns:
         The fold.
     """
-    say: SayField = ADDS_NO_ONE
-    level: LevelField = LOWERS_NOTHING if sureness is None else sureness
+    # Each distinct text once: the fold takes people as a set and levels by the lowest,
+    # so a repeat changes nothing, and each step folds only the distinct texts.
+    held: list[tuple[SayField, LevelField]] = []
+    if sureness is not None:
+        held.append((ADDS_NO_ONE, sureness))
+    say, level = said_taken_together(held)
     say_lowered: Counter[str] = Counter()
     level_lowered: Counter[str] = Counter()
     for step in steps:
-        now_say = say_field_of((say, step.said.say))
+        text = (step.said.say, step.said.level)
+        if text not in held:
+            held.append(text)
+        now_say, now_level = said_taken_together(held)
         if say is not ADDS_NO_ONE and now_say != say:
             say_lowered[step.kind] += 1
-        say = now_say
-        now_level = level_field_of((level, step.said.level))
-        if level is not LOWERS_NOTHING and now_level != level:
+        if _lowered(level, now_level) and _counts_for_the_level(step.said.say):
             level_lowered[step.kind] += 1
-        level = now_level
+        say, level = now_say, now_level
     return SaidFold(say=say, level=level, say_lowered=say_lowered, level_lowered=level_lowered)
+
+
+def _lowered(before: LevelField, after: LevelField) -> bool:
+    """Whether ``after`` is a level below ``before``, both levels."""
+    return isinstance(before, Sureness) and isinstance(after, Sureness) and after < before
+
+
+def _counts_for_the_level(say: SayField) -> bool:
+    """Whether a text with ``say`` can lower a level: it names a person, or carries no voice."""
+    return say is ADDS_NO_ONE or bool(say.people)
 
 
 def say_kind(say: SayField) -> str:

@@ -181,8 +181,15 @@ def _comes_to_a_run(
     thing: str | None,
     whose: Mapping[str, str] | None,
 ) -> bool:
-    """Whether a checked call could run: allowed, or by a card in a person's work."""
+    """Whether a checked call could run: allowed, or by a card in a person's work.
+
+    ``request_approval`` asks the work's person for a yes, so it runs only in a person's
+    work (ADR-0361 §2:5, ADR-0368 §9:5), whatever its bar: anyone's voice may make it
+    (ADR-0407 §8:1), and a work that is no person's has no one to ask.
+    """
     if made.kind is not CallCheckKind.CHECKED:
+        return False
+    if capability == REQUEST_APPROVAL_CAPABILITY and person is None:
         return False
     kinds = {one.outcome.kind for one in made.runs}
     needs = frozenset(kinds & CHECK_NEEDS_A_YES)

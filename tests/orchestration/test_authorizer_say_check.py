@@ -91,9 +91,10 @@ _APPROVALS: Final = "approvals:approvals"
 _SCHEDULE: Final = "task_scheduler:schedule"
 _WORDS: Final = "On my way."
 
-#: A look-up, its default grant to anyone at weak, as every look-up is declared.
+#: A look-up, its default grant to anyone at none, as every look-up is declared (ADR-0407
+#: §8:2).
 _LOOKUP: Final = _tool(
-    "lookup", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK)
+    "lookup", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE)
 )
 #: A booking with no default line: only a grant the owner makes covers it.
 _BOOK: Final = _tool("book")
@@ -119,7 +120,8 @@ def _read(
 #: §2's table, row by row, as the round would be handed what it reads.
 _OWN_WORDS: Final = _read()
 _SEARCHED: Final = _read(level=Sureness.WEAK)
-_FORWARD: Final = _read(say=Say.owner_with_a_stranger(), level=Sureness.NONE)
+#: A forward in the owner's chat: the owner at normal and anyone (ADR-0407 §5:2, §15).
+_FORWARD: Final = _read(say=Say.owner_with_a_stranger())
 _UNIDENTIFIED: Final = _read(
     say=Say.a_stranger(),
     level=Sureness.NONE,
@@ -277,12 +279,16 @@ async def test_after_a_search_an_email_writes_the_first_card_and_a_look_up_none(
     ]
 
 
-async def test_a_forwards_call_above_none_writes_the_first_card_on_both_grounds() -> None:
-    """Row 3 (OUT-06, as amended): built, the check runs for no one and it is not done;
-    worked out, the owner at none and a stranger both fall short."""
-    given = _calls("lookup", check_for=_NO_ONE, say_check=_FORWARD)
+async def test_a_forwards_look_up_is_worked_out_allowed_and_its_email_carded() -> None:
+    """ADR-0407 §15's forward: built, the check runs for no one and neither is done; worked
+    out, the owner at normal and anyone at none both may look up, and anyone's voice falls
+    short of the email, which takes the first card."""
+    given = _calls("lookup", "send_email", check_for=_NO_ONE, say_check=_FORWARD)
     assert await _as_built(given) == [
-        _event("lookup", _FORWARD, built="not_done", worked="first_card_on_both")
+        _event("lookup", _FORWARD, built="not_done", worked="allowed"),
+        _event(
+            "send_email", _FORWARD, built="not_done", worked="first_card_on_another", also="both"
+        ),
     ]
 
 
@@ -372,14 +378,17 @@ async def test_a_message_that_would_need_a_yes_a_round_s_not_sent_a_texts_carded
     given = _messages(place=_LINE, check_for=_NO_ONE, say_check=_FORWARD)
     assert await _as_built(given) == [
         _event(None, _FORWARD, built="allowed", worked="not_done"),
-        _event("send_text", _FORWARD, built="not_done", worked="first_card_on_both"),
+        _event("send_text", _FORWARD, built="not_done", worked="first_card_on_another"),
     ]
 
 
 async def test_request_approval_s_own_check_is_worked_out_and_never_carded() -> None:
-    """§5:4: in a forward's work it falls short, and is never asked about, as built."""
+    """§5:4, ADR-0407 §8:2: in a forward's work its own check, at a bar of none, allows it
+    for the owner and anyone, where built, for no one, it falls short and is not done."""
     given = _asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_FORWARD)
-    assert await _as_built(given) == []
+    assert await _as_built(given) == [
+        _event("request_approval", _FORWARD, built="not_done", worked="allowed")
+    ]
 
 
 async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None:

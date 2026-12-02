@@ -287,6 +287,9 @@ def _declared(
     - ``reads=(PERSONAL,)``: the assistant's records of the user.
     - ``risk_level=LOW``, ``discloses=()``, ``cost=FREE``, ``idempotency=NATURAL``:
       nothing leaves the device, nothing is spent, and a read twice is the same read.
+    - A default grant to anyone at a bar of none: a look-up of the hub's own records,
+      which anyone's voice may make with no card (ADR-0407 §8:1, §8:2); what it returns
+      is bounded by the work's sight and audience alone (§7:1).
     """
     return ToolDefinition(
         id=_IDS.get(capability, capability),
@@ -305,7 +308,7 @@ def _declared(
         result=result,
         outcome_can_be_unknown=False,
         safe_to_repeat=True,
-        default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+        default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
         parameters_schema={
             "type": "object",
             "properties": dict(properties),

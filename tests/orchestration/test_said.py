@@ -327,7 +327,9 @@ def test_a_short_view_is_its_summary_s_version_its_notes_and_its_episodes() -> N
         summary_version=1,
         summary_score=summary,
     )
-    assert said_of(view) == Said(say=BOTH, level=Sureness.NONE)
+    # ADR-0407 §5:2: the summary holding anyone's voice alone lowers no level the notes
+    # name the owner at.
+    assert said_of(view) == Said(say=BOTH, level=Sureness.WEAK)
     unshown = ShortView(
         story_id="s-1",
         lines=(),
@@ -372,11 +374,20 @@ def test_a_record_written_after_a_round_shown_a_weak_block_is_weak_and_one_befor
     assert after == (OWNERS_SAY, Sureness.WEAK)
 
 
-def test_a_run_taken_in_lowers_the_work_as_its_model_is_handed_the_rendering() -> None:
+def test_a_run_taken_in_adds_anyones_voice_as_its_model_is_handed_the_rendering() -> None:
+    """ADR-0407 §5:2: a page's text adds anyone's voice, and the owner keeps their strength."""
     state = _work()
     shown = _block(BlockKind.RESULT, RawResult("search_web"))
     handed_understanding(state, 1, (shown,))
-    assert state.said_now() == (BOTH, Sureness.NONE)
+    assert state.said_now() == (BOTH, Sureness.NORMAL)
+
+
+def test_a_run_shown_the_owners_words_at_weak_lowers_the_work() -> None:
+    """ADR-0407 §5:2: a text naming a person lowers the level to its own."""
+    state = _work()
+    weak = Recorded(people=OWNER, said=Said(say=OWNERS_SAY, level=Sureness.WEAK))
+    handed_understanding(state, 1, (_block(BlockKind.MEMORY, weak),))
+    assert state.said_now() == (OWNERS_SAY, Sureness.WEAK)
 
 
 def test_a_digest_s_run_changes_neither_though_the_mark_meets_it() -> None:
@@ -404,20 +415,21 @@ def test_a_join_takes_its_input_in_and_its_facts_sureness() -> None:
     assert state.said_now() == (OWNERS_SAY, Sureness.WEAK)
 
 
-def test_an_input_appended_relayed_counts_with_a_stranger_and_at_none() -> None:
-    """§5:4: each input by its own mark (ADR-0351 §5:14)."""
+def test_an_input_appended_relayed_adds_anyones_voice_and_keeps_the_senders_strength() -> None:
+    """§5:4, each input by its own mark (ADR-0351 §5:14), as ADR-0407 §4:3 reads it."""
     state = _work()
     state.take_inputs((_joined(OWNERS_SAY, Sureness.NORMAL, relayed=True),), merged=())
-    assert state.said_now() == (BOTH, Sureness.NONE)
+    assert state.said_now() == (BOTH, Sureness.NORMAL)
 
 
-def test_from_the_version_that_marks_the_input_relayed_it_counts_with_a_stranger_at_none() -> None:
+def test_from_the_version_that_marks_the_input_relayed_it_adds_anyones_voice() -> None:
+    """ADR-0407 §4:3: the relay mark adds anyone's voice; the sender's keeps its strength."""
     state = _work()
     state.understood(_version(1), limit=4)
     written_before = state.said_now()
     state.understood(_version(2, relayed=True), limit=4)
     assert written_before == (OWNERS_SAY, Sureness.NORMAL)
-    assert state.said_now() == (BOTH, Sureness.NONE)
+    assert state.said_now() == (BOTH, Sureness.NORMAL)
 
 
 #: The first pass's block below the cut's say: the owner's with a stranger, at weak.
@@ -451,8 +463,8 @@ def test_a_re_run_counts_afresh_and_its_episode_carries_its_second_pass_s() -> N
     assert before_the_cut == (OWNERS_SAY, Sureness.NORMAL)
     assert state.episode_said() == (OWNERS_SAY, Sureness.NORMAL), "the second pass's"
     handed_understanding(state, 3, (_block(BlockKind.MEMORY, Recorded.unread()),))
-    assert state.said_now() == (BOTH, Sureness.NONE), "the second pass counts"
-    assert state.episode_said() == (BOTH, Sureness.NONE), "and the episode never rises after"
+    assert state.said_now() == (BOTH, Sureness.NORMAL), "the second pass counts"
+    assert state.episode_said() == (BOTH, Sureness.NORMAL), "and the episode takes it"
 
 
 @pytest.mark.parametrize("recalled", [False, True], ids=["before-the-second-recall", "after-it"])
@@ -475,7 +487,7 @@ def test_a_relay_mark_survives_the_re_run() -> None:
     state = _work()
     state.understood(_version(1, relayed=True), limit=4)
     state.rerun_begins()
-    assert state.said_now() == (BOTH, Sureness.NONE)
+    assert state.said_now() == (BOTH, Sureness.NORMAL)
 
 
 def test_a_join_during_the_first_pass_still_counts_after_a_re_run() -> None:
@@ -489,8 +501,11 @@ def test_a_join_during_the_first_pass_still_counts_after_a_re_run() -> None:
 def test_the_episode_s_writes_never_rise() -> None:
     state = _work()
     assert state.episode_said() == (OWNERS_SAY, Sureness.NORMAL)
-    handed_round(state, "round:1", (_block(BlockKind.MEMORY, Recorded.unread()),))
-    assert state.episode_said() == (BOTH, Sureness.NONE)
+    weak = Recorded(people=OWNER, said=Said(say=OWNERS_SAY, level=Sureness.WEAK))
+    handed_round(state, "round:1", (_block(BlockKind.MEMORY, weak),))
+    assert state.episode_said() == (OWNERS_SAY, Sureness.WEAK)
+    handed_round(state, "round:2", (_block(BlockKind.MEMORY, Recorded.unread()),))
+    assert state.episode_said() == (BOTH, Sureness.WEAK), "anyone's voice added, no rise"
 
 
 # --- the fold's counts (§6:2) -------------------------------------------------------------
@@ -512,10 +527,26 @@ def test_the_fold_counts_what_lowered_each_after_the_first_say() -> None:
         ),
         sureness=Sureness.NORMAL,
     )
-    assert (fold.say, fold.level) == (BOTH, Sureness.NONE)
+    # ADR-0407 §5:2: the source's text adds anyone's voice and lowers no level; the
+    # findings, carrying no voice, still lower it (until M23-R2b gives them their voices).
+    assert (fold.say, fold.level) == (BOTH, Sureness.WEAK)
     assert dict(fold.say_lowered) == {"unruled": 1}
-    assert dict(fold.level_lowered) == {"findings": 1, "unruled": 1}
+    assert dict(fold.level_lowered) == {"findings": 1}
     assert said_together(()) == NOTHING
+
+
+def test_the_fold_takes_the_sureness_with_the_texts_naming_a_person() -> None:
+    """ADR-0407 §5:2, §5:3: texts naming no person fold to none, so the sureness is taken in
+    the same call as the owner's words; anyone's voice before them lowers nothing."""
+    from ai_assistant.orchestration.said import SaidStep  # noqa: PLC0415 — one case's step
+
+    unruled = SaidStep(kind="unruled", said=UNRULED)
+    owners_act = SaidStep(kind="input", said=Said(say=OWNERS_SAY, level=LOWERS_NOTHING))
+    fold = folded((unruled, owners_act), sureness=Sureness.WEAK)
+    assert (fold.say, fold.level) == (BOTH, Sureness.WEAK)
+    assert dict(fold.level_lowered) == {}
+    alone = folded((unruled,), sureness=Sureness.NORMAL)
+    assert (alone.say, alone.level) == (STRANGERS, Sureness.NONE), "anyone's voice alone"
 
 
 def _forwarding_work() -> ActivationState:
@@ -539,14 +570,12 @@ def _forwarding_work() -> ActivationState:
     )
 
 
-def test_forwarded_words_are_counted_as_what_lowered_the_work() -> None:
-    # Interim: the work's state still folds the forward's none in, until the state's fold
-    # takes texts as ADR-0407 §5:2 does (its §19:2 lane) and the check runs anyone's voice
-    # at none (§3:3), which replace this expectation.
+def test_forwarded_words_add_anyones_voice_and_lower_no_level() -> None:
+    """ADR-0407 §5:2: the forward is the owner at normal with anyone, not none."""
     fold = _forwarding_work().said_fold
-    assert (fold.say, fold.level) == (BOTH, Sureness.NONE)
+    assert (fold.say, fold.level) == (BOTH, Sureness.NORMAL)
     assert dict(fold.say_lowered) == {"forwarded": 1}
-    assert dict(fold.level_lowered) == {"forwarded": 1}
+    assert dict(fold.level_lowered) == {}
 
 
 # --- the freeze's event (§6:2, §6:4) ------------------------------------------------------
@@ -566,9 +595,9 @@ def test_the_freeze_s_event_carries_the_kinds_levels_and_counts_and_no_text() ->
         "bounds": list(sight.codes),
         "say": "both",
         "sureness": "normal",
-        "context_level": "none",
+        "context_level": "weak",
         "say_lowered": _counts(relay=1),
-        "level_lowered": _counts(findings=1, relay=1),
+        "level_lowered": _counts(findings=1),
     }
     logged = json.dumps(event)
     assert WORDS not in logged
@@ -597,7 +626,9 @@ def test_every_kind_the_event_counts_is_named_once() -> None:
 def test_a_join_and_a_relay_mark_between_two_runs_count_in_the_order_they_came(
     *, join_first: bool
 ) -> None:
-    """§6:2's counts name what lowered the work, in the order things came to it."""
+    """§6:2's counts name what changed the work, in the order things came to it: anyone's
+    voice, a stranger's join or a relay mark, widens the say and lowers no level (ADR-0407
+    §4:3, §5:2)."""
     state = _work()
     stranger = _joined(STRANGERS, Sureness.NONE)
     if join_first:
@@ -608,6 +639,6 @@ def test_a_join_and_a_relay_mark_between_two_runs_count_in_the_order_they_came(
         state.take_inputs((stranger,), merged=())
     fold = state.said_fold
     first = "input" if join_first else "relay"
-    assert (fold.say, fold.level) == (BOTH, Sureness.NONE)
+    assert (fold.say, fold.level) == (BOTH, Sureness.NORMAL)
     assert dict(fold.say_lowered) == {first: 1}
-    assert dict(fold.level_lowered) == {first: 1}
+    assert dict(fold.level_lowered) == {}

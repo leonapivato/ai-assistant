@@ -805,7 +805,7 @@ async def test_a_relayed_pastes_work_sets_a_task_whose_sight_it_does_not_cap(
     the owner's domain and the spawn writes its task: the assistant's while the check
     counts, as built, and the owner's once it decides (§2:7). Whether such a write asks the
     first card is the check's (ADR-0407 §3, §8:3), never the sight's, and this harness
-    builds its authorizer counting."""
+    builds its authorizer counting: the next case builds it deciding."""
     completer = _responder(_spawning(delay_minutes=90), _silent)
     harness = phases_harness(
         completer,
@@ -830,3 +830,48 @@ async def test_a_relayed_pastes_work_sets_a_task_whose_sight_it_does_not_cap(
     else:
         assert task.author is ScheduledTaskAuthor.ASSISTANT
         assert task.author_person is None
+
+
+async def test_a_relayed_pastes_spawn_takes_the_first_card_once_the_authorizer_decides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0407 §3:2 to §3:4, §4:3, §8:3, through the engine with its authorizer deciding:
+    the relay mark adds anyone's voice and the owner keeps their strength, so the spawn, a
+    write and a person's, is checked for the owner at normal and for anyone at none; anyone's
+    voice falls short, and the call comes back needing the owner's yes, setting no task."""
+    completer = _responder(_spawning(delay_minutes=90), _silent)
+    decisions: list[Any] = []
+    harness = phases_harness(
+        completer,
+        task_scheduler=seams(),
+        understanding=understanding_stage(model=_relaying()),
+        phases={"lines": FakePermissionLineStore()},
+    )
+    harness.engine._say_check = SayCheckMode.DECIDE
+    authorizing = harness.engine._phases._authorizing  # type: ignore[union-attr]
+    authorizing._say_check = SayCheckMode.DECIDE
+    authorize = authorizing.authorize
+
+    async def noted(given: Any, **kwargs: Any) -> Any:
+        decided = await authorize(given, **kwargs)
+        decisions.append(decided)
+        return decided
+
+    monkeypatch.setattr(authorizing, "authorize", noted)
+    await harness.engine.start()
+    try:
+        _, episode = await chat_turn(harness, "remind me")
+        tasks = (await harness.plans.export()).scheduled_tasks
+    finally:
+        await harness.engine.aclose()
+
+    assert [one.relayed for one in processing(episode).understanding] == [True]
+    assert tasks == ()
+    spawned = next(one for one in decisions if one.verdicts)
+    (verdict,) = spawned.verdicts
+    assert verdict.verdict.value == "needs_you"
+    assert verdict.check is not None
+    assert [(run.checked_for, run.outcome.kind.value) for run in verdict.check.runs] == [
+        (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), "allowed_on_no_line"),
+        (CheckedFor.anyone(), "needs_yes_shortfall"),
+    ]

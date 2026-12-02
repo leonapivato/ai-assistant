@@ -17,7 +17,8 @@ table does not name fails the sweep. One is declared since at a bar of none: the
 narrowing of a score, which is free (ADR-0393 §4:7, ADR-0390 §4:2). Two look-ups that leave
 the hub were lowered to weak at the owner's word of 2026-12-01 ("yes lower those bars"): the
 web search and the forecast read, each with its canonical fake. They and the clock are at none
-since, as anyone's voice may use them with no card (ADR-0407 §8:2).
+since, as anyone's voice may use them with no card (ADR-0407 §8:2), and so are the look-ups of
+the hub's own records and ``request_approval``, which stay in the hub (§8:1, §8:2).
 """
 
 from __future__ import annotations
@@ -51,6 +52,22 @@ _LOWERED: Final = frozenset(
     {"web_search", "fake_web_search", "forecast_read", "fake_forecast_read"}
 )
 
+#: What stays in the hub at a bar of none, as anyone's voice may do it with no card (ADR-0407
+#: §8:1, §8:2): the look-ups of the hub's own records, and asking the work's person for a yes.
+_ANYONES_IN_THE_HUB: Final = frozenset(
+    {
+        "read_episode",
+        "read_story",
+        "read_older_history",
+        "follow_up",
+        "search_connections",
+        "search_episodes",
+        "search_memory",
+        "list_tasks",
+        "request_approval",
+    }
+)
+
 #: Each declaration by its id, with its capability, its how and its bar.
 DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     # Anything that leaves the system: normal.
@@ -66,17 +83,17 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     "text": ("send_text", _WEAK),
     # The clock: none, as anyone may (ADR-0407 §8:2).
     "current_time": ("report_current_time", _NONE),
-    # Look-ups: weak.
-    "read_episode": ("read_episode", _WEAK),
-    "read_story": ("read_matter", _WEAK),
-    "read_older_history": ("read_origin_history", _WEAK),
-    "follow_up": ("reread_result", _WEAK),
-    "search_connections": ("search_connections", _WEAK),
-    "search_episodes": ("search_episodes", _WEAK),
-    "search_memory": ("search_memories", _WEAK),
-    # The person's own reminders: weak.
+    # Look-ups of the hub's own records: none, as anyone may (ADR-0407 §8:2).
+    "read_episode": ("read_episode", _NONE),
+    "read_story": ("read_matter", _NONE),
+    "read_older_history": ("read_origin_history", _NONE),
+    "follow_up": ("reread_result", _NONE),
+    "search_connections": ("search_connections", _NONE),
+    "search_episodes": ("search_episodes", _NONE),
+    "search_memory": ("search_memories", _NONE),
+    # The person's own reminders: weak, the list pull none, as anyone may (ADR-0407 §8:2).
     "spawn": ("spawn_task", _WEAK),
-    "list_tasks": ("list_tasks", _WEAK),
+    "list_tasks": ("list_tasks", _NONE),
     "cancel_task": ("cancel_task", _WEAK),
     # The person's own memory and profile: weak.
     "remember": ("remember_fact", _WEAK),
@@ -97,7 +114,8 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     # The work's own running: weak.
     "stop_activation": ("stop_work", _WEAK),
     "answer_offer": ("answer_offer", _WEAK),
-    "request_approval": ("request_approval", _WEAK),
+    # Asking the work's person for a yes: none, as anyone may (ADR-0407 §8:2).
+    "request_approval": ("request_approval", _NONE),
     # Narrowing a score: none, as narrowing is free (ADR-0393 §4:7).
     "keep_private": ("keep_private", _NONE),
 }
@@ -170,12 +188,13 @@ def test_normal_is_what_leaves_the_hub_less_the_lowered_look_ups(
     swept: dict[str, list[tuple[str, ToolDefinition]]],
 ) -> None:
     """The owner's rule as declared: a bar of normal where a call leaves the hub; none for
-    a narrowing, which leaves nothing (ADR-0393 §4:7), and for the clock; and none for the
-    search and the forecast, which leave the hub and change nothing (ADR-0407 §8:2)."""
+    a narrowing, which leaves nothing (ADR-0393 §4:7), and for the clock; none for the
+    search and the forecast, which leave the hub and change nothing, and for the look-ups
+    of the hub's own records and ``request_approval``, which stay in it (ADR-0407 §8:2)."""
     for tool_id, held in swept.items():
         for where, tool in held:
             assert tool.default_grant is not None, where
-            if tool_id in _FREE:
+            if tool_id in _FREE | _ANYONES_IN_THE_HUB:
                 assert not tool.leaves_hub, where
                 assert tool.default_grant.bar is Sureness.NONE, where
                 continue

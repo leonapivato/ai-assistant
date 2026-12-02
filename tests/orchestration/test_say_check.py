@@ -90,10 +90,13 @@ _OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
 _UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
 _SAM: Final = ClaimedAuthor(name="Sam", account_id=777)
 
-#: A look-up, its default grant to anyone at weak, as every look-up is declared.
+#: A look-up, its default grant to anyone at none, as every look-up is declared (ADR-0407
+#: §8:2).
 _LOOKUP: Final = _tool(
-    "lookup", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK)
+    "lookup", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE)
 )
+#: A write, its default grant to anyone at weak: a person's, as every write stays (§8:3).
+_WRITE: Final = _tool("book", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK))
 #: A booking, no default line: only a grant the owner makes covers it.
 _BOOK: Final = _tool("book")
 
@@ -149,7 +152,8 @@ def _facts(
 
 _OWN_WORDS: Final = _facts()
 _SEARCHED: Final = _facts(level=Sureness.WEAK)
-_FORWARD: Final = _facts(say=Say.owner_with_a_stranger(), level=Sureness.NONE)
+#: A forward in the owner's chat: the owner at normal and anyone (ADR-0407 §5:2, §15).
+_FORWARD: Final = _facts(say=Say.owner_with_a_stranger())
 _UNIDENTIFIEDS: Final = _facts(
     say=Say.a_stranger(),
     level=Sureness.NONE,
@@ -272,17 +276,17 @@ def _owner(level: Sureness) -> CheckedFor:
             _FORWARD,
             False,
             (
-                SayRun(_owner(Sureness.NONE), carried=True),
+                SayRun(_owner(Sureness.NORMAL), carried=True),
                 SayRun(CheckedFor.anyone(), carried=False),
             ),
         ),
         (_UNIDENTIFIEDS, False, (SayRun(CheckedFor.anyone(), carried=True),)),
         (
-            _facts(say=Say.owner_with_a_stranger()),
+            _facts(say=Say.owner_with_a_stranger(), level=Sureness.WEAK),
             False,
             (
-                SayRun(_owner(Sureness.NORMAL), carried=True),
-                SayRun(CheckedFor.anyone(Sureness.NORMAL), carried=False),
+                SayRun(_owner(Sureness.WEAK), carried=True),
+                SayRun(CheckedFor.anyone(), carried=False),
             ),
         ),
         (_NO_AUTHORITY, False, (SayRun(CheckedFor.no_one(), carried=True),)),
@@ -290,9 +294,10 @@ def _owner(level: Sureness) -> CheckedFor:
     ],
     ids=["own-words", "searched", "forward", "unidentified", "task-stranger", "none", "reply"],
 )
-def test_the_check_would_run_for_everyone_in_the_say_at_the_level_of_context(
+def test_the_check_runs_for_each_voice_at_its_own_strength(
     facts: SayCheckFacts, *, reply: bool, runs: tuple[SayRun, ...]
 ) -> None:
+    """ADR-0407 §3:2, §3:3: each person at the level of context, anyone's voice at none."""
     assert runs_for(facts, reply=reply) == runs
 
 
@@ -384,13 +389,45 @@ def test_after_a_search_a_call_at_normal_takes_the_first_card_and_one_at_weak_ru
     assert email.bar is Sureness.NORMAL
 
 
-def test_a_forwards_call_above_none_takes_one_first_card_on_both_grounds() -> None:
-    """Row 3 (OUT-06): at none only grants to anyone apply, so the owner's own run falls
-    short, and so does the stranger's: one first card, at weak."""
-    found = _work(_FORWARD)
-    assert found.outcome is WorkedOutcome.FIRST_CARD_ON_BOTH
-    assert found.bar is Sureness.WEAK
-    assert [one.checked_for for one in found.runs] == [_owner(Sureness.NONE), CheckedFor.anyone()]
+def test_a_forward_in_the_owners_chat_looks_up_and_asks_for_a_write() -> None:
+    """ADR-0407 §15's forward: the owner at normal and anyone at none; a look-up runs for
+    both, and a write, a person's, falls short for anyone's voice alone and takes one first
+    card to the owner, at weak (§3:4)."""
+    looked = _work(_FORWARD)
+    assert looked.outcome is WorkedOutcome.ALLOWED
+    assert [one.checked_for for one in looked.runs] == [
+        _owner(Sureness.NORMAL),
+        CheckedFor.anyone(),
+    ]
+    wrote = _work(_FORWARD, _WRITE)
+    assert wrote.outcome is WorkedOutcome.FIRST_CARD_ON_ANOTHER
+    assert wrote.bar is Sureness.WEAK
+    assert [one.outcome for one in wrote.runs] == [_NO_LINE, _short(Sureness.WEAK)]
+    sent = _work(_FORWARD, EMAIL)
+    assert sent.outcome is WorkedOutcome.FIRST_CARD_ON_ANOTHER
+    assert sent.bar is Sureness.NORMAL
+
+
+def test_anyones_voice_runs_at_none_whatever_the_owners_strength() -> None:
+    """ADR-0407 §3:3: nothing a work reads gives another voice the work's person's strength;
+    a strong owner's work holding anyone's voice still runs it at none."""
+    strong = _facts(say=Say.owner_with_a_stranger(), level=Sureness.STRONG)
+    found = _work(strong, _WRITE)
+    assert [one.checked_for for one in found.runs] == [
+        _owner(Sureness.STRONG),
+        CheckedFor.anyone(),
+    ]
+    assert found.outcome is WorkedOutcome.FIRST_CARD_ON_ANOTHER
+
+
+def test_an_unknown_sender_looks_up_and_writes_nothing_no_one_asked() -> None:
+    """ADR-0407 §15's unknown sender in a chat set to anyone: anyone at none, in a work that
+    is no person's; a look-up runs, and a write is not done, no one asked (§3:4)."""
+    assert _work(_UNIDENTIFIEDS, person=None).outcome is WorkedOutcome.ALLOWED
+    for tool in (_WRITE, EMAIL):
+        found = _work(_UNIDENTIFIEDS, tool, person=None)
+        assert found.outcome is WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK
+        assert found.bar is None
 
 
 def test_a_forwards_reply_into_its_chat_goes_under_the_reply_line() -> None:
@@ -401,7 +438,7 @@ def test_a_forwards_reply_into_its_chat_goes_under_the_reply_line() -> None:
 
 def test_an_unidentified_senders_call_is_not_done_with_no_one_asked() -> None:
     """Row 4 (ADR-0368 §7:4): no person's work asks no one."""
-    found = _work(_UNIDENTIFIEDS, person=None)
+    found = _work(_UNIDENTIFIEDS, _WRITE, person=None)
     assert found.outcome is WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK
     assert found.bar is None
 
@@ -492,7 +529,7 @@ def test_a_round_message_or_request_approval_needing_a_card_is_not_asked() -> No
     found = _work(_FORWARD, TEXT_CALL, thing="telegram:conn-1:424242", askable=False)
     assert found.outcome is WorkedOutcome.NOT_DONE
     asked = _work(_FORWARD, TEXT_CALL, thing="telegram:conn-1:424242")
-    assert asked.outcome is WorkedOutcome.FIRST_CARD_ON_BOTH
+    assert asked.outcome is WorkedOutcome.FIRST_CARD_ON_ANOTHER
 
 
 def test_a_card_in_a_work_carrying_no_persons_authority_asks_no_one() -> None:
@@ -578,7 +615,7 @@ def test_the_event_keeps_every_field_through_the_configured_chain() -> None:
     )
     (line,) = (one for one in captured.entries if one["event"] == SAY_CHECK_COUNTED)
     assert line["level"] == "info"
-    assert line["context_level"] == "none"
+    assert line["context_level"] == "normal"
     assert line["sureness"] == "normal"
     assert line["into_input_place"] is True
     assert line["say"] == "both"
