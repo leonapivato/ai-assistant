@@ -77,7 +77,8 @@ alone decide what a work sees and may tell.
 
 > **Normative.** A **voice** is a person the hub admits at a strength, weak, normal or strong, or
 > **anyone**. A person's strength is the level their words came by (ADR-0368 §2:6), and nothing a
-> text says sets it (ADR-0366 §5:7).
+> text says sets it (ADR-0366 §5:7); a person's own act outside any work, where no level enters
+> (ADR-0385 §3:4), records no strength of its own (§5:2).
 
 > **Normative.** Words no person is established for, an unlinked sender's, an unbacked writer's
 > and a source's, are anyone's voice. A person at none is anyone, and no voice is a stranger apart
@@ -139,7 +140,8 @@ had read; that is what this section changes.
 > fixed shape code checked (ADR-0371 §4:3), a typed value and a value code sets carry no voice.
 
 > **Normative.** What a work writes carries the work's voices when written (ADR-0395 §5:6), save
-> what a ticket's call writes, which carries its tapper's voice alone, at the tap's strength (§10:2).
+> what a ticket's call contributes, which carries its tapper's voice alone, at the tap's strength
+> (§10:2).
 
 > **Normative.** A record a producer writes after a work has ended, or a run of upkeep writes,
 > carries the voices of the records it was written from, taken together: those its text restates
@@ -164,6 +166,13 @@ named ("they don't have to be implemented yet") stay with ADR-0391 §10's parked
 > the level is the lowest of the levels of the texts that name a person; a text naming no person
 > lowers no level, a text carrying no voice passes as ADR-0395 §2:4 has it, and where the texts
 > holding a voice name no person the level is `Sureness.NONE`.
+
+> **Normative.** A text naming a person whose level lowers nothing, as ADR-0395 §3's row for the
+> owner's own act gives it, carries that person's voice with no strength of its own: it adds them
+> to the voices it is taken with and lowers no level. In a work, that person's strength is what the
+> work's sureness and its other texts give it (ADR-0395 §5:1), and where that is none, as in the
+> occurrence of a task whose setting recorded its person at none (ADR-0368 §6:4), they count as
+> anyone (§2:2).
 
 > **Normative.** No writer records a strength per person, and every writer refuses, as ADR-0395
 > §2:5 has it, a say naming any person but the owner; a strength for each person in one text is
@@ -253,8 +262,10 @@ findings, carried into a chat's window, from reaching a later request that does 
 > under its ticket is checked for its tapper's voice alone, at the strength the tap came by
 > (ADR-0367 §5:5, ADR-0392 §2:3); the card raises nothing the work holds (ADR-0397 §3:4).
 
-> **Normative.** What a ticket's call writes, the call's values and every record it makes, carries
-> its tapper's voice alone, at the tap's strength: the person saw the exact call.
+> **Normative.** What a ticket's call contributes, its values and each new record it makes, carries
+> its tapper's voice alone, at the tap's strength: the person saw the exact call. Where it changes or
+> folds a stored record, that contribution is taken with what the record already carries (ADR-0395
+> §3:5), and a profile field it sets counts as ADR-0400 §2 has it.
 
 §10:2 settles ADR-0371 §7's "seen by a person", parked by the owner (ADR-0391 §10), for a carded
 call alone. Every other part of it, and of ADR-0391 §10's open write-up, stays parked.
@@ -440,7 +451,7 @@ An outline, in order; the coordinator redraws it.
   page's findings (§4:4) and the rest of ADR-0391 §10.
 - **Another lane:** a text asked on a card (§12, ADR-0405 §2, #3907); #3911's choice 3 (§14,
   ADR-0406 reserved).
-- **Milestone 24:** a strength per person in a stored text (§5:3); a named group, which is not
+- **Milestone 24:** a strength per person in a stored text (§5:4); a named group, which is not
   anyone; holders per thing and rules over parameters (§13).
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
@@ -487,7 +498,7 @@ owner did not object; none is ruled.
 - What a work may see is the audience's alone; a work that read a page may still read the owner's
   records, and the mark keeps it from telling them to anyone who may not see them.
 - **Revisit** if first cards after a search become a habit tapped through, once a mitigation for a
-  page's findings is designed, and when a second person is admitted (§5:3).
+  page's findings is designed, and when a second person is admitted (§5:4).
 
 ## Alternatives considered
 
