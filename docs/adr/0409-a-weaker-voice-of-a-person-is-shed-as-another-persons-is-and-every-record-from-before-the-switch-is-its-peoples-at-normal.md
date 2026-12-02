@@ -209,9 +209,12 @@ ADR-0407 on `main`; "after" is this decision built.
 
 > **Normative.** A message whose words no person was established for is given anyone's voice
 > alone, at none: one its medium marks forwarded or quoted, one whose sender's party is outside or
-> unknown, a source's report, and one whose sender was recorded at none (ADR-0407 §2:2); save an
-> approval's outcome's message, which carries no one's words (ADR-0361 §3:6) and whose people are
-> its request's (ADR-0395 §3), and which is given its people at normal.
+> unknown, a source's report, and one whose sender was recorded at none (ADR-0407 §2:2). Two kinds
+> of message are read by their stored say and level alone, never by their party: a hub chat's,
+> whose party is read when it is taken in and whose say and level when it was written, so that
+> they are what arrived; and an approval's outcome's, which carries no one's words (ADR-0361 §3:6)
+> and whose people are its request's (ADR-0395 §3). Each is given the people its say names at
+> normal, save a hub chat's message recorded at none or naming no person, which is anyone's.
 
 > **Normative.** An input that records messages takes their voices as §5:1 and §5:2 give them,
 > folded by ADR-0407 §5:2; an input that records none, a task's occurrence and an approval's input
@@ -241,7 +244,9 @@ What each store's step keeps today, and what changes:
 
 The memory store tells each kind apart as it is stored: a message's level is its sender's, read at
 arrival (ADR-0368 §2:6), and an approval's, a task occurrence's and a source's report's input by
-its channel type, as `_PARTY_APART` and `_A_SOURCES_REPORT` already read them. So no old record is
+its channel type, as `_PARTY_APART` and `_A_SOURCES_REPORT` already read them; a hub chat's
+message whose party was read unknown after its words arrived with the owner's say (`_chat_recorded`
+in `orchestration/engine.py`) keeps the owner's, at normal. So no old record is
 both "no person established" and "a person at a lower strength". An episode recorded before
 understanding versions carried a relay mark (ADR-0351 §9:6) records none, and is the owner's at
 normal.

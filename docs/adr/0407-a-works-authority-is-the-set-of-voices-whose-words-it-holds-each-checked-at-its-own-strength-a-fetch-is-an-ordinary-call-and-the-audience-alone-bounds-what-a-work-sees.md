@@ -1,6 +1,6 @@
 # 407. A work's authority is the set of voices whose words it holds, each checked at its own strength, a fetch is an ordinary call, and the audience alone bounds what a work sees
 
-- Status: Partially superseded by ADR-0409 (§9:1, in *never strengths* and its last sentence: the voices' ground compares a person's strength too; §11:2 and §11:3, whole; §15's table, in the rows ADR-0409 §4 adds; §16:3, in the level's ground; and §17's rows for ADR-0398 §4:1, §4:3, §4:4 to §4:6 and §6:3)
+- Status: Partially superseded by ADR-0409 (§9:1, in *never strengths* and its last sentence: the voices' ground compares a person's strength too; §11:2 and §11:3, whole; §15's table, in the rows added to it; §16:3, in the level's ground; and §17's rows on the level's ground)
 - Date: 2026-12-02
 - Scope: the redo of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
