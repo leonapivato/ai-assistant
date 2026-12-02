@@ -22,6 +22,7 @@ the work's state fixes them (:func:`~ai_assistant.orchestration.cut.shown_chosen
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from types import SimpleNamespace
@@ -38,9 +39,11 @@ from test_cut_grounds import _joined
 from test_phase_path_news_reads import _Blocks, _Memory, _path
 from test_planning_briefing import (
     MAREN,
+    _block,
     _call,
     _inputs,
     _next_round,
+    _stage,
 )
 from understanding_support import OWNERS_SIGHT
 
@@ -85,7 +88,12 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import PersonBlocks, chosen_profile
 from ai_assistant.orchestration.phase_path import place_named
-from ai_assistant.orchestration.planning import NOTHING_NEW, PersonNow
+from ai_assistant.orchestration.planning import (
+    NOTHING_NEW,
+    CallOutcome,
+    CallOutcomeKind,
+    PersonNow,
+)
 from ai_assistant.orchestration.reliance import MEMORIES_ARGUMENT, NOTE_RELIANCE, SHAPED_ARGUMENT
 from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import (
@@ -575,6 +583,57 @@ async def test_the_news_re_read_chooses_its_pins_by_the_same_voices() -> None:
     assert person is not None
     assert person.pinned == (diet,)
     assert person.reached == frozenset({weak.id, diet.id})
+
+
+async def test_a_field_left_out_and_then_put_in_front_is_news_once() -> None:
+    """§2:4, ADR-0360 §4:1: a language set at weak is left out of the block; the owner then
+    sets it on the panel, so the re-read puts it in front: the next report names it, and
+    the one after names it no more."""
+    left_out = replace(_block(), withheld=frozenset({ProfileField.LANGUAGE}))
+    given = _inputs(person=left_out)
+    stage, completer = _stage(
+        RoundResponse(calls=(_call("c1", "list_tasks"),)),
+        RoundResponse(calls=(_call("c2", "list_tasks"),)),
+    )
+    planned = await stage.plan(given)
+    second = replace(
+        given,
+        work=planned.work,
+        rounds=(planned.round,),
+        labels=planned.labels,
+        outcomes=(CallOutcome(round_id=planned.round.id, call_id="c1", kind=CallOutcomeKind.DONE),),
+        person_now=_now(language="French"),
+    )
+    planned_two = await stage.plan(second)
+    await stage.plan(
+        replace(
+            second,
+            work=planned_two.work,
+            rounds=(planned.round, planned_two.round),
+            labels=(*planned.labels, *planned_two.labels),
+            outcomes=(
+                *second.outcomes,
+                CallOutcome(round_id=planned_two.round.id, call_id="c2", kind=CallOutcomeKind.DONE),
+            ),
+        )
+    )
+    first_news, later = (one.report.news for one in completer.last_call.exchange.steps)
+
+    assert "- Leo's language is now French." in first_news
+    assert later.endswith(NOTHING_NEW)
+
+
+async def test_a_field_left_out_and_still_left_out_is_never_news() -> None:
+    """§2:4, §2:6: a field left out of the block and of the re-read is never named."""
+    left_out = replace(_block(), withheld=frozenset({ProfileField.LANGUAGE}))
+
+    news = await _next_round(
+        _inputs(person=left_out),
+        RoundResponse(calls=(_call("c1", "list_tasks"),)),
+        person_now=_now(withheld=frozenset({ProfileField.LANGUAGE})),
+    )
+
+    assert news.endswith(NOTHING_NEW)
 
 
 # --- note_reliance (§4) ------------------------------------------------------------------------

@@ -1729,6 +1729,9 @@ class NewsShown:
             written, whatever the person sets meanwhile (ADR-0360 §2:3).
         joined: How many of the inputs taken in after the trigger it showed, whose senders
             the news names once each (ADR-0375 §2:2).
+        withheld: The person's fields, by name, the voices left out of what it showed and
+            it has not shown since (ADR-0410 §2:4): one the voices later put in front is
+            news, though ``profile`` holds no value of it.
     """
 
     offers: frozenset[str] = frozenset()
@@ -1746,6 +1749,7 @@ class NewsShown:
     connections: frozenset[str] = frozenset()
     connection_states: Mapping[str, str | None] = field(default_factory=dict)
     joined: int = 0
+    withheld: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -3030,6 +3034,10 @@ class _Request:
             if person is None
             else frozenset(one.id for one in person.pinned if self._keeps(BlockKind.MEMORY, one)),
             profile=_profile_of(profile, frozenset() if person is None else person.withheld),
+            # ADR-0410 §2:4: the fields the voices left out of what it showed.
+            withheld=frozenset()
+            if profile is None or person is None
+            else frozenset(one.value for one in person.withheld),
             zone=self._zone.key,
             connections=frozenset(self._entries),
             connection_states=dict(self._states),
@@ -5174,6 +5182,7 @@ class _Request:
         started = self._stories_started(work, outcomes, results, shown.stories)
         news = self._news(shown, [one for at, one in fresh if at not in reported], work.round_id)
         self._name_running()
+        profile, withheld = self._profile_now(shown)
         return (
             RoundReport(
                 results=tuple(results),
@@ -5204,24 +5213,29 @@ class _Request:
                 connections=shown.connections | frozenset(self._entries),
                 connection_states={**shown.connection_states, **self._states},
                 kept=self._kept_now(shown),
-                profile=(
-                    shown.profile
-                    if inputs.person_now is None
-                    or not self._keeps(BlockKind.PROFILE, inputs.person_now.profile)
-                    # ADR-0410 §2:4: a field left out now keeps what was last shown of it.
-                    else tuple(
-                        {
-                            **dict(shown.profile),
-                            **dict(
-                                _profile_of(inputs.person_now.profile, inputs.person_now.withheld)
-                            ),
-                        }.items()
-                    )
-                ),
+                profile=profile,
                 zone=shown.zone,
                 joined=max(shown.joined, len(inputs.joined)),
+                withheld=withheld,
             ),
         )
+
+    def _profile_now(
+        self, shown: NewsShown
+    ) -> tuple[tuple[tuple[str, str | None], ...], frozenset[str]]:
+        """The fields the exchange has shown once this report is sent, and those withheld.
+
+        As shown before where nothing is re-read or the profile re-read is below the cut.
+        Otherwise each field the re-read puts in front takes its value now, and a field
+        the voices leave out now keeps what was last shown of it (ADR-0410 §2:4); one
+        never shown stays withheld until it is.
+        """
+        now = self._inputs.person_now
+        if now is None or not self._keeps(BlockKind.PROFILE, now.profile):
+            return shown.profile, shown.withheld
+        fields = dict(_profile_of(now.profile, now.withheld))
+        withheld = (shown.withheld | {one.value for one in now.withheld}) - fields.keys()
+        return tuple({**dict(shown.profile), **fields}.items()), frozenset(withheld)
 
     def _now_line(self) -> str:
         """When the report was made, as the situation writes now (ADR-0360)."""
@@ -5481,12 +5495,20 @@ class _Request:
         own_pinned, own_unpinned, own_fields = self._chosen_here(round_id)
         lines: list[str] = []
         before = dict(shown.profile)
-        before.update((name, value) for name, value in own_fields.items() if name in before)
+        # ADR-0410 §2:4: a field the voices left out of what was shown is news once they
+        # put it in front, with a value; one the work's own call set is in its result.
+        withheld = shown.withheld - before.keys()
+        before.update(
+            (name, value)
+            for name, value in own_fields.items()
+            if name in before or name in withheld
+        )
         kept = (shown.kept | own_pinned) - own_unpinned
         changed = [
             (name, value)
             for name, value in _profile_of(person.profile, person.withheld)
-            if name in before and before[name] != value
+            if (name in before and before[name] != value)
+            or (name not in before and name in withheld and value)
         ]
         if changed and not self._hold(("profile", "now"), BlockKind.PROFILE, person.profile):
             # ADR-0394 §2:3: a profile below the cut is not read, nor its changes.
