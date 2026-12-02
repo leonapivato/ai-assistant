@@ -1,6 +1,6 @@
 # 409. A weaker voice of a person is shed as another person's is, and every record from before the switch is its people's at normal
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
