@@ -33,8 +33,10 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordHome,
     RequestedCall,
+    Say,
     Sight,
     SightMode,
+    Sureness,
     TicketClaim,
     ToolOutcome,
 )
@@ -61,7 +63,7 @@ def _values() -> dict[str, Any]:
     }
 
 
-async def _approved(harness: Harness) -> ApprovalRequest:
+async def _approved(harness: Harness, tap: ApprovalTap | None = None) -> ApprovalRequest:
     """A remember asked about in ``ask``, approved by a tap, pushed to ``appr`` (§3:4)."""
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
@@ -93,7 +95,7 @@ async def _approved(harness: Harness) -> ApprovalRequest:
     await harness.plans.answer_approval_request(
         request.id,
         ApprovalRequestState.APPROVED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_TAPPED),
+        tap or ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_TAPPED),
     )
     await harness.plans.mark_approval_outcome_pushed(request.id, "appr")
     (held,) = await harness.plans.approval_requests([request.id])
@@ -162,6 +164,37 @@ async def test_a_card_approved_remember_is_confirmed_at_the_approvals_episode(
     assert confirmation.when == _TAPPED
     assert confirmation.episode == address("appr")
     assert confirmation.occurred_at > _CONTRARY, "it ranks as the newer"
+
+
+async def test_a_card_approved_remember_carries_its_tapper_alone_at_the_taps_strength() -> None:
+    """ADR-0407 §10:2, §4:6: the person saw the exact words, so the yes carries the owner's
+    voice alone at the strength the tap came by, whatever else the approval's episode held."""
+    harness = Harness()
+    tap = ApprovalTap(
+        who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
+        at=_TAPPED,
+        person=OWNER_PERSON_ID,
+        level=Sureness.NORMAL,
+    )
+    request = await _approved(harness, tap)
+    run = PlanningRound(
+        id="r-run",
+        recorded_at=_TAPPED,
+        calls=(ProposedCall(call_id="c1", name="run_approved", arguments={"ticket": "A1"}),),
+    )
+    approval = episode("appr", at=_TAPPED, rounds=(run,)).model_copy(
+        update={"say": Say.owner_with_a_stranger(), "level": Sureness.WEAK}
+    )
+    await harness.hold(episode("ask", at=_WRITTEN), approval)
+    await _ran(harness, request, "appr")
+
+    reading = await EpisodeReader(
+        memory=harness.memory, plans=harness.plans, stories=harness.stories
+    ).read(approval)
+
+    (hint,) = [one for one in reading.hints if one.confirmation is not None]
+    assert hint.confirmation is not None
+    assert hint.confirmation.said == (Say.owner(), Sureness.NORMAL)
 
 
 async def test_the_request_form_resolves_to_the_requests_statement_or_gone() -> None:
