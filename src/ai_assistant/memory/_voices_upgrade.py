@@ -12,15 +12,24 @@ the file holds the **voices** §11 names, its **say as well as its level** (ADR-
   is its home's people's too, as the owner ruled (ADR-0407 §21, question 3). A writer
   still refuses any person but the owner (§5:4), so a record whose home gives no say a
   write may carry is left as it is.
-- **What arrived keeps what it arrived with** (§11:2): an input's messages, and a
-  user's transcript message, are not touched. An input that records messages holds
-  them **folded again** by §5:2 (:func:`refold_inputs`, through
-  :func:`~ai_assistant.core.types.said_taken_together`), so a person's message beside a
-  forward is that person at their message's level with anyone's voice, never ``none``.
-  A file the build before this one wrote folds them the old way, which the input's own
-  validator now refuses, so the memory store refolds each input **on the stored JSON,
-  before anything validates the record**. An input that records no messages keeps what
-  it holds.
+- **What arrived keeps what it arrived with** (§11:2): its sender at that sender's
+  strength, and anyone's voice for words no person was established for. A message keeps
+  the say and level stored on it, a user's transcript message among them, save one
+  ADR-0395's upgrade gave its home's people's say where no person was established for
+  its words: a message whose stored say names a person is **given anyone's voice at
+  none** where it carries ``forwarded_from``, or where its party is outside or unknown
+  and its input is not the hub chat's (:func:`rederives`). No arrival writes either
+  pair: every forward arrives as anyone's, and off the hub chat a message's party and
+  say come from the one sender read; the hub chat's party is read when the message is
+  taken in and its say when it was written, so one there is kept as written. An input
+  that records messages then holds them **folded again** by §5:2
+  (:func:`refold_inputs`, through :func:`~ai_assistant.core.types.said_taken_together`),
+  so a person's message beside a forward is that person at their message's level with
+  anyone's voice, never ``none``. A file the build before this one wrote folds them the
+  old way, which the input's own validator now refuses, so the memory store does both
+  **on the stored JSON, before anything validates the record**. An input that records no
+  messages keeps what it holds. These two are the coordinator's reading of §11:2 for
+  records from before voices were recorded (PR #3927), not an owner ruling.
 - **An episode takes its home's people at normal with its own inputs' voices** (§11:3),
   its trigger's and each joined input's as §11:2 leaves them, by the same fold
   (:func:`episode_said`). Nothing it was shown, called, digested or recalled adds to it,
@@ -44,9 +53,12 @@ from pydantic import TypeAdapter, ValidationError
 from ai_assistant.core.types import (
     EpisodicMemory,
     LevelField,
+    Say,
     SayField,
+    SupportHolder,
     Sureness,
     home_say,
+    parties_are_outside,
     said_taken_together,
     say_may_be_written,
 )
@@ -57,7 +69,9 @@ if TYPE_CHECKING:
 _log = structlog.get_logger(__name__)
 
 __all__ = [
+    "ANYONES",
     "HOMES_LEVEL",
+    "Refolded",
     "Said",
     "VoicesCounts",
     "episode_said",
@@ -65,6 +79,7 @@ __all__ = [
     "log_voices",
     "read_said",
     "record_voices",
+    "rederives",
     "refold_inputs",
     "said_json",
     "said_text",
@@ -79,6 +94,16 @@ _LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
 
 type Said = tuple[SayField, LevelField]
 """A text's say field and level field."""
+
+#: Anyone's voice, at none: what a message §11:2 re-derives is given.
+ANYONES: Final[Said] = (Say.a_stranger(), Sureness.NONE)
+
+#: How a stored message's party is read.
+_PARTY: Final[TypeAdapter[SupportHolder]] = TypeAdapter(SupportHolder)
+
+#: The hub chat's channel type, whose message's party is read at its take and its say at
+#: its write, so the two may part at arrival.
+_HUB_CHAT: Final = "conversation"
 
 
 @dataclass(slots=True)
@@ -204,46 +229,123 @@ def said_text(said: Said) -> tuple[str, str]:
     return _SAY.dump_json(said[0]).decode(), _LEVEL.dump_json(said[1]).decode()
 
 
-def refold_inputs(stored: dict[str, Any]) -> list[tuple[Said, Said]] | None:
-    """Fold each input of a stored episode again from its messages, in place (§11:2, §5:2).
+@dataclass(frozen=True, slots=True)
+class Refolded:
+    """What :func:`refold_inputs` gave a stored episode's inputs and messages.
+
+    Attributes:
+        inputs: Each input's say and level before and after, its trigger's first.
+        messages: Each message's say and level before and after, input by input.
+    """
+
+    inputs: tuple[tuple[Said, Said], ...] = ()
+    messages: tuple[tuple[Said, Said], ...] = ()
+
+
+def rederives(message: dict[str, Any], said: Said, *, hub_chat: bool) -> bool | None:
+    """Whether §11:2 gives a stored message anyone's voice at none, as its arrival would.
+
+    Its stored say names a person, and it carries ``forwarded_from``, or its party is
+    outside or unknown and its input is not the hub chat's: ADR-0395's upgrade's pair,
+    which no arrival writes (the module's note).
+
+    Args:
+        message: The message as stored.
+        said: Its stored say and level, as read.
+        hub_chat: Whether its input is the hub chat's.
+
+    Returns:
+        Whether it is given anyone's voice; ``None`` where its party does not read as
+        one, a message no build wrote.
+    """
+    say = said[0]
+    if not isinstance(say, Say) or not say.people:
+        return False
+    if message.get("forwarded_from") is not None:
+        return True
+    party = message.get("party")
+    try:
+        held = None if party is None else _PARTY.validate_python(party)
+    except ValidationError:
+        return None
+    return not hub_chat and parties_are_outside(None if held is None else (held,))
+
+
+def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
+    """Give each stored input its voices again from its messages, in place (§11:2, §5:2).
 
     Runs on the record exactly as stored, before anything validates it: a build before
     this one folded an input's messages by the lowest of every message's level, so a
     person's message beside a forward is stored at ``none``, which
     :class:`~ai_assistant.core.types.RecordedChannelTrigger` and
-    :class:`~ai_assistant.core.types.JoinedInput` now refuse. Each input that records
-    messages takes their says together and the lowest of the levels of those naming a
-    person (:func:`~ai_assistant.core.types.said_taken_together`); its messages are not
-    touched, and an input that records none keeps what it holds.
+    :class:`~ai_assistant.core.types.JoinedInput` now refuse. Each message
+    :func:`rederives` gives anyone's voice at none, every other keeps its own; then each
+    input that records messages takes their says together and the lowest of the levels
+    of those naming a person (:func:`~ai_assistant.core.types.said_taken_together`), and
+    an input that records none keeps what it holds.
 
     Args:
         stored: The record as stored, decoded from its JSON blob.
 
     Returns:
-        Each input's say and level before and after, its trigger's first, for a record
-        with a processing record; empty for one with none. ``None``, with nothing
-        changed, where an input or a message is not of the shape any build wrote or
-        holds a say or a level that does not read as one: that row is left for the
-        decoder to refuse as before.
+        Each input's and each message's say and level before and after; empty for a
+        record with no processing record. ``None``, with nothing changed, where an input
+        or a message is not of the shape any build wrote, or holds a say, a level or a
+        party that does not read as one: that row is left for the decoder to refuse as
+        before.
     """
     processing = stored.get("processing_record")
     if processing is None:
-        return []
+        return Refolded()
     inputs = _stored_inputs(processing)
     if inputs is None:
         return None
     folded: list[tuple[Said, Said]] = []
-    for one, messages in inputs:
+    messages: list[tuple[dict[str, Any], Said, Said]] = []
+    for one, held in inputs:
         before = read_said(one.get("say"), one.get("level"), column=False)
-        said = [read_said(m.get("say"), m.get("level"), column=False) for m in messages]
-        if before is None or None in said:
+        given = _messages_given(held, hub_chat=_channel_type(one) == _HUB_CHAT)
+        if before is None or given is None:
             return None
-        held = [m for m in said if m is not None]
-        folded.append((before, said_taken_together(held) if held else before))
+        messages.extend(given)
+        voices = [after for _, _, after in given]
+        folded.append((before, said_taken_together(voices) if voices else before))
+    for message, said, after in messages:
+        if after != said:
+            message["say"], message["level"] = said_json(after)
     for (one, _), (before, after) in zip(inputs, folded, strict=True):
         if after != before:
             one["say"], one["level"] = said_json(after)
-    return folded
+    return Refolded(
+        inputs=tuple(folded),
+        messages=tuple((said, after) for _, said, after in messages),
+    )
+
+
+def _messages_given(
+    messages: list[dict[str, Any]], *, hub_chat: bool
+) -> list[tuple[dict[str, Any], Said, Said]] | None:
+    """Each stored message beside its say and level as stored and as §11:2 gives them.
+
+    ``None`` where one holds a say, a level or a party that does not read as one.
+    """
+    given: list[tuple[dict[str, Any], Said, Said]] = []
+    for message in messages:
+        said = read_said(message.get("say"), message.get("level"), column=False)
+        anyones = None if said is None else rederives(message, said, hub_chat=hub_chat)
+        if said is None or anyones is None:
+            return None
+        given.append((message, said, ANYONES if anyones else said))
+    return given
+
+
+def _channel_type(one: dict[str, Any]) -> object:
+    """A stored input's channel type: a joined input's channel, a trigger's target's."""
+    for name in ("channel", "target"):
+        held = one.get(name)
+        if isinstance(held, dict) and "channel_type" in held:
+            return held["channel_type"]
+    return None
 
 
 def _stored_inputs(

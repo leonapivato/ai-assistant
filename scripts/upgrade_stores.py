@@ -1369,24 +1369,25 @@ def _stories_kept_carry(records: Records) -> Records:
 
 
 def _stories_sure_carry(records: Records) -> Records:
-    """ADR-0401 §2:5, §3:1: what the head's step reads back from a shape-2 story store.
+    """ADR-0401 §3:1, ADR-0407 §11:1: what the head's step reads back from shape-2 stories.
 
-    Every note and summary version is sure, a level that lowers nothing, whatever it was
-    written at: the step reads each one's level again and moves nothing else. A story
-    read-back holds a level on a note or a version alone, so every one becomes sure.
+    Every note and summary version is its story's home's people's at normal, whatever it
+    was written at: the step gives each one's say and level again and moves nothing else.
+    A story read-back holds a say and a level on a note or a version alone, and this
+    writer's stories are all the owner's, whose say every one already holds, so every
+    level becomes normal.
     """
-    return {key: _sure_levels(value) for key, value in records.items()}
+    return {key: _normal_levels(value) for key, value in records.items()}
 
 
-def _sure_levels(value: Json) -> Json:
-    """``value`` with every level it holds read as sure (``lowers_nothing``)."""
+def _normal_levels(value: Json) -> Json:
+    """``value`` with every level it holds normal, the owner's say being held already."""
     if isinstance(value, dict):
         return {
-            key: "lowers_nothing" if key == "level" else _sure_levels(one)
-            for key, one in value.items()
+            key: "normal" if key == "level" else _normal_levels(one) for key, one in value.items()
         }
     if isinstance(value, list):
-        return [_sure_levels(one) for one in value]
+        return [_normal_levels(one) for one in value]
     return value
 
 

@@ -18,12 +18,13 @@ by that code too.
 
 The head opens a copy and steps it in place (ADR-0401 §3:1, ADR-0407 §11): it refuses
 nothing (ADR-0326 §5:1), drops nothing (§4:4), and reads every record back through its
-validators as the live build did, save each record's own say and level and each input
-folded again from its messages: an input by ADR-0407 §5:2 (§11:2), which is what makes the
-old-folded inputs readable at all; a memory its home's people's at normal (§11:1); an
-episode its home's people at normal taken with its own inputs' (§11:3). No message moves,
-and no mark. One log event gives the counts (§11:4). The live build, which serves 12 to 32,
-refuses the stepped file (ADR-0326 §5:3).
+validators as the live build did, save each record's own say and level, each input folded
+again from its messages, and each message ADR-0395's upgrade gave the owner's say where no
+person was established for its words, now anyone's at none: an input by ADR-0407 §5:2
+(§11:2), which is what makes the old-folded inputs readable at all; a memory its home's
+people's at normal (§11:1); an episode its home's people at normal taken with its own
+inputs' (§11:3). No other message moves, and no mark. One log event gives the counts
+(§11:4). The live build, which serves 12 to 32, refuses the stepped file (ADR-0326 §5:3).
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from pydantic import ValidationError
 from ai_assistant.core.errors import IncompatibleStateError, MemoryStoreError
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     EpisodicMemory,
     JoinedInput,
     Memory,
@@ -89,13 +91,15 @@ _VOICES: Final[dict[str, tuple[_Said, _Said]]] = {
     # Weak by the old marks alone, its inputs lowering nothing: normal.
     "activation:external": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
     "activation:noted": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
-    # An input ADR-0395's upgrade stored at weak keeps it, and the episode takes it (§11:3).
-    "activation:forward": ((_OWNER, _WEAK), (_OWNER, _WEAK)),
-    "activation:joined": ((_OWNER, _WEAK), (_OWNER, _WEAK)),
+    # A forward ADR-0395's upgrade gave the owner's say at weak: the forward anyone's at
+    # none again, so the owner at normal with anyone's voice, as its arrival would be.
+    "activation:forward": ((_OWNER, _WEAK), (_BOTH, _NORMAL)),
+    "activation:joined": ((_OWNER, _WEAK), (_BOTH, _NORMAL)),
     # Its input recorded at normal, stored weak by a counting work: normal.
     "activation:owner-normal": ((_OWNER, _WEAK), (_OWNER, _NORMAL)),
-    # Its input recorded naming the owner at none: the input's none (§11:3).
-    "activation:stranger": ((_OWNER, _NONE), (_OWNER, _NONE)),
+    # An outside party's message off the hub chat, stored naming the owner at none:
+    # anyone's at none again, and the episode its home's people with anyone's voice.
+    "activation:stranger": ((_OWNER, _NONE), (_BOTH, _NORMAL)),
     # Started by an approval's outcome recorded at none, and by a task's occurrence whose
     # instruction is weak: each its input's, ADR-0401 §2:4's exception being superseded.
     "activation:approval": ((_OWNER, _NONE), (_OWNER, _NONE)),
@@ -121,6 +125,19 @@ _VOICES: Final[dict[str, tuple[_Said, _Said]]] = {
 _INPUTS: Final[dict[tuple[str, int], tuple[_Said, _Said]]] = {
     ("activation:mixed", -1): ((_BOTH, _NONE), (_BOTH, _NORMAL)),
     ("activation:joined-mixed", 0): ((_BOTH, _NONE), (_BOTH, _NORMAL)),
+    ("activation:forward", -1): ((_OWNER, _WEAK), (_BOTH, _SURE)),
+    ("activation:joined", 0): ((_OWNER, _WEAK), (_STRANGER, _NONE)),
+    ("activation:stranger", -1): ((_OWNER, _NONE), (_STRANGER, _NONE)),
+}
+
+#: Each message the step gives anyone's voice at none (§11:2, as the coordinator read it on
+#: PR #3927): its episode, its input's place, its index, and its say and level before and
+#: after. A forward, and an outside party's message off the hub chat, each stored by
+#: ADR-0395's upgrade naming the owner; every other message keeps what it holds.
+_MESSAGES: Final[dict[tuple[str, int, int], tuple[_Said, _Said]]] = {
+    ("activation:forward", -1, 1): ((_OWNER, _WEAK), (_STRANGER, _NONE)),
+    ("activation:joined", 0, 0): ((_OWNER, _WEAK), (_STRANGER, _NONE)),
+    ("activation:stranger", -1, 0): ((_OWNER, _NONE), (_STRANGER, _NONE)),
 }
 
 
@@ -189,6 +206,9 @@ def _expected(previous: dict[str, Any]) -> dict[str, Any]:
     for (key, place), (_, (say, level)) in _INPUTS.items():
         one = _input(previous[key], place)
         one["say"], one["level"] = say, level
+    for (key, place, index), (_, (say, level)) in _MESSAGES.items():
+        one = _input(previous[key], place)["messages"][index]
+        one["say"], one["level"] = say, level
     return previous
 
 
@@ -201,6 +221,9 @@ def test_the_fixture_is_the_live_builds_file() -> None:
     }
     for (key, place), (before, _) in _INPUTS.items():
         one = _input(previous[key], place)
+        assert (one["say"], one["level"]) == before
+    for (key, place, index), (before, _) in _MESSAGES.items():
+        one = _input(previous[key], place)["messages"][index]
         assert (one["say"], one["level"]) == before
 
 
@@ -248,6 +271,29 @@ async def test_an_old_input_holding_the_owners_message_beside_a_forward_reads(
     assert joined.processing_record is not None
     (one,) = joined.processing_record.joined
     assert (one.say, one.level) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+
+
+async def test_a_forward_the_old_upgrade_gave_the_owners_say_is_anyones_again(
+    legacy: Path,
+) -> None:
+    """§11:2: ADR-0395's upgrade gave a forward the owner's say at weak; the step gives it
+    anyone's voice at none, as its arrival would, and the input and the episode fold again:
+    the owner with anyone's voice, the owner's own message lowering nothing, kept."""
+    store = _open(legacy)
+    try:
+        held = await store.get("activation:forward")
+    finally:
+        store.close()
+
+    assert isinstance(held, EpisodicMemory)
+    assert held.processing_record is not None
+    trigger = held.processing_record.trigger
+    own, forward = trigger.messages
+    assert forward.forwarded_from is not None
+    assert (own.say, own.level) == (Say.owner(), LOWERS_NOTHING)
+    assert (forward.say, forward.level) == (Say.a_stranger(), Sureness.NONE)
+    assert (trigger.say, trigger.level) == (Say.owner_with_a_stranger(), LOWERS_NOTHING)
+    assert (held.say, held.level) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
 
 
 async def test_an_unknown_senders_input_keeps_anyones_voice(legacy: Path) -> None:
@@ -302,6 +348,11 @@ async def test_only_each_changed_records_say_and_level_move(legacy: Path) -> Non
         record_id = name.removeprefix("records/")
         said_before, said_after = _VOICES[record_id]
         inputs = {place: one for (key, place), one in _INPUTS.items() if key == record_id}
+        messages = {
+            (place, index): one
+            for (key, place, index), one in _MESSAGES.items()
+            if key == record_id
+        }
         if said_before == said_after and not inputs:
             assert after[name] == row, name
             continue
@@ -312,6 +363,11 @@ async def test_only_each_changed_records_say_and_level_move(legacy: Path) -> Non
         for place, (input_before, input_after) in inputs.items():
             for held, (say, level) in ((held_before, input_before), (held_after, input_after)):
                 one = _input(held, place)
+                assert (one.pop("say"), one.pop("level")) == (say, level)
+        for (place, index), (message_before, message_after) in messages.items():
+            pairs = ((held_before, message_before), (held_after, message_after))
+            for held, (say, level) in pairs:
+                one = _input(held, place)["messages"][index]
                 assert (one.pop("say"), one.pop("level")) == (say, level)
         assert held_after == held_before, name
 
@@ -328,8 +384,8 @@ async def test_the_step_writes_one_event_of_counts_and_codes_alone(legacy: Path)
             "event": "store_voices_upgraded",
             "log_level": "info",
             "store": "memory",
-            "changed": {"episode": 11, "input": 2, "statement": 3},
-            "kept": {"episode": 5, "input": 14, "statement": 1},
+            "changed": {"episode": 14, "input": 5, "input_part": 3, "statement": 3},
+            "kept": {"episode": 2, "input": 11, "input_part": 13, "statement": 1},
         }
     ]
     (event,) = events
