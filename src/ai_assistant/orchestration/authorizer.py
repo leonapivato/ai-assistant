@@ -929,6 +929,12 @@ class RoundToAuthorize:
             the only place of its kind the hub holds a connection for, its kind declaring a
             name for a person reading a card (ADR-0408 §3:6, §3:7). A ``send_text`` that
             needs a yes into any other is not sent, and a request for one is not written.
+        task_places: For an activation the Task Scheduler started, the places on its
+            place list as built for the round (ADR-0350 §6:7): a message into one is a
+            reply, under the reply line of its place's kind (ADR-0407 §8:5); empty for
+            every other work, an approval's included. It admits no place: ``places``
+            still decides where a message may go (ADR-0350 §6:8), and a ticket's text
+            gains nothing from it (ADR-0408 §5:5).
 
     Raises:
         ValueError: If two calls or message calls share a call id, a message call names
@@ -962,6 +968,7 @@ class RoundToAuthorize:
     say_check: SayCheckFacts | None = None
     ticket_places: tuple[str, ...] = ()
     card_places: frozenset[str] = frozenset()
+    task_places: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Each call is one the round proposed, once; only a ``text`` call runs a ticket."""
@@ -1459,6 +1466,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         say_check=None if given.say_check is None else given.say_check.detached(),
         ticket_places=tuple(str(one) for one in given.ticket_places),
         card_places=frozenset(str(one) for one in given.card_places),
+        task_places=tuple(str(one) for one in given.task_places),
     )
 
 
@@ -1479,11 +1487,12 @@ def _marked(snapshot: RoundToAuthorize) -> PeopleSet:
 def _replies_into(snapshot: RoundToAuthorize) -> frozenset[str]:
     """Every place a message is a reply into, as the count reads it (ADR-0397 §6:3, §6:6).
 
-    A place one of the work's own inputs came from, and, in an approval's work, one an
-    input of the asking activation came from.
+    A place one of the work's own inputs came from; in an approval's work, one an input of
+    the asking activation came from; and in a task's work, one on its place list (ADR-0407
+    §8:5).
     """
     asked = () if snapshot.asked_from is None else snapshot.asked_from.places
-    return frozenset((*snapshot.input_places, *asked))
+    return frozenset((*snapshot.input_places, *asked, *snapshot.task_places))
 
 
 def _replies_deciding(snapshot: RoundToAuthorize) -> frozenset[str]:

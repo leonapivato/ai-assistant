@@ -52,8 +52,7 @@ from ai_assistant.core.types import (
     TicketState,
     ToolCost,
     ToolDefinition,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
     sender_said,
 )
 from ai_assistant.orchestration.channel_kinds import (
@@ -460,11 +459,14 @@ def tap_of(request: ApprovalRequest) -> ApprovalTap | None:
 def tap_said(request: ApprovalRequest, tap: ApprovalTap) -> tuple[SayField, LevelField]:
     """The say and level a tap's outcome carries as its work's input (ADR-0402 §2:3).
 
-    Its tapper's say taken together with its request's, and the lowest of the level the
-    tap came by and its request's (ADR-0391 §2:2, ADR-0395 §4:3): its tapper read as the
-    writer of their own act is (:func:`~ai_assistant.core.types.sender_said`), so a tapper
-    the hub does not establish as one it admits, one at none among them, adds a stranger
-    at none.
+    Its tapper's voice taken together with its request's, as ADR-0407 §5:2 folds texts
+    (§17's row for ADR-0402 §2:3,
+    :func:`~ai_assistant.core.types.said_taken_together`): its tapper read as the writer
+    of their own act is (:func:`~ai_assistant.core.types.sender_said`), so a tapper the
+    hub does not establish as one it admits, one at none among them, adds anyone's voice
+    and lowers no level. The input states the request, which the work it asks from wrote,
+    so it holds both; only what the ticket's call contributes carries the tapper's alone
+    (ADR-0407 §10:2, ``ActivationState.call_said``).
 
     Args:
         request: The request, carrying the say and level it was written under.
@@ -473,5 +475,4 @@ def tap_said(request: ApprovalRequest, tap: ApprovalTap) -> tuple[SayField, Leve
     Returns:
         The say and the level.
     """
-    say, level = sender_said(tapper(tap))
-    return say_field_of((say, request.say)), level_field_of((level, request.level))
+    return said_taken_together((sender_said(tapper(tap)), (request.say, request.level)))

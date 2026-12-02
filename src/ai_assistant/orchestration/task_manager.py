@@ -1320,11 +1320,17 @@ class TaskManager:
         match: tuple[str, ...] | None,
         deliberate_repeat: bool,
         first_due_at: datetime | None = None,
+        said: tuple[SayField, LevelField] | None = None,
     ) -> ScheduledTaskWrite:
         """Write a spawn's task, claiming its effect record in the one step (§3:3).
 
         ``first_due_at`` is a rule's first occurrence, as :func:`spawn_when` computed it
         in the zone the rule is read in (ADR-0340 §4:5, §9:5).
+
+        ``said`` is the say and level the call's instruction carries, as the setting
+        work's state gives what the call contributes (``ActivationState.call_said``): its
+        tapper's voice alone where it runs under a ticket (ADR-0407 §10:2). ``None``, the
+        default, is the setting work's own when acting runs it (ADR-0395 §4:3).
 
         A work's write, through the plan store bound to its sight (ADR-0383 §7:5).
 
@@ -1347,8 +1353,9 @@ class TaskManager:
             self._stores.plans(sight),
             spawner,
             # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
-            # state holds them when acting runs this call.
-            said=_work_said(),
+            # state holds them when acting runs this call; a ticket's, its tapper's alone
+            # (ADR-0407 §10:2).
+            said=_work_said() if said is None else said,
             # ADR-0394 §3:5: its mark and its score are the setting work's, on its state
             # when acting runs this call.
             setting=_setting_work(),
@@ -1668,6 +1675,17 @@ def _work_said() -> tuple[SayField, LevelField]:
     return state.said_now()
 
 
+def _call_said(call: ToolCall) -> tuple[SayField, LevelField] | None:
+    """What ``call`` contributes carries, as the setting work's state gives it (§10:2).
+
+    ``ActivationState.call_said``: the work's own, or a ticket's call's tapper's alone;
+    ``None`` where no admitted work is running here, which :meth:`TaskManager.spawn` then
+    refuses as it refuses a spawn with no say to write.
+    """
+    state = active_state()
+    return None if state is None else state.call_said(call)
+
+
 def _setting_work() -> ActivationState:
     """The setting work's state as acting runs its call (ADR-0394 §3:5).
 
@@ -1848,6 +1866,9 @@ class ScheduledTaskCalls:
                 match=match,
                 deliberate_repeat=deliberate_repeat,
                 first_due_at=stated.first_due_at,
+                # ADR-0407 §10:2: under a ticket, its tapper's voice alone, at the tap's
+                # strength; otherwise the setting work's own.
+                said=_call_said(call),
             )
         except ValueError:
             return Unwritten(reason=_MALFORMED)
