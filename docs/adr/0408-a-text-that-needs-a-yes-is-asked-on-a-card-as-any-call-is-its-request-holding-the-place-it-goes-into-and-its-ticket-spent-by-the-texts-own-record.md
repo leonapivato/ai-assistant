@@ -86,7 +86,7 @@ ticket spent by the text's own effect record in one plan-store step.
 
 > **Normative.** These stand as ADR-0405 has them: a round's own message is never asked about, and
 > one that needs a yes is not sent, saying why (ADR-0397 §3:6's second sentence); a reply is checked
-> under its kind's reply line (ADR-0397 §6:3); and a work that is no person's asks no one, its
+> under its kind's reply line (ADR-0397 §6:3, ADR-0407 §8:5); and a work that is no person's asks no one, its
 > `request_approval` refused (ADR-0361 §2:5) and its text that needs a yes not sent, saying why.
 
 A model needs one way to get a yes, and every other call has it: the call comes back, and the model
@@ -187,14 +187,20 @@ decision's to settle.
 > **Normative.** Every other message of the work running the ticket, its round's own and each other
 > `send_text` call, keeps the place list and the places that work holds as merged.
 
+> **Normative.** §5:3 admits the request's place to the place check alone: it puts no place on a
+> work's place list and makes no text a reply, which stays as ADR-0397 §6:3 and ADR-0407 §8:5 have
+> it.
+
 > **Normative.** The check and the mark run on it as on every call run under a ticket, when it runs,
-> the place's audience read then (ADR-0396 §3:1); this decision adds no rule to either.
+> the place's audience read then (ADR-0396 §3:1), the check for its tapper's voice alone as ADR-0407
+> §10:1 has it; this decision adds no rule to either.
 
 > **Normative.** A ticket's text that a check then leaves needing another yes runs nothing and comes
 > back as every ticket's call that needs another yes does.
 
 > **Normative.** It is claimed by the step §6:2 names and finished as every message is (ADR-0306
-> §6:4), and its work records it as it records a `send_text` call's message.
+> §6:4), and its work records it as it records a `send_text` call's message, what it contributes
+> carrying its tapper's voice alone, as ADR-0407 §10:2 has every ticket's call's contribution.
 
 ### 6. The record and the spend
 
@@ -255,12 +261,16 @@ three.
 
 ### 8. What a person sees
 
-On a one-owner hub with the default lines, nothing changes: no work reaches a card for a text
-(ADR-0405 §3). Where an owner's line on `send_text` asks, or sets a bar above a work's level, a text
-the work wants to send runs nothing; the work asks with `request_approval`, and the owner gets one
-card, on the line where its audience allows and always on the panel (ADR-0396 §5:3), naming where
+Under ADR-0407 a text reaches a card with the default lines. A work that holds anyone's voice, as
+after a web search or in a forward the owner sends (ADR-0407 §4:4, §6:2), falls short on a
+`send_text` at its bar of weak, save a reply, which runs under its kind's reply line at none
+(ADR-0397 §6, ADR-0407 §8:5); ADR-0407 §15's third row has that text not sent until this decision
+is built. An owner's line on `send_text` that asks, or sets a bar above a voice's strength, brings
+one too. From this decision's build such a text runs nothing; the work asks with
+`request_approval`, which anyone's voice may call (ADR-0407 §8:2), and the owner gets one card, on the line where its audience allows and always on the panel (ADR-0396 §5:3), naming where
 the text goes ("Telegram") and showing the exact text. A text into a hub chat conversation is not
-asked, and stays not sent, saying why, as ADR-0405 has every text today. A no or an expiry sends nothing. A yes lets the approval's work send that text, once, into that place: if the place's
+asked, and stays not sent, saying why, as ADR-0405 has every text today; a reply into the
+conversation the work came from needs no card. A no or an expiry sends nothing. A yes lets the approval's work send that text, once, into that place: if the place's
 connection is gone or disconnected by then, it is not sent, saying why; if a line changed, the check
 decides as it stands, and a text that now needs another yes is not sent until it gets one; a place
 whose audience changed is checked against the mark as every call under a ticket is (ADR-0396 §4:7).
@@ -311,20 +321,22 @@ Its own replacements:
 
 Read through and standing: ADR-0405 §1:1, which ends at this decision's build on its own terms, §1:3
 and §2; ADR-0396 §4:4, §4:7, §4:8, whose "once a text can be asked about at all" is this decision's
-build, §5 and §6; ADR-0392 §2, §4, §5 and §10's "`send_text` asked about as any call"; ADR-0397 §3:7;
-ADR-0361 §2:2 to §2:5, §2:10, §5; ADR-0367 §5:5; ADR-0391 §3:3; ADR-0326 §4, §5.
+build, §5 and §6; ADR-0392 §2, §4, §5's owner's words (its reading in the corpus's terms being ADR-0407 §15's third
+row) and §10's "`send_text` asked about as any call"; ADR-0397 §3:7; ADR-0361 §2:2 to §2:5, §2:10,
+§5; ADR-0367 §5:5; ADR-0391 §3:3; ADR-0326 §4, §5; ADR-0407 §6:2 and §8:2, under which a forward's
+work the owner sends may ask, so ADR-0405 §7's "a forward's work asking" is no longer open; ADR-0407
+§8:3, whose exception for a `send_text` call is ADR-0405 §1's and ends with it at this decision's
+build; and ADR-0407 §10 and §12, §12 naming this decision.
 
 ### 11. What this decision leaves to others
 
 > **Normative.** This decision may not be cited to settle any matter the list below leaves to
 > another.
 
-- How a call comes to need a yes, and for whom a ticket's call is checked: the decisions that govern
-  every call (§1:3).
+- How a call comes to need a yes, and for whom a ticket's call is checked: ADR-0407 §3 and §10 and
+  the decisions that govern every call (§1:3).
 - A card naming a place well enough to tell two places of one kind apart on every surface it is
   shown on, such as two hub chat conversations, so that a text into one can be asked (§3:6).
-- A forward's work asking at all (ADR-0405 §7): its `request_approval` falls short at none, for a
-  text as for any call.
 - The wording step (ADR-0357 §4:5).
 
 ### 12. Whose each point is
