@@ -99,8 +99,9 @@ voices it holds, still checked against every limit and its mark, and leave every
 > **Normative.** In a person's work, a text into a place that is that person's own is covered at a
 > bar of none by the line its place's kind declares (ADR-0397 §6:1, §6:2), whether or not an input of
 > the work came from that place, and whatever voices the work holds, anyone's included. Every kind
-> whose places can be a person's own declares that line at none, as the system's own chat and the
-> line's chat do.
+> that takes a text and whose places can be a person's own declares that line at none, as the
+> system's own chat and the line's chat do; a kind that takes no text declares as ADR-0397 §6:1 has
+> it.
 
 > **Normative.** Such a text is checked as every text is: the check runs for each of the work's
 > voices with that line weighed beside every other line, as ADR-0397 §6:3 weighs a reply line
@@ -297,7 +298,10 @@ person's own (§3); the build cut (§10); and every wording.
 - Fewer texts need a yes, so #3918's gap is met only by a text into a conversation the person set to
   anyone, or one the mark asks for.
 - A page's words can now steer a text into another of the person's own chats unasked. Only that
-  person can perceive it, and nothing it says reaches a chat set to anyone without a card.
+  person can perceive it. §2:3 adds no text into a chat set to anyone: what reaches one unasked is
+  what reaches it today, a reply there and a task's report into it when on its list (ADR-0397 §6:3,
+  ADR-0407 §8:5), each of which a page's words may have steered, its audience checked against the
+  mark as ADR-0396 §3:1 has it and its start level not.
 - **Revisit** when milestone 24 gives places shared with another person their bars, or if texts
   steered into a person's own chats become a nuisance, which a limit answers today.
 
@@ -308,8 +312,9 @@ person's own (§3); the build cut (§10); and every wording.
   from, is what the owner's words point at.
 - **Read a person's own place from its audience alone.** Not taken: every place a text can go into
   has the owner as its audience whatever its start level, so a chat the owner set to anyone would
-  take a text a page steered, unasked, and an unknown sender's work there is shown what was said
-  there, on its first pass at least (AUD-16, #3911).
+  take, unasked, a text a page steered from another chat, beyond the replies it takes today, and an
+  unknown sender's work there is shown what was said there, on its first pass at least (AUD-16,
+  #3911).
 - **Drop the reply line wholly**, a work that is no person's replying under `send_text`'s grant.
   Rejected: an unknown sender's work in a chat set to anyone could no longer reply, which ADR-0407
   §8:1 lets it do.
