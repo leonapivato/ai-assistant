@@ -65,6 +65,8 @@ _ANYONES_IN_THE_HUB: Final = frozenset(
         "search_memory",
         "list_tasks",
         "request_approval",
+        # ADR-0410 §4: joins ADR-0407 §8:2's list.
+        "note_reliance",
     }
 )
 
@@ -100,7 +102,8 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     "pin": ("pin_memory", _WEAK),
     "unpin": ("unpin_memory", _WEAK),
     "set_profile": ("set_profile_field", _WEAK),
-    "note_reliance": ("note_reliance", _WEAK),
+    # ADR-0410 §4: anyone's voice may note what planning relied on, with no card.
+    "note_reliance": ("note_reliance", _NONE),
     # The person's own matters: weak.
     "start_story": ("start_matter", _WEAK),
     "note_story": ("note_matter", _WEAK),
