@@ -253,7 +253,7 @@ class Refolded:
     messages: tuple[tuple[Said, Said], ...] = ()
 
 
-def rederives(message: dict[str, Any], said: Said, *, channel_type: object) -> bool | None:
+def rederives(message: dict[str, Any], said: Said, *, channel_type: str | None) -> bool | None:
     """Whether §11:2 gives a stored message anyone's voice at none, as its arrival would.
 
     Its stored say names a person, and it carries ``forwarded_from``, or its party is
@@ -337,7 +337,7 @@ def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
     )
 
 
-def _input_given(before: Said, voices: list[Said], *, channel_type: object) -> Said:
+def _input_given(before: Said, voices: list[Said], *, channel_type: str | None) -> Said:
     """An input's say and level as §11:2 gives them: its messages' folded, where it has any.
 
     An informational event's input, which records none and always arrives as anyone's at
@@ -353,7 +353,7 @@ def _input_given(before: Said, voices: list[Said], *, channel_type: object) -> S
 
 
 def _messages_given(
-    messages: list[dict[str, Any]], *, channel_type: object
+    messages: list[dict[str, Any]], *, channel_type: str | None
 ) -> list[tuple[dict[str, Any], Said, Said]] | None:
     """Each stored message beside its say and level as stored and as §11:2 gives them.
 
@@ -369,12 +369,17 @@ def _messages_given(
     return given
 
 
-def _channel_type(one: dict[str, Any]) -> object:
-    """A stored input's channel type: a joined input's channel, a trigger's target's."""
+def _channel_type(one: dict[str, Any]) -> str | None:
+    """A stored input's channel type: a joined input's channel, a trigger's target's.
+
+    ``None`` where neither holds one as text, as no build wrote: nothing else of the
+    caller's own is hashed or compared, and the decoder refuses that row as before.
+    """
     for name in ("channel", "target"):
         held = one.get(name)
         if isinstance(held, dict) and "channel_type" in held:
-            return held["channel_type"]
+            kind = held["channel_type"]
+            return kind if type(kind) is str else None
     return None
 
 
