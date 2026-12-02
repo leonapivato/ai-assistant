@@ -17,7 +17,9 @@ The head opens a copy and must upgrade it in place (ADR-0326 §4:1): move the la
 carry every record (§4:4), and give each answer who tapped, and nothing else: an answer
 reads as the request's person's, since ADR-0361 §4:8 carried out a tap from no one else,
 its level not recorded, never a level, which a check reads as none (ADR-0377 §4:3, §4:4).
-A request with no answer is not rewritten. A file it cannot carry so is refused and left
+The step past 24 then names that tapper at normal (ADR-0409 §5:5), so the head reads each
+such answer as the request's person's at normal. A request with no answer is not
+rewritten. A file it cannot carry so is refused and left
 exactly as it was found (§4:3, §5:1).
 """
 
@@ -134,10 +136,11 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
     assert all(set(answers[one]) == {"who", "at"} for one in _ANSWERED)
 
 
-async def test_every_answer_is_upgraded_to_the_requests_person_at_no_recorded_level(
+async def test_every_answer_is_upgraded_to_the_requests_person_then_at_normal(
     legacy: Path,
 ) -> None:
-    """ADR-0377 §4:3: the request's person's; its level not recorded, read as none (§4:4)."""
+    """ADR-0377 §4:3: the request's person's, its level not recorded; then, past 24, that
+    tapper at normal (ADR-0409 §5:5)."""
     store = _open(legacy)
     try:
         export = await store.export()
@@ -156,30 +159,31 @@ async def test_every_answer_is_upgraded_to_the_requests_person_at_no_recorded_le
             who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
             at=_WROTE_AT + timedelta(minutes=3),
             person=OWNER_PERSON_ID,
+            level=Sureness.NORMAL,
         ),
         "q-before-panel": ApprovalTap(
             who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
             at=_WROTE_AT + timedelta(minutes=4),
             person=OWNER_PERSON_ID,
+            level=Sureness.NORMAL,
         ),
         "q-before-void": ApprovalTap(
             who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
             at=_WROTE_AT + timedelta(minutes=5),
             person=OWNER_PERSON_ID,
+            level=Sureness.NORMAL,
         ),
         "q-before-pending": None,
         "q-before-expired": None,
     }
-    assert all(
-        one is None or (one.level is None and one.level_read is Sureness.NONE)
-        for one in answers.values()
-    )
+    assert all(one is None or one.level_read is Sureness.NORMAL for one in answers.values())
     assert by_token is not None
     assert by_token.answer == answers["q-before-line"]
 
 
 async def test_every_other_record_and_field_is_carried_as_it_stands(legacy: Path) -> None:
-    """ADR-0326 §4:4: each answer gains the two fields alone; no other row moves."""
+    """ADR-0326 §4:4: each answer gains the two fields alone, its level then normal past 24
+    (ADR-0409 §5:5); no other row moves."""
     before = _dump(legacy)
 
     _open(legacy).close()
@@ -253,7 +257,7 @@ async def test_a_tap_after_the_upgrade_records_its_tapper_beside_the_carried_one
     assert pending.answer == tap
     assert pending.ticket is TicketState.HELD
     assert line.answer is not None
-    assert (line.answer.person, line.answer.level) == (OWNER_PERSON_ID, None)
+    assert (line.answer.person, line.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
     assert line.ticket is TicketState.VOID
 
 

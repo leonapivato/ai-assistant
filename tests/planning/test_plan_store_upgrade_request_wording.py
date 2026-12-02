@@ -175,8 +175,8 @@ async def test_the_head_opens_it_moving_its_label_and_its_answers_tappers_alone(
     """ADR-0326 §4's note: the wording's upgrade is empty, and no other row moves.
 
     The label moves past 19, 20 and 21 (ADR-0368 §6:3, ADR-0377 §4:3, ADR-0383 §5:1), each
-    answer gains the request's person at no recorded level, each effect record the owner's
-    domain as its home, and nothing else.
+    answer gains the request's person, at normal once past 24 (ADR-0409 §5:5), each effect
+    record the owner's domain as its home, and nothing else.
     """
     before = _dump(legacy)
 

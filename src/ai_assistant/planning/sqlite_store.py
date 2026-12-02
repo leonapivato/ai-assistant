@@ -410,15 +410,17 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: §6:3's event. A build reading 23 refuses the fields as extra, so it must refuse a file
 #: at 24 (ADR-0326 §5:3).
 #:
-#: **Version 25 is ADR-0401 §3:1's, under ADR-0407 §11's rule** (§11:1, §18): the store
-#: gives every record it holds its voices, once, its say as well as its level. Every task,
-#: request and observation record, and each memory an observation record holds as framed,
-#: is its home's people's at normal, and a task's setting names its person at normal; the
-#: store holds no input, message or episode, and a request's answer, its tap, keeps what it
-#: arrived with (§11:2); no column or mark changes. **A version 24 file is upgraded in
-#: place** (ADR-0326 §4:1), in a step of its own, by rewriting each such record
-#: (:meth:`SqlitePlanStore._record_voices`), logging §11:4's event. A build reading 24
-#: refuses a file at 25 (ADR-0326 §5:3), so undoing the build is a restore (ADR-0401 §3).
+#: **Version 25 is ADR-0401 §3:1's, under ADR-0407 §11's rule as ADR-0409 §5 rewrites it**
+#: (§11:1, §18, ADR-0409 §6:1): the store gives every record it holds its voices, once, its
+#: say as well as its level. Every task, request and observation record, and each memory
+#: an observation record holds as framed, is its home's people's at normal, and a task's
+#: setting names its person at normal; the store holds no input, message or episode, and a
+#: request's answer, its tap, names its tapper at normal where it names a person, a tap
+#: naming no one keeping anyone's voice (ADR-0409 §5:5); no column or mark changes. **A
+#: version 24 file is upgraded in place** (ADR-0326 §4:1), in a step of its own, by
+#: rewriting each such record (:meth:`SqlitePlanStore._record_voices`), logging §11:4's
+#: event. A build reading 24 refuses a file at 25 (ADR-0326 §5:3), so undoing the build
+#: is a restore (ADR-0401 §3).
 #:
 #: **Version 26 is ADR-0408 §7's**: a request's call may record the place a text goes into,
 #: ``place``, and a message's effect record may carry the ticket it is sent under
@@ -1367,9 +1369,10 @@ class SqlitePlanStore:
         :data:`_LAST_UNVOICED_LABEL` or below, once every earlier step has written the say
         and level it reads, and before anything reads a record as this build's. Each
         task, request and observation record, and each framed memory, takes its home's
-        people's say at normal, and a task's setting names its person at normal
-        (:func:`~ai_assistant.planning._says_upgrade.voiced_record`); a request's answer,
-        the marks and every other byte's value stay (§11:2, ADR-0326 §4:4), and no effect
+        people's say at normal, a task's setting names its person at normal, and a
+        request's answer, its tap, names its tapper at normal where it names a person
+        (ADR-0409 §5:5, :func:`~ai_assistant.planning._says_upgrade.voiced_record`); the
+        marks, the tapper and every other byte's value stay (ADR-0326 §4:4), and no effect
         or stop record, which carry no voice, is read. A row the step does not change is
         not rewritten. Then §11:4's one event of counts.
 
@@ -1391,7 +1394,12 @@ class SqlitePlanStore:
                 changed = (
                     None
                     if home is None
-                    else voiced_record(record, home, task=table == "scheduled_tasks")
+                    else voiced_record(
+                        record,
+                        home,
+                        task=table == "scheduled_tasks",
+                        request=table == "approval_requests",
+                    )
                 )
                 if changed is None:
                     msg = (

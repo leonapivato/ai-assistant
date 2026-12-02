@@ -21,11 +21,11 @@ stranger's, and its level by the mark it carries:
 last row, and :func:`log_said` its event's shape (§6:3), under the store's code ``plans``.
 Each store's own tests hold its copy to the ADR.
 
-**ADR-0401's step, under ADR-0407 §11's rule** (ADR-0401 §3, ADR-0407 §11, §18), past
-label 24, gives every record the file holds its **voices**, its say as well as its level
-(ADR-0407 §17, on ADR-0391 §8:1), once, in place, at the same label ADR-0401 gave it: the
-step never ran on a deployed build (§18). :func:`voiced_record` writes it and
-:func:`log_voices` its one event (§11:4):
+**ADR-0401's step, under ADR-0407 §11's rule as ADR-0409 §5 rewrites it** (ADR-0401 §3,
+ADR-0407 §11, §18, ADR-0409 §5, §6:1), past label 24, gives every record the file holds
+its **voices**, its say as well as its level (ADR-0407 §17, on ADR-0391 §8:1), once, in
+place, at the same label ADR-0401 gave it: the step never ran on a deployed build (§18).
+:func:`voiced_record` writes it and :func:`log_voices` its one event (§11:4):
 
 - **every task, approval request and observation record, and each memory an observation
   record holds as framed, is its home's people's at normal** (§11:1, :func:`homes_said`):
@@ -37,13 +37,15 @@ step never ran on a deployed build (§18). :func:`voiced_record` writes it and
 - **a task's setting** (ADR-0368 §6:1), the voice its work carries in advance, a person at
   a strength (§2:1), is a voice of the record too, so it takes normal where it names its
   home's person; an assistant's task carries no one's and keeps it;
-- **what arrived keeps what it arrived with** (§11:2). The plan store holds no input, no
-  message and no episode: no record it stores holds a
-  :class:`~ai_assistant.core.types.RecordedChannelTrigger`, a
+- **what arrived names its person at normal** (ADR-0409 §5:1, §5:5, which replace ADR-0407
+  §11:2). The plan store holds no input, no message and no episode: no record it stores
+  holds a :class:`~ai_assistant.core.types.RecordedChannelTrigger`, a
   :class:`~ai_assistant.core.types.JoinedInput` or a recorded message, so nothing here is
   folded again, and it holds no held notification or outbox entry. Its one arrival is a
-  request's answer, its tap, an input from its tapper (ADR-0402 §2:1), which keeps its
-  tapper and the level its tap came by, an unrecorded one included.
+  request's answer, its tap, an input from its tapper (ADR-0402 §2:1), which names its
+  tapper at normal where it names a person, whatever level it records and where it
+  records none (ADR-0377 §4:3): at weak, at none, at strong or unrecorded alike
+  (:func:`tapped_at`). A tap naming no one keeps anyone's voice, as it holds it.
 
 The marks stay stored as they are, and no effect or stop record, which carry no voice, is
 read.
@@ -77,6 +79,7 @@ __all__ = [
     "HOMES_LEVEL",
     "SAID_NAMES",
     "STORE_CODE",
+    "TAPPERS_LEVEL",
     "Said",
     "SaidCounts",
     "VoicesCounts",
@@ -86,6 +89,7 @@ __all__ = [
     "said_observation",
     "said_request",
     "said_task",
+    "tapped_at",
     "voiced_record",
     "weak_where",
 ]
@@ -276,11 +280,15 @@ def _json_level(level: LevelField) -> str:
 #: The level ADR-0407 §11:1 gives a record its home's people's say at.
 HOMES_LEVEL: Final = Sureness.NORMAL
 
-#: How a stored say, level and task's setting are read: as the store's own decoder reads
-#: each, from its JSON, so a value no build wrote does not read.
+#: The level ADR-0409 §5:5 gives an old request's tap where it names a person.
+TAPPERS_LEVEL: Final = Sureness.NORMAL
+
+#: How a stored say, level, task's setting and tap's level are read: as the store's own
+#: decoder reads each, from its JSON, so a value no build wrote does not read.
 _SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
 _LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
 _SETTING: Final[TypeAdapter[Sureness]] = TypeAdapter(Sureness)
+_TAP_LEVEL: Final[TypeAdapter[Sureness | None]] = TypeAdapter(Sureness | None)
 
 type Said = tuple[SayField, LevelField]
 """A text's say field and level field."""
@@ -292,7 +300,8 @@ class VoicesCounts:
 
     §11:4's counts, by kind of record: ``task``, ``request``, ``observation`` and
     ``framed`` (a memory an observation record holds as framed). A record is changed where
-    its say, its level or, for a task, its setting moves. Codes alone, none a name the
+    its say, its level, for a task its setting, or for a request its tap's level moves
+    (ADR-0409 §5:5). Codes alone, none a name the
     log's redaction masks (``memory`` is among its key parts, so a framed memory is
     ``framed``).
     """
@@ -346,9 +355,9 @@ def homes_said(home: RecordHome) -> Said | None:
 
 
 def voiced_record(
-    record: dict[str, Any], home: RecordHome, *, task: bool
+    record: dict[str, Any], home: RecordHome, *, task: bool, request: bool
 ) -> tuple[bool, tuple[bool, ...]] | None:
-    """Give one stored record, in place, the voices ADR-0407 §11 gives it.
+    """Give one stored record, in place, the voices ADR-0407 §11 gives it (ADR-0409 §5).
 
     The record, and each memory an observation record's findings hold as framed, takes
     its home's people's say at normal (§11:1, :func:`homes_said`): a framed memory by its
@@ -356,9 +365,11 @@ def voiced_record(
     question 3). A task's setting, the voice its work carries in advance (ADR-0368 §6:1,
     ADR-0407 §2:1), takes normal too where it names its home's person, and an assistant's
     task, which carries no one's, keeps it. A request's answer is its tap, an input from
-    its tapper (ADR-0402 §2:1), so it keeps what it arrived with (§11:2), its level
-    unrecorded included. Only the say, the level and the setting are written, each in its
-    place; the marks and every other byte stay as stored.
+    its tapper (ADR-0402 §2:1): it names its tapper at normal where it names a person,
+    whatever level it records and where it records none, and a tap naming no one keeps
+    anyone's voice (ADR-0409 §5:5, :func:`tapped_at`). Only the say, the level, the
+    setting and the tap's level are written, each in its place; the marks, the tapper and
+    every other byte stay as stored.
 
     Args:
         record: A task's, a request's or an observation record's blob as stored, decoded,
@@ -366,18 +377,22 @@ def voiced_record(
         home: The record's home: a task's or a request's person's, an observation
             record's own.
         task: Whether the record is a task, whose setting the step reads too.
+        request: Whether the record is a request, whose answer the step reads too.
 
     Returns:
         Whether the step changed the record, and each framed memory, in order; or
         ``None``, with nothing written, where the blob is in no shape a build at label 24
         wrote: a say, a level or a setting that does not read as one, a framed memory's
-        home that does not read, or findings in no shape.
+        home that does not read, or findings in no shape. A request's answer the step
+        cannot read as a tap is left as stored, as the step before ADR-0409 left every
+        answer, for the store's decoder to refuse on a read (ADR-0326 §5:1).
     """
     memories = _framed_memories(record)
     if memories is None:
         return None
     own = _voices(record, home)
     setting = _setting(record, home) if task else None
+    tap = _tap(record) if request else None
     if own is None or (task and setting is None):
         return None
     framed: list[tuple[Said, Said]] = []
@@ -396,6 +411,9 @@ def voiced_record(
     if setting is not None and setting[0] != setting[1]:
         record["setting_level"] = _SETTING.dump_python(setting[1], mode="json")
         changed = True
+    if tap is not None and tap[0] != tap[1]:
+        record["answer"]["level"] = _TAP_LEVEL.dump_python(tap[1], mode="json")
+        changed = True
     return changed, tuple(
         _written(memory, voices) for memory, voices in zip(memories, framed, strict=True)
     )
@@ -411,6 +429,45 @@ def _voices(blob: dict[str, Any], home: RecordHome) -> tuple[Said, Said] | None:
     except ValidationError:
         return None
     return stored, homes_said(home) or stored
+
+
+def tapped_at(person: str | None, level: Sureness | None) -> Sureness | None:
+    """The level ADR-0409 §5:5 gives an old tap naming ``person`` and recording ``level``.
+
+    A request's answer is its tap, an input from its tapper (ADR-0402 §2:1): one naming a
+    person names them at :data:`TAPPERS_LEVEL`, whatever level it records, weak, none or
+    strong (§5:1), and where it records none (ADR-0377 §4:3); one naming no one keeps
+    anyone's voice, at what it records.
+
+    Args:
+        person: Who the tap names, or ``None``.
+        level: The level it records, or ``None`` where it records none.
+
+    Returns:
+        The level the step leaves on it.
+    """
+    return level if person is None else TAPPERS_LEVEL
+
+
+def _tap(record: dict[str, Any]) -> tuple[Sureness | None, Sureness | None] | None:
+    """A stored request's tap's level and what §5:5 gives it.
+
+    ``None`` where the request has no answer, or one the step cannot read as a tap: an
+    answer that is no object, a tapper that is no text, or a level in no stored form. Such
+    an answer is left as stored, as the step before ADR-0409 §5:5 left every answer, so a
+    damaged row behaves as it did: the store's decoder refuses it on a read.
+    """
+    answer = record.get("answer")
+    if not isinstance(answer, dict):
+        return None
+    person = answer.get("person")
+    if person is not None and type(person) is not str:
+        return None
+    try:
+        held = _TAP_LEVEL.validate_json(json.dumps(answer.get("level")))
+    except ValidationError:
+        return None
+    return held, tapped_at(person, held)
 
 
 def _setting(record: dict[str, Any], home: RecordHome) -> tuple[Sureness, Sureness] | None:

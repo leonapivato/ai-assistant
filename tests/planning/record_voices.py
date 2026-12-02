@@ -6,9 +6,11 @@ request's home is its person, an observation record's and a framed memory's thei
 ``home`` (ADR-0383 §3), and the hub's shared things' people are the owner. A home whose
 say no write may carry, a guest's in this milestone (§5:4), leaves its record as it is. A
 task whose author's person is its home's person carries that voice in advance at normal
-(ADR-0368 §6:1, ADR-0407 §2:1); an assistant's task, and a request's answer, its tap, an
-input from its tapper (ADR-0402 §2:1, ADR-0407 §11:2), keep what they hold. It changes
-nothing else, and an effect record, which carries no voice, not at all.
+(ADR-0368 §6:1, ADR-0407 §2:1); an assistant's task keeps what it holds. A request's
+answer, its tap, an input from its tapper (ADR-0402 §2:1), names its tapper at normal
+where it names a person, whatever level it records and where it records none, and a tap
+naming no one keeps anyone's voice (ADR-0409 §5:5). It changes nothing else, and an
+effect record, which carries no voice, not at all.
 
 A legacy test written before the step, which held a record's say and level to be the ones
 an earlier step gave, holds them instead to be these: :func:`voiced` puts the step into a
@@ -60,6 +62,12 @@ def _sets_the_setting(record: dict[str, Any]) -> bool:
     return given is not None and given["people"] == [record.get("author_person")]
 
 
+def _named_tap(record: dict[str, Any]) -> dict[str, Any] | None:
+    """A request's answer where it names a person: the tap ADR-0409 §5:5 gives normal."""
+    answer = record.get("answer") if "call" in record else None
+    return answer if isinstance(answer, dict) and answer.get("person") is not None else None
+
+
 def voiced(record: dict[str, Any]) -> dict[str, Any]:
     """A blob a file at label 24 held, as the step past 24 leaves it (a copy)."""
     held = _copy(record)
@@ -72,6 +80,9 @@ def voiced(record: dict[str, Any]) -> dict[str, Any]:
             blob["level"] = NORMAL
     if _sets_the_setting(held):
         held["setting_level"] = NORMAL
+    tap = _named_tap(held)
+    if tap is not None:
+        tap["level"] = NORMAL
     return held
 
 
@@ -80,11 +91,12 @@ def unvoiced(record: dict[str, Any]) -> dict[str, Any]:
 
     The step writes normal over whatever level it found, so what it found cannot be read
     back from the blob it leaves: the level is taken out, and a test compares the rest. The
-    say is left in, for the caller to check against the earlier step's.
+    say is left in, for the caller to check against the earlier step's, and so is a
+    request's tap, checked here to name its tapper at normal where it names a person.
 
     Raises:
-        AssertionError: If a say or a level, or a task's setting, the step writes is not
-            its home's people's at normal.
+        AssertionError: If a say or a level, a task's setting, or a request's tap naming a
+            person, the step writes is not its home's people's, or its tapper, at normal.
     """
     held = _copy(record)
     if "say" not in held:
@@ -96,6 +108,9 @@ def unvoiced(record: dict[str, Any]) -> dict[str, Any]:
             assert (blob["say"], level) == (given, NORMAL), record
     if _sets_the_setting(held):
         assert held["setting_level"] == NORMAL, record
+    tap = _named_tap(held)
+    if tap is not None:
+        assert tap["level"] == NORMAL, record
     return held
 
 
