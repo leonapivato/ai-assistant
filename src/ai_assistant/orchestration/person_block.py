@@ -27,6 +27,16 @@ rule (ADR-0217 §2) is applied to the slot's memories and a pin suggestion's, he
 recall's records (§6:5). A pin or mark whose memory the store no longer holds is shown
 nowhere (§4:10).
 
+**Chosen by the voices of the work's own inputs** (ADR-0410 §2, §3). Where the voices'
+ground decides, each field of the profile, each memory of the slot and each pending
+suggestion, a pin suggestion's memory with it, is put in front only where it is below none
+of the voices the work's own inputs held as the block was assembled, with its sureness and
+no link's (:class:`~ai_assistant.orchestration.cut.ChosenBy`), before the slot's budget is
+spent: the profile field by field, at each field's latest logged change
+(:func:`field_said`), a view of the fields kept counting at their fold
+(:func:`chosen_profile`). Where it counts, every item is handed as built, and the block's
+event counts what would have been left out.
+
 **A chain is walked live read first** (ADR-0342 §5:3). At each memory, a live read
 (``get_many``) that returns it current ends the walk there, at the chain's current end;
 only where it does not is the memory read through the history read (``get_history``),
