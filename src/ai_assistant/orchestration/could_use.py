@@ -14,8 +14,9 @@ outcome comes to is what the authorizer makes of it, mirrored here:
   usable. The authorizer leaves such a call not done, whoever would be asked (ADR-0367 §4:2,
   ADR-0368 §7:3), and a check that did not run leaves every call not done.
 * **It needs a yes**: usable only by a card, so only in a work that is a person's (ADR-0368
-  §7:4), and never for a message or a ``request_approval``, which are never asked about
-  (ADR-0356 §7:7, ADR-0361 §2:9). A shortfall's card goes to the person whose authority the
+  §7:4), and never for a ``request_approval``, which is never asked about (ADR-0361 §2:9),
+  nor for a ``send_text`` into the system's own chat, whose conversations no card can tell
+  apart (ADR-0408 §2:2, §3:7). A shortfall's card goes to the person whose authority the
   work carries (ADR-0367 §5:3); a grant that asks needs the yes of whoever the call's thing
   belongs to (§5:6), read from its record where the caller hands records in (ADR-0381 §6:1,
   §6:3), and for a call with no thing, the work's person (§6:2).
@@ -77,7 +78,11 @@ from ai_assistant.orchestration.approvals import (
     APPROVAL_CAPABILITIES,
     REQUEST_APPROVAL_CAPABILITY,
 )
-from ai_assistant.orchestration.channel_kinds import EMAIL_ACCOUNT_KIND, takes_text
+from ai_assistant.orchestration.channel_kinds import (
+    EMAIL_ACCOUNT_KIND,
+    asked_on_a_card,
+    takes_text,
+)
 from ai_assistant.orchestration.message_tools import (
     EMAIL_CAPABILITY,
     TEXT_CALL,
@@ -117,9 +122,10 @@ __all__ = [
 
 _log = structlog.get_logger(__name__)
 
-#: The calls a card never asks about: a message (ADR-0356 §7:7) and ``request_approval``
-#: itself (ADR-0361 §2:9). One that needs a yes is not done.
-_NEVER_ASKED: Final = frozenset({TEXT_CAPABILITY, REQUEST_APPROVAL_CAPABILITY})
+#: The calls a card never asks about: ``request_approval`` itself (ADR-0361 §2:9). One
+#: that needs a yes is not done. A ``send_text`` is asked about as any call is (ADR-0408
+#: §2:2), save into a place no card can name (:func:`_a_card_could_ask`).
+_NEVER_ASKED: Final = frozenset({REQUEST_APPROVAL_CAPABILITY})
 
 #: The calls that run only in a person's work, whatever their bar: ``request_approval``
 #: asks the work's person for a yes (ADR-0361 §2:5), and the Task Scheduler's calls run
@@ -218,9 +224,12 @@ def _a_card_could_ask(
     §5:3); a grant that asks needs the yes of whoever the call's thing belongs to, by its
     record (§5:6, ADR-0381 §6:1), or for a call with no thing the work's person's (§6:2).
     Where no record is handed in, as for the offer, which reads none (§6:4), a card is one
-    this work could make.
+    this work could make. A ``send_text`` is asked about only into a connection whose kind
+    a card can name it by, never the system's own chat (ADR-0408 §3:6, §3:7).
     """
     if capability in _NEVER_ASKED or person is None:
+        return False
+    if capability == TEXT_CAPABILITY and (thing is None or not asked_on_a_card(thing)):
         return False
     if CheckOutcomeKind.NEEDS_YES_SHORTFALL in needs or thing is None or whose is None:
         return True
@@ -369,7 +378,8 @@ def ticket_could_run(
     if authority.lines is None or answer is None:
         return False
     call = ticket.request.call
-    thing = call_thing(str(call.tool.capability), binding=call.binding)
+    # ADR-0408 §3:5: a text's thing is the connection the place its request records is in.
+    thing = call_thing(str(call.tool.capability), binding=call.binding, place=call.place)
     tapper = CheckSubject(runs=(tap_runs_for(answer),))
     made = _checked(authority.lines, call.tool, thing=thing, subject=tapper)
     if made.kind is not CallCheckKind.CHECKED:
@@ -639,7 +649,7 @@ def _ticketed(
     """The connections a ticket's call is on: its thing, or each its capability acts in."""
     call = ticket.request.call
     capability = current_name(str(call.tool.capability))
-    thing = call_thing(str(call.tool.capability), binding=call.binding)
+    thing = call_thing(str(call.tool.capability), binding=call.binding, place=call.place)
     if thing is not None:
         return {thing}
     return {key for key, (capabilities, _) in acted_on.items() if capability in capabilities}

@@ -7297,8 +7297,8 @@ class _Judge:
     def _request_approval(self, call: ProposedCall) -> PlannedCall | RefusedCall:  # noqa: PLR0911 — each check §2:2 names is a return of its own
         """A request for the person's yes, its nested call checked first (ADR-0361 §2:2).
 
-        The nested call names a capability planning is offered, other than asking and
-        messaging, that this activation could run (ADR-0362 §3:6), and its arguments
+        The nested call names a capability planning is offered, other than asking,
+        that this activation could run (ADR-0362 §3:6), and its arguments
         validate against that capability's offered schema;
         then its labels are replaced by ids and its *looking for* and *deliberate repeat*
         taken out, as any call's are (ADR-0306 §2:10), the mark kept beside it. A call
@@ -7420,8 +7420,8 @@ _NESTED_MALFORMED: Final = (
     "call names the call to approve as its capability and its arguments, an object"
 )
 _NOT_ASKABLE: Final = "is not a call you are offered that a yes can approve"
-#: The calls no request asks about: asking itself, and a message, which needs no yes.
-_NEVER_ASKED: Final = frozenset({REQUEST_APPROVAL_CAPABILITY, RUN_APPROVED_TOOL, TEXT_CAPABILITY})
+#: The calls no request asks about: asking itself, and running a ticket.
+_NEVER_ASKED: Final = frozenset({REQUEST_APPROVAL_CAPABILITY, RUN_APPROVED_TOOL})
 
 
 # --- the stage -------------------------------------------------------------------------------

@@ -117,6 +117,9 @@ __all__ = [
     "account_kind",
     "account_of",
     "arrival",
+    "asked_on_a_card",
+    "card_name",
+    "card_places",
     "confirms_delivery",
     "connection_kind",
     "place_channel",
@@ -480,6 +483,64 @@ def takes_text(place: str) -> bool:
     """Whether a text message may go into the connection ``place`` names (ADR-0364 §9:2)."""
     kind = connection_kind(place)
     return kind is not None and kind.takes_text
+
+
+# --- a text asked on a card (ADR-0408 §3:6, §3:7, §4:1) -----------------------------------
+
+
+def card_name(place: str) -> str | None:
+    """How a card names the connection ``place`` is in, for a person reading it (§4:1).
+
+    By its kind, never by the place's identifier (ADR-0323 §12:4): the words the card's
+    own "Asked ..." line gives its kind (``OriginKind.where_for_a_person``) without their
+    preposition, so ``Telegram`` for the line's chat. ``None`` where its kind declares no
+    such words.
+    """
+    channel = place_channel(place)
+    kind = None if channel is None else origin_kind(channel.channel_type)
+    if kind is None:
+        return None
+    _, _, name = kind.where_for_a_person.partition(" ")
+    return name.strip() or None
+
+
+def asked_on_a_card(place: str) -> bool:
+    """Whether ``place``'s kind lets a text into it be asked about on a card (§3:6, §3:7).
+
+    A kind whose connection is one place, that takes a text message and declares a name
+    for a person reading a card. The system's own chat, whose conversations are many places
+    of one connection, never does.
+    """
+    kind = connection_kind(place)
+    return (
+        kind is not None and kind.takes_text and kind.group is None and card_name(place) is not None
+    )
+
+
+def card_places(places: Iterable[str]) -> frozenset[str]:
+    """Each of the hub's ``places`` a requested text may go into (ADR-0408 §3:6).
+
+    One :func:`asked_on_a_card` admits that is the only place of its channel type among
+    ``places``, so the name its card gives it tells it apart from every other place a text
+    could go into.
+
+    Args:
+        places: Every place the hub holds a connection for, as a work's Connections
+            section is built.
+    """
+    held = tuple(dict.fromkeys(places))
+    kinds: dict[str, int] = {}
+    for one in held:
+        channel = place_channel(one)
+        if channel is not None:
+            kinds[channel.channel_type] = kinds.get(channel.channel_type, 0) + 1
+    return frozenset(
+        one
+        for one in held
+        if asked_on_a_card(one)
+        and (channel := place_channel(one)) is not None
+        and kinds[channel.channel_type] == 1
+    )
 
 
 # --- who sent an input, as a briefing says it (ADR-0375 §4, §5) -----------------------

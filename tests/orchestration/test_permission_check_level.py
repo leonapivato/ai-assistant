@@ -253,3 +253,20 @@ async def test_with_no_made_line_every_declared_tool_needs_its_default_bar(
         needed = level_needed((), _call(tool), person=OWNER_PERSON_ID)
         assert needed is max(tool.default_grant.bar, Sureness.WEAK), tool.id
         assert needed <= Sureness.NORMAL, tool.id
+
+
+def test_a_texts_level_reads_its_thing_from_the_place_its_request_records() -> None:
+    """ADR-0408 §4:5: a requested text's thing is the connection the place its request
+    records is in, so a grant on texts into the line's chat sets the level a tap on its card
+    must reach; the ``L`` label in its values names nothing here."""
+    texts = _tool("send_text", bar=None)
+    lines = (_line("g", action="send_text", thing=_LINE, bar=Sureness.STRONG),)
+    into_line = RequestedCall.model_construct(
+        tool=texts, values={"connection": "L3", "words": "hi"}, binding=None, place=_LINE
+    )
+    into_chat = RequestedCall.model_construct(
+        tool=texts, values={"connection": "L3", "words": "hi"}, binding=None, place="conversation:c"
+    )
+
+    assert level_needed(lines, into_line, person=OWNER_PERSON_ID) is Sureness.STRONG
+    assert level_needed(lines, into_chat, person=OWNER_PERSON_ID) is Sureness.WEAK

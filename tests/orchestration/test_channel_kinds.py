@@ -27,6 +27,9 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.channel_kinds import (
     Audience,
     WindowSource,
+    asked_on_a_card,
+    card_name,
+    card_places,
     place_of,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
@@ -99,3 +102,31 @@ def test_the_lines_channel_is_keyed_by_its_connection_and_its_chat() -> None:
     assert one == ChannelIdentity(channel_type="telegram", instance_id="conn-1/42")
     assert line_channel("conn-2", 42) != one
     assert line_channel("conn-1", 43) != one
+
+
+# --- ADR-0408 §3:6, §3:7, §4:1: a text asked on a card ---------------------------------
+
+
+def test_a_card_names_a_place_by_its_kinds_words_for_a_person() -> None:
+    """§4:1: the card's own "Asked ..." words without their preposition, never the place's
+    identifier; none for a kind that declares none."""
+    assert card_name("telegram:abc") == "Telegram"
+    assert card_name("conversation:c1") == "the hub chat"
+    assert card_name("event:board") is None
+    assert card_name("no place") is None
+
+
+def test_only_a_one_place_kind_that_takes_text_and_is_named_may_be_asked_into() -> None:
+    """§3:6, §3:7: the line's chat may; the hub chat's conversations, a kind with no text
+    and a kind with no name for a person never do."""
+    assert asked_on_a_card("telegram:abc")
+    assert not asked_on_a_card("conversation:c1")
+    assert not asked_on_a_card("task_scheduler:schedule")
+    assert not asked_on_a_card("event:board")
+
+
+def test_a_place_is_asked_into_only_where_it_is_the_one_place_of_its_kind() -> None:
+    """§3:6: two places of one kind would read alike on a card, so neither is asked into."""
+    assert card_places(["conversation:c1", "telegram:abc", "account:mail"]) == {"telegram:abc"}
+    assert card_places(["telegram:abc", "telegram:def"]) == frozenset()
+    assert card_places(["telegram:abc", "telegram:abc"]) == {"telegram:abc"}

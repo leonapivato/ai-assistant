@@ -90,10 +90,12 @@ no one's, gets no request (ADR-0361 §2:3). ``request_approval`` is checked as a
 own besides, which its verdict records. A ticket's call runs only where the check allows it
 for its tapper, a grant that asks met by the tap where the tap is the yes it needs. A
 ``text`` call into a connection that is not one of the work's inputs' is checked as every
-call is (§4:7), and is sent only where the check allows it: a message is never asked about.
-One into such a place stays outside the check. A stage handed no line store checks
-nothing, so the composition root always hands it one. Every reason is code's own and names
-no line and no bar (ADR-0367 §3:7).
+call is (§4:7), and is sent only where the check allows it; one that needs a yes runs
+nothing and comes back needing the person, as any call does, and is asked about through
+``request_approval`` (ADR-0408 §2:1), where its place is one a card can name (§3:6). The
+round's own message is never asked about. One into an input's place stays outside the
+check. A stage handed no line store checks nothing, so the composition root always hands it
+one. Every reason is code's own and names no line and no bar (ADR-0367 §3:7).
 
 **The check of a send runs last** (ADR-0396 §4:1), after every other check and the place,
 and reaches only a send no other check leaves not done: an email, through a connection
@@ -107,8 +109,9 @@ changes any verdict, and each send it would not pass writes one ``send_check_cou
 event in codes alone; a call under a ticket writes none (§9:2, §9:3). **Deciding**, a send
 beyond the mark needs the person's yes, under the first check's reason where another
 needs one (§4:4); one whose work's person is outside the mark, or in a work that is no
-person's, is not done (§4:5); a text beyond the mark is not sent, never asked about
-(§4:8); a ticket passes the mark where its person answered it (§4:7); and a card the line's
+person's, is not done (§4:5); a ``text`` call beyond the mark needs the person's yes as a
+call does, and the round's own message beyond it is not sent, never asked about (§4:8,
+ADR-0408 §2:1); a ticket passes the mark where its person answered it (§4:7); and a card the line's
 chat would show beyond the mark, not asking for the mark's yes, is held off the line, its
 request on the panel alone (§5:3).
 
@@ -134,8 +137,8 @@ asking no one, for a limit or no grant for one whose authority the work carries;
 card, needing the person, where one of them falls short or another in the say may not make
 it; the second card, the holder's yes as built; allowed otherwise, naming a made grant only
 where it ran for one alone (§2:6). A card in a work that is no person's, or one asked of
-``request_approval`` or a message, is not done, saying why (§3:1, §3:6, §5:4); a
-``send_text`` that needs a yes stays not sent as built until it can be asked on a card. No
+``request_approval`` or the round's own message, is not done, saying why (§3:1, §3:6,
+§5:4); a ``send_text`` call that needs a yes needs the person (ADR-0408 §2:1). No
 message stays outside the check: each ``text`` call and the round's own message is checked
 as a ``send_text`` into its place, a reply under its kind's reply line (§6:3, §6:4, §6:6),
 then by its place and the check of a send as built. A ticket's call is checked for its
@@ -331,6 +334,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AllowedCall",
+    "AskedText",
     "AuthorizingStage",
     "CallToAuthorize",
     "CallVerdict",
@@ -523,9 +527,22 @@ _SOMEONE_ELSES: Final = (
 )
 #: ADR-0361 §2:9: ``request_approval`` never needs the person itself.
 _NOT_ASKABLE: Final = "asking for a yes is not permitted in this work"
-#: A message needing a yes: a message is never asked about (ADR-0356 §7:7).
+#: The round's own message needing a yes: it is no call, and never asked about (ADR-0397
+#: §3:6).
 _MESSAGE_NOT_ASKED: Final = (
     "this message needs the person's yes, and a message is not asked about, so it is not sent"
+)
+#: ADR-0408 §3:6, §3:7: a ``send_text`` call needing a yes into a place no card can name
+#: apart from every other place a text could go into, such as a hub chat conversation.
+_TEXT_NOT_ASKED_THERE: Final = (
+    "this message needs the person's yes, and a text into this connection cannot be asked "
+    "about on a card, since a card cannot tell it apart from others of its kind, so it is "
+    "not sent"
+)
+#: ADR-0408 §3:6, §3:7: a ``request_approval`` for such a text writes no request.
+_REQUEST_NOT_ASKED_THERE: Final = (
+    "a text into this connection cannot be asked about on a card, since a card cannot tell "
+    "it apart from others of its kind, so no request was written"
 )
 #: ADR-0367 §5:4, §5:5: a ticket whose tap fell short of what its call needs.
 _TAPPED_SHORT: Final = (
@@ -587,6 +604,24 @@ def _check_word(made: CallCheck) -> str:
     if made.kind is not CallCheckKind.CHECKED:
         return made.kind.value
     return "+".join(one.outcome.kind.value for one in made.runs)
+
+
+@dataclass(frozen=True, slots=True)
+class _TextRuled:
+    """What a ``send_text`` call into its place comes to (ADR-0408 §2:1, §3:2).
+
+    ``verdict`` is allowed, needs you or not done, with code's own ``reason`` for either
+    but allowed; ``check`` is what the check made of it, where it reached it; ``placed``
+    is the allowed text's verdict, its effect record minted, where it is allowed; and
+    ``beyond`` whether its audience is beyond the work's mark (ADR-0396 §4:4), so a card
+    asking about it asks for the mark's yes too (§5:3).
+    """
+
+    verdict: Verdict
+    reason: str | None = None
+    check: CallCheck | None = None
+    placed: MessageVerdict | None = None
+    beyond: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -698,6 +733,9 @@ class CallToAuthorize:
             deliberate repeat, which the request records (ADR-0361 §2:6).
         nested_looking_for: For a ``request_approval``, its nested call's *looking for*,
             which the request keeps beside that mark (ADR-0364 §10:2).
+        asked_text: For a ``request_approval`` whose call is a ``send_text``, that text
+            as the phases read it in the asking work (ADR-0408 §3:1); ``None`` on every
+            other call.
     """
 
     call: ProposedCall
@@ -705,6 +743,7 @@ class CallToAuthorize:
     ticket: str | None = None
     nested_repeat: bool = False
     nested_looking_for: str | None = None
+    asked_text: AskedText | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,6 +775,32 @@ class RoundMessage:
     call_id: str | None = None
     audience: PeopleSet | None = None
     ticket: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AskedText:
+    """The ``send_text`` call a ``request_approval`` asks about, read in the asking work.
+
+    ADR-0408 §3:1: code resolves its ``connection``'s ``L`` label in the asking work as it
+    resolves a direct ``send_text`` call's, and the request records the place that label
+    names; its card shows the words as the send will carry them (§4:2). The phases read
+    it, as they read a direct one (ADR-0364 §9:1-§9:9), and hand on one of two things.
+
+    Attributes:
+        message: The text as a direct ``send_text`` call into its place would be: its words
+            with their exact parts read out and their tags removed, its place, its place's
+            audience read now, and the ``request_approval``'s call id. ``None`` where it
+            could not be read.
+        refused: Why it could not be read: its label names no connection the work was shown
+            that takes a text message, or its words' exact parts do not read (ADR-0364
+            §9:8). ``None`` where ``message`` is set.
+        tool_check: Whether ``refused`` is the tool's own check, its exact parts, which
+            comes back not done rather than refused (ADR-0408 §3:2, ADR-0364 §6:2).
+    """
+
+    message: RoundMessage | None = None
+    refused: str | None = None
+    tool_check: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -860,6 +925,10 @@ class RoundToAuthorize:
             those texts alone. A ticket's text is admitted into its request's place where
             that place is here, whatever ``places`` holds; it widens no place any other
             message may go into (§5:4, §5:5).
+        card_places: Each place a text that needs a yes may be asked about on a card for:
+            the only place of its kind the hub holds a connection for, its kind declaring a
+            name for a person reading a card (ADR-0408 §3:6, §3:7). A ``send_text`` that
+            needs a yes into any other is not sent, and a request for one is not written.
 
     Raises:
         ValueError: If two calls or message calls share a call id, a message call names
@@ -892,6 +961,7 @@ class RoundToAuthorize:
     card_line: PeopleSet | None = None
     say_check: SayCheckFacts | None = None
     ticket_places: tuple[str, ...] = ()
+    card_places: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         """Each call is one the round proposed, once; only a ``text`` call runs a ticket."""
@@ -988,6 +1058,9 @@ class MessageVerdict:
         check: For a ``text`` call, what the check made of it (ADR-0367 §4:7, ADR-0379
             §3:2), which decides beside its place's check; ``None`` for the round's own
             message, which is no call.
+        needs_you: For a ``text`` call not allowed, whether it needs the person's yes,
+            and so comes back as a call ruled to need the person does, to be asked about
+            through ``request_approval`` (ADR-0408 §2:1, ADR-0361 §2:4).
     """
 
     place: str | None
@@ -996,6 +1069,7 @@ class MessageVerdict:
     reason: str | None = None
     call_id: str | None = None
     check: CallCheck | None = None
+    needs_you: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1351,6 +1425,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
                 nested_looking_for=(
                     None if one.nested_looking_for is None else str(one.nested_looking_for)
                 ),
+                asked_text=None if one.asked_text is None else _detached_asked(one.asked_text),
             )
             for one in given.calls
         ),
@@ -1383,6 +1458,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         card_line=_detached_people(given.card_line),
         say_check=None if given.say_check is None else given.say_check.detached(),
         ticket_places=tuple(str(one) for one in given.ticket_places),
+        card_places=frozenset(str(one) for one in given.card_places),
     )
 
 
@@ -1453,6 +1529,15 @@ def _detached_message(message: RoundMessage) -> RoundMessage:
         None if message.call_id is None else str(message.call_id),
         _detached_people(message.audience),
         None if message.ticket is None else str(message.ticket),
+    )
+
+
+def _detached_asked(asked: AskedText) -> AskedText:
+    """A requested text's copy, so nothing a caller still holds is checked."""
+    return AskedText(
+        message=None if asked.message is None else _detached_message(asked.message),
+        refused=None if asked.refused is None else str(asked.refused),
+        tool_check=bool(asked.tool_check),
     )
 
 
@@ -1895,7 +1980,7 @@ class AuthorizingStage:
         )
         progress.append(state)
         for one in snapshot.calls:
-            await self._check(one, state)
+            await self._check(one, state, snapshot)
         _held_by_this_rounds_requests(state)
         stories: tuple[str, ...] = ()
         if any(not one.call.request.tool.safe_to_repeat for one in state.allowed):
@@ -2001,7 +2086,7 @@ class AuthorizingStage:
             self._diagnostics, DiagnosticSource.AUTHORIZING, DiagnosticKind.RETURNED, body
         )
 
-    async def _check(self, one: CallToAuthorize, state: _Round) -> None:
+    async def _check(self, one: CallToAuthorize, state: _Round, snapshot: RoundToAuthorize) -> None:
         """Select, rule, record, and apply the checks after the policy, for one call.
 
         A ticket (ADR-0361 §5:2) and a ``request_approval`` (§2:3) each take their own
@@ -2011,7 +2096,7 @@ class AuthorizingStage:
             await self._check_ticket(one, state)
             return
         if one.call.name == REQUEST_APPROVAL_CAPABILITY:
-            await self._check_request(one, state)
+            await self._check_request(one, state, snapshot)
             return
         if one.call.name == EMAIL_CAPABILITY:
             # ADR-0357 §6:1, ADR-0364 §9:7-§9:13: the email tool's own checks, before the
@@ -2368,7 +2453,9 @@ class AuthorizingStage:
 
     # --- asking, and running a ticket (ADR-0361 §2, §5) ---------------------------------
 
-    async def _check_request(self, one: CallToAuthorize, state: _Round) -> None:  # noqa: C901, PLR0911 — each way the nested call is refused is a return of its own
+    async def _check_request(  # noqa: C901, PLR0911 — each way the nested call is refused is a return of its own
+        self, one: CallToAuthorize, state: _Round, snapshot: RoundToAuthorize
+    ) -> None:
         """Rule a ``request_approval`` call by the call it asks about (ADR-0361 §2:3, §2:9).
 
         ``request_approval`` is checked as a call of its own first, and its verdict records
@@ -2382,7 +2469,8 @@ class AuthorizingStage:
         it. ``request_approval`` itself never needs the person and the stand-in never
         applies to it, so its own decision is an allow resting on that ruling, naming the
         effect record its write claims, and the grant the owner made that its own check
-        rests on, where it rests on one (ADR-0367 §4:6).
+        rests on, where it rests on one (ADR-0367 §4:6). A ``send_text`` call takes
+        :meth:`_check_asked_text` (ADR-0408 §3).
         """
         call = one.call
         nested = nested_call(call.arguments)
@@ -2391,6 +2479,9 @@ class AuthorizingStage:
             state.verdicts.append(_not_done(call, _MALFORMED))
             return
         capability, arguments = nested
+        if capability == TEXT_CAPABILITY:
+            await self._check_asked_text(one, arguments, state, snapshot)
+            return
         held = call.arguments.get(CALL_ARGUMENT)
         # ADR-0361 §2:6, ADR-0364 §10:2: planning hands its nested call's mark and *looking
         # for* beside the call; a call recorded before carried the mark in it.
@@ -2451,11 +2542,6 @@ class AuthorizingStage:
             )
             return
         try:
-            # ADR-0367 §4:6: where its own check rests on a grant the owner made, its own
-            # request and ruling name that grant, which the trail resolves.
-            request = ActionRequest(
-                tool=own.tool, parameters=own.parameters, rests_on=asking.rests_on
-            )
             requested = RequestedCall(
                 tool=ruled.request.tool,
                 values=ruled.request.parameters,
@@ -2466,6 +2552,34 @@ class AuthorizingStage:
                     if ruled.request.tool.result is CapabilityResult.MAY_CARRY_OUTSIDE_TEXT
                     else None
                 ),
+            )
+        except ValidationError, ValueError:
+            state.verdicts.append(_not_done(call, _MALFORMED))
+            return
+        await self._request_allowed(one, own, asking, requested, state, off_the_line=asked)
+
+    async def _request_allowed(  # noqa: PLR0913 — the call, its own selection and check, the call it asks about, the round, and its card
+        self,
+        one: CallToAuthorize,
+        own: _Selected,
+        asking: _Decided,
+        requested: RequestedCall,
+        state: _Round,
+        *,
+        off_the_line: bool,
+    ) -> None:
+        """Allow a ``request_approval``, resting on the ruling of the call it asks about.
+
+        Its own decision is an allow naming the effect record its write claims, and the
+        grant the owner made that its own check rests on, where it rests on one (ADR-0367
+        §4:6); the request it writes records ``requested``.
+        """
+        call = one.call
+        try:
+            # ADR-0367 §4:6: where its own check rests on a grant the owner made, its own
+            # request and ruling name that grant, which the trail resolves.
+            request = ActionRequest(
+                tool=own.tool, parameters=own.parameters, rests_on=asking.rests_on
             )
         except ValidationError, ValueError:
             state.verdicts.append(_not_done(call, _MALFORMED))
@@ -2484,9 +2598,82 @@ class AuthorizingStage:
                 ToolCall(request=request, decision=decision),
                 deliberate_repeat=one.deliberate_repeat,
                 requested=requested,
-                off_the_line=asked,
+                off_the_line=off_the_line,
             )
         )
+
+    async def _check_asked_text(  # noqa: PLR0911 — each way the text is not asked about is a return of its own
+        self,
+        one: CallToAuthorize,
+        arguments: Mapping[str, FrozenJson],
+        state: _Round,
+        snapshot: RoundToAuthorize,
+    ) -> None:
+        """Rule a ``request_approval`` whose call is a ``send_text`` (ADR-0408 §2:2, §3).
+
+        The text is the one the phases read in the asking work, its ``L`` label resolved to
+        the place it names (§3:1); one they could not read comes back as they said, not
+        done or refused, writing nothing (§3:2). ``request_approval`` is checked as a call
+        of its own first (ADR-0379 §3:2). The text is then ruled as a direct ``send_text``
+        call into that place would be (:meth:`_text_ruled`): where that leaves it not done,
+        rather than needing a yes, no request is written, saying why (§3:2). A request is
+        written only for a place a card can name apart from every other (§3:6, §3:7), and
+        its card is checked as a send as any request's is (ADR-0396 §5:3). No policy rules
+        the text: it is a message, never selected or ruled on as a call (ADR-0356 §7:7).
+        The request records the place, set here by code; the ``L`` label stays in its
+        values as planning sent it (§3:5).
+        """
+        call = one.call
+        asked = one.asked_text
+        message = None if asked is None else asked.message
+        if asked is None or message is None:
+            reason = _MALFORMED if asked is None or asked.refused is None else asked.refused
+            state.note(call, "text", Verdict.NOT_DONE.value, reason)
+            state.verdicts.append(
+                CallVerdict(
+                    call.call_id,
+                    Verdict.NOT_DONE,
+                    reason=reason,
+                    tool_check=asked is not None and asked.tool_check,
+                )
+            )
+            return
+        own = await self._selected(call, state)
+        if isinstance(own, CallVerdict):
+            state.verdicts.append(own)
+            return
+        # ADR-0379 §3:2: ``request_approval`` is a call of its own, checked as one, first.
+        asking = await self._asking(call.call_id, own.tool, state)
+        if asking.verdict is not Verdict.ALLOWED:
+            refused = _NOT_ASKABLE if asking.verdict is Verdict.NEEDS_YOU else asking.reason
+            state.note(call, "request", Verdict.NOT_DONE.value, refused)
+            state.verdicts.append(_not_done(call, refused or _NOT_ASKABLE))
+            return
+        ruled = await self._text_ruled(snapshot, message, state, asked=True)
+        if ruled.verdict is Verdict.NOT_DONE:
+            state.note(call, "request", Verdict.NOT_DONE.value, ruled.reason)
+            state.verdicts.append(_not_done(call, _not_asked(ruled.reason)))
+            return
+        if message.place is None or message.place not in snapshot.card_places:
+            state.note(call, "request", Verdict.NOT_DONE.value, _REQUEST_NOT_ASKED_THERE)
+            state.verdicts.append(_not_done(call, _REQUEST_NOT_ASKED_THERE))
+            return
+        # ADR-0396 §5:3: the card, checked as a send before it is posted.
+        carded = self._card_checked(
+            call,
+            CallVerdict(call.call_id, ruled.verdict, reason=ruled.reason),
+            state,
+            asks_the_marks_yes=ruled.beyond,
+        )
+        if isinstance(carded, CallVerdict):
+            state.verdicts.append(_not_done(call, _not_asked(carded.reason)))
+            return
+        try:
+            requested = RequestedCall(tool=TEXT_CALL, values=arguments, place=message.place)
+        except ValidationError, ValueError:
+            state.verdicts.append(_not_done(call, _MALFORMED))
+            return
+        await self._request_allowed(one, own, asking, requested, state, off_the_line=carded)
 
     async def _asking(self, call_id: str, tool: ToolDefinition, state: _Round) -> _Decided:
         """``request_approval``'s own check, and what it decides (ADR-0379 §3:2).
@@ -2963,7 +3150,7 @@ class AuthorizingStage:
         return None if record is None else str(record.person)
 
     async def _message_checked(
-        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
+        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round, *, keep: bool
     ) -> CallCheck | None:
         """What the check makes of a ``text`` call (ADR-0367 §4:7).
 
@@ -2972,75 +3159,160 @@ class AuthorizingStage:
         place alone (ADR-0306 §4:7); so does one from an approval's work into a place an
         input of the asking activation came from (ADR-0382 §2:1). A text into any other
         connection passes the check as every call does, its thing the connection it goes
-        into. The round's own message is no call.
+        into. The round's own message is no call. ``keep`` off notes it for the diagnostic
+        record alone, for a text a ``request_approval`` asks about, whose verdict records
+        that call's own check.
         """
         call_id = message.call_id
         if call_id is None or self._lines is None:
             return None
         if _outside_the_check(snapshot, message.place):
             outside = CallCheck(kind=CallCheckKind.OUTSIDE)
-            state.checked(call_id, TEXT_CAPABILITY, outside)
-            state.note_call(call_id, "check", outside.kind.value, None)
+            if keep:
+                state.checked(call_id, TEXT_CAPABILITY, outside)
+            state.note_call(call_id, "check" if keep else "asked_check", outside.kind.value, None)
             return outside
-        return await self._check_lines(call_id, TEXT_CALL, state, place=message.place)
+        return await self._check_lines(call_id, TEXT_CALL, state, place=message.place, keep=keep)
 
     async def _call_message(
         self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
     ) -> MessageVerdict:
-        """A ``text`` call's verdict: the check, where it reaches it, then its place.
+        """A ``text`` call's verdict: the check, its place, then the check of a send.
 
-        A text the check reaches is sent only where the check allows it (ADR-0367 §4:5,
-        §4:7). One that needs a yes is not sent, since a message is never asked about, and
-        in a work that is no person's no one is asked either way (ADR-0368 §7:4). Where
-        ADR-0397's check decides, every text is checked, none kept outside it (§6:4), by
-        :meth:`_message_decided`. A ticket's text is :meth:`_ticket_message`'s.
+        Ruled by :meth:`_text_ruled`. One that needs a yes runs nothing and comes back
+        needing the person, to be asked about through ``request_approval`` (ADR-0408 §2:1),
+        save where its place is one no card can name apart from every other, where it is
+        not sent, saying why (§3:6, §3:7); in a work that is no person's no one is asked
+        either way (ADR-0368 §7:4). One allowed, or needing a yes, whose very text into its
+        place a request of this round or a pending one already asks about, waits on that
+        card (ADR-0361 §2:8, as for any call), so a tap never sends it a second time. A
+        ticket's text is :meth:`_ticket_message`'s.
         """
-        if state.deciding is not None:
-            ran, why = await self._message_decided(snapshot, message, state)
-            if why is not None:
-                return self._not_sent(message, why, ran, state)
-            checked = replace(self._message(snapshot, message), check=ran)
-            return self._message_sent(checked, message, state)
-        made = await self._message_checked(snapshot, message, state)
-        refused: str | None = None
-        if made is not None and made.kind is not CallCheckKind.OUTSIDE:
-            refused = _refused_by(made)
-            if refused is None and _needs_a_yes(made):
-                refused = _MESSAGE_NOT_ASKED if state.person is not None else _NO_ONE_ASKED
-            if (
-                refused == _NOT_GRANTED
-                and _for_no_one(made)
-                and _asked_unread(snapshot, message.place)
-            ):
-                refused = _ASKED_UNREAD
-        if made is not None and (made.kind is CallCheckKind.OUTSIDE or _ran(made)):
-            # ADR-0397 §6:4, §7:2: every ``send_text`` worked out as checked, one kept
-            # outside the built check included; one needing a yes is not sent today.
-            self._say_counted(
-                state,
-                TEXT_CALL,
-                built=BuiltOutcome.ALLOWED if refused is None else BuiltOutcome.NOT_DONE,
-                message=message,
-            )
-        if refused is not None:
-            _log.info("authorizing_message_not_allowed", stage="authorizing")
-            if message.call_id is not None:
-                state.note_call(message.call_id, "check", Verdict.NOT_DONE.value, refused)
-            return MessageVerdict(
-                place=message.place,
-                allowed=False,
-                reason=refused,
-                call_id=message.call_id,
-                check=made,
-            )
-        verdict = self._message(snapshot, message)
-        outside = made is not None and made.kind is CallCheckKind.OUTSIDE
-        if verdict.allowed and outside and _asked_there(snapshot, message.place):
+        ruled = await self._text_ruled(snapshot, message, state, asked=False)
+        if ruled.verdict is Verdict.NOT_DONE:
+            return self._not_sent(message, ruled.reason or _CHECK_FAILED, ruled.check, state)
+        if await self._text_on_a_card(message, state):
+            _log.info("authorizing_call_already_requested", stage="authorizing")
+            return self._needs_you(message, ALREADY_ON_A_CARD, ruled.check, state)
+        if ruled.verdict is Verdict.NEEDS_YOU:
+            if message.place is None or message.place not in snapshot.card_places:
+                return self._not_sent(message, _TEXT_NOT_ASKED_THERE, ruled.check, state)
+            return self._needs_you(message, ruled.reason or _NOT_SURE_ENOUGH, ruled.check, state)
+        placed = ruled.placed
+        if placed is None:  # pragma: no cover — an allowed text is placed
+            return self._not_sent(message, _CHECK_FAILED, ruled.check, state)
+        outside = ruled.check is not None and ruled.check.kind is CallCheckKind.OUTSIDE
+        if outside and _asked_there(snapshot, message.place):
             # ADR-0382 §2:1: an approval's outcome, told where the request was asked.
             _log.info("approval_outcome_outside", stage="authorizing")
-        # ADR-0396 §4:1, §4:6: the check of a send, last, whether or not the text stayed
-        # outside the check.
-        return self._message_sent(replace(verdict, check=made), message, state)
+        return placed
+
+    async def _text_ruled(  # noqa: C901, PLR0912 — the check, its place and the check of a send, in order, each able to end the ruling
+        self,
+        snapshot: RoundToAuthorize,
+        message: RoundMessage,
+        state: _Round,
+        *,
+        asked: bool,
+    ) -> _TextRuled:
+        """A ``send_text`` call into its place, ruled as a direct one is (ADR-0408 §2:1, §3:2).
+
+        The check first, where it reaches the text (ADR-0367 §4:5, §4:7), or ADR-0397's
+        where that decides (§6:4); then its place (ADR-0306 §4:7); then the check of a send
+        (ADR-0396 §4:1). A text the check leaves not done, or its place does not take, is
+        not done; one the check has need a yes needs the person, under the reason that
+        ground gives a call (ADR-0408 §2:1); one beyond the mark needs the person's yes, as
+        a call does, under the first check's reason where another needs one (ADR-0396 §4:4,
+        §4:8), and one whose work's person is outside it, or in a work that is no person's,
+        is not done (§4:5). ``asked`` is for the text a ``request_approval`` asks about
+        (§3:2): its check is noted, never kept, and the worked-out check is not counted
+        for it, as for any call one asks about, and the check of a send counts a send it
+        would not pass only where deciding would leave it not done, as for any call.
+        """
+        keep = not asked
+        place = message.place
+        thing = call_thing(TEXT_CAPABILITY, place=place)
+        made: CallCheck | None
+        if state.deciding is not None:
+            made, decided = await self._message_decided(
+                snapshot, message, state, keep=keep, askable=True
+            )
+        else:
+            made = await self._message_checked(snapshot, message, state, keep=keep)
+            decided = _Decided(Verdict.ALLOWED)
+            if made is not None and made.kind is not CallCheckKind.OUTSIDE:
+                decided = await self._decided(made, state, thing=thing)
+                if (
+                    decided.reason == _NOT_GRANTED
+                    and _for_no_one(made)
+                    and _asked_unread(snapshot, place)
+                ):
+                    decided = _Decided(Verdict.NOT_DONE, _ASKED_UNREAD)
+            if keep and made is not None and (made.kind is CallCheckKind.OUTSIDE or _ran(made)):
+                # ADR-0397 §6:4, §7:2: every ``send_text`` worked out as checked, one kept
+                # outside the built check included.
+                self._say_counted(state, TEXT_CALL, built=_built(decided.verdict), message=message)
+        if decided.verdict is Verdict.NOT_DONE:
+            return _TextRuled(Verdict.NOT_DONE, decided.reason or _CHECK_FAILED, made)
+        placed = self._message(snapshot, message)
+        if not placed.allowed:
+            return _TextRuled(Verdict.NOT_DONE, placed.reason, made)
+        audience = PeopleSet.anyone() if message.audience is None else message.audience
+        outcome = send_outcome(audience, state.mark, person=state.person)
+        beyond = outcome is SendCheckOutcome.BEYOND_THE_MARK
+        needs = decided.verdict is Verdict.NEEDS_YOU
+        if outcome is not SendCheckOutcome.PASSES:
+            if not self._deciding:
+                if not asked or outcome in _CALL_NOT_SENT:
+                    counted(
+                        SendKind.TEXT_CALL,
+                        tool=TEXT_CAPABILITY,
+                        outcome=outcome,
+                        another_needs_yes=needs,
+                    )
+            elif beyond:
+                if not needs:
+                    if message.call_id is not None:
+                        state.note_call(
+                            message.call_id, "send", Verdict.NEEDS_YOU.value, _BEYOND_THE_MARK
+                        )
+                    decided = _Decided(Verdict.NEEDS_YOU, _BEYOND_THE_MARK)
+            else:
+                reason = _MESSAGE_NOT_SENT[outcome]
+                _log.info("authorizing_message_not_allowed", stage="authorizing", reason="send")
+                if message.call_id is not None:
+                    state.note_call(message.call_id, "send", Verdict.NOT_DONE.value, reason)
+                return _TextRuled(Verdict.NOT_DONE, reason, made)
+        if decided.verdict is Verdict.NEEDS_YOU:
+            return _TextRuled(Verdict.NEEDS_YOU, decided.reason, made, beyond=beyond)
+        return _TextRuled(
+            Verdict.ALLOWED, None, made, placed=replace(placed, check=made), beyond=beyond
+        )
+
+    async def _text_on_a_card(self, message: RoundMessage, state: _Round) -> bool:
+        """Whether a request already asks about this very text (ADR-0361 §2:8, ADR-0408 §3:4).
+
+        A ``request_approval`` of this round that was allowed, or a request pending for
+        the work's person and not yet expired, whose ``send_text`` call carries these words
+        into this place, as the send would carry them (:func:`_the_ticket_text`). A store
+        that cannot be read is no answer that none waits, so the text waits on the card.
+        """
+        if state.person is None or message.call_id is None:
+            return False
+        if any(
+            one.requested is not None and _the_ticket_text(one.requested, message)
+            for one in state.allowed
+        ):
+            return True
+        try:
+            pending = await state.plans.person_approval_requests(
+                state.person, [ApprovalRequestState.PENDING]
+            )
+        except PlanningError:
+            _log.warning("authorizing_requests_unread", stage="authorizing")
+            return True
+        now = self._now()
+        return any(one.expires_at > now and _the_ticket_text(one.call, message) for one in pending)
 
     # --- a ticket's text (ADR-0408 §5) ---------------------------------------------------
 
@@ -3242,36 +3514,52 @@ class AuthorizingStage:
         return _Decided(Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)
 
     async def _message_decided(
-        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
-    ) -> tuple[CallCheck, str | None]:
+        self,
+        snapshot: RoundToAuthorize,
+        message: RoundMessage,
+        state: _Round,
+        *,
+        keep: bool = True,
+        askable: bool = False,
+    ) -> tuple[CallCheck, _Decided]:
         """ADR-0397's check of a message where it decides (§6:3, §6:4, §6:6, §3:6).
 
         A ``text`` call or the round's own message, checked as a ``send_text`` into its
         place, none kept outside the check: a reply where its place is one an input of the
         work, or in an approval's work of the asking activation, came from, under its
-        kind's reply line. No card asks about a message (§3:6; a ``send_text`` asked on a
-        card is not built), so one that needs a yes is not sent, saying so; ADR-0382 §4:4's
-        reason stands where the asking activation could not be read.
+        kind's reply line. A ``text`` call (``askable``) that needs a yes needs the person,
+        as any call does (ADR-0408 §2:1); the round's own message is never asked about, so
+        one that needs a yes is not sent, saying so (§3:6). ADR-0382 §4:4's reason stands
+        where the asking activation could not be read.
 
         Returns:
-            What the check made of it, and why it is not sent, ``None`` where it allows it.
+            What the check made of it, and what it decides.
         """
         deciding = state.deciding
         place = message.place
         reply = deciding is not None and place is not None and place in deciding.replies_into
         thing = call_thing(TEXT_CAPABILITY, place=place)
         made, worked = await self._worked(
-            message.call_id, TEXT_CALL, state, thing=thing, place=place, reply=reply, askable=False
+            message.call_id,
+            TEXT_CALL,
+            state,
+            thing=thing,
+            place=place,
+            reply=reply,
+            askable=askable,
+            keep=keep,
         )
         decided = await self._decided_by(
             made, worked, state, thing=thing, unasked=_MESSAGE_NOT_ASKED
         )
-        if decided.verdict is Verdict.ALLOWED:
-            return made, None
-        refused = decided.reason or _CHECK_FAILED
-        if refused == _NOT_GRANTED and _for_no_one(made) and _asked_unread(snapshot, place):
-            refused = _ASKED_UNREAD
-        return made, refused
+        if (
+            decided.verdict is Verdict.NOT_DONE
+            and decided.reason == _NOT_GRANTED
+            and _for_no_one(made)
+            and _asked_unread(snapshot, place)
+        ):
+            return made, _Decided(Verdict.NOT_DONE, _ASKED_UNREAD)
+        return made, decided
 
     async def _own_message(
         self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
@@ -3282,10 +3570,27 @@ class AuthorizingStage:
         by its place and the check of a send, as built. It is no call, so its verdict
         carries no check (ADR-0306 §4:7).
         """
-        _, refused = await self._message_decided(snapshot, message, state)
-        if refused is not None:
-            return self._not_sent(message, refused, None, state)
+        _, decided = await self._message_decided(snapshot, message, state)
+        if decided.verdict is not Verdict.ALLOWED:
+            return self._not_sent(message, decided.reason or _CHECK_FAILED, None, state)
         return self._message_sent(self._message(snapshot, message), message, state)
+
+    @staticmethod
+    def _needs_you(
+        message: RoundMessage, reason: str, made: CallCheck | None, state: _Round
+    ) -> MessageVerdict:
+        """A ``text`` call that needs the person's yes, saying why (ADR-0408 §2:1)."""
+        _log.info("authorizing_message_not_allowed", stage="authorizing", verdict="needs_you")
+        if message.call_id is not None:
+            state.note_call(message.call_id, "check", Verdict.NEEDS_YOU.value, reason)
+        return MessageVerdict(
+            place=message.place,
+            allowed=False,
+            reason=reason,
+            call_id=message.call_id,
+            check=made,
+            needs_you=True,
+        )
 
     @staticmethod
     def _not_sent(
@@ -3376,11 +3681,37 @@ class AuthorizingStage:
             # deciding would never make, is not.
             checked = self._call_sent(inner, request, verdict, state)
             return checked if checked.verdict is Verdict.NOT_DONE else False
+        return self._card_checked(
+            inner,
+            verdict,
+            state,
+            asks_the_marks_yes=outcome is SendCheckOutcome.BEYOND_THE_MARK,
+        )
+
+    def _card_checked(
+        self,
+        inner: ProposedCall,
+        verdict: CallVerdict,
+        state: _Round,
+        *,
+        asks_the_marks_yes: bool,
+    ) -> CallVerdict | bool:
+        """A request's card, checked as a send before it is posted (ADR-0396 §5:3).
+
+        One asking for the mark's yes passes; any other the panel would show beyond the
+        mark, its person outside it, is not asked, saying why (§4:5); and one only the
+        line's chat would show beyond it is held off the line. Counting, nothing changes,
+        and a card it would not pass writes one event (§9:2).
+
+        Returns:
+            The asked call's verdict where it is not to be asked about; otherwise whether
+            the card is held off the line.
+        """
         card = card_outcome(
             line=PeopleSet.anyone() if state.card_line is None else state.card_line,
             panel=None if state.person is None else PeopleSet.named(people=(state.person,)),
             mark=state.mark,
-            asks_the_marks_yes=outcome is SendCheckOutcome.BEYOND_THE_MARK,
+            asks_the_marks_yes=asks_the_marks_yes,
         )
         if card is SendCheckOutcome.PASSES:
             return False
@@ -3402,13 +3733,14 @@ class AuthorizingStage:
     def _message_sent(
         self, verdict: MessageVerdict, message: RoundMessage, state: _Round
     ) -> MessageVerdict:
-        """The check of a send for a message its other checks and its place allow (§4:1).
+        """The check of a send for the round's own message its place allows (§4:1).
 
         Its audience is its place's, handed in with it (§3:1). Counting, nothing changes and
         one it would not pass writes §9:2's one event. Deciding (§9:4), a message beyond
-        the mark is not sent, saying it needs the yes of whom its work is for, since a
-        message is not asked about (§4:8); one whose work's person is not in the mark, or
-        in a work that is no person's, is not sent, saying why (§4:5).
+        the mark is not sent, saying it needs the yes of whom its work is for, since the
+        round's own message is no call and is never asked about (§4:8); one whose work's
+        person is not in the mark, or in a work that is no person's, is not sent, saying why
+        (§4:5). A ``text`` call meets the mark in :meth:`_text_ruled`.
         """
         if not verdict.allowed:
             return verdict

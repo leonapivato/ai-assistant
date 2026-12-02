@@ -454,28 +454,42 @@ async def test_the_mark_handed_in_is_read_before_the_homes_people() -> None:
 
 
 @pytest.mark.parametrize(
-    ("facts", "reason"),
+    ("facts", "reason", "text_reason"),
     [
-        pytest.param({}, authorizer._MESSAGE_BEYOND_THE_MARK, id="beyond-the-mark"),
+        pytest.param(
+            {},
+            authorizer._MESSAGE_BEYOND_THE_MARK,
+            authorizer._BEYOND_THE_MARK,
+            id="beyond-the-mark",
+        ),
         pytest.param(
             {"mark": PeopleSet.no_one()},
             authorizer._MESSAGE_FOR_OUTSIDE_THE_MARK,
+            authorizer._MESSAGE_FOR_OUTSIDE_THE_MARK,
             id="for-outside",
         ),
-        pytest.param({"person": None}, authorizer._MESSAGE_NO_PERSONS, id="no-persons-work"),
+        pytest.param(
+            {"person": None},
+            authorizer._MESSAGE_NO_PERSONS,
+            authorizer._MESSAGE_NO_PERSONS,
+            id="no-persons-work",
+        ),
     ],
 )
 async def test_deciding_a_text_beyond_the_mark_is_not_sent(
-    facts: dict[str, Any], reason: str
+    facts: dict[str, Any], reason: str, text_reason: str
 ) -> None:
-    """§4:5, §4:8: a text call and the round's own message beyond the mark are not sent,
-    the reason saying why; a message is never asked about."""
+    """§4:5, §4:8: the round's own message beyond the mark is not sent, the reason saying
+    why, never asked about; a text call beyond it needs the person's yes as a call does
+    (ADR-0408 §2:1), and one whose work's person is outside it, or in a work that is no
+    person's, is not sent."""
     decided = await _Hub(SendCheckMode.DECIDE).authorize(
-        _messages(_OPEN, _ANYONE, own=True, **facts)
+        _messages(_OPEN, _ANYONE, own=True, card_places=frozenset({_OPEN}), **facts)
     )
 
     (text,) = decided.call_messages
-    assert (text.allowed, text.reason, text.effect_id) == (False, reason, None)
+    assert (text.allowed, text.reason, text.effect_id) == (False, text_reason, None)
+    assert text.needs_you is (text_reason == authorizer._BEYOND_THE_MARK)
     assert decided.message is not None
     assert (decided.message.allowed, decided.message.reason) == (False, reason)
 

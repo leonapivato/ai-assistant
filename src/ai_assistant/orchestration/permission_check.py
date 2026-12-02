@@ -360,7 +360,8 @@ def level_needed(lines: Sequence[PermissionLine], call: RequestedCall, *, person
     when its call runs (ADR-0367 §5:5), and a limit refuses it there.
 
     The call is checked as a ticket's call is checked for its tapper: its thing derived
-    from its values and its binding (:func:`call_thing`), and no connection met for a
+    from its values and its binding, or for a text from the place its request records
+    (:func:`call_thing`, ADR-0408 §4:5), and no connection met for a
     condition, since a tap arrives by none a condition names. So a tap that reaches the
     level this gives is not refused for its level when its ticket's call is checked,
     unless the lines change in between.
@@ -376,7 +377,8 @@ def level_needed(lines: Sequence[PermissionLine], call: RequestedCall, *, person
     """
     grants = [one for one in lines if one.kind is PermissionLineKind.GRANT]
     tool = call.tool
-    thing = call_thing(str(tool.capability), binding=call.binding)
+    # ADR-0408 §4:5: a text's thing is read from the place its request records.
+    thing = call_thing(str(tool.capability), binding=call.binding, place=call.place)
     for level in _LEVELS:
         outcome = check_call(
             grants,
