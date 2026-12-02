@@ -13,10 +13,11 @@ into a blob the file held.
 The rule is stated here from the ADR, not read from the store's upgrade, so a test using
 it checks the upgrade rather than restating it.
 
-**Every file at label 23 or below also takes the step past 24** (ADR-0401 §2:5), which
-reads every level this step gave again as sure, so :func:`said` puts that step in after
-this one, and :func:`unsaid` takes it back out first (:mod:`record_sure`): what this step
-gave a level is then read through the head in its event's counts alone.
+**Every file at label 23 or below also takes the step past 24** (ADR-0407 §11:1), which
+gives every record this step gave a say and a level its home's people's at normal, so
+:func:`said` puts that step in after this one, and :func:`unsaid` takes it back out first
+(:mod:`record_voices`): what this step gave a level is then read through the head in its
+event's counts alone.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from __future__ import annotations
 import json
 from typing import Any, Final
 
-from record_sure import sure, unsure
+from record_voices import unvoiced, voiced
 
 from ai_assistant.core.types import Memory, RecordHome, home_say
 
@@ -97,7 +98,7 @@ def said(record: dict[str, Any]) -> dict[str, Any]:
         memory.clear()
         memory.update(memory_said)
     after = "placement" if kind == "observation" else "mark"
-    return sure(_after(held, after, {"say": say, "level": level}))
+    return voiced(_after(held, after, {"say": say, "level": level}))
 
 
 def unsaid(record: dict[str, Any]) -> dict[str, Any]:
@@ -105,14 +106,14 @@ def unsaid(record: dict[str, Any]) -> dict[str, Any]:
 
     Raises:
         AssertionError: If its say, or a framed memory's, is not its home's people's, or
-            its level, or a framed memory's, not sure, which is what the two steps write
-            on every record.
+            its level, or a framed memory's, not normal where its home's say may be
+            written, which is what the two steps write on every such record.
     """
     if _kind(record) == "effect":
         assert "say" not in record, record
         assert "level" not in record, record
         return _copy(record)
-    held = unsure(record)
+    held = unvoiced(record)
     say = home_say(_home_of(held)).model_dump(mode="json")
     assert held.pop("say") == say, record
     for memory in _framed(held):

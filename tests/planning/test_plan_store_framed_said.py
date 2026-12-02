@@ -5,8 +5,8 @@ its say and level. From the plan store's step past label 23 the store keeps both
 observer wrote them, so a later attempt reads back what an earlier one carried; the
 translation that kept them out of the file, and gave each §3's last row on every read, is
 gone. Each committed plan file from before the step still opens, its framed memories with
-§3's last row's say, which its upgrade wrote, and sure, which the step past label 24 reads
-every one of them again as (ADR-0401 §2:5).
+§3's last row's say, which its upgrade wrote, at normal, which the step past label 24 gives
+every one of them (ADR-0407 §11:1).
 """
 
 from __future__ import annotations
@@ -61,9 +61,9 @@ async def test_each_committed_plan_file_still_opens_and_reads(tmp_path: Path, na
     framed = [one.memory for record in records for f in record.findings for one in f.framed]
     assert framed
     for one in framed:
-        # §3's last row's say, the owner's; and sure whatever its supports (ADR-0401
-        # §2:5), where §3's last row gave weak to one resting on outside content.
-        assert (one.say, one.level) == (Say.owner(), LOWERS_NOTHING), one.id
+        # §3's last row's say, the owner's; and normal whatever its supports (ADR-0407
+        # §11:1), where §3's last row gave weak to one resting on outside content.
+        assert (one.say, one.level) == (Say.owner(), Sureness.NORMAL), one.id
 
 
 async def _written(path: Path, framed: Memory) -> tuple[str, Memory]:

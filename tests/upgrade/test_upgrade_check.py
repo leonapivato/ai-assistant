@@ -1120,13 +1120,16 @@ def test_the_plan_stores_scored_carry_is_what_its_upgrade_does(tmp_path: Path) -
 
 @pytest.mark.integration
 def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
-    """ADR-0401 §2:5, §3:1: the carry from shape 10 says what the head's upgrade past 24 reads.
+    """ADR-0407 §11:1, ADR-0401 §3:1: the carry from shape 10 says what the head's upgrade
+    past 24 reads.
 
-    Taken over the file the previous release wrote with records at every level in it
+    Taken over the file the live build wrote with records at every level in it
     (``tests/planning/legacy/plans-before-adr-0401.db``). The base's read-back is each
     record as that release exported it, which is the stored blob; carried to shape 11,
-    every task's, request's and observation record's level, and each framed memory's, is
-    sure, and nothing else moves, the carry's values held to what the head actually reads.
+    every owner's task, request and observation record, and each framed memory, is the
+    owner's at normal, a task the owner set carries their voice at normal, a guest's
+    records keep what they hold, and nothing else moves, the carry's values held to what
+    the head actually reads.
     """
     import shutil  # noqa: PLC0415
 
@@ -1160,12 +1163,23 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     assert plans.shape == 11
     assert upgrade_check.compare_records("plans", base, head) != []
     assert upgrade_check.compare_records("plans", carried, head) == []
-    # The carry is what holds the head to sure: a task carried at its old weak, or an
-    # observation record's framed memory, reads back other.
+    # The carry is what holds the head to §11: a task carried at its old weak, or with its
+    # old setting, reads back other.
     task = carried["task/t-at-weak"]
     assert isinstance(task, dict)
     weak: Records = {**carried, "task/t-at-weak": {**task, "level": "weak"}}
     assert upgrade_check.compare_records("plans", weak, head) != []
+    setter = carried["task/t-set-weak"]
+    assert isinstance(setter, dict)
+    assert setter["setting_level"] == "normal"
+    set_weak: Records = {**carried, "task/t-set-weak": {**setter, "setting_level": "weak"}}
+    assert upgrade_check.compare_records("plans", set_weak, head) != []
+    guest = carried["task/t-guest"]
+    assert isinstance(guest, dict)
+    assert (guest["say"], guest["level"]) == (
+        {"people": ["person:guest"], "stranger": False},
+        "lowers_nothing",
+    )
     framed = [
         one["memory"]
         for record in json.loads(json.dumps(carried["observations"]))
@@ -1173,7 +1187,9 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
         for one in finding.get("framed", [])
     ]
     assert len(framed) == 8
-    assert {one["level"] for one in framed} == {"lowers_nothing"}
+    assert {(json.dumps(one["say"]), one["level"]) for one in framed} == {
+        (json.dumps({"people": ["person:owner"], "stranger": False}), "normal")
+    }
 
 
 @pytest.mark.integration

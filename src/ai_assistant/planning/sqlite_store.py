@@ -95,14 +95,14 @@ from ai_assistant.planning._home_columns import (
 )
 from ai_assistant.planning._says_upgrade import (
     SAID_NAMES,
-    LevelCounts,
     SaidCounts,
-    log_levels,
+    VoicesCounts,
     log_said,
+    log_voices,
     said_observation,
     said_request,
     said_task,
-    sure_record,
+    voiced_record,
 )
 from ai_assistant.planning._transactions import transaction
 from ai_assistant.planning.activation_effects import (
@@ -410,14 +410,15 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: §6:3's event. A build reading 23 refuses the fields as extra, so it must refuse a file
 #: at 24 (ADR-0326 §5:3).
 #:
-#: **Version 25 is ADR-0401 §3:1's**: the store reads again the level of every record it
-#: holds, once, and changes no say (§2:1). It holds no input, message or episode, so every
-#: task, request and observation record, and each memory an observation record holds as
-#: framed, is sure (§2:5), the level that lowers nothing; no field, column or mark
-#: changes. **A version 24 file is upgraded in place** (ADR-0326 §4:1), in a step of its
-#: own, by rewriting each such level (:meth:`SqlitePlanStore._record_sure`), logging §3:2's
-#: event. A build reading 24 refuses a file at 25 (ADR-0326 §5:3), so undoing the build
-#: is a restore (ADR-0401 §3).
+#: **Version 25 is ADR-0401 §3:1's, under ADR-0407 §11's rule** (§11:1, §18): the store
+#: gives every record it holds its voices, once, its say as well as its level. Every task,
+#: request and observation record, and each memory an observation record holds as framed,
+#: is its home's people's at normal, and a task's setting names its person at normal; the
+#: store holds no input, message or episode, and a request's answer, its tap, keeps what it
+#: arrived with (§11:2); no column or mark changes. **A version 24 file is upgraded in
+#: place** (ADR-0326 §4:1), in a step of its own, by rewriting each such record
+#: (:meth:`SqlitePlanStore._record_voices`), logging §11:4's event. A build reading 24
+#: refuses a file at 25 (ADR-0326 §5:3), so undoing the build is a restore (ADR-0401 §3).
 #:
 #: **Version 26 is ADR-0408 §7's**: a request's call may record the place a text goes into,
 #: ``place``, and a message's effect record may carry the ticket it is sent under
@@ -453,10 +454,11 @@ _LAST_UNSCORED_LABEL = 22
 #: the open.
 _LAST_UNSAID_LABEL = 23
 
-#: The last label whose records' levels were written before ADR-0401: a file at it or below
-#: has every task's, request's, observation record's and framed memory's level read again
-#: as sure by the open (§2:5, §3:1), once, after every earlier step.
-_LAST_UNSURE_LABEL = 24
+#: The last label whose records' voices were written before ADR-0407 §11's step: a file at
+#: it or below has every task, request, observation record and framed memory given its
+#: home's people at normal by the open (§11:1, ADR-0401 §3:1), once, after every earlier
+#: step.
+_LAST_UNVOICED_LABEL = 24
 
 #: ADR-0383 §2:2's two columns, a home's kind and its identifier, on the
 #: ``activation_effects`` and the ``observations`` table (ADR-0386 §5). Nullable, as
@@ -989,10 +991,11 @@ class SqlitePlanStore:
         if held <= _LAST_UNSAID_LABEL:
             self._record_says(conn, ("observations",), counts)
             log_said(counts)
-        # ADR-0401 §3:1: and the upgrade past 24 reads every record's level again as sure,
-        # last, once every earlier step has written the level it reads; then §3:2's event.
-        if held <= _LAST_UNSURE_LABEL:
-            self._record_sure(conn)
+        # ADR-0401 §3:1 under ADR-0407 §11: and the upgrade past 24 gives every record its
+        # home's people's voices at normal, last, once every earlier step has written the
+        # say and level it reads; then §11:4's event.
+        if held <= _LAST_UNVOICED_LABEL:
+            self._record_voices(conn)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).
@@ -1157,10 +1160,11 @@ class SqlitePlanStore:
         The step moves the label here, and :meth:`_record_says` rewrites each such blob
         once the record tables are verified, in this same transaction.
 
-        **24 → 25** (ADR-0401 §2, §3:1): every task, request and observation record, and
-        each memory an observation record holds as framed, is read again as sure. The step
-        moves the label here, and :meth:`_record_sure` rewrites each such level once every
-        earlier step has run, in this same transaction.
+        **24 → 25** (ADR-0401 §3:1, under ADR-0407 §11): every task, request and
+        observation record, and each memory an observation record holds as framed, takes
+        its home's people's voices at normal, and a task's setting its person at normal.
+        The step moves the label here, and :meth:`_record_voices` rewrites each such record
+        once every earlier step has run, in this same transaction.
 
         **25 → 26** (ADR-0408 §6:1, §6:7, §7:2): a request's call may record its place and
         a message's effect record its ticket. No stored request holds a ``send_text`` call
@@ -1356,48 +1360,56 @@ class SqlitePlanStore:
                     (_encoded_record(what, row_key, record), row_key),
                 )
 
-    def _record_sure(self, conn: sqlite3.Connection) -> None:
-        """Read again as sure every level a file stored before ADR-0401 holds (§2:5, §3:1).
+    def _record_voices(self, conn: sqlite3.Connection) -> None:
+        """Give every record a file stored before ADR-0407 §11's step its voices (§11:1).
 
         Run in the open's transaction, last, for a file the open upgraded from
-        :data:`_LAST_UNSURE_LABEL` or below, once every earlier step has written the level
-        it reads, and before anything reads a record as this build's. Each task's,
-        request's and observation record's ``level``, and each framed memory's, is
-        written sure, the level that lowers nothing, in its place
-        (:func:`~ai_assistant.planning._says_upgrade.sure_record`); no say, no mark and
-        no other byte's value changes (§2:1, ADR-0326 §4:4), and no effect or stop record,
-        which carry no level, is read. Then §3:2's one event of counts.
+        :data:`_LAST_UNVOICED_LABEL` or below, once every earlier step has written the say
+        and level it reads, and before anything reads a record as this build's. Each
+        task, request and observation record, and each framed memory, takes its home's
+        people's say at normal, and a task's setting names its person at normal
+        (:func:`~ai_assistant.planning._says_upgrade.voiced_record`); a request's answer,
+        the marks and every other byte's value stay (§11:2, ADR-0326 §4:4), and no effect
+        or stop record, which carry no voice, is read. A row the step does not change is
+        not rewritten. Then §11:4's one event of counts.
 
         The rewrite is of the stored JSON, so it meets the blob every earlier step leaves.
         A row that is not a record as a build at label 24 wrote one is refused as damage
         (ADR-0326 §5:1), and the open, with every step it took, is rolled back (§4:3).
 
         Raises:
-            PlanningError: If a stored record is not a JSON object, or carries a level, or
-                a framed memory one, in no stored form.
+            PlanningError: If a stored record is not a JSON object naming a home it can
+                read, or carries a say, a level or a setting, or a framed memory a home, a
+                say or a level, in no stored form.
         """
-        counts = LevelCounts()
-        for table, key, what, _, kind in _SAID_TABLES:
+        counts = VoicesCounts()
+        for table, key, what, marked, kind in _SAID_TABLES:
             rows = conn.execute(f"SELECT {key}, data FROM {table}").fetchall()  # noqa: S608 — constants only
             for row_key, data in rows:
-                record = _unsure_record(what, row_key, data)
-                changed = sure_record(record)
+                record = _unvoiced_record(what, row_key, data)
+                home = _upgraded_home(record, marked=marked)
+                changed = (
+                    None
+                    if home is None
+                    else voiced_record(record, home, task=table == "scheduled_tasks")
+                )
                 if changed is None:
                     msg = (
                         f"the plan store holds {what} {row_key!r} in no shape a release "
-                        f"before label {_LAST_UNSURE_LABEL + 1} wrote; the store is damaged "
+                        f"before label {_LAST_UNVOICED_LABEL + 1} wrote; the store is damaged "
                         f"(ADR-0326 §5:1)"
                     )
                     raise PlanningError(msg)
-                level, framed = changed
-                counts.count(kind, changed=level)
+                own, framed = changed
+                counts.count(kind, changed=own)
                 for one in framed:
                     counts.count("framed", changed=one)
-                conn.execute(
-                    f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
-                    (_encoded_record(what, row_key, record), row_key),
-                )
-        log_levels(counts)
+                if own or any(framed):
+                    conn.execute(
+                        f"UPDATE {table} SET data = ? WHERE {key} = ?",  # noqa: S608 — constants only
+                        (_encoded_record(what, row_key, record), row_key),
+                    )
+        log_voices(counts)
 
     def _record_task_setters(self, conn: sqlite3.Connection) -> None:
         """Give every task a file stored before ADR-0368 §6:3 who set it (§6:1, §6:4).
@@ -3733,8 +3745,8 @@ def _unsaid_record(what: str, key: object, data: object) -> dict[str, Any]:
     return record
 
 
-def _unsure_record(what: str, key: object, data: object) -> dict[str, Any]:
-    """One stored record's blob, as a build before ADR-0401's step wrote it, decoded.
+def _unvoiced_record(what: str, key: object, data: object) -> dict[str, Any]:
+    """One stored record's blob, as a build before ADR-0407 §11's step wrote it, decoded.
 
     Args:
         what: What the record is, for the message.
@@ -3755,7 +3767,7 @@ def _unsure_record(what: str, key: object, data: object) -> dict[str, Any]:
     if not isinstance(record, dict):
         msg = (
             f"the plan store holds {what} {key!r} in no shape a release before label "
-            f"{_LAST_UNSURE_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
+            f"{_LAST_UNVOICED_LABEL + 1} wrote; the store is damaged (ADR-0326 §5:1)"
         )
         raise PlanningError(msg)
     return record

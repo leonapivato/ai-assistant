@@ -2091,53 +2091,78 @@ def _plans_scored_carry(records: Records) -> Records:
 
 
 def _plans_sure_carry(records: Records) -> Records:
-    """What a plan store read back before ADR-0401 reads back after it (§2:5, §3:1).
+    """What a plan store read back before ADR-0407 §11's step reads back after it.
 
-    The upgrade from label 24 reads every task's, request's and observation record's level
-    again as sure, and each framed memory's, stored as lowers nothing; no say, no mark and
-    nothing else moves, and an effect record carries no level. A record the base read back
-    with no level (one before ADR-0395) is left so, as the head may read back more.
+    The upgrade from label 24 (ADR-0401 §3:1, under ADR-0407 §11:1) gives every task,
+    request and observation record, and each framed memory, its home's people's say at
+    normal: a task's or a request's home is its person, an observation record's and a framed
+    memory's their own ``home``, and the shared things' people are the owner. A home naming
+    anyone but the owner gives a say no write may carry (ADR-0407 §5:4), so its record reads
+    back as it did. A task whose author's person is the owner, its person, carries the
+    owner's voice in advance at normal. A request's answer, its tap, keeps what it arrived
+    with (§11:2); no mark and nothing else moves, and an effect record carries no voice. A
+    record the base read back with no say (one before ADR-0395) is left so, as the head may
+    read back more.
     """
     carried: Records = {}
     for key, value in records.items():
         if isinstance(value, dict) and key.startswith(("task/", "approval/")):
-            carried[key] = _plans_sure(value)
+            carried[key] = _plans_voiced(value)
         else:
             carried[key] = value
     observations = carried.get("observations")
     if isinstance(observations, list):
         carried["observations"] = [
-            _plans_sure(one) if isinstance(one, dict) else one for one in observations
+            _plans_voiced(one) if isinstance(one, dict) else one for one in observations
         ]
     return carried
 
 
-def _plans_sure(record: dict[str, Json]) -> Json:
-    """``record`` with its level, and each framed memory's, sure, where it carries one."""
+def _plans_voiced(record: dict[str, Json]) -> Json:
+    """``record`` with its voices, and each framed memory's, as §11:1 gives them."""
     held: dict[str, Json] = {**record}
-    if "level" in held:
-        held["level"] = _PLANS_SURE
+    owners = _plans_owners(held)
+    if "say" in held and owners:
+        held["say"] = _PLANS_OWNERS_SAY
+        held["level"] = _PLANS_NORMAL
+        if "instruction" in held and held.get("author_person") == OWNER_PERSON_ID:
+            held["setting_level"] = _PLANS_NORMAL
     findings = held.get("findings")
     if isinstance(findings, list):
-        held["findings"] = [_plans_sure_framed(one) for one in findings]
+        held["findings"] = [_plans_voiced_framed(one) for one in findings]
     return held
 
 
-def _plans_sure_framed(finding: Json) -> Json:
-    """A finding with each framed memory's level sure, where it carries one."""
+def _plans_voiced_framed(finding: Json) -> Json:
+    """A finding with each framed memory's voices as §11:1 gives them, where it carries one."""
     if not isinstance(finding, dict) or not isinstance(finding.get("framed"), list):
         return finding
     framed: list[Json] = []
     for one in cast("list[Json]", finding["framed"]):
         memory = one.get("memory") if isinstance(one, dict) else None
-        if isinstance(one, dict) and isinstance(memory, dict) and "level" in memory:
-            one = {**one, "memory": {**memory, "level": _PLANS_SURE}}  # noqa: PLW2901 — the carried one
+        if (
+            isinstance(one, dict)
+            and isinstance(memory, dict)
+            and "say" in memory
+            and _plans_owners(memory)
+        ):
+            voiced = {"say": _PLANS_OWNERS_SAY, "level": _PLANS_NORMAL}
+            one = {**one, "memory": {**memory, **voiced}}  # noqa: PLW2901 — the carried one
         framed.append(one)
     return {**finding, "framed": framed}
 
 
-#: ADR-0401 §2:5's sure, as a level reads back: the level that lowers nothing.
-_PLANS_SURE: Final = "lowers_nothing"
+def _plans_owners(record: dict[str, Json]) -> bool:
+    """Whether a read-back record's home is the owner's: its person, or its ``home``."""
+    home = record.get("home")
+    if isinstance(home, dict):
+        return home.get("kind") == "shared" or home.get("id") == OWNER_PERSON_ID
+    return record.get("person") == OWNER_PERSON_ID
+
+
+#: ADR-0407 §11:1's voices, as they read back: the owner's say, at normal.
+_PLANS_OWNERS_SAY: Final = to_json(Say(people=(OWNER_PERSON_ID,)))
+_PLANS_NORMAL: Final = "normal"
 
 
 def _people_of(person: Json) -> Json:
