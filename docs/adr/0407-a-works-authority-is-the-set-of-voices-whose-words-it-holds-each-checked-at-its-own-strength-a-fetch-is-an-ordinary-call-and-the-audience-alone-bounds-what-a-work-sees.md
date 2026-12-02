@@ -14,8 +14,11 @@
 - Authorization: the owner's rulings of 2026-12-02, quoted verbatim in §21. "Let's redo the
   authority half" (04:47 UTC) ruled the redo; the model was agreed by "Looks good" (05:05) to the
   coordinator's list of it, and questions 1 to 6 were answered at 05:19 and 05:33. §21 marks every
-  point that is **this decision's own, not an owner ruling**. The coordinator assigned 0407 and
-  ratifies it on the owner's word after the owner reads its summary.
+  point that is **this decision's own, not an owner ruling**. The coordinator assigned 0407. It
+  had told the owner it would show them this decision's summary before ratifying; the owner then
+  wrote, at about 05:50 UTC: "Averti it even it's ready I trust and I'm going to sleep". The
+  coordinator reads that as "ratify it when it's ready" and ratifies on that reading, which is the
+  coordinator's and not an owner ruling; the summary is shown to the owner after.
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field or code. It
   decides how `core` folds a text's say and level (§5, §18) and what each store's step writes
   (§11), so it takes the adversarial and the architecture review. Building it is a breaking change
@@ -135,9 +138,13 @@ had read; that is what this section changes.
 > **Normative.** A model's relay mark adds anyone's voice to that input in that work alone, and the
 > sender's own voice keeps its strength (ADR-0392 §6:3, §6:4).
 
-> **Normative.** Findings that are open text, a digest's answer and evidence among them, carry
-> anyone's voice (ADR-0371 §4:5), until a decision on mitigating them rules otherwise. Findings in a
-> fixed shape code checked (ADR-0371 §4:3), a typed value and a value code sets carry no voice.
+> **Normative.** Findings that are open text, a digest's answer and evidence among them (ADR-0371
+> §4:5), carry the voices of the text they were written from, taken together, as §4:6 gives a
+> producer's record: anyone's voice where that text is a source's, a web page or any text no person
+> is established for, until a decision on mitigating them rules otherwise; and the records' own
+> voices where it is the hub's records, as recall's digest or the digest of a look-up's result. No
+> model's summary takes a voice out (ADR-0371 §4:4), and findings in a fixed shape code checked
+> (ADR-0371 §4:3), a typed value and a value code sets carry no voice.
 
 > **Normative.** What a work writes carries the work's voices when written (ADR-0395 §5:6), save
 > what a ticket's call contributes, which carries its tapper's voice alone, at the tap's strength
@@ -148,9 +155,13 @@ had read; that is what this section changes.
 > or rests on, not everything the run read to place or check it.
 
 The forward's words were already anyone's (ADR-0392 §6:2); what changes is that they no longer
-take the forwarder's strength down with them. §4:4 is this decision's: a page is usually unknown,
-so its words are anyone's, in the owner's terms "a strangers text influences the direction, and
-therefore causes the authority score to add a stranger and lower heavily". The mitigations the owner
+take the forwarder's strength down with them. §4:4 is this decision's: findings carry whose words
+they were written from. A page is usually unknown, so its findings are anyone's, in the owner's
+terms "a strangers text influences the direction, and therefore causes the authority score to add a
+stranger and lower heavily"; recall's digest over the owner's own records carries the owner's voice
+alone, so a request that only recalls or looks up their own records asks nothing. The build gives
+every digest findings' say and level whatever it read (`planning.py`), and already records what a
+digest read (`built_from` on its digest), which is what §4:4 is read from. The mitigations the owner
 named ("they don't have to be implemented yet") stay with ADR-0391 §10's parked open write-up.
 
 ### 5. How it is stored, and folded
@@ -336,7 +347,8 @@ on; "after" is this decision built.
 | Case | Before | After |
 | --- | --- | --- |
 | A plain request | The owner at normal; reads the owner's | The same |
-| A request, a web search, then an act | The owner at weak (findings added no one); a call at a bar of weak ran, one at normal asked the first card | The owner at normal and anyone; a look-up, a search, the forecast, the time, a reply run; every write or send asks the first card, a note or a reminder among them; a text to another chat is not sent (ADR-0405, §12) |
+| A request that only recalls or looks up the owner's own records | The owner at weak once a digest ran, its findings at weak whatever they read; a call at normal asked the first card | The owner at normal alone, the digest carrying the records' own voices; nothing asks |
+| A request, a web search, then an act | The owner at weak (findings added no one); a call at a bar of weak ran, one at normal asked the first card | The owner at normal and anyone, the search's findings being a page's; a look-up, a search, the forecast, the time, a reply run; every write or send asks the first card, a note or a reminder among them; a text to another chat is not sent (ADR-0405, §12) |
 | A forward in the owner's own chat | The owner at none and anyone: every call above none asked, look-ups included; read only what anyone may see | For the owner, sees what the owner sees; the owner at normal and anyone: look-ups run, writes and sends ask |
 | An unknown sender in a chat set to anyone | Anyone at none: every call above none not done, no one asked; read what anyone may see | Anyone: look-ups (within what anyone may see), the web search, the forecast, the time and its reply run; every write or send is not done, no one asked |
 | A memory learnt after a search, recalled later | Written at the owner's weak, from everything the observer read; a later work fell to weak, or re-ran without it on the level's ground | Carries anyone's voice where written from the findings, the owner's where from the owner's own words; a later request that does not continue that matter re-runs without it on the voices' ground, and one that does holds anyone's voice and asks for writes and sends |
@@ -377,13 +389,13 @@ Replaced or narrowed:
 
 | Clause | Whose | Becomes |
 | --- | --- | --- |
-| ADR-0371 §4:3 to §4:5, *carries weak* | ADR-0371's own (§15); §4:4's principle rests on the owner's "Yes" of 2026-11-21 and stands | Anyone's voice (§4:4); a model's check still never undoes it |
+| ADR-0371 §4:3 to §4:5, *carries weak* | ADR-0371's own (§15); §4:4's principle rests on the owner's "Yes" of 2026-11-21 and stands | The voices of what they were written from: anyone's for a source's text, the records' own for the hub's (§4:4); a model's check still never undoes it |
 | ADR-0371 §5:1, the level of the work's context | The owner's correction, 2026-11-21 (ADR-0371 §5's note), which stands | The work's voices; a ticket's call's, its tapper's (§4:5) |
 | ADR-0371 §6:1, §6:2, one level for a work | The owner's "Yes" to levels by route, 2026-11-21 | Each voice at its own strength (§3) |
 | ADR-0371 §7, seen by a person | Parked by the owner | For a carded call alone: §10:2; the rest stays parked |
 | ADR-0371 §8:1, what a work at weak may do | ADR-0371's own | What each of its voices may do (§3:2) |
 | ADR-0391 §2:3, what a work writes | ADR-0391's own | Save a ticket's call's writes (§4:5) |
-| ADR-0391 §2:5, findings add no one | ADR-0391's own (§15) | Open findings carry anyone's voice; a typed value and code's values none (§4:4) |
+| ADR-0391 §2:5, findings add no one | ADR-0391's own (§15) | Open findings carry the voices of what they were written from; a typed value and code's values none (§4:4) |
 | ADR-0391 §3:1, §3:2, a work's say, checked at its level | The owner's, 2026-11-22 (ADR-0391 §15) | Its voices, each at its own strength, anyone at none (§3) |
 | ADR-0391 §3:4, §3:5, the read ceiling | The owner's, 2026-11-22 | §3:4 whole, §3:5 in its reads: the audience alone (§7) |
 | ADR-0391 §3:6, *and read* | ADR-0391's own | Its voices bound what it may do, not read (§7:1) |
@@ -392,10 +404,10 @@ Replaced or narrowed:
 | ADR-0391 §8:4, the sight made again from that say | ADR-0391's own | From its inputs alone (§7:2) |
 | ADR-0391 §10:1, ADR-0371 §4:3 to §4:5 and §7 stand | ADR-0391's own | Save §4:4 and §10:2 |
 | ADR-0369 §10:2, §10:3; ADR-0370 §3:4; ADR-0383 §6:4, §6:6, in ADR-0391's additions | ADR-0391's own | Each addition goes (§7); each clause as merged stands |
-| ADR-0392 §5's reading in the corpus's terms | ADR-0392's own (§12) | §15's second row: the search adds anyone's voice and the act asks one card |
+| ADR-0392 §5's reading in the corpus's terms | ADR-0392's own (§12) | §15's third row: the search's findings add anyone's voice and the act asks one card |
 | ADR-0392 §6:6, none stays a level | ADR-0392's own | A person at none is anyone (§2:2) |
 | ADR-0395 §2:3, §3:4, §3:5, §5:1, levels combine by the lowest | ADR-0395's own | A text naming no person lowers no level (§5:2) |
-| ADR-0395 §3's table: the digest row, the producer row, the last row | ADR-0395's own | §4:4, §4:6, §11 |
+| ADR-0395 §3's table: the digest row, the producer row, the last row | ADR-0395's own (its digest row leaning on the owner's worked case, which §4:4 keeps for a page) | §4:4, the voices of what the digest read; §4:6; §11 |
 | ADR-0395 §3:1, *fixed after*; §4:3 and §5:6, what is written | ADR-0395's own | Save §11's step and §4:5 |
 | ADR-0395 §5:4, *and at none* | ADR-0395's own | The sender keeps its strength (§4:3) |
 | ADR-0397 §2:2, anyone at the work's level | ADR-0397's own (§14) | Anyone at none (§3:3) |
@@ -434,8 +446,8 @@ Named so the build is scoped, and made by none of this decision. Golden rule 5 m
 An outline, in order; the coordinator redraws it.
 
 1. `core/`: §5:2's fold.
-2. `orchestration/`: the check (`runs_for`, anyone at none), the state's fold, the findings' and
-   the relay mark's voices, a ticket's call's writes (§10:2), producers' records (§4:6, the
+2. `orchestration/`: the check (`runs_for`, anyone at none), the state's fold, the findings'
+   voices from what each digest read (`built_from`), the relay mark's voices, a ticket's call's writes (§10:2), producers' records (§4:6, the
    observer's `_said` among them), and the bars of §8:2 on `orchestration/` tools.
 3. `orchestration/`: the read ceiling out (§7) and the level's ground out of `cut.py` (§9), with
    their events (§16:3).
@@ -475,17 +487,20 @@ local record holds them (`owner-axes-definitions-2026-12-02.md`, `redo-authority
 | Questions 1 to 5 (§8, §10:2, §11, §8:4, §12) | "I like all of your picks", to: 1, anyone's voice may with no card reply, look up the hub's records, search the web, read the forecast, tell the time, ask for a yes and keep something private, and everything that writes or sends stays a person's, an unknown sender in a chat set to anyone then able to search; 2, a call run on the owner's card writes under the owner's voice alone; 3, old records all the owner's at normal, save what arrived from an unknown sender, old web-derived memories counting as the owner's; 4, email a person at normal, and it asks, as today; 5, a text to another chat asked on a card inside the redo | 05:19 |
 | Rules over parameters, as direction (§13) | "I think the more general way of having it is just to have authorized score check on the entire tool call, including its parameters. And instead of saying this score is allowed to use this tool, it's this score is allowed to use this tool, with these possible parameters and parameter combinations. Maybe it can be check with regex or something. What do you think?"; then "I agree, although maybe the details in the authority enforcing at a parameter level can be fined out better. Not necessary now tho if I doesn't affect this milestone", to typed conditions in place of a pattern, and each thing a call touches needing its own yes | 05:29, 05:33 |
 | What a work is shown without asking (§9:2) | "What a work is shown without asking is something I'll go over in a prompt review run, not now" | 05:36 |
+| Ratifying before the owner reads the summary (Authorization) | "Averti it even it's ready I trust and I'm going to sleep", written after the coordinator had told the owner it would show them this decision's summary before ratifying. The coordinator reads it as "ratify it when it's ready" and ratifies on that reading, which is the coordinator's and not an owner ruling; the summary is shown to the owner after | about 05:50 |
 
-**This decision's own, not an owner ruling:** a page's open findings carrying anyone's voice until
-a mitigation is decided (§4:4), the owner's 02:20 words above being the nearest; a typed value and
+**This decision's own, not an owner ruling:** open findings carrying the voices of the text they
+were written from, a page's anyone's until a mitigation is decided and the hub's records' their own
+(§4:4), the owner's 02:20 words above being the nearest; a typed value and
 code's values carrying no voice (§4:4); a producer's record carrying the voices of what it was
 written from, not everything read (§4:6); the one re-run kept on the voices' ground and the
 audience's, the level's ground gone (§9:1); what anyone may do every person may do, with the limit
 exception, and what it finds on #3911 (§14); the stored shape kept and read as each person at its
 level, and the fold (§5); and every wording, §1, §3:4, §4:2, §4:3, §6:2's correction note,
 `list_tasks` among the look-ups (§8:2), §11:2's reading of "an unknown sender", §11:3, and §15 to
-§20. The coordinator told the owner the first, second, third, fourth and fifth of these, and the
-owner did not object; none is ruled.
+§20. The coordinator told the owner that a page's findings carry anyone's voice, and the second,
+third, fourth and fifth of these, and the owner did not object; that the hub's own records' findings
+keep their voices was the coordinator's correction after the owner's last answer. None is ruled.
 
 ## Consequences
 
@@ -494,6 +509,8 @@ owner did not object; none is ruled.
   wrote something.
 - After a web search, look-ups, searching and replies go on unasked, but every write and send asks
   one card, a note or a reminder among them, where before a write at a bar of weak went unasked.
+- In the owner's private chats with no outside content nothing changes: recalling or looking up
+  their own records adds no voice but those records' own, and nothing asks.
 - A forward in the owner's chat sees the owner's records and looks things up unasked.
 - What a work may see is the audience's alone; a work that read a page may still read the owner's
   records, and the mark keeps it from telling them to anyone who may not see them.
