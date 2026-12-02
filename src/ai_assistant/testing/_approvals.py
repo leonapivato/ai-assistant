@@ -16,6 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    PLACED_CAPABILITY,
     ActivationEffect,
     ApprovalCard,
     ApprovalDue,
@@ -197,8 +198,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
 
     Raises:
         PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, its
-            score or its mark is a set no write may carry (ADR-0393 §2:3), or its say or
-            its level is one no write may carry (ADR-0395 §2:5).
+            score or its mark is a set no write may carry (ADR-0393 §2:3), its say or
+            its level is one no write may carry (ADR-0395 §2:5), or its call is a
+            ``send_text`` recording no place (ADR-0408 §3:3).
     """
     if not isinstance(request, ApprovalRequest):
         msg = (
@@ -224,6 +226,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
         raise PlanningError(msg)
     if not all(people_set_may_be_written(one) for one in plan_record_people_sets(copy)):
         msg = f"approval request {copy.id} names a set of people no write may carry"
+        raise PlanningError(msg)
+    if copy.call.tool.capability == PLACED_CAPABILITY and copy.call.place is None:
+        msg = f"approval request {copy.id} holds a text, which records its place (ADR-0408 §3:3)"
         raise PlanningError(msg)
     return copy
 
@@ -267,12 +272,27 @@ def checked_ticket_effect(effect: ActivationEffect) -> ActivationEffect:
     return effect
 
 
+def checked_ticket_message(effect: ActivationEffect) -> ActivationEffect:
+    """Refuse a message's record claimed under a ticket unless it carries the ticket.
+
+    ``effect`` is already revalidated as a claim (ADR-0408 §6:4).
+
+    Raises:
+        PlanningError: If it is a call's, or names no ticket.
+    """
+    if effect.is_call or effect.ticket is None:
+        msg = f"a message claimed under a ticket names its request, and {effect.id} does not"
+        raise PlanningError(msg)
+    return effect
+
+
 def checked_plain_effect(effect: ActivationEffect) -> ActivationEffect:
     """Refuse a record for an ordinary claim that carries a ticket or a request.
 
-    A call under a ticket is claimed by ``claim_ticket_call``, which spends the ticket in
-    the same step (§5:5), and ``request_approval``'s record is written with its request
-    (§2:9); neither is claimed alone, or the key would be carried with no step behind it.
+    A call under a ticket is claimed by ``claim_ticket_call``, and a message under one by
+    ``claim_ticket_message``, each spending the ticket in the same step (§5:5, ADR-0408
+    §6:2, §6:5), and ``request_approval``'s record is written with its request (§2:9);
+    none is claimed alone, or the key would be carried with no step behind it.
 
     Raises:
         PlanningError: If it carries a ticket or a request.
@@ -496,8 +516,13 @@ def decide_ticket(book: Book, effect: ActivationEffect, *, carried: bool) -> Tic
     void, ``void``; and a claim at or after the request's expiry, ``expired``. ``None``
     lets the step go on to the backstop.
 
+    A message claimed under a ticket (ADR-0408 §6:2) is decided by the same steps, and
+    then refused unless it is the text the ticket holds, into the place it records (§6:4).
+
     Raises:
-        PlanningError: If the effect's capability is not the one the ticket's call holds.
+        PlanningError: If the effect is a call whose capability is not the one the
+            ticket's call holds, or a message whose ticket holds no ``send_text`` or
+            records another place.
     """
     held = book.requests.get(str(effect.ticket))
     if held is None or held.ticket is None:
@@ -508,7 +533,14 @@ def decide_ticket(book: Book, effect: ActivationEffect, *, carried: bool) -> Tic
         return TicketClaim.VOID
     if effect.claimed_at >= held.expires_at:
         return TicketClaim.EXPIRED
-    if effect.capability != held.call.tool.capability:
+    if not effect.is_call:
+        if held.call.tool.capability != PLACED_CAPABILITY:
+            msg = f"a message claimed under request {held.id}'s ticket is a text (ADR-0408 §6:4)"
+            raise PlanningError(msg)
+        if held.call.place != effect.place:
+            msg = f"a message under request {held.id}'s ticket goes into its place (§6:4)"
+            raise PlanningError(msg)
+    elif effect.capability != held.call.tool.capability:
         msg = (
             f"a call claimed under request {held.id}'s ticket is the call it holds, "
             f"{held.call.tool.capability}, and {effect.id} is not (ADR-0361 §5:4)"

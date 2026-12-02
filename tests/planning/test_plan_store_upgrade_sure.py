@@ -160,7 +160,7 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_sure(
     finally:
         store.close()
 
-    assert _label(legacy) == "25"
+    assert _label(legacy) == "26"
     read = {
         "activation_effects": {one.id: one for one in export.activation_effects},
         "observations": {one.episode: one for one in export.observations},
@@ -246,7 +246,7 @@ async def test_the_step_writes_the_level_and_moves_nothing_else(legacy: Path) ->
     assert {k: v for k, v in after_rows.items() if k != "meta"} == {
         k: v for k, v in before_rows.items() if k != "meta"
     }
-    assert dict(after_rows["meta"]) == {**dict(before_rows["meta"]), "schema_version": "25"}
+    assert dict(after_rows["meta"]) == {**dict(before_rows["meta"]), "schema_version": "26"}
     for table in _LEVELLED:
         after = _blobs(legacy, table)
         assert {key: unsure(blob) for key, blob in after.items()} == {

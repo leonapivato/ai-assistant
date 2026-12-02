@@ -2155,6 +2155,11 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     ``CheckedFor`` admits a member of anyone above none (ADR-0124 §9:2). **The method set
     does not move and stays at 81.**
 
+    **156 is ADR-0408 §6:1, §6:7 and §7:3, on wire-carried core types alone.** On a plan
+    export a domain export carries, a request's call may carry its place, and a message's
+    effect record its ticket, each of which a peer at 155 refuses (ADR-0124 §9:2). **The
+    method set does not move and stays at 81.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2163,7 +2168,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 155), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 156), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

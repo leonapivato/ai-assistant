@@ -340,8 +340,16 @@ def _effect(**overrides: Any) -> ActivationEffect:
     return ActivationEffect(**fields)
 
 
-def test_an_effect_carries_one_key_at_most() -> None:
-    """§2:9, §5:5: a question part, a ticket or a request, and a message none."""
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param({"request": "q1"}, id="a-request"),
+        pytest.param({"part": QuestionPart(round="r1", part=1)}, id="a-part"),
+    ],
+)
+def test_an_effect_carries_one_key_at_most(key: dict[str, Any]) -> None:
+    """§2:9, §5:5: a question part, a ticket or a request; and a message no part and no
+    request, its ticket alone being one it may carry (ADR-0408 §6:1)."""
     assert _effect(ticket="q1").under_approval
     assert not _effect(request="q1").under_approval
     with pytest.raises(ValidationError, match="one key at most"):
@@ -356,7 +364,7 @@ def test_an_effect_carries_one_key_at_most() -> None:
             activation_id="a",
             place="c-1",
             claimed_at=_AT,
-            ticket="q1",
+            **key,
         )
 
 
