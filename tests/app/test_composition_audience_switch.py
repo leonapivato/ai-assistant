@@ -402,9 +402,9 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
     ``SAY_CHECK_MODE`` counting as it was there, the owner's
     work shown a message at level none falls to none, and still replies as built, the say
     check counting whatever it works out exactly as the counting build's does; the cut's
-    level ground counts the message below it and the re-run it would owe, and keeps
-    nothing back. The work is shown, sends and writes what the counting build's does, byte
-    for byte (#3869's live shape)."""
+    say's ground counts the re-run it would owe, the level's having left the event
+    (ADR-0407 §16:3), and keeps nothing back. The work is shown, sends and writes what the
+    counting build's does, byte for byte (#3869's live shape)."""
     deciding = await owners_work_after_an_unidentified_turn(
         tmp_path / "decide", monkeypatch, deciding=True
     )
@@ -413,8 +413,9 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
     )
 
     (cut,) = _events(deciding.logs, GROUNDS_CUT_COUNTED)
-    assert cut["rerun_beyond_audience"] is True, "the level ground would re-run it"
-    assert dict(cut["level_below"])["message"] >= 1
+    assert cut["rerun_beyond_audience"] is True, "the say's ground would re-run it"
+    # ADR-0407 §16:3: the level's ground has left the event.
+    assert "level_below" not in cut
     assert _events(deciding.logs, GROUNDS_RUN_COUNTED), "and counts each later run"
     (said,) = _events(deciding.logs, "work_said_counted")
     assert said["context_level"] == "none", "the work falls to the message's level"

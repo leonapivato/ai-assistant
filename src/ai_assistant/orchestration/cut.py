@@ -38,20 +38,22 @@ calls are authorized (:func:`counted_round`). Nothing here writes a shown or a m
 them over the runs that count for it (ADR-0395 §5:1), a digest's not among them
 (:attr:`RunBlocks.counts_for_said`), as its mark meets every run's people.
 
-**The say's and the level's grounds** (ADR-0398 §4) are taken with the cut, in the same
-reads: the links' says taken together and the lowest of their levels (:attr:`TakenCut.linked`),
-which the activation's state takes with its own inputs' as they stand
-(:attr:`~ai_assistant.orchestration.activation_state.ActivationState.cut_said`). A block is
+**The say's ground** (ADR-0398 §4:2) is taken with the cut, in the same reads: the links'
+says taken together (:attr:`TakenCut.linked`), which the activation's state takes with its
+own inputs' as they stand
+(:attr:`~ai_assistant.orchestration.activation_state.ActivationState.cut_say`). A block is
 below the cut on the say's ground where its say names a person or holds a stranger the
-cut's does not (:func:`say_below`), and on the level's where its level is below the cut's
-(:func:`level_below`). ADR-0398 adds no mode: they decide where this mode and ADR-0397
-§7:1's both decide (§6:1), which code reads once, as the cut is taken, from this mode and
-the work's one reading of the check's (:attr:`TakenCut.grounds_decide`). There the re-run
-is owed on any of the three grounds (:meth:`TakenCut.below_on`), once whichever apply, and
-writes one event naming them (:func:`grounds_reran`, ADR-0398 §4:7); and every run after
-the cut keeps back a block below it on any of them (:class:`Keeping`). In every other
-build they count, and decide nothing (§6:2): code writes two events of them
-(:func:`grounds_cut_counted`, :func:`grounds_run_counted`), and only there (§6:3).
+cut's does not (:func:`say_below`). No block is below a work's cut for its level: the one
+re-run is on the audience's ground and the say's alone, which compares people and a
+stranger and never levels (ADR-0407 §9:1). ADR-0398 adds no mode: the say's ground decides
+where this mode and ADR-0397 §7:1's both decide (§6:1), which code reads once, as the cut is
+taken, from this mode and the work's one reading of the check's
+(:attr:`TakenCut.grounds_decide`). There the re-run is owed on either ground
+(:meth:`TakenCut.below_on`), once whichever apply, and writes one event naming them
+(:func:`grounds_reran`, ADR-0398 §4:7); and every run after the cut keeps back a block
+below it on either (:class:`Keeping`). In every other build the say's ground counts, and
+decides nothing (§6:2): code writes two events of it (:func:`grounds_cut_counted`,
+:func:`grounds_run_counted`), and only there (§6:3).
 
 **The mode** (:class:`CutMode`, §6:1) is one value of orchestration's, beside
 ``SightMode``, ADR-0393 §7:1's mode and ADR-0396 §9:1's ``SendCheckMode`` and apart from
@@ -78,6 +80,7 @@ import structlog
 
 from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
     MAX_STORY_PAGE,
     CapabilityResult,
     DeletedMessage,
@@ -91,10 +94,10 @@ from ai_assistant.core.types import (
     SemanticMemory,
     StoryMemberKind,
     StoryNote,
-    Sureness,
     TranscriptMessage,
     labels_floor,
     people_meet,
+    say_field_of,
 )
 from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.matters import InProgressEntry
@@ -107,7 +110,6 @@ from ai_assistant.orchestration.said import (
     Recorded,
     Said,
     SaidKind,
-    level_kind,
     said_counted,
     said_together,
     say_kind,
@@ -124,7 +126,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
         ActivationUnderstanding,
-        LevelField,
         SayField,
         Sight,
         StoryMember,
@@ -173,9 +174,7 @@ __all__ = [
     "has_a_sender",
     "keeping",
     "kept_back",
-    "kept_back_on_level",
     "kept_back_on_say",
-    "level_below",
     "people_kind",
     "people_of",
     "run_counted",
@@ -197,14 +196,15 @@ RUN_COUNTED: Final = "reading_run_counted"
 #: it, by kind (ADR-0394 §2:3), in codes and numbers alone (§6:4).
 RUN_DECIDED: Final = "reading_run_decided"
 
-#: ADR-0398 §6:3's event when code takes a work's cut: its say and level, and how many
-#: blocks of its first pass were below it on each ground, by kind.
+#: ADR-0398 §6:3's event when code takes a work's cut: its say, and how many blocks of its
+#: first pass were below it on the say's ground, by kind; the level's ground left it
+#: (ADR-0407 §16:3).
 GROUNDS_CUT_COUNTED: Final = "reading_grounds_cut_counted"
-#: ADR-0398 §6:3's event at each later run: how many of its blocks the two grounds would
+#: ADR-0398 §6:3's event at each later run: how many of its blocks the say's ground would
 #: have kept from it, by kind.
 GROUNDS_RUN_COUNTED: Final = "reading_grounds_run_counted"
-#: The coordinator's ruling R2 on ADR-0398 §4:7, where the grounds decide: one event when a
-#: work re-runs, naming the grounds on which it did, in codes alone.
+#: The coordinator's ruling R2 on ADR-0398 §4:7, where the say's ground decides: one event
+#: when a work re-runs, naming the grounds on which it did, in codes alone.
 GROUNDS_RERAN: Final = "reading_grounds_reran"
 
 #: How many stories one cut reads, at most, walking its links' story members: a walk
@@ -241,8 +241,6 @@ class RerunGround(StrEnum):
     """Its people do not take in the cut's (ADR-0372 §6:4, ADR-0394 §4:3)."""
     SAY = "say"
     """Its say names a person, or holds a stranger, the cut's does not (ADR-0398 §4:2)."""
-    LEVEL = "level"
-    """Its level is below the cut's (ADR-0398 §4:1)."""
 
 
 class BlockKind(StrEnum):
@@ -732,19 +730,6 @@ def say_below(say: SayField, cut: SayField) -> bool:
     return bool(set(say.people) - set(cut.people)) or (say.stranger and not cut.stranger)
 
 
-def level_below(level: LevelField, cut: LevelField) -> bool:
-    """Whether a block's ``level`` is below the cut's on the level's ground (ADR-0398 §4:1).
-
-    A block that lowers nothing is below no level. Where the cut's level lowers nothing,
-    as a work whose inputs and sureness lower nothing has, every level is below it.
-    """
-    if not isinstance(level, Sureness):
-        return False
-    if not isinstance(cut, Sureness):
-        return True
-    return level < cut
-
-
 def kept_back_on_say(block: Block, cut: SayField) -> bool:
     """Whether the cut's say would keep ``block`` back (ADR-0398 §4:2, §4:6).
 
@@ -752,15 +737,6 @@ def kept_back_on_say(block: Block, cut: SayField) -> bool:
     which stays a fetch (ADR-0394 §2:4), as :func:`kept_back` has the audience's.
     """
     return _below_any_cut(block) and say_below(block.said.say, cut)
-
-
-def kept_back_on_level(block: Block, cut: LevelField) -> bool:
-    """Whether the cut's level would keep ``block`` back (ADR-0398 §4:1, §4:6).
-
-    Below it, and neither the work's own input nor what a fetch returned, as
-    :func:`kept_back_on_say`.
-    """
-    return _below_any_cut(block) and level_below(block.said.level, cut)
 
 
 def _below_any_cut(block: Block) -> bool:
@@ -888,25 +864,24 @@ class TakenCut:
         links: How many members the first pass's version named.
         unread: How many of them could not be read, each narrowing the cut to no one.
         first_pass: The blocks of its first pass's understanding run.
-        linked: What its links gave the cut's say and level (ADR-0398 §4:2 to §4:4): each
-            member's episode's, or a story's activation members' episodes' says taken
-            together and the lowest of their levels, through its story members; a member
-            not given back, and a link that could not be read, add no one and lower
-            nothing.
-        unread_said: How many links added nothing to its say and level for not being
-            read: each story link whose own walk was not read whole, or every link where
-            the reads failed.
-        grounds_decide: Whether ADR-0398 §4's grounds decide for this work: this mode and
-            the check's both decide (ADR-0398 §6:1), read once, as the cut is taken
+        linked: What its links gave the cut's say (ADR-0398 §4:2, §4:4): each member's
+            episode's, or a story's activation members' episodes' says taken together,
+            through its story members; a member not given back, and a link that could not
+            be read, add no one.
+        unread_said: How many links added nothing to its say for not being read: each
+            story link whose own walk was not read whole, or every link where the reads
+            failed.
+        grounds_decide: Whether ADR-0398 §4:2's ground decides for this work: this mode
+            and the check's both decide (ADR-0398 §6:1), read once, as the cut is taken
             (:func:`counted_run`), from the engine's mode and the work's one reading of
-            the check's. ``False`` in every other build, where they count (§6:2).
+            the check's. ``False`` in every other build, where it counts (§6:2).
     """
 
     people: PeopleSet
     links: int
     unread: int
     first_pass: tuple[Block, ...]
-    linked: Said = NOTHING
+    linked: SayField = ADDS_NO_ONE
     unread_said: int = 0
     grounds_decide: bool = False
 
@@ -914,17 +889,18 @@ class TakenCut:
         """Whether its first pass was put in front of a block below ``cut`` (§4:3)."""
         return any(kept_back(one, cut) for one in self.first_pass)
 
-    def below_on(self, cut: PeopleSet, said: Said | None) -> tuple[RerunGround, ...]:
+    def below_on(self, cut: PeopleSet, say: SayField | None) -> tuple[RerunGround, ...]:
         """Each ground on which its first pass was put in front of a block below the cut.
 
-        The audience's, against ``cut`` (§4:3); and where the grounds decide
-        (:attr:`grounds_decide`), the say's and the level's against ``said``, the cut's say
-        and level as they stand (ADR-0398 §4:6). Where they do not, the audience's alone,
-        as built: no ground of ADR-0398 §4 is answered on (§6:2). In that order, each once.
+        The audience's, against ``cut`` (§4:3); and where the say's ground decides
+        (:attr:`grounds_decide`), the say's against ``say``, the cut's say as it stands
+        (ADR-0398 §4:6). Where it does not, the audience's alone, as built (§6:2). Never a
+        level: no block is below a work's cut for its level (ADR-0407 §9:1). In that
+        order, each once.
 
         Args:
             cut: The cut's audience as it stands.
-            said: The cut's say and level as they stand; ``None`` where not taken.
+            say: The cut's say as it stands; ``None`` where not taken.
 
         Returns:
             The grounds, none where nothing its first pass was shown is below the cut.
@@ -932,11 +908,12 @@ class TakenCut:
         grounds: list[RerunGround] = []
         if self.first_pass_below(cut):
             grounds.append(RerunGround.AUDIENCE)
-        if self.grounds_decide and said is not None:
-            if any(kept_back_on_say(one, said.say) for one in self.first_pass):
-                grounds.append(RerunGround.SAY)
-            if any(kept_back_on_level(one, said.level) for one in self.first_pass):
-                grounds.append(RerunGround.LEVEL)
+        if (
+            self.grounds_decide
+            and say is not None
+            and any(kept_back_on_say(one, say) for one in self.first_pass)
+        ):
+            grounds.append(RerunGround.SAY)
         return tuple(grounds)
 
 
@@ -959,11 +936,10 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     where no story store is wired narrow the cut to no one, so a cut is never wider for
     what could not be read; none of them fails the pass.
 
-    The same reads give what the links add to the cut's say and level (ADR-0398 §4:4,
-    :attr:`TakenCut.linked`). A link that could not be read adds no one and lowers
-    nothing, as one not given back: the cut's say and level stay as the work's own inputs
-    make them, so on either ground a block is never counted as not below them for what
-    could not be read.
+    The same reads give what the links add to the cut's say (ADR-0398 §4:4,
+    :attr:`TakenCut.linked`). A link that could not be read adds no one, as one not given
+    back: the cut's say stays as the work's own inputs make it, so on the say's ground a
+    block is never counted as not below it for what could not be read.
 
     Args:
         floor: The work's floor as it stands.
@@ -989,28 +965,31 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     except StoryStoreError, MemoryStoreError, TimeoutError:
         _log.warning("reading_cut_unread", stage="understanding")
         read = _Linked(
-            people=PeopleSet.no_one(), unread=len(members), said=NOTHING, unread_said=len(members)
+            people=PeopleSet.no_one(),
+            unread=len(members),
+            say=ADDS_NO_ONE,
+            unread_said=len(members),
         )
     return TakenCut(
         people=people_meet(floor, read.people),
         links=len(members),
         unread=read.unread,
         first_pass=tuple(first_pass),
-        linked=read.said,
+        linked=read.say,
         unread_said=read.unread_said,
     )
 
 
 @dataclass(frozen=True, slots=True)
 class _Linked:
-    """What a cut's links gave: the audience's meet, and the say's and level's.
+    """What a cut's links gave: the audience's meet, and the say's.
 
     Each with how many links added nothing to it for not being read.
     """
 
     people: PeopleSet
     unread: int
-    said: Said
+    say: SayField
     unread_said: int
 
 
@@ -1020,7 +999,7 @@ async def _linked_people(
     stories: Bound[StoryStore] | None,
     memory: Bound[MemoryStore],
 ) -> _Linked:
-    """The meet of each link's people and their say and level, and what was not read.
+    """The meet of each link's people and their say, and what was not read.
 
     A story's audience is the meet of its activation members' episodes' scores and its
     story members' audiences (§4:2), so the meet of every link's is the meet of the score
@@ -1028,11 +1007,10 @@ async def _linked_people(
     member of each story reached, following story members and a merge to its target. A
     walk not read whole narrows the audience to no one, every story link counted unread.
 
-    A story's say and level are read the same way (ADR-0398 §4:4), in the same walk and
-    the same read of the episodes: every episode reached through a link, their says taken
-    together and the lowest of their levels. Each story link counts by itself: one whose
-    own walk could not be read whole adds no one and lowers nothing, and is counted
-    unread for them, while every link read whole adds its own.
+    A story's say is read the same way (ADR-0398 §4:4), in the same walk and the same read
+    of the episodes: every episode reached through a link, their says taken together. Each
+    story link counts by itself: one whose own walk could not be read whole adds no one,
+    and is counted unread for it, while every link read whole adds its own.
 
     Raises:
         StoryStoreError: If the story store cannot be read.
@@ -1058,11 +1036,11 @@ async def _linked_people(
                 unread = len(named)
                 met = PeopleSet.no_one()
     episodes = await _episode_scores(memory, activations)
-    said = said_together(episodes[one].said for one in dict.fromkeys(saying) if one in episodes)
+    say = say_field_of(episodes[one].said.say for one in dict.fromkeys(saying) if one in episodes)
     return _Linked(
         people=_meet((met, *(one.people for one in episodes.values()))),
         unread=unread,
-        said=said,
+        say=say,
         unread_said=unread_said,
     )
 
@@ -1267,60 +1245,56 @@ def _kinds_where(
 
 
 def grounds_cut_counted(state: ActivationState, *, stage: str) -> None:
-    """Write ADR-0398 §6:3's event when code takes a work's cut, while the grounds count.
+    """Write ADR-0398 §6:3's event when code takes a work's cut, while the say's ground counts.
 
     In codes and numbers alone (§6:5): the work's kind and bounds as ADR-0383 §11:2 codes
-    them; the cut's say's kind and its level; how many links its first pass named and how
-    many could not be read; how many blocks of its first pass were below the cut on the
-    say's ground and on the level's, by kind; and whether the work would have re-run on
-    either where the audience alone would not have had it re-run. Nothing reads it, and
-    nothing decides on it (§6:2). Written for a work whose cut is taken and that has a
-    sight, only while the grounds count (§6:3): nothing where they decide
-    (:attr:`TakenCut.grounds_decide`), and nothing otherwise.
+    them; the cut's say's kind; how many links its first pass named and how many could not
+    be read; how many blocks of its first pass were below the cut on the say's ground, by
+    kind; and whether the work would have re-run on it where the audience alone would not
+    have had it re-run. The level's ground has left it (ADR-0407 §16:3): no cut's level and
+    no count of blocks below one. Nothing reads it, and nothing decides on it (§6:2).
+    Written for a work whose cut is taken and that has a sight, only while the say's ground
+    counts (§6:3): nothing where it decides (:attr:`TakenCut.grounds_decide`), and nothing
+    otherwise.
 
     Args:
         state: The work's activation state, its cut just taken.
         stage: The stage whose run took it.
     """
     taken = state.taken_cut
-    said = state.cut_said
+    say = state.cut_say
     cut = state.cut
     sight = state.sight
-    if taken is None or said is None or cut is None or sight is None or taken.grounds_decide:
+    if taken is None or say is None or cut is None or sight is None or taken.grounds_decide:
         return
     first = taken.first_pass
 
     def on_say(one: Block) -> bool:
-        return kept_back_on_say(one, said.say)
+        return kept_back_on_say(one, say)
 
-    def on_level(one: Block) -> bool:
-        return kept_back_on_level(one, said.level)
-
-    on_either = any(on_say(one) or on_level(one) for one in first)
     _log.info(
         GROUNDS_CUT_COUNTED,
         stage=stage,
-        say=say_kind(said.say),
-        cut_level=level_kind(said.level),
+        say=say_kind(say),
         links=taken.links,
         unread=taken.unread_said,
         blocks=len(first),
         say_below=_kinds_where(first, on_say),
-        level_below=_kinds_where(first, on_level),
-        rerun_beyond_audience=on_either and not taken.first_pass_below(cut),
+        rerun_beyond_audience=any(on_say(one) for one in first) and not taken.first_pass_below(cut),
         reader=sight.reader.value,
         bounds=list(sight.codes),
     )
 
 
 def grounds_run_counted(state: ActivationState, blocks: Sequence[Block], *, stage: str) -> None:
-    """Write ADR-0398 §6:3's event at a run after the cut is taken, while the grounds count.
+    """Write ADR-0398 §6:3's event at a run after the cut, while the say's ground counts.
 
-    How many of the run's blocks the two grounds would have kept from it, by kind: on the
-    say's, on the level's, and on either; with the cut's say's kind and its level as they
-    stand, and the work's kind and bounds. Codes and numbers alone (§6:5). Written once
-    the cut is taken, for a work with a sight, only while the grounds count (§6:3):
-    nothing where they decide (:attr:`TakenCut.grounds_decide`), and nothing otherwise.
+    How many of the run's blocks the say's ground would have kept from it, by kind, under
+    ``say_kept`` and, as every ground of ADR-0398 §4 that is left, ``kept``; with the cut's
+    say's kind as it stands, and the work's kind and bounds. The level's ground has left it
+    (ADR-0407 §16:3). Codes and numbers alone (§6:5). Written once the cut is taken, for a
+    work with a sight, only while the say's ground counts (§6:3): nothing where it decides
+    (:attr:`TakenCut.grounds_decide`), and nothing otherwise.
 
     Args:
         state: The work's activation state.
@@ -1328,46 +1302,38 @@ def grounds_run_counted(state: ActivationState, blocks: Sequence[Block], *, stag
         stage: The stage of the run.
     """
     taken = state.taken_cut
-    said = state.cut_said
+    say = state.cut_say
     sight = state.sight
-    if said is None or sight is None or taken is None or taken.grounds_decide:
+    if say is None or sight is None or taken is None or taken.grounds_decide:
         return
     held = tuple(blocks)
-
-    def on_say(one: Block) -> bool:
-        return kept_back_on_say(one, said.say)
-
-    def on_level(one: Block) -> bool:
-        return kept_back_on_level(one, said.level)
-
+    kept = _kinds_where(held, lambda one: kept_back_on_say(one, say))
     _log.info(
         GROUNDS_RUN_COUNTED,
         stage=stage,
-        say=say_kind(said.say),
-        cut_level=level_kind(said.level),
+        say=say_kind(say),
         blocks=len(held),
-        say_kept=_kinds_where(held, on_say),
-        level_kept=_kinds_where(held, on_level),
-        kept=_kinds_where(held, lambda one: on_say(one) or on_level(one)),
+        say_kept=kept,
+        kept=kept,
         reader=sight.reader.value,
         bounds=list(sight.codes),
     )
 
 
 def grounds_reran(state: ActivationState | None) -> None:
-    """Write the one event of a work's re-run where the grounds decide (ADR-0398 §4:7, R2).
+    """Write the one event of a work's re-run where the say's ground decides (ADR-0398 §4:7).
 
-    Written as its re-run begins, read before it does, while the grounds it is owed on
-    stand (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.
-    rerun_grounds`): which of the three put its first pass in front of a block below its
-    cut, as codes (:class:`RerunGround`), in the family of §6:3's event, with the cut's
-    say's kind and its level, and the work's kind and bounds as ADR-0383 §11:2 codes them.
-    No record's text, no person's words and no identifier, to the hub's log alone (§6:4);
-    the episode records nothing of it beyond ADR-0394 §4:6's ``rerun`` (§4:7). The level is
-    carried under ``cut_level``, as §6:3's events carry it: ``level`` is the log's own key.
-    Nothing where the grounds count (§6:2), for a work whose cut is not taken or that owes
-    no re-run, its re-run begun included, for one with no sight, which takes no cut, or for
-    a pass no channel admitted.
+    The coordinator's ruling R2. Written as its re-run begins, read before it does, while
+    the grounds it is owed on stand (:attr:`~ai_assistant.orchestration.activation_state.
+    ActivationState.rerun_grounds`): which of the two put its first pass in front of a
+    block below its cut, as codes (:class:`RerunGround`), in the family of §6:3's event,
+    with the cut's say's kind, and the work's kind and bounds as ADR-0383 §11:2 codes them.
+    The level's ground has left it (ADR-0407 §16:3): it carries no cut's level. No
+    record's text, no person's words and no identifier, to the hub's log alone (§6:4); the
+    episode records nothing of it beyond ADR-0394 §4:6's ``rerun`` (§4:7). Nothing where
+    the say's ground counts (§6:2), for a work whose cut is not taken or that owes no
+    re-run, its re-run begun included, for one with no sight, which takes no cut, or for a
+    pass no channel admitted.
 
     Args:
         state: The work's activation state, its re-run about to begin; ``None`` for a pass
@@ -1376,8 +1342,8 @@ def grounds_reran(state: ActivationState | None) -> None:
     if state is None:
         return
     taken = state.taken_cut
-    said = state.cut_said
-    if taken is None or said is None or not taken.grounds_decide:
+    say = state.cut_say
+    if taken is None or say is None or not taken.grounds_decide:
         return
     grounds = state.rerun_grounds
     sight = state.sight
@@ -1386,8 +1352,7 @@ def grounds_reran(state: ActivationState | None) -> None:
     _log.info(
         GROUNDS_RERAN,
         grounds=[one.value for one in grounds],
-        say=say_kind(said.say),
-        cut_level=level_kind(said.level),
+        say=say_kind(say),
         reader=sight.reader.value,
         bounds=list(sight.codes),
     )
@@ -1486,20 +1451,20 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
     same blocks; while the mode counts, :func:`cut_counted`
     is written, and for a work with no sender the run's count against its floor (§2:2,
     :func:`run_counted`). Each later run is counted against the cut as it stands. While
-    ADR-0398 §4's grounds count, the cut's say and level are counted too:
-    :func:`grounds_cut_counted` as the cut is taken, and :func:`grounds_run_counted` at each
-    later run (ADR-0398 §6:3). Whether they decide is read here, once, as the cut is taken
-    (:attr:`TakenCut.grounds_decide`): where this mode and the work's reading of the check's
-    both decide (§6:1). Nothing here changes what any stage renders, and nothing fails the
-    pass. A work with no floor, as a pass built with no labels has, or with no sight, takes
-    no cut and counts nothing.
+    ADR-0398 §4:2's ground counts, the cut's say is counted too: :func:`grounds_cut_counted`
+    as the cut is taken, and :func:`grounds_run_counted` at each later run (ADR-0398 §6:3),
+    the level's ground having left both (ADR-0407 §16:3). Whether it decides is read here,
+    once, as the cut is taken (:attr:`TakenCut.grounds_decide`): where this mode and the
+    work's reading of the check's both decide (§6:1). Nothing here changes what any stage
+    renders, and nothing fails the pass. A work with no floor, as a pass built with no
+    labels has, or with no sight, takes no cut and counts nothing.
 
     Args:
         state: The work's activation state.
         recorded: The understanding version the run recorded.
         blocks: The run's blocks.
         counting: Whether the mode counts (§6:2): only then are its events written, and
-            only where it decides may ADR-0398 §4's grounds decide.
+            only where it decides may ADR-0398 §4:2's ground decide.
         stories: The story store, bound to the work's sight; ``None`` where none is wired.
         memory: The memory store, bound to the work's sight.
         deadline: The pass's deadline on the running loop's clock; ``None`` for none.
@@ -1519,7 +1484,7 @@ async def counted_run(  # noqa: PLR0913 — the work, its version, its run's blo
             memory=memory,
             deadline=deadline,
         )
-        # ADR-0398 §6:1: its grounds decide where this mode and the check's both do.
+        # ADR-0398 §6:1: the say's ground decides where this mode and the check's both do.
         state.take_cut(replace(taken, grounds_decide=not counting and state.check_decides))
         if counting:
             # ADR-0398 §6:1, §6:2: while the cut counts, a task's work stays one with no
@@ -1562,7 +1527,7 @@ def counted_round(
     holds every earlier round's rendering unchanged (the coordinator's reading 6). Where a
     join has narrowed the cut since the briefing was last counted, the briefing's blocks
     are counted again with the round's. Counted only while the mode counts, and only once
-    the cut is taken; the say's and the level's grounds while they count, once it is
+    the cut is taken; the say's ground while it counts, once it is
     (:func:`grounds_run_counted`).
 
     The blocks are kept on the state as the round's model is handed them
@@ -1590,9 +1555,9 @@ def counted_round(
     if counting:
         run_counted(counted, bound=cut, against="cut", sight=sight, stage=_PLANNING)
         _fetches_counted(state, blocks, stage=_PLANNING)
-    # ADR-0398 §6:3: the grounds count while they do not decide, of what the round's
-    # rendering added; a join only widens the cut's say and lowers its level, so the
-    # briefing's blocks are never below them anew.
+    # ADR-0398 §6:3: the say's ground counts while it does not decide, of what the round's
+    # rendering added; a join only widens the cut's say, so the briefing's blocks are never
+    # below it anew.
     grounds_run_counted(state, blocks, stage=_PLANNING)
 
 
@@ -1615,8 +1580,8 @@ def handed_digest(state: ActivationState, run: str, blocks: Sequence[Block]) -> 
 def counted_digest(state: ActivationState, blocks: Sequence[Block], *, counting: bool) -> None:
     """Count what a digest's model was shown against the cut (§6:3), once it ends.
 
-    Counted as a planning round's are, once the cut is taken, the say's and the level's
-    grounds while they count (:func:`grounds_run_counted`). A result's digest reads
+    Counted as a planning round's are, once the cut is taken, the say's ground while it
+    counts (:func:`grounds_run_counted`). A result's digest reads
     what a fetch returned, which the cut never keeps back (§2:4), and a work with no
     sender's floor does; recall's digest reads what recall kept, which the cut would.
 
@@ -1632,7 +1597,7 @@ def counted_digest(state: ActivationState, blocks: Sequence[Block], *, counting:
     if counting:
         run_counted(blocks, bound=cut, against="cut", sight=sight, stage=_DIGESTING)
         _fetches_counted(state, blocks, stage=_DIGESTING)
-    # ADR-0398 §6:3: the grounds count while they do not decide.
+    # ADR-0398 §6:3: the say's ground counts while it does not decide.
     grounds_run_counted(state, blocks, stage=_DIGESTING)
 
 
@@ -1664,40 +1629,38 @@ class Keeping:
     A block below :attr:`bound` is kept back, but the work's own inputs, never below it
     (§2:3), and what a fetch returned, which nothing leaves out for being below the cut
     (§2:4); what a fetch returned below :attr:`fetch_floor` is kept back, a work with no
-    sender's floor (§2:4). Where ADR-0398 §4's grounds decide, a block below the cut's say
-    or its level (:attr:`said`) is kept back too, with the same two exceptions (ADR-0398
-    §4:6). A stage decides each record against it before it renders.
+    sender's floor (§2:4). Where ADR-0398 §4:2's ground decides, a block below the cut's
+    say (:attr:`say`) is kept back too, with the same two exceptions (ADR-0398 §4:6); no
+    block is kept back for its level (ADR-0407 §9:1). A stage decides each record against
+    it before it renders.
 
     Attributes:
         bound: The cut as it stands; on a first pass of a work with no sender, its floor.
         against: ``cut`` or ``floor``: which :attr:`bound` is.
         fetch_floor: A work with no sender's floor; ``None`` for a work with a sender.
-        said: The cut's say and level as they stand, where ADR-0398 §4's grounds decide;
-            ``None`` where they do not, or the bound is a floor.
+        say: The cut's say as it stands, where ADR-0398 §4:2's ground decides; ``None``
+            where it does not, or the bound is a floor.
     """
 
     bound: PeopleSet
     against: str
     fetch_floor: PeopleSet | None = None
-    said: Said | None = None
+    say: SayField | None = None
 
     def keeps(self, block: Block) -> bool:
         """Whether ``block`` is put in front of the run: kept back on no ground."""
         if kept_back(block, self.bound):
             return False
-        said = self.said
-        if said is not None and (
-            kept_back_on_say(block, said.say) or kept_back_on_level(block, said.level)
-        ):
+        if self.say is not None and kept_back_on_say(block, self.say):
             return False
         return self.fetch_floor is None or not fetch_kept_back(block, self.fetch_floor)
 
     def keeps_source(self, kind: BlockKind, source: BlockSource, *, fetched: bool = False) -> bool:
         """Whether the block ``source`` is rendered from is put in front of the run.
 
-        Its people are :func:`people_of`'s, and its say and level :func:`said_of`'s, as a
+        Its people are :func:`people_of`'s, and its say :func:`said_of`'s, as a
         :class:`BlockList` lists it; a source that is a people set alone, as a story's
-        header's score, adds no one and lowers nothing.
+        header's score, adds no one.
         """
         said = NOTHING if isinstance(source, PeopleSet) else said_of(source)
         return self.keeps(Block(kind=kind, people=people_of(source), fetched=fetched, said=said))
@@ -1768,10 +1731,11 @@ def keeping(
     check's switch, a task's work whose author in advance is a person (ADR-0398 §5:1). A
     work with no floor, as a pass built with no labels has, takes no cut and keeps nothing
     back, as it counts nothing; a cut that could not be read is no one's, below which
-    nothing is. Where ADR-0398 §4's grounds decide for the work, as read once when its cut
-    was taken (:attr:`TakenCut.grounds_decide`), every run after the cut is bounded by the
-    cut's say and level as they stand too (§4:6), so a second pass and every later stage
-    is put in front of no block below the cut on any of the three grounds.
+    nothing is. Where ADR-0398 §4:2's ground decides for the work, as read once when its
+    cut was taken (:attr:`TakenCut.grounds_decide`), every run after the cut is bounded by
+    the cut's say as it stands too (§4:6), so a second pass and every later stage is put in
+    front of no block below the cut on either ground, and none for its level (ADR-0407
+    §9:1).
 
     Args:
         state: The work's activation state, or ``None`` for a pass no channel admitted.
@@ -1790,8 +1754,8 @@ def keeping(
     cut = state.cut
     taken = state.taken_cut
     if cut is not None and taken is not None:
-        said = state.cut_said if taken.grounds_decide else None
-        return Keeping(bound=cut, against="cut", fetch_floor=None if sender else floor, said=said)
+        say = state.cut_say if taken.grounds_decide else None
+        return Keeping(bound=cut, against="cut", fetch_floor=None if sender else floor, say=say)
     if sender:
         return None
     return Keeping(bound=floor, against="floor", fetch_floor=floor)
