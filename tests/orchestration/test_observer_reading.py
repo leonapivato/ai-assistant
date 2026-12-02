@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     ActivationDigest,
     ActivationRecall,
+    ActivationRerun,
     ActivationUnderstanding,
     BeliefBand,
     ClaimedAuthor,
@@ -70,6 +71,7 @@ from ai_assistant.core.types import (
     Validity,
 )
 from ai_assistant.orchestration.observer.reading import (
+    UNLISTED_MEMORY,
     EpisodeReader,
     Reading,
     input_origin,
@@ -600,9 +602,13 @@ async def test_recalls_evidence_carries_every_memory_recall_returned_whatever_it
     assert evidence.said == (Say.owner_with_a_stranger(), Sureness.NORMAL)
 
 
-async def test_a_look_ups_evidence_adds_anyones_voice_for_what_the_record_does_not_list() -> None:
+@pytest.mark.parametrize("cited", ["m-own", "m-page"], ids=["the-owners", "the-pages"])
+async def test_a_look_ups_evidence_carries_every_voice_a_memory_it_read_can_hold(
+    cited: str,
+) -> None:
     """ADR-0407 §4:4: a look-up held by its records names none of them on the episode but
-    those its items cite, so anyone's voice stands for the rest, beside the owner's cited."""
+    those its items cite, so what an unlisted record can hold stands for the rest: the
+    owner, at weak, and anyone (``UNLISTED_MEMORY``), whichever record the item cites."""
     harness = Harness()
     await _owners_and_a_pages(harness)
     await harness.hold(
@@ -610,7 +616,7 @@ async def test_a_look_ups_evidence_adds_anyones_voice_for_what_the_record_does_n
             "one",
             labels=(
                 _label("R1", LabelKind.RESULT, "result-1"),
-                _label("M1", LabelKind.MEMORY, "m-own"),
+                _label("M1", LabelKind.MEMORY, cited),
             ),
             digests=(_citing_the_owners("R1"),),
         ),
@@ -619,11 +625,51 @@ async def test_a_look_ups_evidence_adds_anyones_voice_for_what_the_record_does_n
     reading = await _read(harness, "one")
 
     (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
-    assert evidence.said == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+    assert evidence.said == UNLISTED_MEMORY == (Say.owner_with_a_stranger(), Sureness.WEAK)
 
 
-async def test_evidence_resting_on_a_memory_the_store_does_not_give_back_is_anyones() -> None:
-    """ADR-0407 §4:4: what code cannot read the voices of counts as anyone's voice."""
+async def test_a_re_runs_recall_counts_for_recalls_evidence() -> None:
+    """ADR-0407 §4:4, ADR-0394 §4:6: the re-run's recall returned the owner's memory at
+    normal and one at weak, and its digest cites the normal one alone; the evidence still
+    carries the weak one's level."""
+    harness = Harness()
+    normal = memory("m-own", "The user's sister lives in Porto.", said_support(address("past")))
+    weak = memory("m-weak", "The user's sister moved last year.", said_support(address("past")))
+    await harness.hold(
+        normal.model_copy(update={"say": OWNERS_SAY, "level": Sureness.NORMAL}),
+        weak.model_copy(update={"say": OWNERS_SAY, "level": Sureness.WEAK}),
+    )
+    held = episode(
+        "one",
+        labels=(_label("M1", LabelKind.MEMORY, "m-own"),),
+        digests=(_citing_the_owners(None),),
+    )
+    processing = held.processing_record
+    assert processing is not None
+    rerun = ActivationRerun(
+        recall=_recall(
+            _recalled(MemoryKind.SEMANTIC, "m-own", "The user's sister lives in Porto."),
+            _recalled(MemoryKind.SEMANTIC, "m-weak", "The user's sister moved last year."),
+        ),
+        replaced=1,
+    )
+    await harness.hold(
+        held.model_copy(
+            update={"processing_record": processing.model_copy(update={"rerun": rerun})}
+        )
+    )
+
+    reading = await _read(harness, "one")
+
+    (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
+    assert evidence.said == (OWNERS_SAY, Sureness.WEAK)
+
+
+async def test_evidence_resting_on_a_memory_the_store_does_not_give_back_holds_every_voice() -> (
+    None
+):
+    """ADR-0407 §4:4: what code cannot read the voices of counts as every voice a memory
+    can hold, never as fewer."""
     harness = Harness()
     gone = ActivationDigest(
         question="Where does the sister live?",
@@ -638,7 +684,7 @@ async def test_evidence_resting_on_a_memory_the_store_does_not_give_back_is_anyo
     reading = await _read(harness, "one")
 
     (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
-    assert evidence.said == (Say.a_stranger(), Sureness.NONE)
+    assert evidence.said == UNLISTED_MEMORY
 
 
 async def test_the_understanding_is_rendered_with_its_referents_by_label() -> None:

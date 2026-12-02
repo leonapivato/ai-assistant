@@ -202,7 +202,11 @@ from ai_assistant.orchestration.observer.prompts import (
     OBSERVER_SCOUT_PROMPT,
     PERSON_FLAG,
 )
-from ai_assistant.orchestration.observer.reading import EpisodeReader, episode_text
+from ai_assistant.orchestration.observer.reading import (
+    UNLISTED_MEMORY,
+    EpisodeReader,
+    episode_text,
+)
 from ai_assistant.orchestration.observer.replies import (
     FramingReplyShape,
     PersonScoutReplyShape,
@@ -222,7 +226,6 @@ from ai_assistant.orchestration.observer.writing import (
     outcome_of,
 )
 from ai_assistant.orchestration.remembering import is_remember
-from ai_assistant.orchestration.said import UNREAD
 from ai_assistant.orchestration.upkeep import PERSON_DOMAINS, upkeep_run
 from ai_assistant.orchestration.work_facts import held_senders
 from ai_assistant.orchestration.writes import MemoryWriteStage
@@ -1719,8 +1722,9 @@ async def _pinned_said(
 
     The memory the write left, the one installed or each it was folded into, as the store
     holds it now, taken with the framed memory's own: a pin rests on that memory, so it
-    never carries fewer voices than it holds. One the store no longer gives back is
-    counted with anyone's voice beside the framed memory's, never as fewer.
+    never carries fewer voices than it holds. One the store no longer gives back counts
+    as :data:`~ai_assistant.orchestration.observer.reading.UNLISTED_MEMORY` beside the
+    framed memory's, never as fewer.
 
     Raises:
         MemoryStoreError: If the memories cannot be read.
@@ -1734,7 +1738,7 @@ async def _pinned_said(
         own = (one.memory.say, one.memory.level)
         for memory_id in one.kept:
             held = found.get(memory_id)
-            other = (UNREAD.say, UNREAD.level) if held is None else (held.say, held.level)
+            other = UNLISTED_MEMORY if held is None else (held.say, held.level)
             said[memory_id] = said_taken_together(
                 (own, other, *([said[memory_id]] if memory_id in said else []))
             )

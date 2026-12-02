@@ -140,6 +140,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ORIGIN_WORDS",
     "STANDING_WORDS",
+    "UNLISTED_MEMORY",
     "USER_NAME",
     "EpisodeReader",
     "Hint",
@@ -160,6 +161,16 @@ __all__ = [
 #: Anyone's voice alone, at none (ADR-0407 §2:2): a source's text, and what code could not
 #: read the voices of, so a part is never counted as holding fewer than it might.
 _ANYONES: Final[tuple[SayField, LevelField]] = (Say.a_stranger(), Sureness.NONE)
+
+#: What stands for a memory record a digest may have read that the record does not list
+#: or the store does not give back (ADR-0407 §4:4): every voice such a record can hold.
+#: The hub admits the owner alone (§1:2) and no writer records another person (§5:4), so
+#: a record holds at most the owner, at weak or above, and anyone, the owner at none
+#: counting as anyone (§2:2). Never fewer voices, and never a higher level, than it held.
+UNLISTED_MEMORY: Final[tuple[SayField, LevelField]] = (
+    Say.owner_with_a_stranger(),
+    Sureness.WEAK,
+)
 
 
 #: The placement a story's summary or a note supplies: the owner alone (ADR-0304 §4:1).
@@ -871,7 +882,7 @@ class EpisodeReader:
         For an episode with evidence, every memory it labels and every memory its recall
         runs returned, read from ``history`` where the leaving episode's labels already
         named it, and otherwise once more through the store; a memory the store does not
-        give back is left out, and counts as anyone's voice.
+        give back is left out, and counts as :data:`UNLISTED_MEMORY`.
         """
         wanted: dict[str, None] = {}
         for record in records:
@@ -1421,23 +1432,28 @@ class _Shown:
 
         - A digest of a result held as it arrived read that one result, a source's text:
           anyone's voice.
-        - Recall's digest read records its recall runs returned: it carries the voices of
-          every memory the episode's recall runs record, taken together, a superset of
-          what it read, with those its items cite.
+        - Recall's digest read records its recall runs returned, a re-run's included: it
+          carries the voices of every memory the episode's recall runs record, taken
+          together, a superset of what it read, with those its items cite.
         - A look-up held by its records read records the episode keeps no list of, so
-          anyone's voice stands for those its items do not cite, beside those they do.
+          :data:`UNLISTED_MEMORY` stands for those its items do not cite, beside those
+          they do.
 
-        A memory the store does not give back counts as anyone's voice.
+        A memory the store does not give back counts as :data:`UNLISTED_MEMORY` too.
         """
         kinds = {one.label: one for one in processing.labels}
         cited = [kinds.get(item.source) for item in digest.evidence]
         memories = [one.id for one in cited if one is not None and one.kind is LabelKind.MEMORY]
         if digest.result is not None and not memories:
             return _ANYONES
-        voices = [self._remembered.get(one, _ANYONES) for one in memories]
+        voices = [self._remembered.get(one, UNLISTED_MEMORY) for one in memories]
         if digest.result is None:
-            voices.extend(self._remembered.get(one, _ANYONES) for one in _recalled(processing))
-        if digest.result is not None or len(memories) < len(cited) or not voices:
+            voices.extend(
+                self._remembered.get(one, UNLISTED_MEMORY) for one in _recalled(processing)
+            )
+        if digest.result is not None or not voices:
+            voices.append(UNLISTED_MEMORY)
+        if len(memories) < len(cited):
             voices.append(_ANYONES)
         return said_taken_together(voices)
 
@@ -1621,11 +1637,21 @@ class _Shown:
 
 
 def _recalled(processing: EpisodeProcessingRecord) -> tuple[str, ...]:
-    """The ids of the memory records an episode's recall runs returned, each once."""
+    """The ids of the memory records an episode's recall runs returned, each once.
+
+    Its first run, its second, and a re-run's recall (ADR-0394 §4:6), each of which may
+    supply recall's digest.
+    """
+    rerun = processing.rerun
+    runs = (
+        processing.recall,
+        processing.recall_second_run,
+        None if rerun is None else rerun.recall,
+    )
     return tuple(
         dict.fromkeys(
             item.id
-            for run in (processing.recall, processing.recall_second_run)
+            for run in runs
             for item in (() if run is None else run.items)
             if item.kind is not MemoryKind.EPISODIC
         )
