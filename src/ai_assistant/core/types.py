@@ -3879,9 +3879,9 @@ def plan_record_said(
     """Every record the plan store holds that carries a say and a level (ADR-0395 §4:1).
 
     The record itself (a task by its spawn), and on an observation record each memory
-    framing kept of a finding, which carries its own (#3838): each one a write must judge
-    by :func:`stored_said` before it stores the record (§2:5). An effect record carries
-    neither (§4:1), so it is no argument here.
+    framing kept of a finding, which carries its own, as framing gave it (ADR-0407 §4:6):
+    each one a write must judge by :func:`stored_said` before it stores the record (§2:5).
+    An effect record carries neither (§4:1), so it is no argument here.
 
     Args:
         record: The record a write would store, or the spawn a task is minted from.
@@ -4211,9 +4211,10 @@ def says_taken_together(first: Say, second: Say) -> Say:
 class AddsNoOne(Enum):
     """The form a say field holds for a text that **adds no one** (ADR-0395 §2:4).
 
-    Written explicitly where ADR-0391 §2:5 says a block adds no one to a say: findings, a
-    typed value, a value code sets. It is no say: taking says together passes over it
-    (:func:`say_of`), and nothing reads it as one.
+    Written explicitly where a block adds no one to a say (ADR-0391 §2:5 as ADR-0407 §4:4
+    narrows it): findings in a fixed shape, a typed value, a value code sets; open findings
+    carry the voices of what they were written from. It is no say: taking says together
+    passes over it (:func:`say_of`), and nothing reads it as one.
     """
 
     ADDS_NO_ONE = "adds_no_one"
@@ -4291,7 +4292,9 @@ def level_of(values: Iterable[LevelField]) -> Sureness:
     the fold refuses rather than return a level: neither form is a level (§2:4), lowers
     nothing is not ``strong`` (§2's note), and no text gives the level of what lowers
     nothing. A caller whose fold has a level of its own, as a work's sureness is (§5:1),
-    passes it among the values.
+    passes it among the values. It reads levels alone: texts are taken together by
+    :func:`said_taken_together`, whose level passes over a text naming no person
+    (ADR-0407 §5:2).
 
     Args:
         values: The level fields, in any order.
@@ -5279,10 +5282,10 @@ class Sight(BaseModel):
 
     @staticmethod
     def _of_say(say: Say) -> tuple[SightBound, ...]:
-        """The bounds ADR-0397 §4:1 gives a work's say.
+        """The bounds ADR-0397 §4:1 gave a work's say, which ADR-0407 §7:2 takes away.
 
         A person bound for each person it names, and an anyone bound where it holds a
-        stranger.
+        stranger. Read only where a caller hands :meth:`of_work` a say, which none does.
         """
         bounds = [SightBound.person(person) for person in say.people]
         if say.stranger:
@@ -5299,7 +5302,7 @@ class Sight(BaseModel):
         had: Sight | None = None,
         say: Say | None = None,
     ) -> Sight:
-        """A work's sight, from its recorded facts, its inputs' senders and its say (§6:4 to §6:6).
+        """A work's sight, from its recorded facts and its inputs' senders (§6:4 to §6:6).
 
         A bound for whom it is for (a person, a group or no one); a person bound for each
         identified sender and an anyone bound where any sender is unidentified; and a
@@ -5308,11 +5311,12 @@ class Sight(BaseModel):
         are recorded again, as the meet of the sight it ``had`` and the one these give,
         so it never widens within a work (§6:6).
 
-        **Beside them, the bounds its say gives** (ADR-0397 §4:1): a person bound for each
-        person ``say`` names, and an anyone bound where it holds a stranger (ADR-0391
-        §3:4). A bound repeated is held once, so a say naming whom the work is for adds
-        nothing that bound does not already hold. ``None`` where the caller hands no say,
-        which adds no bound: the sight is then exactly the one §6:4 to §6:6 give.
+        **A work's sight takes no bound from its voices** (ADR-0407 §7:2): ``say`` is
+        passed nothing, and stays only until a further ``core`` change removes it (§18).
+        ``None``, as every caller hands it, adds no bound: the sight is then exactly the one
+        §6:4 to §6:6 give. Where a say is handed, it still adds the bounds ADR-0397 §4:1
+        gave it, a person bound for each person it names and an anyone bound where it holds
+        a stranger, each held once.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4) is given ``None``: its
         sight is an anyone bound alone and ``activation``, so it sees its own records
@@ -5329,8 +5333,8 @@ class Sight(BaseModel):
                 ``None``.
             activation: The work's activation.
             had: The sight it had, where its facts were recorded before.
-            say: The work's say as its state holds it (ADR-0395 §5:1), or ``None`` where
-                none is handed. Not read where ``facts`` is ``None``.
+            say: ``None``, as every caller passes it (ADR-0407 §7:2, §18); a say handed
+                adds ADR-0397 §4:1's bounds. Not read where ``facts`` is ``None``.
 
         Returns:
             The work's sight.
@@ -7721,8 +7725,8 @@ class CheckedForKind(StrEnum):
     """An identified person, by their identity's id: the lines naming them or anyone."""
     ANYONE = "anyone"
     """A member of anyone alone, as for an unidentified sender (§7:2): only grants to anyone
-    apply, at none for such a sender, and at the level of the work's context for a stranger
-    its say holds (ADR-0397 §2:2)."""
+    apply. The check runs anyone's voice at none, whatever else the work holds (ADR-0407
+    §3:3)."""
     NO_ONE = "no_one"
     """No one: a work that carries no authority holds no grant (§7:5)."""
 
@@ -7734,9 +7738,9 @@ class CheckedFor(BaseModel):
         kind: A person, a member of anyone alone, or no one.
         person: For a person, their identity's id; ``None`` otherwise.
         level: The level the check ran at: for a person, the work's, the task's or the
-            tap's (§7's table, ADR-0367 §5:5); for a member of anyone alone, none as for an
-            unidentified sender (§7:2), or the level of the work's context where its say
-            holds a stranger (ADR-0397 §2:2); none for no one (§7:5).
+            tap's (§7's table, ADR-0367 §5:5); for a member of anyone alone, none, whatever
+            else the work holds (§7:2, ADR-0407 §3:3), though the type still admits a level
+            the check no longer asks (ADR-0407 §18); none for no one (§7:5).
 
     Raises:
         ValueError: If a person is named exactly where its kind names none, or no one is
@@ -7767,9 +7771,9 @@ class CheckedFor(BaseModel):
     def anyone(cls, level: Sureness = Sureness.NONE) -> CheckedFor:
         """A member of anyone alone, at ``level``.
 
-        At none, as for an unidentified sender (ADR-0368 §7:2), unless given; at the level
-        of the work's context where the check runs for the stranger its say holds
-        (ADR-0397 §2:2).
+        At none unless given: the check runs anyone's voice at none, whatever else the work
+        holds (ADR-0368 §7:2, ADR-0407 §3:3). A level above none is still admitted, which
+        the check no longer asks (ADR-0407 §18).
         """
         return cls(kind=CheckedForKind.ANYONE, level=level)
 
@@ -14101,12 +14105,13 @@ class ObservationRecord(BaseModel):
 
     **It carries its say and its level** (ADR-0395 §3, §4:1): ``say`` and ``level``, each
     required with no default, beside its score. The observer is a producer, so the record
-    takes every record it was written from, taken together, and the lowest of their levels:
-    the observed episode, what each attempt read, and each memory framing kept. A write of
-    it again keeps the say it had taken together with the one it is given, and the lower
-    level (§3:5), which the plan store takes itself. Each framed memory carries its own,
-    as the observer last wrote it (#3838). No model sets either, and nothing reads either
-    to decide anything (§6:1). A say or a level
+    carries the voices of what it rests on, taken together (ADR-0407 §4:6, §5:2,
+    :func:`said_taken_together`): the observed episode, each memory framing kept and the
+    parts its findings rest on, not everything an attempt read. A write of it again keeps
+    the say and level it had taken together with the ones it is given, by the same fold,
+    which the plan store takes itself. Each framed memory carries its own, as framing gave
+    it from what it rests on; nothing an attempt reads folds into it later. No model sets
+    either, and nothing reads either to decide anything (§6:1). A say or a level
     :func:`checked_said` refuses, the record's or a framed memory's, is refused with
     ``PlanningError``, nothing written (§2:5).
 
@@ -14644,9 +14649,9 @@ class ScheduledTask(BaseModel):
     ``setting_level`` stays the setting work's sureness, which its occurrence's work
     carries as ADR-0368 §6:1 built it; ``level`` is its instruction's, and its occurrence's
     input carries both its say and its level (§3's row for a task's occurrence). A task
-    stored before them reads as the plan store's upgrade wrote them: its home's people's
-    say, and weak where it carries the outside-content mark, lowering nothing otherwise
-    (§3's last row). No model sets either, and nothing reads either to decide anything.
+    stored before the switch's build reads as ADR-0407 §11:1's step in the plan store wrote
+    them: its home's people at normal, where a write may carry their say. No model sets
+    either, and nothing reads either to decide anything.
 
     A task with no rule is one-off, holding one occurrence: due now or at an instant,
     it falls due when its when says, and waiting on named tasks, once they have all
@@ -20562,10 +20567,9 @@ class ApprovalRequest(BaseModel):
     the asking work's state held when acting ran the ``request_approval`` call. Each is
     required with no default and written once, with the request; no later write changes
     either, and an outcome's own work's input carries both (§3's row for an approval's
-    outcome). A request stored before them reads as the plan store's upgrade wrote them:
-    its home's people's say, lowering nothing, as no request carries the outside-content
-    mark (§3's last row). No model sets either, and nothing reads either to decide
-    anything.
+    outcome). A request stored before the switch's build reads as ADR-0407 §11:1's step in
+    the plan store wrote them: its home's people at normal, where a write may carry their
+    say. No model sets either, and nothing reads either to decide anything.
 
     Raises:
         ValueError: If it expires no later than it was written; its answer and its state
@@ -26987,10 +26991,11 @@ class StorySummaryVersion(BaseModel):
     version's text, and is this version's record.
 
     ``say`` and ``level`` (ADR-0395 §3, §4:1) are, as a producer's record's are, every
-    record it was written from taken together and the lowest of their levels: those its
-    draft carried, met with each note it took in, each other story's version its run read
-    and the version it replaced (§3:5's fold, so no record the store holds it was written
-    from is left out). The summary it wrote holds neither of its own, as it holds no score.
+    record it was written from taken together by ADR-0407 §5:2's fold
+    (:func:`said_taken_together`): those its draft carried, with each note it took in, each
+    other story's version its run read and the version it replaced, so no record the store
+    holds it was written from is left out. The summary it wrote holds neither of its own,
+    as it holds no score.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27149,10 +27154,11 @@ class StorySummaryDraft(BaseModel):
     ``placement`` is the score the writer's rule gives the version (ADR-0393 §4:3), set by
     code and never from a model's output; the store meets into it the scores of its own
     records the version is written from. ``say`` and ``level`` are the say and level the
-    writer's rule gives the version (ADR-0395 §3): every record its run was written from,
-    taken together, and the lowest of their levels, set by code and never from a model's
-    output; the store folds into them those of its own records the version is written
-    from, as it meets their scores.
+    writer's rule gives the version (ADR-0395 §3): the records it restates or rests on, not
+    everything its run read (ADR-0407 §4:6), taken together by §5:2's fold
+    (:func:`said_taken_together`), set by code and never from a model's output; the store
+    folds into them those of its own records the version is written from, as it meets their
+    scores.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28471,10 +28477,11 @@ class Profile(BaseModel):
     row): whose say its fields were written under and how sure the hub is of who they come
     from. They hold its fields' as they stand (ADR-0400 §2, §3:1): each field holding a
     value counts at the say and level its latest logged change carries, one holding none
-    adds no one and lowers nothing, and the profile's say is theirs taken together and its
-    level the lowest of theirs, set at each write that changes a field. So a new profile adds
-    no one and lowers nothing, and the owner setting a field anew by their own act clears
-    what an earlier write of it left: the profile is the one record whose level may rise.
+    adds no one and lowers nothing, and the profile's say and level are theirs taken
+    together by ADR-0407 §5:2's fold (:func:`said_taken_together`), set at each write that
+    changes a field. So a new profile adds no one and lowers nothing, and the owner setting
+    a field anew by their own act clears what an earlier write of it left: the profile is
+    the one record whose level may rise.
     Required with no default. Like the score, neither is a field: nothing reads either to
     decide what a model is told or a page shows (ADR-0395 §6:1).
 
@@ -28798,11 +28805,11 @@ class PersonSuggestion(BaseModel):
             observer's being the meet of what it was written from (§4:3), and met with
             the score the rule of the write that decides it gives (§4:5). Required with
             no default.
-        say: Its say (ADR-0395 §3, §4:1): the observer's, every record it was written
-            from taken together, as its recorder hands it. Deciding it writes a state and
-            an instant, values code sets that add no one and lower nothing, so neither
-            changes after (§3:5). Required with no default.
-        level: Its level: the lowest of theirs, set as its say is. Required with no
+        say: Its say (ADR-0395 §3, §4:1): the observer's, the records it rests on taken
+            together (ADR-0407 §4:6, §5:2), as its recorder hands it. Deciding it writes a
+            state and an instant, values code sets that add no one and lower nothing, so
+            neither changes after (§3:5). Required with no default.
+        level: Its level: theirs by the same fold, set as its say is. Required with no
             default.
     """
 

@@ -2366,11 +2366,13 @@ class MemoryWriter(Protocol):
 
     **Every memory a writer mints carries its say and its level** (ADR-0395 §4:1): the
     proposal's memory carries both as required fields, the say and level of every record
-    it was written from taken together and the lowest of theirs (§3). A write that
-    changes or folds a memory gives it its say taken together with the say its own rule
-    gives and the lower of the two levels
+    it was written from taken together (§3) by ADR-0407 §5:2's fold
+    (:func:`~ai_assistant.core.types.said_taken_together`): their people together, a
+    stranger where any holds one, and the lowest of the levels of those that name a
+    person. A write that changes or folds a memory gives it its say and level taken
+    together with those its own rule gives, by the same fold
     (:func:`~ai_assistant.core.types.said_folded`, §3:5), so no write takes anyone out or
-    raises it; the store refuses one that would.
+    raises the level it names a person at; the store refuses one that would.
 
     **An observer's inference** (ADR-0329 §9:7) is admitted only as that clause has
     it: ``for`` and backing the claim as worded only on a memory whose other supports
@@ -3744,9 +3746,10 @@ class PlanStore(Protocol):
     memory's (:func:`~ai_assistant.core.types.plan_record_said`), with ``PlanningError``,
     before any other step and writing nothing (§2:5). Each holds what it is given and gives
     it back on every read: **no member changes a held task's or request's say or level**,
-    and :meth:`write_observation` writes a record again with the say it had taken together
-    with the one it is given, and the lower of the two levels (§3:5). Nothing here reads a
-    say or a level to decide anything (§6:1).
+    and :meth:`write_observation` writes a record again with the say and level it had taken
+    together with those it is given (§3:5), by ADR-0407 §5:2's fold
+    (:func:`~ai_assistant.core.types.said_taken_together`). Nothing here reads a say or a
+    level to decide anything (§6:1).
     **One more binds the store to a sight** (ADR-0383 §7:1): :meth:`bound` returns it
     answering as though it held only what the sight sees.
 
@@ -3950,10 +3953,10 @@ class PlanStore(Protocol):
         record written after it. The submitted ``revision`` is discarded. A record
         written again carries the meet of the score the held one had and the one it is
         given (ADR-0393 §4:5, ``Placement.narrowest_of``), so no write widens it, and the
-        say the held one had taken together with the one it is given, at the lower of the
-        two levels (ADR-0395 §3:5), so no write takes anyone out or raises it. The
-        store rules on nothing else: what a record holds is the observer's, and the type
-        refuses a malformed one.
+        say and level the held one had taken together with those it is given (ADR-0395
+        §3:5 as ADR-0407 §5:2 folds it, ``said_taken_together``), so no write takes anyone
+        out or raises a level it named a person at. The store rules on nothing else: what a
+        record holds is the observer's, and the type refuses a malformed one.
 
         Args:
             record: The record to write.
@@ -5626,10 +5629,10 @@ class ActionPolicy(Protocol):
     a record no rule reads (ADR-0398 §2:5, ADR-0181 §4). ADR-0181 §5's lineage floor,
     which once stood here, retired with the outside-content stand-in (ADR-0398 §2:3;
     ADR-0371 §10:1, §13): a call planned over findings is checked as every call is,
-    at the level of its work's context, by the caller's check rather than by this
-    contract. That retirement removes that floor and nothing else: each floor named
-    here and on the members below stands, and ADR-0154 §4's standing-authorisation
-    floor is not lifted (ADR-0371 §10).
+    for each of its work's voices at its own strength (ADR-0407 §3:2), by the caller's
+    check rather than by this contract. That retirement removes that floor and nothing
+    else: each floor named here and on the members below stands, and ADR-0154 §4's
+    standing-authorisation floor is not lifted (ADR-0371 §10).
 
     Within those floors an implementation may be arbitrarily permissive: a
     policy returning ``CONFIRM`` for everything and one returning ``ALLOW`` for
@@ -8409,9 +8412,10 @@ class StoryStore(Protocol):
     never by a model. The store records a note's as it is handed them, and a version's
     folded with those of each of its own records the version is written from, as it meets
     their scores (§3's producer row): each note it takes in, each other story's version
-    its run read, and the version it replaces, their says taken together and the lowest
-    of their levels. A note carried by a merge, a split or a move keeps its own, and no
-    write changes a note's or a version's after it is written (§3:1). A say or a level
+    its run read, and the version it replaces, taken together by ADR-0407 §5:2's fold
+    (:func:`~ai_assistant.core.types.said_taken_together`). A note carried by a merge, a
+    split or a move keeps its own, and no write changes a note's or a version's after it is
+    written (§3:1), save ADR-0407 §11's one step. A say or a level
     :func:`~ai_assistant.core.types.checked_said` refuses, a say naming anyone but the
     owner among them (§2:5), is a malformed argument, refused with ``ValueError`` before
     any check or write, as a score is. The store reads neither to decide anything (§6:1).
@@ -9071,8 +9075,10 @@ class StoryStore(Protocol):
         own records it is written from: each note it takes in, each summary version the
         draft names as read, and the story's current version, the one it replaces, where
         there is one. **Its say and level** (ADR-0395 §3) are the draft's, folded with
-        those of the same records: their says taken together and the lowest of their
-        levels.
+        those of the same records by ADR-0407 §5:2's fold
+        (:func:`~ai_assistant.core.types.said_taken_together`): their people together, a
+        stranger where any holds one, and the lowest of the levels of those that name a
+        person.
 
         Args:
             story_id: The story whose summary is written.
@@ -15912,11 +15918,12 @@ class PersonModelStore(Protocol):
     record whose say and level the writer's rule gives, :meth:`set_field` and
     :meth:`record_suggestion`, take both as ``say`` and ``level``, required with no default:
     the writer's own, by ADR-0395 §3's table (a work's when it writes, the owner's for
-    the owner's own act, every record it was written from taken together for the
-    observer's). A field's change carries them, and the profile's are its fields' as they
+    the owner's own act, and the observer's the records it rests on taken together, as
+    ADR-0407 §4:6 has it). A field's change carries them, and the profile's are its fields' as they
     stand (ADR-0400 §2, §3:1): each field holding a value counts at its latest change's say
-    and level, one holding none adds no one and lowers nothing, and the profile's say is
-    theirs taken together and its level the lowest of theirs, set in the same step as each
+    and level, one holding none adds no one and lowers nothing, and the profile's say and
+    level are theirs taken together by ADR-0407 §5:2's fold
+    (:func:`~ai_assistant.core.types.said_taken_together`), set in the same step as each
     write that changes a field, so such a write may raise the profile's level or take
     someone out of its say, the owner's own act setting a field anew among them. The change
     an accepted field suggestion makes carries that suggestion's say and level (§3:6), so
@@ -16137,9 +16144,10 @@ class PersonModelStore(Protocol):
             suggestion: What it proposes, and what it rests on.
             placement: Its score: the observer's, the meet of what it was written from
                 (ADR-0393 §4:3). Required with no default.
-            say: Its say: the observer's, every record it was written from taken
-                together (ADR-0395 §3, a producer's row). Required with no default.
-            level: Its level: the lowest of theirs. Required with no default.
+            say: Its say: the observer's, the records it rests on taken together
+                (ADR-0395 §3, a producer's row, as ADR-0407 §4:6 and §5:2 give it).
+                Required with no default.
+            level: Its level: theirs by the same fold. Required with no default.
 
         Returns:
             ``written`` with its id; ``unchanged`` with the equal suggestion's id where
