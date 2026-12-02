@@ -6721,9 +6721,16 @@ class PhasePath:
             # ADR-0357 §2:4: a ``text`` call goes into the place on the list it names or
             # the tool resolves.
             call_messages = self._text_messages(working, latest, texts)
+            # ADR-0408 §3:2: a text a request asks about is ruled as a direct one into its
+            # place would be, so its place is read again as a direct text's is.
+            asked = [
+                one.asked_text.message
+                for one in calls
+                if one.asked_text is not None and one.asked_text.message is not None
+            ]
             if any(
                 one.place in scheduling.targets
-                for one in (*call_messages, *([] if message is None else [message]))
+                for one in (*call_messages, *asked, *([] if message is None else [message]))
             ):
                 # §5:8-§5:9: a place gone since the list was built is refused by rule,
                 # so the list is read again as it stands now (#3448), inside the

@@ -23,8 +23,10 @@ from exchange_support import section, tags
 from phases_support import phases_harness, until
 from test_engine import AT
 from test_phases_approvals import (
+    _ask,
     _authorizing,
     _frozen,
+    _harness,
     _held,
     _Planner,
     _Policy,
@@ -48,8 +50,10 @@ from ai_assistant.core.types import (
     Sureness,
     TicketState,
 )
+from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
+from ai_assistant.orchestration.task_manager import PlaceLists
 from ai_assistant.testing import FakePermissionLineStore, FakePlanStore
 
 if TYPE_CHECKING:
@@ -256,3 +260,60 @@ async def test_an_exact_part_that_does_not_read_is_not_done_and_writes_nothing()
     assert asked["outcome"] == "not done"
     assert "never closed" in asked["because"]
     assert requests == ()
+
+
+class _AsksOnceTheLineGoes:
+    """An approval's work, which keeps a place list: it asks for a text into the line's
+    chat, which disconnects while it plans, after its list was built."""
+
+    def __init__(self, line: _Line) -> None:
+        self.line = line
+        self.results: list[list[dict[str, Any]]] = []
+
+    async def __call__(self, exchange: PlanningExchange) -> RoundResponse:
+        self.results.append(_results(exchange))
+        if exchange.steps:
+            return RoundResponse()
+        asked = {"connection": _label(exchange, "Telegram"), "words": _WORDS}
+        self.line.connected = False
+        ask = ProposedCall(
+            call_id="ask-text",
+            name="request_approval",
+            arguments={"call": {"tool": "send_text", "arguments": asked}, "why": _WHY},
+        )
+        return RoundResponse(calls=(ask,))
+
+
+async def test_a_text_asked_into_a_place_gone_since_the_list_was_built_is_not_asked() -> None:
+    """§3:2, ADR-0350 §6:7, #3448: a work that keeps a place list reads it again for the
+    text a request asks about, as for a direct text; the line disconnected since its list
+    was built, the text would not be sent, so no request is written."""
+
+    async def booking(exchange: PlanningExchange) -> RoundResponse:
+        return RoundResponse(calls=(_ask(),)) if not exchange.steps else RoundResponse()
+
+    line = _Line()
+    approval = _AsksOnceTheLineGoes(line)
+    harness = _harness(_Planner(booking, approval), telegram=line.seams)
+    harness.engine._line_connected = line.is_connected  # type: ignore[method-assign]  # the case's switch
+    harness.engine._place_lists = PlaceLists(
+        conversations=harness.conversation_store,
+        stores=BoundStores(memory=harness.memory, conversations=harness.conversation_store),
+        line=line.seams.channel,
+        line_connected=line.is_connected,
+    )
+    await harness.engine.start()
+    try:
+        await _start(harness)
+        (request,) = await _until_requests(harness, 1)
+        await _frozen(harness, str(request.activation_id))
+        await _tap(harness, request)
+        await _approvals_end(harness, request)
+        requests = await _requests(harness)
+    finally:
+        await harness.engine.aclose()
+
+    (asked,) = approval.results[1]
+    assert asked["outcome"] == "refused"
+    assert "gone since it was shown" in asked["because"]
+    assert [one.id for one in requests] == [request.id], "no request for the text"
