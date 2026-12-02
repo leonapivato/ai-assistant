@@ -156,7 +156,8 @@ CURRENT_TIME = ToolDefinition(
     result=CapabilityResult.NO_OUTSIDE_TEXT,
     outcome_can_be_unknown=False,
     safe_to_repeat=True,
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+    # Anyone's voice may, with no card (ADR-0407 §8:2).
+    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
     parameters_schema={"type": "object", "properties": {}, "additionalProperties": False},
 )
 """Declaration for :class:`CurrentTime` (ADR-0048 §2).

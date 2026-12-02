@@ -15,8 +15,9 @@ The table pins each declaration's how and bar, as the owner chose them on 2026-1
 ``allowed`` on every one. A change to one is a visible diff here, and a declaration the
 table does not name fails the sweep. One is declared since at a bar of none: the model's
 narrowing of a score, which is free (ADR-0393 §4:7, ADR-0390 §4:2). Two look-ups that leave
-the hub are lowered since to weak, at the owner's word of 2026-12-01 ("yes lower those
-bars"): the web search and the forecast read, each with its canonical fake.
+the hub were lowered to weak at the owner's word of 2026-12-01 ("yes lower those bars"): the
+web search and the forecast read, each with its canonical fake. They and the clock are at none
+since, as anyone's voice may use them with no card (ADR-0407 §8:2).
 """
 
 from __future__ import annotations
@@ -40,10 +41,12 @@ _WEAK: Final = (GrantHow.ALLOWED, Sureness.WEAK)
 _NORMAL: Final = (GrantHow.ALLOWED, Sureness.NORMAL)
 _NONE: Final = (GrantHow.ALLOWED, Sureness.NONE)
 
-#: The declarations whose bar ADR-0393 §4:7 sets at none, apart from the owner's rule.
-_FREE: Final = frozenset({"keep_private"})
+#: The declarations at a bar of none that leave nothing, apart from the owner's rule: the
+#: narrowing (ADR-0393 §4:7) and the clock (ADR-0407 §8:2).
+_FREE: Final = frozenset({"keep_private", "current_time"})
 
-#: The look-ups that leave the hub at a bar of weak, apart from the owner's rule of 2026-11-24.
+#: The look-ups that leave the hub at a bar of none (ADR-0407 §8:2), apart from the owner's rule
+#: of 2026-11-24.
 _LOWERED: Final = frozenset(
     {"web_search", "fake_web_search", "forecast_read", "fake_forecast_read"}
 )
@@ -54,15 +57,16 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     "email": ("send_email", _NORMAL),
     "simulated_booking_availability": ("booking_availability", _NORMAL),
     "simulated_booking": ("book_stay", _NORMAL),
-    # Look-ups that leave the system and change nothing: weak, at the owner's word, 2026-12-01.
-    "web_search": ("search_web", _WEAK),
-    "fake_web_search": ("search_web", _WEAK),
-    "forecast_read": ("read_forecast", _WEAK),
-    "fake_forecast_read": ("read_forecast", _WEAK),
+    # Look-ups that leave the system and change nothing: none, as anyone may (ADR-0407 §8:2).
+    "web_search": ("search_web", _NONE),
+    "fake_web_search": ("search_web", _NONE),
+    "forecast_read": ("read_forecast", _NONE),
+    "fake_forecast_read": ("read_forecast", _NONE),
     # Answering: weak, so a reminder set at weak can speak when it comes due.
     "text": ("send_text", _WEAK),
+    # The clock: none, as anyone may (ADR-0407 §8:2).
+    "current_time": ("report_current_time", _NONE),
     # Look-ups: weak.
-    "current_time": ("report_current_time", _WEAK),
     "read_episode": ("read_episode", _WEAK),
     "read_story": ("read_matter", _WEAK),
     "read_older_history": ("read_origin_history", _WEAK),
@@ -166,8 +170,8 @@ def test_normal_is_what_leaves_the_hub_less_the_lowered_look_ups(
     swept: dict[str, list[tuple[str, ToolDefinition]]],
 ) -> None:
     """The owner's rule as declared: a bar of normal where a call leaves the hub; none for
-    a narrowing, which leaves nothing (ADR-0393 §4:7); and weak for the search and the
-    forecast, which leave the hub and change nothing (the owner's word, 2026-12-01)."""
+    a narrowing, which leaves nothing (ADR-0393 §4:7), and for the clock; and none for the
+    search and the forecast, which leave the hub and change nothing (ADR-0407 §8:2)."""
     for tool_id, held in swept.items():
         for where, tool in held:
             assert tool.default_grant is not None, where
@@ -178,7 +182,7 @@ def test_normal_is_what_leaves_the_hub_less_the_lowered_look_ups(
             if tool_id in _LOWERED:
                 assert tool.leaves_hub, where
                 assert tool.effect is CapabilityEffect.NONE, where
-                assert tool.default_grant.bar is Sureness.WEAK, where
+                assert tool.default_grant.bar is Sureness.NONE, where
                 continue
             expected = Sureness.NORMAL if tool.leaves_hub else Sureness.WEAK
             assert tool.default_grant.bar is expected, where

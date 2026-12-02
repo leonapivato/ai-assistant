@@ -218,7 +218,8 @@ FORECAST_READ: Final = ToolDefinition(
     result=CapabilityResult.MAY_CARRY_OUTSIDE_TEXT,
     outcome_can_be_unknown=True,
     safe_to_repeat=True,
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+    # Anyone's voice may, with no card (ADR-0407 §8:2).
+    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
     parameters_schema={
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
