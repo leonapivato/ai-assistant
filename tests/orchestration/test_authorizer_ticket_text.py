@@ -1,0 +1,436 @@
+"""Authorizing a ticket's text (ADR-0408 §5:1-§5:7).
+
+A ``run_approved`` whose ticket holds a ``send_text`` reaches authorizing as a ``text``
+call naming its ticket, its words and place the request's, as the phases filled them in.
+It is sent only where ADR-0361 §5:3's checks hold against the request as the plan store
+holds it, where it is that request's text into that request's place, where that place
+still stands (admitted for that text alone, whatever list the work keeps), where the check
+allows it for its tapper alone, and past the mark as a ticket's call is. No policy rules it.
+No model can ask for such a ticket yet (lane C), so each case writes one into the store.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from sight_support import SIGHT, holder
+
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    ActivationEffect,
+    ApprovalGiver,
+    ApprovalRequest,
+    ApprovalRequestState,
+    ApprovalTap,
+    CallCheck,
+    CallCheckKind,
+    CheckedFor,
+    CheckOutcome,
+    CheckOutcomeKind,
+    CheckRun,
+    LineParts,
+    PeopleSet,
+    PermissionLineKind,
+    PlanningRound,
+    ProposedCall,
+    RecordHome,
+    RequestedCall,
+    Sureness,
+    TicketClaim,
+    TicketState,
+)
+from ai_assistant.orchestration import authorizer
+from ai_assistant.orchestration.authorizer import (
+    AuthorizingStage,
+    RoundMessage,
+    RoundToAuthorize,
+    WorkingRecord,
+)
+from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.permission_check import CheckSubject
+from ai_assistant.orchestration.send_check import SendCheckMode
+from ai_assistant.testing import (
+    OWNERS_MARK,
+    OWNERS_SCORE,
+    FakeActionPolicy,
+    FakeAuditTrail,
+    FakeMemoryStore,
+    FakePermissionLineStore,
+    FakePlanStore,
+    FakeStoryStore,
+    FakeToolRegistry,
+)
+from ai_assistant.testing.scores import OWNERS_SAY
+
+if TYPE_CHECKING:
+    from ai_assistant.orchestration.authorizer import MessageVerdict, RoundAuthorization
+
+_AT: Final = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+_DAY: Final = timedelta(hours=24)
+_LINE: Final = "telegram:line"
+_REQUEST: Final = "approval:1"
+_WORDS: Final = "Running late, <exact>back by six</exact>."
+#: The words as the wording step renders them, which the phases fill in (§5:1).
+_SENT: Final = "Running late, back by six."
+
+
+class _Ids:
+    def __init__(self, prefix: str) -> None:
+        self._prefix = prefix
+        self._next = 0
+
+    def __call__(self) -> str:
+        self._next += 1
+        return f"{self._prefix}:{self._next}"
+
+
+class _Hub:
+    """The stage over fakes, at ``at``, its line store ``lines`` or none, its send check."""
+
+    def __init__(
+        self,
+        *,
+        lines: FakePermissionLineStore | None = None,
+        send_check: SendCheckMode = SendCheckMode.COUNT,
+    ) -> None:
+        self.at = _AT
+        self.plans = FakePlanStore()
+        self.policy = FakeActionPolicy()
+        self.lines = lines
+        self.stage = AuthorizingStage(
+            stores=holder(
+                stories=FakeStoryStore(now=lambda: self.at),
+                memory=FakeMemoryStore(now=lambda: self.at),
+                plans=self.plans,
+            ),
+            registry=FakeToolRegistry(()),
+            policy=self.policy,
+            trail=FakeAuditTrail(now=lambda: self.at),
+            lines=lines,
+            now=lambda: self.at,
+            new_decision_id=_Ids("decision"),
+            new_effect_id=_Ids("effect"),
+            send_check=send_check,
+        )
+
+    async def run(self, given: RoundToAuthorize) -> RoundAuthorization:
+        return await self.stage.authorize(given, sight=SIGHT)
+
+
+def _tap(
+    level: Sureness | None = Sureness.NORMAL, person: str | None = OWNER_PERSON_ID
+) -> ApprovalTap:
+    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=person, level=level)
+
+
+async def _ticket(
+    plans: FakePlanStore,
+    *,
+    tap: ApprovalTap | None = None,
+    state: ApprovalRequestState = ApprovalRequestState.APPROVED,
+    place: str = _LINE,
+) -> ApprovalRequest:
+    """A request for a text, written and answered: built in the store, as no model can ask
+    for one until lane C (ADR-0408 §9:2)."""
+    request = ApprovalRequest(
+        placement=OWNERS_SCORE,
+        mark=OWNERS_MARK,
+        say=OWNERS_SAY,
+        level=LOWERS_NOTHING,
+        id=_REQUEST,
+        person=OWNER_PERSON_ID,
+        activation_id="act-asker",
+        round="round:ask",
+        call=RequestedCall(
+            tool=TEXT_CALL, values={"connection": "L3", "words": _WORDS}, place=place
+        ),
+        why="You asked me to text you.",
+        written_at=_AT,
+        expires_at=_AT + _DAY,
+    )
+    effect = ActivationEffect(
+        placement=OWNERS_SCORE,
+        home=RecordHome.owners(),
+        id="effect:ask",
+        activation_id="act-asker",
+        round="round:ask",
+        capability="request_approval",
+        values_digest="0" * 64,
+        decision_id="decision:ask",
+        claimed_at=_AT,
+        request=request.id,
+    )
+    await plans.write_approval_request(request, effect, match=None)
+    step = await plans.answer_approval_request(request.id, state, tap or _tap())
+    return step.request
+
+
+def _round(
+    *messages: RoundMessage,
+    tickets: frozenset[str] = frozenset({_REQUEST}),
+    ticket_places: tuple[str, ...] = (_LINE,),
+    **given: Any,
+) -> RoundToAuthorize:
+    """The approval's work's round running the ticket, its text the one ``messages`` name."""
+    calls = tuple(
+        ProposedCall(
+            call_id=str(one.call_id),
+            name="run_approved" if one.ticket is not None else "send_text",
+            arguments={},
+        )
+        for one in messages
+    )
+    held: dict[str, Any] = {
+        "input_place": "approvals:approvals",
+        "person": OWNER_PERSON_ID,
+        "check_for": CheckSubject(),
+        **given,
+    }
+    return RoundToAuthorize(
+        activation_id="act-holder",
+        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls),
+        working=WorkingRecord(),
+        call_messages=messages,
+        tickets=tickets,
+        ticket_places=ticket_places,
+        **held,
+    )
+
+
+def _text(text: str = _SENT, place: str | None = _LINE, *, call_id: str = "run-1") -> RoundMessage:
+    """The ticket's text as the phases fill it in from its request (§5:1)."""
+    return RoundMessage(text, place, call_id, ticket=_REQUEST)
+
+
+def _ran(who: CheckedFor, kind: CheckOutcomeKind, **carried: Any) -> CallCheck:
+    return CallCheck(
+        kind=CallCheckKind.CHECKED,
+        runs=(CheckRun(checked_for=who, outcome=CheckOutcome(kind=kind, **carried)),),
+    )
+
+
+def _one(decided: RoundAuthorization) -> MessageVerdict:
+    (one,) = decided.call_messages
+    return one
+
+
+# --- §5:1, §5:6: sent under its ticket -------------------------------------------------
+
+
+async def test_a_held_tickets_text_into_its_standing_place_is_sent_and_ruled_by_no_policy() -> None:
+    """§5:1-§5:3, §5:6: allowed into the request's place, with the record it is claimed
+    under; checked for its tapper; no call, no policy ruling and nothing spent here."""
+    hub = _Hub(lines=FakePermissionLineStore(now=lambda: _AT))
+    await _ticket(hub.plans)
+
+    decided = await hub.run(_round(_text()))
+
+    one = _one(decided)
+    assert (one.allowed, one.place, one.call_id, one.reason) == (True, _LINE, "run-1", None)
+    assert one.effect_id is not None
+    tapper = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
+    assert one.check == _ran(tapper, CheckOutcomeKind.ALLOWED_ON_NO_LINE)
+    assert decided.verdicts == ()
+    assert decided.allowed == ()
+    assert hub.policy.requests == []
+    (held,) = await hub.plans.approval_requests([_REQUEST])
+    assert held.ticket is TicketState.HELD, "the claim spends it, in acting (§5:8)"
+
+
+# --- §5:2: ADR-0361 §5:3's checks, else not sent and the ticket left as it was ----------
+
+
+async def _used(plans: FakePlanStore) -> None:
+    effect = ActivationEffect(
+        placement=OWNERS_SCORE,
+        home=RecordHome.owners(),
+        id="effect:sent",
+        activation_id="act-holder",
+        round="round:0",
+        place=_LINE,
+        claimed_at=_AT,
+        ticket=_REQUEST,
+    )
+    assert await plans.claim_ticket_message(effect) is TicketClaim.CLAIMED
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("not held", authorizer._TICKET_NOT_HELD),
+        ("denied", authorizer._TICKET_NOT_GRANTED),
+        ("used", authorizer._TICKET_USED),
+        ("void", authorizer._TICKET_VOID),
+        ("expired", authorizer._TICKET_EXPIRED),
+    ],
+)
+async def test_a_ticket_that_cannot_run_sends_nothing_saying_why(case: str, reason: str) -> None:
+    """§5:2, ADR-0361 §5:3, §5:7: each fact read afresh from the store; nothing is spent."""
+    hub = _Hub()
+    state = ApprovalRequestState.DENIED if case == "denied" else ApprovalRequestState.APPROVED
+    await _ticket(hub.plans, state=state)
+    if case == "used":
+        await _used(hub.plans)
+    if case == "void":
+        await hub.plans.void_approval_ticket(_REQUEST)
+    if case == "expired":
+        hub.at = _AT + _DAY
+    tickets = frozenset() if case == "not held" else frozenset({_REQUEST})
+
+    decided = await hub.run(_round(_text(), tickets=tickets))
+
+    one = _one(decided)
+    assert (one.allowed, one.reason, one.effect_id, one.check) == (False, reason, None, None)
+    (held,) = await hub.plans.approval_requests([_REQUEST])
+    expected = {"used": TicketState.USED, "void": TicketState.VOID}.get(case)
+    assert held.ticket is (expected or (None if case == "denied" else TicketState.HELD))
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        _text("Running late, back by seven."),
+        _text(place="telegram:elsewhere"),
+        _text("", None),
+    ],
+    ids=["other words", "another place", "nothing filled in"],
+)
+async def test_a_text_that_is_not_the_requests_is_not_sent(message: RoundMessage) -> None:
+    """§5:1, ADR-0361 §5:2: the request's words into the request's place, or nothing."""
+    hub = _Hub()
+    await _ticket(hub.plans)
+
+    decided = await hub.run(_round(message, ticket_places=(_LINE, "telegram:elsewhere")))
+
+    one = _one(decided)
+    assert (one.allowed, one.reason) == (False, authorizer._TICKET_NOT_THE_CALL)
+
+
+async def test_a_request_for_a_call_that_is_not_a_text_runs_no_text() -> None:
+    """§5:1: only a ``send_text`` request's ticket runs as a text."""
+    hub = _Hub()
+    request = await _ticket(hub.plans)
+    booking = TEXT_CALL.model_copy(update={"id": "book", "capability": "book"})
+    hub.plans._requests[_REQUEST] = request.model_copy(
+        update={"call": RequestedCall(tool=booking, values={"words": _WORDS, "connection": "L3"})}
+    )
+
+    decided = await hub.run(_round(_text()))
+
+    assert (_one(decided).allowed, _one(decided).reason) == (
+        False,
+        authorizer._TICKET_NOT_THE_CALL,
+    )
+
+
+# --- §5:3-§5:5: its place, as it stands, for that text alone ----------------------------
+
+
+async def test_its_place_no_longer_standing_sends_nothing_and_leaves_the_ticket_held() -> None:
+    """§5:3: gone, disconnected or no longer taking text, it is not sent, saying why."""
+    hub = _Hub()
+    await _ticket(hub.plans)
+
+    decided = await hub.run(_round(_text(), ticket_places=()))
+
+    one = _one(decided)
+    assert (one.allowed, one.reason) == (False, authorizer._TICKET_PLACE_GONE)
+    (held,) = await hub.plans.approval_requests([_REQUEST])
+    assert held.ticket is TicketState.HELD
+
+
+async def test_its_place_is_admitted_off_the_works_list_for_that_text_alone() -> None:
+    """§5:3-§5:5: a work keeping a list that does not hold the request's place still sends
+    the ticket's text there, and another text of the same round into it stays refused."""
+    hub = _Hub()
+    await _ticket(hub.plans)
+    other = RoundMessage(_SENT, _LINE, "t-2")
+
+    decided = await hub.run(
+        _round(_text(), other, places=("conversation:listed",), input_place=None)
+    )
+
+    ticketed, plain = decided.call_messages
+    assert (ticketed.allowed, ticketed.place) == (True, _LINE)
+    assert (plain.allowed, plain.reason) == (False, authorizer._OFF_THE_LIST)
+
+
+# --- §5:6, §5:7: the check for its tapper alone ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("level", "allowed", "reason"),
+    [
+        (Sureness.WEAK, True, None),
+        (None, False, authorizer._TAPPED_SHORT),
+    ],
+    ids=["tapped-at-weak", "level-not-recorded"],
+)
+async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
+    level: Sureness | None, allowed: bool, reason: str | None
+) -> None:
+    """§5:6-§5:7, ADR-0407 §10:1: the work carries anyone's voice at none, which a direct
+    text would fall short on; the ticket's text is checked for its tapper alone, at the
+    level the tap came by, and one that then needs another yes is not sent."""
+    hub = _Hub(lines=FakePermissionLineStore(now=lambda: _AT))
+    await _ticket(hub.plans, tap=_tap(level))
+
+    decided = await hub.run(_round(_text(), check_for=CheckSubject(runs=(CheckedFor.anyone(),))))
+
+    one = _one(decided)
+    assert (one.allowed, one.reason) == (allowed, reason)
+    assert one.check is not None
+    tapper = CheckedFor.for_person(OWNER_PERSON_ID, level or Sureness.NONE)
+    assert [run.checked_for for run in one.check.runs] == [tapper]
+
+
+async def test_a_limit_on_texting_its_place_leaves_it_not_sent() -> None:
+    """§5:6, ADR-0367 §5:5: a yes gives no more than the tapper holds."""
+    lines = FakePermissionLineStore(now=lambda: _AT)
+    await lines.record_making(
+        LineParts(
+            kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_text", thing=_LINE
+        ),
+        by=OWNER_PERSON_ID,
+    )
+    hub = _Hub(lines=lines)
+    await _ticket(hub.plans)
+
+    decided = await hub.run(_round(_text()))
+
+    assert (_one(decided).allowed, _one(decided).reason) == (False, authorizer._LIMITED)
+
+
+# --- §5:6: the mark, as every ticket's call meets it ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("mode", "tapper", "allowed", "reason"),
+    [
+        (SendCheckMode.DECIDE, OWNER_PERSON_ID, True, None),
+        (SendCheckMode.DECIDE, "p-2", False, authorizer._BEYOND_THE_MARK),
+        (SendCheckMode.COUNT, "p-2", True, None),
+    ],
+    ids=["its-persons-tap", "another-tap-deciding", "another-tap-counting"],
+)
+async def test_the_mark_passes_it_on_its_persons_tap_and_holds_it_otherwise(
+    mode: SendCheckMode, tapper: str, allowed: bool, reason: str | None
+) -> None:
+    """§5:6, ADR-0396 §4:7: answered by its person, it passes the mark; a tap that is not
+    theirs meets the mark as a ticket's call does, with the place's audience read then."""
+    hub = _Hub(send_check=mode)
+    await _ticket(hub.plans, tap=_tap(person=tapper))
+
+    decided = await hub.run(_round(replace(_text(), audience=PeopleSet.anyone()), mark=OWNERS_MARK))
+
+    assert (_one(decided).allowed, _one(decided).reason) == (allowed, reason)
+
+
+def test_the_rounds_own_message_runs_no_ticket() -> None:
+    """§5:1: a ticket's text is a call; the round's own message is none."""
+    with pytest.raises(ValueError, match="no ticket"):
+        _round(message=_text())

@@ -316,6 +316,7 @@ from ai_assistant.core.types import (
     Sureness,
     ThingKey,
     ThingKind,
+    TicketClaim,
     ToolDefinition,
     ToolFailure,
     ToolFailureKind,
@@ -326,9 +327,11 @@ from ai_assistant.core.types import (
     home_may_be_written,
     home_people,
     parties_are_outside,
+    sender_said,
 )
 from ai_assistant.orchestration.acting import (
     REFUSED_BEFORE_IT_RAN,
+    TICKET_CLAIM_TEXT,
     ActedCall,
     ActedOutcome,
     ActedRound,
@@ -531,6 +534,7 @@ from ai_assistant.orchestration.work_facts import (
     met_connection,
     persons_authority,
     persons_work,
+    tapper,
 )
 
 if TYPE_CHECKING:
@@ -593,7 +597,7 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.lookups import EpisodeLookedUp, LookUps
     from ai_assistant.orchestration.matters import InProgressEntry, Matters
     from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
-    from ai_assistant.orchestration.planning import FullViewPart
+    from ai_assistant.orchestration.planning import FullViewPart, PlannedCall
     from ai_assistant.orchestration.recall import RecallStage
     from ai_assistant.orchestration.send_check import SendCheckMode
     from ai_assistant.orchestration.story_calls import StoryCalls
@@ -814,12 +818,16 @@ class Fitted:
             when it is written (ADR-0393 §3:2): what its score meets the work's mark with
             once that is kept (ADR-0396 §8:3). ``None`` where no audience was attached,
             read as anyone, as the check of a send reads it.
+        said: For a ticket's text (ADR-0408 §5:8), the say and level its tapper's voice
+            alone gives it, at the tap's strength, which a place that records a say writes
+            in place of the work's (ADR-0407 §10:2); ``None`` for every other text.
     """
 
     text: str
     cut_off: bool = False
     shipped: bool = False
     audience: PeopleSet | None = None
+    said: tuple[SayField, LevelField] | None = None
 
 
 class PlaceWriter(Protocol):
@@ -1029,8 +1037,12 @@ class _ConversationWriter:
         # claimed under, so whether it was sent is read after a restart, never guessed.
         home = self._home()
         # ADR-0395 §3, §5:6: a message the work sends takes the work's say and level when
-        # written; text the code ships adds no one and lowers nothing.
-        say, level = (ADDS_NO_ONE, LOWERS_NOTHING) if fitted.shipped else _work_said()
+        # written; text the code ships adds no one and lowers nothing; and a ticket's text
+        # its tapper's voice alone (ADR-0407 §10:2, ADR-0408 §5:8).
+        said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
+        if not fitted.shipped:
+            said = _work_said() if fitted.said is None else fitted.said
+        say, level = said
         message = NewMessage(
             author=MessageAuthor.ASSISTANT,
             home=home,
@@ -2232,6 +2244,9 @@ class _Round:
         checks: What the check made of each call it reached, by call id, written as each
             is made (ADR-0379 §3:2), so a call's entry keeps it where authorizing then
             failed or was cancelled.
+        ticketed: Each ticket's text of the round, by call id, as the phases filled it in
+            from its request when the round was authorized (ADR-0408 §5:1), which acting
+            writes where authorizing allowed it.
     """
 
     planned: PlannedRound
@@ -2249,6 +2264,7 @@ class _Round:
     finished: Mapping[str, tuple[ToolOutcome, str | None]] = field(default_factory=dict)
     handed: dict[str, ActedCall] = field(default_factory=dict)
     checks: dict[str, CallCheck] = field(default_factory=dict)
+    ticketed: dict[str, _TicketText] = field(default_factory=dict)
 
     def acted_one(self, acted: ActedCall) -> None:
         """Hold what came of one call, as acting hands it back (ADR-0356 §8:6)."""
@@ -2287,6 +2303,27 @@ class _Sent:
     kind: CallOutcomeKind
     reason: str | None = None
     delivered: RecordedDelivery | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _TicketText:
+    """A ticket's text, as the phases filled it in from its request (ADR-0408 §5:1).
+
+    Attributes:
+        ticket: The approval request whose ticket it runs under, which its message's
+            record names and its claim spends (§5:8, ADR-0408 §6:2).
+        text: The words the request records, as the wording step renders them.
+        target: The place the request records, with its writer, as it stood when the
+            round was authorized; ``None`` where it no longer stands, and then nothing is
+            written (§5:3).
+        said: Its tapper's voice alone, at the tap's strength, which what it contributes
+            carries (ADR-0407 §10:2).
+    """
+
+    ticket: str
+    text: str
+    target: PlaceTarget | None
+    said: tuple[SayField, LevelField]
 
 
 @dataclass
@@ -2448,6 +2485,73 @@ def _taken_places(state: ActivationState | None, own: str | None) -> tuple[str, 
             and (place := place_of(one.channel)) != own
         )
     )
+
+
+def _ticket_text(
+    request: ApprovalRequest,
+) -> tuple[str, str, tuple[SayField, LevelField]] | None:
+    """A ticket's text as the request records it: its words, its place, its tapper's voice.
+
+    ADR-0408 §5:1: the words its ``send_text`` call holds, as the wording step renders
+    them (ADR-0364 §9:7, §9:9), and the place the request records (§3:1), never the place
+    its ``L`` label names now (§3:5). ADR-0407 §10:2: what it contributes carries its
+    tapper's voice alone, at the tap's strength, read as the tapper's own act is.
+    ``None`` where the request holds no such text, or no tap answered it.
+    """
+    asked = request.call
+    answer = request.answer
+    if str(asked.tool.capability) != TEXT_CAPABILITY or asked.place is None or answer is None:
+        return None
+    checked = text_arguments(asked.values)
+    read = None if isinstance(checked, str) else exact_words(checked.words)
+    if read is None or isinstance(read, str):
+        return None
+    return reworded(read), str(asked.place), sender_said(tapper(answer))
+
+
+async def _claimed(plans: Bound[PlanStore], effect: ActivationEffect) -> str | None:
+    """Claim a message's record; for a ticket's text, with its ticket's spend (§5:8).
+
+    A message's record is claimed as any is (ADR-0306 §5:3), and one naming a ticket by
+    ``PlanStore.claim_ticket_message``, which decides the ticket, writes the record and
+    spends the ticket in one step (ADR-0408 §6:2), never by ``claim_ticket_call``.
+
+    Returns:
+        ``None`` where the record was claimed; otherwise why the ticket runs nothing, in
+        the words a ticket's call so refused comes back with (ADR-0361 §5:3-§5:5).
+
+    Raises:
+        ClaimStopped: If the store holds a stop record for the activation.
+    """
+    if effect.ticket is None:
+        await plans.claim_activation_effect(effect, match=None)
+        return None
+    answer = await plans.claim_ticket_message(effect)
+    if answer is TicketClaim.CLAIMED:
+        return None
+    _log.info("phase_message_unwritten", stage="acting", reason=f"ticket_{answer.value}")
+    return TICKET_CLAIM_TEXT[answer]
+
+
+def _call_words(call: ProposedCall) -> str | None:
+    """A ``send_text`` call's words as the wording step renders them (ADR-0364 §9:7, §9:9).
+
+    ``None`` where its arguments or its exact parts do not read, which the phases checked
+    before authorizing (:meth:`PhasePath._text_messages`).
+    """
+    checked = text_arguments(call.arguments)
+    read = None if isinstance(checked, str) else exact_words(checked.words)
+    if read is None or isinstance(read, str):
+        return None
+    return reworded(read)
+
+
+def _messages_in_round_order(
+    planned: PlannedRound, messages: Sequence[RoundMessage]
+) -> tuple[RoundMessage, ...]:
+    """``messages``, each a ``text`` call's, in the order the round proposed their calls."""
+    order = {one.call.call_id: at for at, one in enumerate(planned.calls)}
+    return tuple(sorted(messages, key=lambda one: order.get(one.call_id or "", len(order))))
 
 
 class _EpisodeReading:
@@ -6581,7 +6685,19 @@ class PhasePath:
             for one in planned.calls
             if one.call.name != TEXT_CAPABILITY
         ]
-        texts = [one.call for one in planned.calls if one.call.name == TEXT_CAPABILITY]
+        texts = [
+            one.call
+            for one in planned.calls
+            if one.call.name == TEXT_CAPABILITY and one.ticket is None
+        ]
+        # ADR-0408 §5:1: a run_approved whose ticket holds a text is taken out of the
+        # round's calls as a ``send_text`` is, and filled in from its request.
+        ticketed = [
+            one
+            for one in planned.calls
+            if one.call.name == TEXT_CAPABILITY and one.ticket is not None
+        ]
+        held_tickets = await self._held_tickets(state)
         scheduling = working.scheduling
         places: tuple[str, ...] | None = None
         gone: tuple[str, ...] = ()
@@ -6616,6 +6732,10 @@ class PhasePath:
             )
             # ADR-0357 §2:4: into the place it names, or the input's where it names none.
             call_messages = self._text_messages(working, latest, texts)
+        ticket_messages, ticket_places = await self._ticket_texts(
+            given, working, latest, ticketed, held_tickets
+        )
+        call_messages = _messages_in_round_order(planned, (*call_messages, *ticket_messages))
         if self._audience is not None:
             # ADR-0396 §3:1: each message's audience, its place's, read as it is authorized.
             message = self._heard(message)
@@ -6639,7 +6759,7 @@ class PhasePath:
             places=places,
             gone=gone,
             person=None if state is None else persons_work(state.work_facts, state.held_senders),
-            tickets=frozenset(one.request_id for one in await self._held_tickets(state)),
+            tickets=frozenset(one.request_id for one in held_tickets),
             check_for=working.check_subject(
                 None if self._connections is None else had_connections(working.connections)
             ),
@@ -6670,6 +6790,7 @@ class PhasePath:
             card_line=self._card_line,
             # ADR-0397 §2:1, §7:2: what the worked-out check reads, once for the round.
             say_check=None if state is None else say_check_facts(state, working.lines_read),
+            ticket_places=ticket_places,
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -6678,15 +6799,9 @@ class PhasePath:
         except TimeoutError:
             raise ModelTimeoutError(_AUTHORIZING_EXPIRED) from None
         latest.authorization = decided
-        held = working.labels.labels
-        for one in decided.call_messages:
-            if not one.allowed and one.call_id is not None:
-                # ADR-0357 §2:5: a place the message place check does not allow comes back
-                # with the places it may use.
-                latest.sent[one.call_id] = _Sent(
-                    CallOutcomeKind.REFUSED,
-                    reason=f"{one.reason or _NOT_ALLOWED_THERE}; {self._may_use(working, held)}",
-                )
+        self._refused_texts(
+            working, latest, decided, frozenset(one.call_id or "" for one in ticket_messages)
+        )
         looking = {one.call.call_id: one.looking_for for one in planned.calls if one.looking_for}
         latest.looking_for = {
             verdict.decision_id: looking[verdict.call_id]
@@ -6707,6 +6822,93 @@ class PhasePath:
         if message is None or message.place is None or self._audience is None:
             return message
         return replace(message, audience=self._audience(message.place))
+
+    def _refused_texts(
+        self,
+        working: PhaseWorking,
+        latest: _Round,
+        decided: RoundAuthorization,
+        ticket_calls: frozenset[str],
+    ) -> None:
+        """Hold what came of each ``text`` call authorizing did not allow, saying why.
+
+        ADR-0357 §2:5: a place the message place check does not allow comes back with the
+        places it may use. ADR-0408 §5:2-§5:3: a ticket's text names no connection to pick
+        again, so it comes back with its reason alone.
+        """
+        held = working.labels.labels
+        for one in decided.call_messages:
+            if one.allowed or one.call_id is None:
+                continue
+            if one.call_id in ticket_calls:
+                latest.sent[one.call_id] = _Sent(CallOutcomeKind.REFUSED, reason=one.reason)
+                continue
+            latest.sent[one.call_id] = _Sent(
+                CallOutcomeKind.REFUSED,
+                reason=f"{one.reason or _NOT_ALLOWED_THERE}; {self._may_use(working, held)}",
+            )
+
+    async def _ticket_texts(
+        self,
+        given: PhasePass,
+        working: PhaseWorking,
+        latest: _Round,
+        ticketed: Sequence[PlannedCall],
+        held: Sequence[Ticket],
+    ) -> tuple[tuple[RoundMessage, ...], tuple[str, ...]]:
+        """Each ticket's text as the message it is, and the places of theirs that stand.
+
+        ADR-0408 §5:1: code fills in the words and the place the request records, from
+        the request as the plan store holds it now, never from what planning sent beside
+        the ticket's label; the ``L`` label in its values is read by no one (§3:5). §5:3:
+        its place is read again as it stands now, through the connections a work is shown
+        (ADR-0364 §3), a connection disconnected or gone having no writer there. A ticket
+        the work no longer holds, or whose call is no text it could send, is handed on
+        with nothing filled in, and authorizing says why it is not sent (§5:2).
+
+        Returns:
+            The messages, in the order given, and each place among theirs that stands.
+        """
+        if not ticketed:
+            return (), ()
+        requests = {one.request_id: one.request for one in held}
+        try:
+            async with asyncio.timeout_at(given.deadline):
+                standing = await self._standing_targets(working)
+        except TimeoutError:
+            raise ModelTimeoutError(_AUTHORIZING_EXPIRED) from None
+        messages: list[RoundMessage] = []
+        places: list[str] = []
+        for one in ticketed:
+            call_id = one.call.call_id
+            request_id = str(one.ticket)
+            request = requests.get(request_id)
+            filled = None if request is None else _ticket_text(request)
+            if filled is None:
+                messages.append(RoundMessage("", None, call_id, ticket=request_id))
+                continue
+            text, place, said = filled
+            target = standing.get(place) if takes_text(place) else None
+            if target is not None:
+                places.append(place)
+            latest.ticketed[call_id] = _TicketText(
+                ticket=request_id, text=text, target=target, said=said
+            )
+            messages.append(RoundMessage(text, place, call_id, ticket=request_id))
+        return tuple(messages), tuple(dict.fromkeys(places))
+
+    async def _standing_targets(self, working: PhaseWorking) -> Mapping[str, PlaceTarget]:
+        """Every connection that takes a text message as it stands now, with its writer.
+
+        ADR-0408 §5:3: read afresh, as a work's Connections section is built at every
+        round (ADR-0364 §3:2-§3:6): the line's chat only while it is connected, and a
+        conversation only while it is held. A path wired with no connections has none.
+        """
+        if self._connections is None:
+            return {}
+        trigger = working.trigger
+        _, targets = await self._connections(None if trigger is None else trigger.channel)
+        return targets
 
     def _text_messages(
         self, working: PhaseWorking, latest: _Round, texts: Sequence[ProposedCall]
@@ -7341,7 +7543,8 @@ class PhasePath:
         The round's own message, then each ``text`` call allowed, in the round's order
         (ADR-0356 §7:7-§7:8), each claimed and written as a message is: its words as the
         wording step renders them (ADR-0357 §4), with no exact line after them (ADR-0361
-        §8:5).
+        §8:5). A ticket's text is its request's words into its request's place, claimed
+        with its ticket's spend (ADR-0408 §5:1, §5:8).
         """
         decided = latest.authorization
         if decided is None:
@@ -7368,12 +7571,10 @@ class PhasePath:
             call = texts.get(one.call_id or "")
             if not one.allowed or one.effect_id is None or call is None:
                 continue
-            checked = text_arguments(call.arguments)
-            read = None if isinstance(checked, str) else exact_words(checked.words)
-            if read is None or isinstance(read, str):  # pragma: no cover — checked before
+            ticketed = latest.ticketed.get(call.call_id)
+            words = _call_words(call) if ticketed is None else ticketed.text
+            if words is None:  # pragma: no cover — checked before
                 continue
-            # ADR-0364 §9:7, §9:9: the words as the wording step renders them.
-            words = reworded(read)
             try:
                 latest.sent[call.call_id] = await self._sent(
                     working,
@@ -7381,6 +7582,7 @@ class PhasePath:
                     effect_id=one.effect_id,
                     round_id=latest.planned.round.id,
                     place=one.place,
+                    ticketed=ticketed,
                 )
             except _SendRaisedError as raised:
                 # The writer raised: whether it wrote is not known, and the stage ends
@@ -7585,9 +7787,9 @@ class PhasePath:
         wrote = await self._written(
             working, text, effect_id=effect_id, round_id=round_id, place=place, shipped=shipped
         )
-        return wrote is not None and wrote[0].outcome is ToolOutcome.SUCCEEDED
+        return isinstance(wrote, tuple) and wrote[0].outcome is ToolOutcome.SUCCEEDED
 
-    async def _sent(
+    async def _sent(  # noqa: PLR0913 — the words, their record, their place, and the ticket they run under
         self,
         working: PhaseWorking,
         words: str,
@@ -7595,12 +7797,15 @@ class PhasePath:
         effect_id: str,
         round_id: str,
         place: str | None,
+        ticketed: _TicketText | None = None,
     ) -> _Sent:
         """Write one ``text`` call's words, and say what came of it (ADR-0356 §7:8, §8:4).
 
         Claimed, written and finished as any message is (:meth:`_written`): its entry
         holds the words the place took, or tried to, where they went and how. A call
-        whose write never reached the place sent nothing, and holds no delivery.
+        whose write never reached the place sent nothing, and holds no delivery. A
+        ticket's text whose claim the ticket refused sent nothing either, and comes back
+        as a ticket's call so refused does (ADR-0408 §5:8, ADR-0361 §5:5).
         """
         attempted: list[_Attempt] = []
         try:
@@ -7611,6 +7816,7 @@ class PhasePath:
                 round_id=round_id,
                 place=place,
                 attempted=attempted,
+                ticketed=ticketed,
             )
         except Exception:
             # ADR-0356 §8:4: where the send was attempted, what it tried to send and where
@@ -7619,10 +7825,12 @@ class PhasePath:
             raise _SendRaisedError(_raised_send(attempted)) from None
         if wrote is None:
             return _Sent(CallOutcomeKind.NOT_DONE, reason=_GONE)
+        if isinstance(wrote, str):
+            return _Sent(CallOutcomeKind.REFUSED, reason=wrote)
         delivered, fitted, channel = wrote
         return _sent_of(delivered, fitted, channel)
 
-    async def _written(  # noqa: PLR0913 — the message, its record, its place, and who is told it was tried
+    async def _written(  # noqa: PLR0913 — the message, its record, its place, who is told it was tried, and its ticket
         self,
         working: PhaseWorking,
         text: str,
@@ -7632,26 +7840,32 @@ class PhasePath:
         place: str | None = None,
         attempted: list[_Attempt] | None = None,
         shipped: bool = False,
-    ) -> tuple[Delivery, str, ChannelIdentity] | None:
+        ticketed: _TicketText | None = None,
+    ) -> tuple[Delivery, str, ChannelIdentity] | str | None:
         """Claim, write and finish one message, and say what came of it and where.
 
         ``attempted``, where given, is told the text and the place's channel just before
         the place's writer is reached, and what the writer said once it returns, so a
         caller whose write or whose record's finish raised knows what was tried and how
-        it went.
+        it went. ``ticketed``, for a ticket's text, names the place it goes into, as it
+        stood when the round was authorized, whatever the work's list holds (ADR-0408
+        §5:3), and its record carries the ticket, claimed with the ticket's spend in one
+        step (§5:8, §6:2).
 
         Returns:
             What the place's writer said, the text it was handed, and the place's
-            channel; ``None`` where it went nowhere: no place, or a claim the stop
-            refused.
+            channel; why nothing was written, where a ticket's claim answered that the
+            ticket cannot run; ``None`` where it went nowhere: no place, or a claim the
+            stop refused.
         """
-        target = self._target(working, place)
+        target = self._target(working, place) if ticketed is None else ticketed.target
         if target is None:
             return None
         fitted = replace(
             self._fitted(target, text),
             shipped=shipped,
             audience=None if self._audience is None else self._audience(target.place),
+            said=None if ticketed is None else ticketed.said,
         )
         home = _work_home()
         claimed_at = self._now()
@@ -7665,6 +7879,8 @@ class PhasePath:
             round=round_id,
             place=target.place,
             claimed_at=claimed_at,
+            # ADR-0408 §5:8, §6:1: a ticket's text's record names the request it spends.
+            ticket=None if ticketed is None else ticketed.ticket,
         )
         if not home_may_be_written(effect.home):
             # ADR-0383 §2:3, ADR-0386 §6: the claim refuses this home before anything is
@@ -7679,10 +7895,12 @@ class PhasePath:
         # plan store bound to its sight.
         plans = self._work_plans()
         try:
-            await plans.claim_activation_effect(effect, match=None)
+            unclaimed = await _claimed(plans, effect)
         except ClaimStopped:
             _log.info("phase_message_unwritten", stage="acting", reason="stopped")
             return None
+        if unclaimed is not None:
+            return unclaimed
         attempt = _Attempt(words=fitted.text, went=target.channel)
         if attempted is not None:
             attempted.append(attempt)
