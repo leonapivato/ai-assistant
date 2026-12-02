@@ -80,12 +80,13 @@ from ai_assistant.core.types import (
     Validity,
     origin_standing,
     part_episode,
+    said_taken_together,
     standing_rank,
 )
 from ai_assistant.orchestration.observer.reading import name_shown, name_stored
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from datetime import datetime
 
     from ai_assistant.core.prompts import RenderedPrompt
@@ -93,7 +94,9 @@ if TYPE_CHECKING:
         EpisodicMemory,
         FrozenJson,
         LabelBounds,
+        LevelField,
         ObservationFinding,
+        SayField,
         SupportPart,
     )
     from ai_assistant.orchestration.observer.reading import Reading, ReadPart
@@ -409,6 +412,7 @@ def _checked(proposed: _FramedMemory, context: _Context) -> Framed:
         raise _Refused(msg)
     ordered = _ordered(list(supports.values()), proposed.valid_until)
     subjects, involved = _people(proposed, supports, view)
+    said = _said_of(view.part(label) for label in supports)
     try:
         memory = Memory(
             id=f"observed:{context.mint()}",
@@ -432,10 +436,10 @@ def _checked(proposed: _FramedMemory, context: _Context) -> Framed:
             involved=involved,
             validity=Validity(valid_until=proposed.valid_until),
             placement=Placement(),
-            # ADR-0395 §3: a placeholder, the leaving episode's; the write sets both from
-            # every record the attempt read, as it sets the score.
-            say=view.leaving.say,
-            level=view.leaving.level,
+            # ADR-0407 §4:6: the voices of the parts its supports point at, which its text
+            # restates or rests on, taken together; nothing read to place it adds to them.
+            say=said[0],
+            level=said[1],
         )
     except ValidationError as exc:
         msg = f"it is not a memory: {exc.error_count()} errors"
@@ -623,6 +627,15 @@ def _labels(proposed: Sequence[str], context: _Context) -> tuple[SituationLabel,
     )
 
 
+def _said_of(parts: Iterable[ReadPart | None]) -> tuple[SayField, LevelField]:
+    """A framed memory's say and level: its parts' voices taken together (ADR-0407 §4:6).
+
+    Each part's as code read it from the record (:attr:`ReadPart.said`), by the one fold
+    (§5:2). Every support points at a part the view shows, which framing checked first.
+    """
+    return said_taken_together(one.said for one in parts if one is not None)
+
+
 def _texts(memory: Memory, view: FramingView) -> dict[SupportPart, str]:
     """The text of each part the memory's supports point at, by part."""
     by_part = {read.part: read.text for read in view.parts}
@@ -685,8 +698,8 @@ def _approved(read: ReadPart, context: _Context) -> Framed:
         subjects=() if annotations is None else given(annotations.subjects),
         involved=() if annotations is None else given(annotations.involved),
         placement=Placement(),
-        # ADR-0395 §3: a placeholder, as :func:`_checked`'s.
-        say=context.view.leaving.say,
-        level=context.view.leaving.level,
+        # ADR-0407 §4:6: the voices of the yes it rests on alone, as :func:`_checked`'s.
+        say=read.said[0],
+        level=read.said[1],
     )
     return Framed(memory=memory, texts={read.part: read.text})

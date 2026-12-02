@@ -27,11 +27,14 @@ from observer_support import (
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    ActivationDigest,
     ActivationRecall,
     ActivationUnderstanding,
     BeliefBand,
     ClaimedAuthor,
+    DigestOutcome,
     EpisodicMemory,
+    EvidenceItem,
     EvidenceItemPart,
     InputPart,
     LabelKind,
@@ -136,6 +139,9 @@ async def test_an_outside_input_is_outside_and_its_when_is_the_occurrence() -> N
     (part,) = reading.leaving.parts
     assert part.part == InputPart(episode=address("one"))
     assert (part.origin, part.when) == (SupportOrigin.OUTSIDE_INPUT, AT)
+    # ADR-0407 §4:2, §4:3: an input recording no message's voice takes its episode's,
+    # and its outside origin adds anyone's voice to it.
+    assert part.said == (Say.owner_with_a_stranger(), LOWERS_NOTHING)
 
 
 async def test_an_input_that_is_the_assistants_is_no_part_a_support_points_at() -> None:
@@ -497,74 +503,74 @@ async def test_a_story_is_shown_with_its_summary_at_the_episodes_position() -> N
     assert gone.rendered() == {"story": "S1", "held": False}, "no position, so no summary"
 
 
-async def test_a_story_and_a_note_are_read_at_their_own_say_and_level() -> None:
-    """ADR-0395 §3's producer row, §4:1: what the observer writes takes every record it
-    was written from, a story's summary at the say and level of the version that wrote
-    it, the one at the episode's position, and a note at its own; neither is shown."""
+async def test_each_part_is_read_with_the_voices_of_its_words() -> None:
+    """ADR-0407 §4:4, §4:6: code reads each part's voices from the record, never shows them:
+    the owner's message at its own level; a forward's anyone's; a round's message at
+    its episode's; a page's evidence anyone's; a memory's evidence that memory's own."""
     harness = Harness()
-    created = await harness.stories.create(
-        [StoryMember(kind=StoryMemberKind.ACTIVATION, id="trip")],
-        home=RecordHome.owners(),
-        actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+    sent = AT - timedelta(minutes=10)
+    weak = memory("m-weak", "The user's sister lives in Porto.", said_support(address("past")))
+    weak = weak.model_copy(update={"say": OWNERS_SAY, "level": Sureness.WEAK})
+    recalled = ActivationDigest(
+        question="Where does the sister live?",
+        outcome=DigestOutcome.ANSWERED,
+        evidence=(EvidenceItem(text="The sister lives in Porto.", source="M1"),),
+        recorded_at=AT,
     )
-    story_id = created.story_id
-    assert story_id is not None
-    between = 0
-    for text, say, level in (
-        ("A trip to Lisbon.", Say.a_stranger(), Sureness.WEAK),
-        ("A trip to Lisbon, in June.", OWNERS_SAY, LOWERS_NOTHING),
-    ):
-        state = await harness.stories.current_summary(story_id)
-        assert state is not None
-        await harness.stories.write_summary(
-            story_id,
-            StorySummaryDraft(
-                lines=(StorySummaryLine(text=text),),
-                outside=False,
-                placement=OWNERS_SCORE,
-                say=say,
-                level=level,
-            ),
-            as_of=state.as_of,
-        )
-        if say == Say.a_stranger():
-            between = await harness.stories.position()
-    noted = await harness.stories.append_note(
-        story_id,
-        "Forwarded: the hotel's terms.",
-        author=StoryNoteAuthor.PLANNING,
-        written_during="writer",
-        outside=False,
-        placement=OWNERS_SCORE,
-        say=Say.owner_with_a_stranger(),
-        level=Sureness.NONE,
-    )
-    assert noted.note is not None
     await harness.hold(
+        weak,
         episode(
             "one",
-            at=AT - timedelta(minutes=3),
+            messages=(
+                RecordedInputMessage(
+                    text="I'm vegetarian.", sent_at=sent, say=OWNERS_SAY, level=Sureness.NORMAL
+                ),
+                RecordedInputMessage(
+                    text="Menu: lentil soup.",
+                    sent_at=sent + timedelta(seconds=5),
+                    forwarded_from=ClaimedAuthor(name="Cafe"),
+                    say=OWNERS_SAY,
+                    level=Sureness.NORMAL,
+                ),
+            ),
             rounds=(said("r1", "Noted."),),
             labels=(
-                _label("S1", LabelKind.STORY, story_id),
-                _label("N1", LabelKind.NOTE, str(noted.note.note_id)),
+                _label("R1", LabelKind.RESULT, "result-1"),
+                _label("M1", LabelKind.MEMORY, "m-weak"),
             ),
-            stories_position=between,
-        ),
+            digests=(digest("The lentil soup is vegan."), recalled),
+        ).model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NORMAL}),
     )
 
     reading = await _read(harness, "one")
 
-    (story,) = reading.stories
-    (note,) = reading.notes
-    # ADR-0407 §5:2: the first version's draft holds anyone's voice alone, so it folds to none.
-    assert story.said == (Say.a_stranger(), Sureness.NONE), "the version at the position"
-    assert note.said == (Say.owner_with_a_stranger(), Sureness.NONE)
-    assert story.said in reading.said
-    assert note.said in reading.said
-    assert "said" not in story.rendered()
-    assert set(note.rendered()) == {"note", "text", "outside"}
+    own, forward, message, page, remembered_ = reading.leaving.parts
+    assert own.said == (OWNERS_SAY, Sureness.NORMAL)
+    assert forward.said == (Say.a_stranger(), Sureness.NONE), "a forward's words: anyone's"
+    assert message.said == (Say.owner_with_a_stranger(), Sureness.NORMAL), "the work's"
+    assert isinstance(page.part, EvidenceItemPart)
+    assert page.said == (Say.a_stranger(), Sureness.NONE), "a source's text: anyone's"
+    assert remembered_.said == (OWNERS_SAY, Sureness.WEAK), "the memory's own"
+    assert all("said" not in json.dumps(one.rendered()) for one in reading.leaving.parts)
+
+
+async def test_evidence_resting_on_a_memory_the_store_does_not_give_back_is_anyones() -> None:
+    """ADR-0407 §4:4: what code cannot read the voices of counts as anyone's voice."""
+    harness = Harness()
+    gone = ActivationDigest(
+        question="Where does the sister live?",
+        outcome=DigestOutcome.ANSWERED,
+        evidence=(EvidenceItem(text="The sister lives in Porto.", source="M1"),),
+        recorded_at=AT,
+    )
+    await harness.hold(
+        episode("one", labels=(_label("M1", LabelKind.MEMORY, "m-gone"),), digests=(gone,))
+    )
+
+    reading = await _read(harness, "one")
+
+    (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
+    assert evidence.said == (Say.a_stranger(), Sureness.NONE)
 
 
 async def test_the_understanding_is_rendered_with_its_referents_by_label() -> None:

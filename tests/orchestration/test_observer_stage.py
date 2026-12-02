@@ -21,6 +21,7 @@ from observer_support import (
     SINCE,
     Harness,
     address,
+    digest,
     episode,
     found,
     framed,
@@ -67,6 +68,7 @@ from ai_assistant.core.types import (
     PlacementSetter,
     PlanningLabel,
     Provenance,
+    RecordedInputMessage,
     RecordHome,
     ReplyFailure,
     Role,
@@ -92,6 +94,8 @@ if TYPE_CHECKING:
 
 _PREFERENCE = "I prefer window seats when I fly."
 _CLAIM = "The user prefers window seats."
+_STRANGER = Say.a_stranger()
+_BOTH = Say.owner_with_a_stranger()
 
 
 async def _three(harness: Harness, *, text: str = _PREFERENCE) -> None:
@@ -317,9 +321,12 @@ async def _shown_seat(harness: Harness) -> None:
     )
 
 
-async def test_a_records_say_and_level_take_in_each_stored_memory_a_placement_was_shown() -> None:
-    """§3, a producer's row: a stored memory shown to a placement call is one the record
-    and the memory it writes are written from, so both carry its stranger, at none."""
+async def test_a_stored_memory_a_placement_was_shown_adds_no_voice_to_the_memory_or_record() -> (
+    None
+):
+    """ADR-0407 §4:6: a stored memory shown to a placement call is read to place the new
+    one, not what its text rests on, so neither the framed memory nor the record takes its
+    stranger: both carry the owner's words they rest on."""
     harness = Harness()
     await _three(harness)
     await _shown_seat(harness)
@@ -332,72 +339,17 @@ async def test_a_records_say_and_level_take_in_each_stored_memory_a_placement_wa
 
     (record,) = await harness.plans.observations(["activation:one"])
     assert ObserverStep.PLACEMENT in [call.step for call in record.attempts[-1].calls]
-    assert (record.say, record.level) == (_BOTH, Sureness.NONE)
+    shown = json.loads(commit.calls[1].messages[-1].content)
+    assert shown["stored"], "the memory holding a stranger was shown to place it"
+    assert (record.say, record.level) == (OWNERS_SAY, LOWERS_NOTHING)
 
 
-async def test_a_framed_memorys_say_and_level_survive_a_restart_after_what_it_was_shown_goes() -> (
-    None
-):
-    """#3838: a checkpoint holds the framed memory with the say and level its placement
-    call was shown; a write that fails after it, a restart and the shown memory's removal
-    still end with the memory written, and the record, at the stranger's and none, though
-    the retry reads the owner's alone."""
-    harness = Harness()
-    await _three(harness)
-    await _shown_seat(harness)
-    write_observation = harness.plans.write_observation
-    refused = False
-
-    async def failing_placement(record: Any, *, expected_revision: int) -> Any:
-        nonlocal refused
-        steps = [call.step for call in record.attempts[-1].calls] if record.attempts else []
-        if not refused and ObserverStep.PLACEMENT in steps:
-            refused = True
-            msg = "the plan store could not write"
-            raise PlanningError(msg)
-        return await write_observation(record, expected_revision=expected_revision)
-
-    harness.plans.write_observation = failing_placement  # type: ignore[method-assign]  # one outage
-    placed = placing(("M1", "restates", "Both say the user prefers window seats."))
-    first = harness.observer(
-        scout=FakeModelProvider.scripted(_scout("P1")),
-        commit=FakeModelProvider.scripted(_frame(), placed),
-    )
-    await first.run()
-    assert refused
-    (checkpoint,) = await harness.plans.observations(["activation:one"])
-    (kept,) = checkpoint.findings[0].framed
-    assert (kept.memory.say, kept.memory.level) == (_BOTH, Sureness.NONE)
-    await harness.memory.delete("m-seat")
-    restarted = harness.observer(
-        scout=FakeModelProvider.scripted(_scout("P1")),
-        commit=FakeModelProvider.scripted(placed, placed),
-    )
-
-    await restarted.run()
-
-    (record,) = await harness.plans.observations(["activation:one"])
-    assert record.state is ObservationState.PROCESSED
-    (finding,) = record.findings
-    assert finding.outcome is not None
-    (write,) = finding.outcome.writes
-    stored = await harness.memory.get(write.memory)
-    assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (_BOTH, Sureness.NONE)
-    assert (record.say, record.level) == (_BOTH, Sureness.NONE)
-
-
-async def test_a_framed_memory_written_after_a_failed_checkpoint_keeps_what_was_read() -> None:
-    """#3838, ADR-0395 §3's producer row: an attempt reads an earlier episode at a stranger's
-    say and none, scouts a finding, frames a memory, and fails to put the framed memory on
-    its record; the episode is gone before the retry, which frames again from the recorded
-    finding and reads only the owner's. The memory written still carries the stranger at
-    none: the finding rests on what the first attempt read, which the observation record
-    holds."""
+async def test_an_earlier_episode_read_but_not_rested_on_adds_no_voice() -> None:
+    """ADR-0407 §4:6: the leaving episode points at an earlier one, a stranger's at none,
+    which the attempt reads; the finding rests on the owner's words alone, so the memory
+    written, and the record, carry the owner's voice alone."""
     harness = Harness()
     await harness.hold(
-        # Nothing of its own to observe, so it is skipped with no model call; it is read
-        # because the leaving episode points at it.
         episode("zero", at=AT - timedelta(minutes=4), text="").model_copy(
             update={"say": _STRANGER, "level": Sureness.NONE}
         ),
@@ -410,48 +362,80 @@ async def test_a_framed_memory_written_after_a_failed_checkpoint_keeps_what_was_
         episode("two", at=AT - timedelta(minutes=2), text="What time is it?"),
         episode("three", at=AT - timedelta(minutes=1), text="Thanks."),
     )
-    write_observation = harness.plans.write_observation
-    refused = False
-
-    async def failing_framed(record: Any, *, expected_revision: int) -> Any:
-        nonlocal refused
-        if not refused and any(one.framed for one in record.findings):
-            refused = True
-            msg = "the plan store could not write"
-            raise PlanningError(msg)
-        return await write_observation(record, expected_revision=expected_revision)
-
-    harness.plans.write_observation = failing_framed  # type: ignore[method-assign]  # one outage
-    first = harness.observer(
-        scout=FakeModelProvider.scripted(_scout("P1")),
-        commit=FakeModelProvider.scripted(_frame()),
-    )
-    await first.run()
-    assert refused
-    (checkpoint,) = await harness.plans.observations(["activation:one"])
-    assert checkpoint.findings
-    assert not checkpoint.findings[0].framed
-    assert (checkpoint.say, checkpoint.level) == (_BOTH, Sureness.NONE)
-    assert await harness.memory.delete(address("zero"))
-    restarted = harness.observer(
+    observer = harness.observer(
         scout=FakeModelProvider.scripted(_scout("P1")),
         commit=FakeModelProvider.scripted(_frame()),
     )
 
-    await restarted.run()
+    await observer.run()
 
     (record,) = await harness.plans.observations(["activation:one"])
-    assert record.state is ObservationState.PROCESSED
     (finding,) = record.findings
     assert finding.outcome is not None
     (write,) = finding.outcome.writes
     stored = await harness.memory.get(write.memory)
     assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (_BOTH, Sureness.NONE)
+    assert (stored.say, stored.level) == (OWNERS_SAY, LOWERS_NOTHING)
+    assert (record.say, record.level) == (OWNERS_SAY, LOWERS_NOTHING)
 
 
-_STRANGER = Say.a_stranger()
-_BOTH = Say.owner_with_a_stranger()
+#: What a search's digest found, the page's words, resting on the result ``R1``.
+_PAGE_SAYS = "The museum opens at nine on Sundays."
+
+
+async def _learnt_after_a_search(harness: Harness) -> None:
+    """The owner's words at normal, and a search's digest of a page, in one episode."""
+    words = RecordedInputMessage(
+        text=_PREFERENCE, sent_at=AT - timedelta(minutes=3), say=OWNERS_SAY, level=Sureness.NORMAL
+    )
+    await harness.hold(
+        episode(
+            "one",
+            at=AT - timedelta(minutes=3),
+            text=_PREFERENCE,
+            messages=(words,),
+            labels=(PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result-1"),),
+            digests=(digest(_PAGE_SAYS, at=AT - timedelta(minutes=3)),),
+        ).model_copy(update={"say": _BOTH, "level": Sureness.NORMAL}),
+        episode("two", at=AT - timedelta(minutes=2), text="What time is it?"),
+        episode("three", at=AT - timedelta(minutes=1), text="Thanks."),
+    )
+
+
+@pytest.mark.parametrize(
+    ("parts", "claim", "voices"),
+    [
+        (("P1",), _CLAIM, (OWNERS_SAY, Sureness.NORMAL)),
+        (("P2",), _PAGE_SAYS, (_STRANGER, Sureness.NONE)),
+        (("P1", "P2"), _CLAIM, (_BOTH, Sureness.NORMAL)),
+    ],
+    ids=["the-owners-words", "the-pages-findings", "both"],
+)
+async def test_a_memory_learnt_after_a_search_carries_the_voices_it_was_written_from(
+    parts: tuple[str, ...], claim: str, voices: tuple[Say, Sureness]
+) -> None:
+    """ADR-0407 §4:6 and §15's row for a memory learnt after a search: anyone's voice where
+    it is written from the page's findings, the owner's where from the owner's own words,
+    whatever else the episode held."""
+    harness = Harness()
+    await _learnt_after_a_search(harness)
+    observer = harness.observer(
+        scout=FakeModelProvider.scripted(scouted(found(claim, *parts))),
+        # Framing labels the parts the finding rests on afresh, from P1 (ADR-0346 §5:1).
+        commit=FakeModelProvider.scripted(
+            framing(framed(claim, *(f"P{n}" for n in range(1, len(parts) + 1))))
+        ),
+    )
+
+    await observer.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    (finding,) = record.findings
+    assert finding.outcome is not None
+    (write,) = finding.outcome.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == voices
 
 
 async def test_a_framed_memory_like_a_stored_one_is_placed_and_folded() -> None:

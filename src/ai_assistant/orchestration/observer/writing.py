@@ -79,7 +79,6 @@ from ai_assistant.core.types import (
     FindingUnwritten,
     FramedMemory,
     FramedState,
-    LevelField,
     MemoryDecisionKind,
     MemoryOperation,
     MemoryOperationKind,
@@ -93,12 +92,9 @@ from ai_assistant.core.types import (
     PlacedRelation,
     Placement,
     PlacementSetter,
-    SayField,
     SupportOrigin,
     UnclearPlacement,
     home_people,
-    level_field_of,
-    say_field_of,
 )
 from ai_assistant.orchestration.observer.person import PIN_NOTE
 from ai_assistant.orchestration.observer.placement import (
@@ -258,22 +254,23 @@ class FindingWriter:
         *,
         texts: Mapping[SupportPart, str],
         supply: Placement,
-        said: Sequence[tuple[SayField, LevelField]],
         narrowing: ProposedNarrowing | None,
         place: Place,
         progress: Progress,
     ) -> Written:
         """Bring each framed memory to done, putting every step on the record as it goes.
 
+        **Each memory is written with the say and level framing gave it** (ADR-0407 §4:6):
+        the voices of the parts its supports point at, which its text restates or rests
+        on. Neither what the attempt read nor the stored memories it is placed against,
+        read to place it, adds to them, and nothing here changes them, so an attempt
+        resumed from the record writes what an unresumed one does.
+
         Args:
             framed: The memories framing kept, as the finding's record holds them.
             texts: The text of each part the finding rests on, which a placement call is
                 shown a memory's supports with.
             supply: The meet over every record the run was supplied (ADR-0329 §12:6).
-            said: The say and level of every record the attempt read (ADR-0395 §3),
-                which each memory's, with those of the stored memories it is placed
-                against and what the framed memory carries of every earlier attempt's,
-                are made from at its write (#3838).
             narrowing: The scout's proposed narrowing (ADR-0346 §5:7).
             place: Makes the placement call for a view and returns its placement.
             progress: Puts the framed memories and the writes so far on the record.
@@ -295,17 +292,10 @@ class FindingWriter:
             records[index] = record
             await progress(tuple(records), ledger.writes())
 
-        # #3838, ADR-0395 §3: what this attempt read reaches every memory not yet done, and
-        # the record, before any step of it can fail, so a retry after a failure anywhere,
-        # a retrieval's included, keeps this attempt's reading as well as its own.
-        folded = [_with_read(one, said) for one in records]
-        if folded != records:
-            records[:] = folded
-            await progress(tuple(records), ledger.writes())
         for index in range(len(records)):
             record = records[index]
             if record.state is FramedState.PROPOSING:
-                record = await self._resolved(index, record, supply, said, narrowing, keep, ledger)
+                record = await self._resolved(index, record, supply, narrowing, keep, ledger)
             if record.state is not FramedState.DONE:
                 # #3401: a memory framed from the same finding is a sibling, never prior
                 # knowledge, so it is not placed against one installed before it.
@@ -313,7 +303,7 @@ class FindingWriter:
                     one.memory.id for number, one in enumerate(records) if number != index
                 )
                 record = await self._one(
-                    index, record, texts, supply, said, narrowing, place, keep, ledger, siblings
+                    index, record, texts, supply, narrowing, place, keep, ledger, siblings
                 )
             placed.append(_rendered(record))
         return Written(framed=tuple(records), writes=ledger.writes(), placed=tuple(placed))
@@ -324,7 +314,6 @@ class FindingWriter:
         record: FramedMemory,
         texts: Mapping[SupportPart, str],
         supply: Placement,
-        said: Sequence[tuple[SayField, LevelField]],
         narrowing: ProposedNarrowing | None,
         place: Place,
         keep: Callable[[int, FramedMemory], Awaitable[None]],
@@ -338,11 +327,6 @@ class FindingWriter:
         within the attempt and after a restart (ADR-0329 §12:6, ADR-0217 §3). No memory
         framed from the same finding, ``siblings``, is retrieved for it (#3401).
         """
-        # ADR-0395 §3: every stored memory an attempt's placement call was shown is one the
-        # memory is written from, so each stale placement's are kept for the next, and
-        # what the framed memory carries keeps every earlier attempt's, across a restart
-        # (#3838): its say and level reach the record with its placement, before the call.
-        shown: list[tuple[SayField, LevelField]] = [*said, _carried_said(record)]
         for _ in range(self._limits.stale_retries + 1):
             base = self._base(
                 _carried(supply, record.memory.placement), narrowing, record.memory.home
@@ -362,11 +346,9 @@ class FindingWriter:
             # supplied may is never placed against, since what a relation writes onto
             # it is never narrowed.
             stored, placed_for = _placeable(base, found)
-            shown.append(_said(shown, stored))
-            say, level = shown[-1]
-            memory = record.memory.model_copy(
-                update={"placement": placed_for, "say": say, "level": level}
-            )
+            # ADR-0407 §4:6: the stored memories it is placed against are read to place
+            # it, so they score it (ADR-0393 §4:3) and add no voice to it.
+            memory = record.memory.model_copy(update={"placement": placed_for})
             if stored and memory != record.memory:
                 # §12:6: where the call's records place it for reaches the record before
                 # the call is made, so a call that fails narrows every later attempt.
@@ -470,7 +452,6 @@ class FindingWriter:
         index: int,
         record: FramedMemory,
         supply: Placement,
-        said: Sequence[tuple[SayField, LevelField]],
         narrowing: ProposedNarrowing | None,
         keep: Callable[[int, FramedMemory], Awaitable[None]],
         ledger: _Ledger,
@@ -514,16 +495,6 @@ class FindingWriter:
             sent_for.set_by,
         ):
             return _unsent(record)
-        # ADR-0395 §3: its say and level from what this attempt read and what it is placed
-        # against, folded into what the record kept of every earlier attempt's (#3838), so
-        # it is sent again under no narrower say and at no higher level.
-        say, level = _said((*said, _carried_said(record)), placeable)
-        memory = record.memory.model_copy(update={"say": say, "level": level})
-        if memory != record.memory:
-            # #3838: they reach the record before the proposal is sent again, so a resend
-            # that fails leaves the next attempt this one's reading as well as its own.
-            record = record.model_copy(update={"memory": memory})
-            await keep(index, record)
         if self._pins is not None:
             await self._pins.confirm(strict=True)
         sent = await self._send(index, record, keep, ledger)
@@ -761,59 +732,6 @@ def _pin_pass(operation: MemoryOperation) -> bool:
         and isinstance(operation.cites, PinPart)
         and operation.note == PIN_NOTE
     )
-
-
-def _with_read(record: FramedMemory, said: Sequence[tuple[SayField, LevelField]]) -> FramedMemory:
-    """``record`` with ``said`` folded into what it carries, unless its write is done.
-
-    Taken together with the say it carries and at the lower of the levels, so it never
-    takes anyone out or rises (ADR-0395 §3:5).
-    """
-    if record.state is FramedState.DONE:
-        return record
-    say, level = _said((*said, _carried_said(record)), ())
-    if (say, level) == _carried_said(record):
-        return record
-    return record.model_copy(
-        update={"memory": record.memory.model_copy(update={"say": say, "level": level})}
-    )
-
-
-def _carried_said(record: FramedMemory) -> tuple[SayField, LevelField]:
-    """The say and level a framed memory carries, as the observer last wrote it (#3838).
-
-    Set at framing from the leaving episode, and at each placement from everything that
-    attempt read and was shown, so what an earlier attempt's placement call was shown
-    counts in every later one, a record gone by then included.
-    """
-    return record.memory.say, record.memory.level
-
-
-def _said(
-    said: Sequence[tuple[SayField, LevelField]], stored: Sequence[Retrieved]
-) -> tuple[SayField, LevelField]:
-    """A memory's say and level as the observer writes it (ADR-0395 §3, a producer's row).
-
-    The observer is a producer: what it writes takes every record it was written from,
-    taken together, and the lowest of theirs. Those are every record the attempt read,
-    ``said``, and each stored memory it is placed against with every episode read to show
-    it, which the placement call was shown. ``said`` carries what the framed memory kept
-    of every earlier attempt's (:func:`_carried_said`), so a resumed attempt never writes
-    a say narrower or a level higher than an earlier one's (#3838).
-
-    Args:
-        said: The say and level of every record the attempt read.
-        stored: The stored memories it is placed against.
-
-    Returns:
-        Its say and level.
-    """
-    held = [
-        *said,
-        *((one.memory.say, one.memory.level) for one in stored),
-        *(pair for one in stored for pair in one.said),
-    ]
-    return say_field_of(say for say, _ in held), level_field_of(level for _, level in held)
 
 
 def _carried(supply: Placement, earlier: Placement) -> Placement:

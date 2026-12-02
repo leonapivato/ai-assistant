@@ -84,7 +84,9 @@ _MAIL: Final = {
     "send_email_endpoint": "smtps://mail.example.invalid:465",
 }
 #: A memory of the owner's, written by a work at weak, and the words a look-up finds it by.
-_WEAK_MEMORY: Final = "The marina gate code is 4410."
+#: No word of it is in what the owner asks, so recall's first pass leaves it and only the
+#: look-up reaches it (#3922).
+_WEAK_MEMORY: Final = "Harbour keypad digits: 4410."
 #: What the owner asks for after the look-up, and the email's words.
 _EMAIL_ASKED: Final = "email Bob the marina gate code"
 #: The words :func:`~test_composition_authority_switch.email_arguments` gives every email.
@@ -241,9 +243,10 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
     looked = verdict(made, "look")
     assert looked.verdict is Verdict.ALLOWED
     levels = [one.say_check.level for one in rounds if one.say_check is not None]
-    # The level a first round holds moves again with ADR-0407 §4:4 and §5:2 (later lanes);
-    # with no level's ground (§9:1) recall's weak find is no longer re-run away before it.
-    assert Sureness.WEAK in levels, "the weak memory lowered the work's level"
+    # #3922, ADR-0407 §4:4: recall finds nothing, so the first round holds the owner at
+    # normal; the look-up's digest carries the weak memory's own level, which lowers it.
+    assert levels[0] is Sureness.NORMAL, "nothing weak before the look-up"
+    assert Sureness.WEAK in levels[1:], "the weak memory lowered the work's level"
 
     assert verdict(made, "remember").verdict is Verdict.ALLOWED, "OUT-02: no card"
     emailed = verdict(made, "email")

@@ -103,7 +103,6 @@ from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.read_allowance import reads_until
 from ai_assistant.orchestration.said import (
-    FINDINGS,
     NOTHING,
     UNREAD,
     UNRULED,
@@ -165,6 +164,7 @@ __all__ = [
     "cut_counted",
     "entry_built_from",
     "fetch_kept_back",
+    "findings_said",
     "grounds_cut_counted",
     "grounds_reran",
     "grounds_run_counted",
@@ -527,8 +527,10 @@ class Findings:
     """A digest's findings, as a later run of the work is shown them (ADR-0395 §5:2).
 
     Its people are those of what the digest read (ADR-0394 §2:1, the coordinator's
-    reading 1), and its say and level §3's row for findings: they add no one and carry
-    weak (ADR-0371 §4:5), whatever the digest read.
+    reading 1), and its say and level the voices of the text it was written from, taken
+    together (ADR-0407 §4:4, :func:`findings_said`): anyone's where that text is a
+    source's, and the records' own where it is the hub's. Set by code from what the digest
+    read, never by a model, so no model's summary takes a voice out (ADR-0371 §4:4).
 
     Attributes:
         built_from: What the digest read.
@@ -628,13 +630,35 @@ def _raw_result_said(capability: str) -> Said:
     return NOTHING
 
 
+def findings_said(built_from: BuiltFrom) -> Said:
+    """A digest's findings' say and level: the voices of what it read (ADR-0407 §4:4).
+
+    Every record the digest's model was handed, taken together by the one fold (§5:2),
+    each as the digest's reader recorded it (:func:`said_of`): a page or a fetched result
+    shown raw is a source's text, anyone's voice (:data:`UNRULED`), or one whose say was
+    not read, counted as anyone's (:data:`UNREAD`); a memory record read by recall's
+    digest or a look-up's carries its own say and level. Findings recording nothing they
+    were written from are text no person is established for, so anyone's, never nothing.
+
+    Args:
+        built_from: What the digest read.
+
+    Returns:
+        Their say and level.
+    """
+    if not built_from.parts:
+        return UNREAD
+    return said_together(one.said for one in built_from.parts)
+
+
 def said_of(source: HeldSource) -> Said:  # noqa: PLR0911 — one return per kind of source §5:3 names
     """A block's say and level, decided from the source it is rendered from (ADR-0395 §5:3).
 
     The sibling of :func:`people_of`, and the one place they are decided: for a stored
     record or an input, those recorded on it (§3, §4); for a view or a result code builds
-    from records, theirs taken together and the lowest; and for findings, a typed value, a
-    value code sets, text the code ships and a source's text shown by no rule, §3's rows.
+    from records, theirs taken together; for findings, the voices of what the digest read
+    (ADR-0407 §4:4, :func:`findings_said`); and for a typed value, a value code sets, text
+    the code ships and a source's text shown by no rule, §3's rows.
 
     Args:
         source: The record, input, view or entry the block is rendered from.
@@ -677,7 +701,7 @@ def said_of(source: HeldSource) -> Said:  # noqa: PLR0911 — one return per kin
         case BuiltFrom():
             return said_together(one.said for one in source.parts)
         case Findings():
-            return FINDINGS
+            return findings_said(source.built_from)
         case RawResult():
             return _raw_result_said(source.capability)
 

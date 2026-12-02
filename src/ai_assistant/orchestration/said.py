@@ -7,8 +7,9 @@ ADR-0395's keeping, its §10's fifth item: no Protocol, no model and no ``core``
 (:func:`~ai_assistant.orchestration.cut.said_of`, beside
 :func:`~ai_assistant.orchestration.cut.people_of`): for a stored record or an input,
 those recorded on it; for a view or a result code builds from records, theirs taken
-together and the lowest; and §3's rows for the rest, each a constant here
-(:data:`NOTHING`, :data:`FINDINGS`, :data:`UNRULED`). A reader that records a block's
+together; for a digest's findings, the voices of what it read (ADR-0407 §4:4,
+:func:`~ai_assistant.orchestration.cut.findings_said`); and §3's rows for the rest, each a
+constant here (:data:`NOTHING`, :data:`UNRULED`). A reader that records a block's
 people from the record it read records its say and level from the same record, as a
 :class:`Recorded`.
 
@@ -47,7 +48,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import LevelField, Placement, SayField, Sight
 
 __all__ = [
-    "FINDINGS",
     "NOTHING",
     "SAID_COUNTED",
     "UNREAD",
@@ -119,10 +119,6 @@ class Said:
 #: alike, and §3:2's for an approval's outcome offered to the work that asked: adds no
 #: one, lowers nothing (ADR-0371 §3:2, §5:2; ADR-0368 §4:1).
 NOTHING: Final = Said(say=ADDS_NO_ONE, level=LOWERS_NOTHING)
-
-#: §3's row for a digest's findings, its answer and its evidence: today's separate work
-#: (ADR-0371 §4:5), adding no one and carrying weak.
-FINDINGS: Final = Said(say=ADDS_NO_ONE, level=Sureness.WEAK)
 
 #: §3's row for a source's text shown to a model by no rule of ADR-0371 §3: a stranger's
 #: say at none (ADR-0371 §6:1).
