@@ -13,6 +13,7 @@ sent, and finished with their outcome (§13:2).
 from __future__ import annotations
 
 import asyncio
+import itertools
 from datetime import timedelta
 from typing import Any, Final
 
@@ -31,9 +32,11 @@ from ai_assistant.core.types import (
     telegram_length,
 )
 from ai_assistant.orchestration.telegram import (
+    _BREAKS,
     NON_TEXT_LINE,
     SEND_ATTEMPTS,
     TelegramWriter,
+    _split,
     line_channel,
     split_message,
 )
@@ -173,8 +176,75 @@ def test_a_message_at_telegrams_limit_is_one_part_and_one_past_it_is_two() -> No
     assert len(split_message(at + " b")) == 2
 
 
+def test_a_run_of_spaces_inside_a_part_is_sent_as_written() -> None:
+    # The case #3933 found: the run inside the first part was sent as one space.
+    assert split_message("a  b " + "x" * TELEGRAM_MESSAGE_LIMIT) == (
+        "a  b",
+        "x" * TELEGRAM_MESSAGE_LIMIT,
+    )
+
+
+def test_blank_lines_and_runs_inside_parts_are_sent_as_written() -> None:
+    paragraph = "one  two\nthree\n\t four "
+    pair = paragraph + "\n\n\n\n" + paragraph
+    text = "\n\n\n\n".join(paragraph for _ in range(4))
+
+    parts = split_message(text, limit=len(pair) + 2)
+
+    # Two paragraphs a part, the blank lines between them kept; the split takes one
+    # paragraph break of the run, and the rest of it ends the first part.
+    assert parts == (pair + "\n\n", pair)
+    assert "\n\n".join(parts) == text
+
+
+def test_a_run_of_breaks_a_split_falls_in_ends_the_part_before_and_leads_the_part_after() -> None:
+    # One break of the run is the split's: the rest ends the part before as far as it
+    # fits there, and leads the part after.
+    assert split_message("a" * 10 + "\n" * 4 + "b" * 10, limit=12) == ("a" * 10 + "\n\n", "b" * 10)
+    assert split_message("a" * 12 + "\n" * 4 + "b" * 10, limit=12) == ("a" * 12, "\n\n" + "b" * 10)
+    # Before a paragraph longer than a part too: it is split, led by them.
+    assert split_message("a" * 12 + "\n" * 4 + "b" * 30, limit=12) == (
+        "a" * 12,
+        "\n\n" + "b" * 10,
+        "b" * 12,
+        "b" * 8,
+    )
+
+
 def test_a_part_that_would_be_blank_is_not_sent() -> None:
-    assert split_message(("a" * 10) + "\n\n\n\n" + ("b" * 10), limit=12) == ("a" * 10, "b" * 10)
+    # Of six breaks, two are the split's, one leads the next part as far as it has
+    # room, and the three that fit beside no text would be a part of their own.
+    assert split_message("a" * 12 + "\n" * 6 + "b" * 11, limit=12) == ("a" * 12, "\n" + "b" * 11)
+    assert split_message("a" * 12 + " " * 30, limit=12) == ("a" * 12,)
+    assert split_message(" " * 30, limit=12) == ()
+
+
+def _rejoins(text: str, parts: list[str]) -> bool:
+    """Whether ``parts``, with one break or nothing put back between each two, are ``text``."""
+    if not text.startswith(parts[0]):
+        return False
+    rest = text[len(parts[0]) :]
+    if len(parts) == 1:
+        return not rest
+    return any(
+        rest.startswith(seam) and _rejoins(rest[len(seam) :], parts[1:]) for seam in (*_BREAKS, "")
+    )
+
+
+def test_the_parts_with_the_break_each_split_fell_at_give_back_the_message() -> None:
+    # Every text of up to seven characters drawn from a letter, a space, a line break
+    # and a character two UTF-16 units long, at limits from the least upwards.
+    for limit, size in itertools.product(range(2, 5), range(8)):
+        for characters in itertools.product("a \n\N{GRINNING FACE}", repeat=size):
+            text = "".join(characters)
+            made = _split(text, limit, 0)
+            sent = split_message(text, limit=limit)
+
+            assert _rejoins(text, made), (text, limit, made)
+            assert sent == tuple(part for part in made if part.strip())
+            assert all(telegram_length(part) <= limit for part in sent)
+            if len(sent) == len(made):
+                assert _rejoins(text, list(sent)), (text, limit, sent)
 
 
 def test_a_limit_no_character_fits_is_refused() -> None:
