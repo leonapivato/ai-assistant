@@ -3672,8 +3672,8 @@ class PlanStore(Protocol):
     round, are totally ordered (§7:5, §9:9). The Task Scheduler is a medium the hub
     hosts, and none of it is the assistant's memory (§2:3, §4:2).
 
-    **Twelve more hold the Approvals channel's content** (ADR-0361 §8:2): the approval
-    requests ``request_approval`` writes, each with its ticket (§3:2, §5).
+    **Thirteen more hold the Approvals channel's content** (ADR-0361 §8:2, ADR-0408 §6:2):
+    the approval requests ``request_approval`` writes, each with its ticket (§3:2, §5).
     :meth:`write_approval_request` writes a request with ``request_approval``'s effect
     claim and §2:8's duplicate check in one step; :meth:`approval_requests`,
     :meth:`person_approval_requests` and :meth:`approval_request_by_token` read requests
@@ -3687,7 +3687,9 @@ class PlanStore(Protocol):
     marks one pushed, naming its activation (§3:4, §3:7); and :meth:`claim_ticket_call`
     claims a call under a ticket, keyed by its request, spending it (§5:5), except a
     spawn's, which :meth:`write_scheduled_task` claims and spends in its own step
-    (ADR-0362 §3:1, §3:3). **The store
+    (ADR-0362 §3:1, §3:3); and :meth:`claim_ticket_message` claims a message under a
+    ticket, the text a ticket's ``send_text`` call holds, spending it (ADR-0408 §6:2).
+    **The store
     computes no instant**: a request's expiry, a tap's instant and an expiry's are the
     caller's, and a claim is decided at the instant its record was claimed at. The
     Approvals channel is a medium the hub hosts, and none of it is the assistant's memory
@@ -3716,10 +3718,10 @@ class PlanStore(Protocol):
     ``ObservationRecord``, ``ScheduledTask`` and ``ApprovalRequest``, and ``mark`` on each
     task and request, required with no default. Every member that mints one takes it as a
     field of what it takes whole, so none gains an argument: :meth:`claim_activation_effect`,
-    :meth:`claim_ticket_call`, :meth:`write_scheduled_task` and :meth:`write_approval_request`
-    the effect's, :meth:`write_scheduled_task` the task's and its mark in its
-    ``TaskSpawn``, :meth:`write_approval_request` the request's and its mark, and
-    :meth:`write_observation` the record's. Each refuses a record carrying a set of people
+    :meth:`claim_ticket_call`, :meth:`claim_ticket_message`, :meth:`write_scheduled_task` and
+    :meth:`write_approval_request` the effect's, :meth:`write_scheduled_task` the task's and
+    its mark in its ``TaskSpawn``, :meth:`write_approval_request` the request's and its
+    mark, and :meth:`write_observation` the record's. Each refuses a record carrying a set of people
     :func:`~ai_assistant.core.types.people_set_may_be_written` refuses, the sets each
     finding of an observation record carries included
     (:func:`~ai_assistant.core.types.plan_record_people_sets`), with ``PlanningError``,
@@ -3846,7 +3848,8 @@ class PlanStore(Protocol):
             PlanningError: If the store already holds a record under the id, the
                 record carries an outcome, a reason or a position, or a ticket or a
                 request (ADR-0361: :meth:`claim_ticket_call` and
-                :meth:`write_approval_request` claim those), its home or its score is
+                :meth:`write_approval_request` claim those; a message carrying a ticket
+                is :meth:`claim_ticket_message`'s, ADR-0408 §6:5), its home or its score is
                 one no write may carry (ADR-0386 §6, ADR-0393 §2:3), ``match`` names an
                 id with no UTF-8 encoding,
                 or the backend fails. Nothing is written.
@@ -4633,10 +4636,68 @@ class PlanStore(Protocol):
 
         Raises:
             ClaimStopped: If the store holds a stop record for the activation.
-            PlanningError: If the effect is not a valid call naming a ticket, carries an
-                outcome or a home no write may carry (ADR-0386 §6), its id is held, its
+            PlanningError: If the effect is not a valid call naming a ticket (a message
+                carrying one is :meth:`claim_ticket_message`'s, ADR-0408 §6:5), carries
+                an outcome or a home no write may carry (ADR-0386 §6), its id is held, its
                 capability is not the one the ticket's call holds, or the backend fails.
                 Nothing is written.
+        """
+        ...
+
+    async def claim_ticket_message(self, effect: ActivationEffect, /) -> TicketClaim:
+        """Claim a message under a ticket, keyed by its request, spending it (ADR-0408 §6:2).
+
+        The text a ticket's ``send_text`` call holds is sent as a message of the work
+        running the ticket (§5:1), and this is its claim. **One indivisible step**, which
+        decides the claim and the ticket and writes the message's record and the spend
+        together, or writes nothing. In this order:
+
+        1. **The stop and the id**, as :meth:`claim_activation_effect` decides them: where
+           the store holds a stop record for ``effect.activation_id`` it raises
+           ``ClaimStopped``; a held effect id raises ``PlanningError``.
+        2. **The ticket**, named by ``effect.ticket``, as :meth:`claim_ticket_call` decides
+           it: a request not held, or never approved, answers ``not_granted``; a ticket
+           used, or one whose key a record already carries, ``used``; one void, ``void``;
+           and a claim whose ``claimed_at`` is at or after the request's expiry,
+           ``expired``. Then, as :meth:`claim_ticket_call` refuses a capability not the
+           ticket's call's, a request whose call is not a ``send_text``
+           (:data:`~ai_assistant.core.types.PLACED_CAPABILITY`), or one whose call's
+           :attr:`~ai_assistant.core.types.RequestedCall.place` is not ``effect.place``,
+           raises ``PlanningError``.
+        3. Otherwise it writes ``effect`` as a claim, carrying no outcome and no position,
+           which acting then finishes as every message is (ADR-0306 §6:4), marks the
+           ticket used by it, and answers ``claimed``.
+
+        **No duplicate backstop runs, and it never answers ``already_done``** (§6:3): a
+        message carries no capability or values digest for the backstop to compare
+        (ADR-0306 §6:2), so it takes no ``match`` and no deliberate-repeat mark.
+
+        Whether the request was approved by the person the calling activation is for,
+        and whether that activation holds the approval's input (ADR-0361 §5:3, §5:6),
+        are the caller's, as for :meth:`claim_ticket_call`: the store holds no activation.
+
+        **Bound to a sight** (§6:6), it answers as :meth:`claim_ticket_call` does: the
+        claim's own checks, the stop, the id and a record already carrying the ticket's
+        key, read every record the store holds (ADR-0383 §7:11); a ticket names a request
+        the bound store holds or answers ``not_granted``; and the record it writes is held
+        by its sight's activation (§7:4).
+
+        Args:
+            effect: The message's record to write: a message, naming its place and the
+                request whose ticket it spends (``ticket``), with no outcome, no reason
+                and no position.
+
+        Returns:
+            ``claimed`` where the record was written and the ticket spent; otherwise
+            ``not_granted``, ``used``, ``void`` or ``expired``, each writing nothing.
+
+        Raises:
+            ClaimStopped: If the store holds a stop record for the activation.
+            PlanningError: If the effect is a call, a message naming no ticket, carries an
+                outcome, a reason or a position, or a home or a score no write may carry
+                (ADR-0386 §6, ADR-0393 §2:3), its id is held, the ticket's call is not a
+                ``send_text``, or the effect's place is not the place that request records,
+                or the backend fails. Nothing is written.
         """
         ...
 

@@ -127,6 +127,7 @@ from ai_assistant.planning.approvals import (
     checked_spawn_key,
     checked_tap,
     checked_ticket_effect,
+    checked_ticket_message,
     checked_token,
     decide_answer,
     decide_card,
@@ -417,13 +418,23 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: own, by rewriting each such level (:meth:`SqlitePlanStore._record_sure`), logging §3:2's
 #: event. A build reading 24 refuses a file at 25 (ADR-0326 §5:3), so undoing the build
 #: is a restore (ADR-0401 §3).
-_SCHEMA_VERSION = 25
+#:
+#: **Version 26 is ADR-0408 §7's**: a request's call may record the place a text goes into,
+#: ``place``, and a message's effect record may carry the ticket it is sent under
+#: (§6:1, §6:7); both ride in the blob, and no column changes. **A version 25 file is
+#: upgraded in place by the label alone** (ADR-0326 §4:1, §4:4, ADR-0408 §7:2): no stored
+#: request holds a ``send_text`` call and no stored message carries a ticket, and a dump
+#: leaves ``place`` out where it is unset, so every record reads back as it was and no row
+#: is rewritten. A build reading 25 refuses a request's place as extra and a message
+#: carrying a ticket, so it must refuse a file at 26 at the open (ADR-0326 §5:3), and
+#: undoing the build is a restore (ADR-0408 §7:4).
+_SCHEMA_VERSION = 26
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
 #: before :data:`_SCHEMA_VERSION` is here, and none is removed without the owner's
 #: ruling (§4:6).
-_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)
+_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
 
 #: The last label whose effect and observation records carry no home: a file at it or
 #: below has the home columns added and the owner's domain written into every such
@@ -1150,6 +1161,11 @@ class SqlitePlanStore:
         each memory an observation record holds as framed, is read again as sure. The step
         moves the label here, and :meth:`_record_sure` rewrites each such level once every
         earlier step has run, in this same transaction.
+
+        **25 → 26** (ADR-0408 §6:1, §6:7, §7:2): a request's call may record its place and
+        a message's effect record its ticket. No stored request holds a ``send_text`` call
+        and no stored message carries a ticket, so every record reads back as it was, no
+        row is rewritten, and the step is the label alone.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -3126,6 +3142,38 @@ class SqlitePlanStore:
         ):
             return book, TicketClaim.ALREADY_DONE
         return book, None
+
+    async def claim_ticket_message(self, effect: ActivationEffect, /) -> TicketClaim:
+        """Claim a message under a ticket, keyed by its request, spending it (ADR-0408 §6:2).
+
+        The stop, the id, the ticket and its key, the text and place the ticket holds,
+        the write and the spend are read and decided inside one ``BEGIN IMMEDIATE``
+        transaction, so two claims of one ticket cannot both run. No backstop runs (§6:3).
+
+        Raises:
+            ClaimStopped: If the store holds a stop record for the activation.
+            PlanningError: If the effect is not a valid message naming a ticket, its id is
+                held, it is not the text the ticket holds, into its place, or the backend
+                fails.
+        """
+        record = checked_ticket_message(revalidated_claim(effect))
+        async with self._lock:
+            return await _run_to_completion(self._claim_ticket_message_sync, record)
+
+    def _claim_ticket_message_sync(self, record: ActivationEffect) -> TicketClaim:
+        with self._transaction(f"claim message {record.id!r} under a ticket") as conn:
+            self._decided_claim(conn, record, None, False)
+            book = self._book(conn)
+            # Every row is read for the key alone, through the store's decoder, as a
+            # call's claim reads it (ADR-0383 §7:3, §7:11).
+            carried = self._any_carries(conn, f"{_EFFECT_TICKET} = ?", (record.ticket,))
+            refused = decide_ticket(book, record, carried=carried)
+            if refused is not None:
+                return refused
+            spend_ticket(book, record)
+            self._persist_book(conn, book)
+            _insert_effect(conn, record)
+        return TicketClaim.CLAIMED
 
     # --- data rights (ADR-0004) -------------------------------------------
 

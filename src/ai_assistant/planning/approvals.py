@@ -3,9 +3,10 @@
 ADR-0361 §3:1 has the plan store hold the approval requests ``request_approval`` writes,
 each with its ticket (§5). Every step on them — the write with its effect claim and the
 duplicate check (§2:8-§2:9), a card recorded (§4:3), a tap (§4:9), an expiry (§3:5), a
-ticket made void (§5:7), an outcome marked pushed (§3:4) and a call claimed under a
-ticket (§5:5) — is decided here over the whole book of requests, read inside the store's
-one indivisible step. Each store's job is that step, not the decision.
+ticket made void (§5:7), an outcome marked pushed (§3:4), a call claimed under a ticket
+(§5:5) and a message claimed under one (ADR-0408 §6:2) — is decided here over the whole
+book of requests, read inside the store's one indivisible step. Each store's job is that
+step, not the decision.
 
 **The store computes no instant** (ADR-0361 §3:5): a request's expiry is the composition
 root's constant, which ``request_approval`` adds to the instant it writes; a tap and an
@@ -27,6 +28,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    PLACED_CAPABILITY,
     ActivationEffect,
     ApprovalCard,
     ApprovalDue,
@@ -209,8 +211,9 @@ def checked_new_request(request: object) -> ApprovalRequest:
 
     Raises:
         PlanningError: If it is not a valid ``ApprovalRequest``, is not a fresh one, its
-            score or its mark is a set no write may carry (ADR-0393 §2:3), or its say or
-            its level is one no write may carry (ADR-0395 §2:5).
+            score or its mark is a set no write may carry (ADR-0393 §2:3), its say or
+            its level is one no write may carry (ADR-0395 §2:5), or its call is a
+            ``send_text`` recording no place (ADR-0408 §3:3).
     """
     if not isinstance(request, ApprovalRequest):
         msg = (
@@ -232,6 +235,12 @@ def checked_new_request(request: object) -> ApprovalRequest:
         )
         raise PlanningError(msg)
     refuse_unwritable_people(copy, what=f"approval request {copy.id}")
+    if copy.call.tool.capability == PLACED_CAPABILITY and copy.call.place is None:
+        msg = (
+            f"approval request {copy.id} holds a text, which records the place it goes "
+            f"into (ADR-0408 §3:1, §3:3)"
+        )
+        raise PlanningError(msg)
     return copy
 
 
@@ -274,12 +283,30 @@ def checked_ticket_effect(effect: ActivationEffect) -> ActivationEffect:
     return effect
 
 
+def checked_ticket_message(effect: ActivationEffect) -> ActivationEffect:
+    """Refuse a message's record claimed under a ticket unless it carries the ticket.
+
+    ``effect`` is already revalidated as a claim (ADR-0408 §6:4).
+
+    Raises:
+        PlanningError: If it is a call's, or names no ticket.
+    """
+    if effect.is_call or effect.ticket is None:
+        msg = (
+            f"a message claimed under a ticket is a message naming its request, and "
+            f"{effect.id} is not (ADR-0408 §6:4)"
+        )
+        raise PlanningError(msg)
+    return effect
+
+
 def checked_plain_effect(effect: ActivationEffect) -> ActivationEffect:
     """Refuse a record for an ordinary claim that carries a ticket or a request.
 
-    A call under a ticket is claimed by ``claim_ticket_call``, which spends the ticket in
-    the same step (§5:5), and ``request_approval``'s record is written with its request
-    (§2:9); neither is claimed alone, or the key would be carried with no step behind it.
+    A call under a ticket is claimed by ``claim_ticket_call``, and a message under one by
+    ``claim_ticket_message``, each spending the ticket in the same step (§5:5, ADR-0408
+    §6:2, §6:5), and ``request_approval``'s record is written with its request (§2:9);
+    none is claimed alone, or the key would be carried with no step behind it.
 
     Raises:
         PlanningError: If it carries a ticket or a request.
@@ -503,8 +530,13 @@ def decide_ticket(book: Book, effect: ActivationEffect, *, carried: bool) -> Tic
     void, ``void``; and a claim at or after the request's expiry, ``expired``. ``None``
     lets the step go on to the backstop.
 
+    A message claimed under a ticket (ADR-0408 §6:2) is decided by the same steps, and
+    then refused unless it is the text the ticket holds, into the place it records (§6:4).
+
     Raises:
-        PlanningError: If the effect's capability is not the one the ticket's call holds.
+        PlanningError: If the effect is a call whose capability is not the one the
+            ticket's call holds, or a message whose ticket holds no ``send_text`` or
+            records another place.
     """
     held = book.requests.get(str(effect.ticket))
     if held is None or held.ticket is None:
@@ -515,13 +547,39 @@ def decide_ticket(book: Book, effect: ActivationEffect, *, carried: bool) -> Tic
         return TicketClaim.VOID
     if effect.claimed_at >= held.expires_at:
         return TicketClaim.EXPIRED
-    if effect.capability != held.call.tool.capability:
+    if not effect.is_call:
+        _refuse_another_text(held, effect)
+    elif effect.capability != held.call.tool.capability:
         msg = (
             f"a call claimed under request {held.id}'s ticket is the call it holds, "
             f"{held.call.tool.capability}, and {effect.id} is not (ADR-0361 §5:4)"
         )
         raise PlanningError(msg)
     return None
+
+
+def _refuse_another_text(held: ApprovalRequest, effect: ActivationEffect) -> None:
+    """Refuse a message under a ticket that is not the text its request holds (§6:4).
+
+    A ticket a message spends holds a ``send_text`` call, and the message goes into the
+    place that call records (ADR-0408 §3:1, §5:1).
+
+    Raises:
+        PlanningError: If the ticket's call is not a ``send_text``, or its place is not
+            the message's.
+    """
+    if held.call.tool.capability != PLACED_CAPABILITY:
+        msg = (
+            f"a message claimed under request {held.id}'s ticket is a text, and the call "
+            f"it holds is {held.call.tool.capability} (ADR-0408 §6:4)"
+        )
+        raise PlanningError(msg)
+    if held.call.place != effect.place:
+        msg = (
+            f"a message claimed under request {held.id}'s ticket goes into the place it "
+            f"records, and {effect.id} does not (ADR-0408 §5:1, §6:4)"
+        )
+        raise PlanningError(msg)
 
 
 def spend_ticket(book: Book, effect: ActivationEffect) -> None:

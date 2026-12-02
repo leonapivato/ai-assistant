@@ -15129,7 +15129,17 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 34 because every task, request and observation record it
+    **``schema_version`` is 35 because a request's call may carry its place, and a
+    message's effect record a ticket** (ADR-0408 §6:1, §6:7, §7:3): ``place`` on a
+    ``RequestedCall`` of ``send_text``, left out of a dump where it is unset, and
+    ``ticket`` on an ``ActivationEffect`` that is a message sent under one. No member is
+    added and no record stored before them changes, since both ride inside the records,
+    but a reader of 34 refuses a place as extra and a message carrying a ticket, so the
+    label moves. The closure rule is extended by nothing: a place names a chat, and a
+    message's ticket a request, neither of which is checked against the document, as a
+    call's ticket is not.
+
+    **It was 34 because every task, request and observation record it
     carries gained its say and its level** (ADR-0395 §4:1): ``say`` and ``level`` on every
     ``ScheduledTask``, ``ApprovalRequest`` and ``ObservationRecord``, and on each memory an
     observation record's findings hold as framed, each required, the plan store's upgrade
@@ -15268,8 +15278,9 @@ class PlanExport(BaseModel):
     ADR-0014 §5's closure rule is extended by nothing here either, and the only
     constraint stated over it is that no id appears twice.
 
-    **A stored-record version and not a wire ground**: ``PlanExport`` crosses no frame
-    and is emitted by no peer.
+    **A stored-record version, not the wire's**: ``PlanExport`` rides a frame inside
+    ``DomainExport.plans``, so a change to what it carries is weighed under ADR-0124 §9
+    for ``PROTOCOL_VERSION`` on its own, as 35's is.
 
     **No migration is owed.** ``PlanStore`` offers ``export`` and no ``import``,
     ``restore`` or ``load``, so nothing in this system ever validates a ``PlanExport``
@@ -15282,12 +15293,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[34] = Field(
-        default=34,
+    schema_version: Literal[35] = Field(
+        default=35,
         description=(
-            "Shape of this export, pinned to exactly 34 (ADR-0039 §10, ADR-0395 §4:1): an "
+            "Shape of this export, pinned to exactly 35 (ADR-0039 §10, ADR-0408 §7:3): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[34]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[35]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."
@@ -20303,6 +20314,13 @@ WORDED_CAPABILITIES: Final[frozenset[str]] = frozenset(
     {"pin", "unpin", "pin_memory", "unpin_memory"}
 )
 
+#: The capability a text is sent by, ``send_text`` (ADR-0408 §3:1, §3:3, §6:4): the one
+#: capability whose requested call records the place it goes into
+#: (:attr:`RequestedCall.place`), and the one a ticket a message spends must hold. It is
+#: the name ``orchestration`` declares the call by; ``core`` names it here as it names
+#: :data:`WORDED_CAPABILITIES`, since a contract must name the call it constrains.
+PLACED_CAPABILITY: Final = "send_text"
+
 
 class RequestedCall(BaseModel):
     """The call an approval request holds, as ADR-0321 §2:8 recorded a question's (§2:6).
@@ -20332,6 +20350,17 @@ class RequestedCall(BaseModel):
     part of :attr:`values`, of the call a ticket runs, of :attr:`request` or of
     :meth:`same_call`'s sameness, and no card or panel shows it.
 
+    ``place`` is, for a call of :data:`PLACED_CAPABILITY`, the place the text goes into
+    (ADR-0408 §3:1): the place its ``connection``'s ``L`` label named in the asking work,
+    as a message's effect record names a place (:attr:`ActivationEffect.place`), set by
+    code and never by a model. The label stays in :attr:`values` as planning sent it, and
+    no work reads it again: the ticket's text goes into this place (§3:5). Only a call of
+    that capability carries one (§3:3), and two calls are the same only where their
+    places are the same too (§3:4). It is ``None`` for any other call, and a dump leaves
+    it out where it is ``None``, so every request stored before it reads and is stored as
+    it was (§6:7). It is no part of :attr:`request`: the place is beside the values, never
+    one of them.
+
     The record **is** a request's content, checked as :class:`AskedCall` checks its own:
     :attr:`request` is the request it makes, so a call that could not be ruled on cannot
     be asked about.
@@ -20339,8 +20368,9 @@ class RequestedCall(BaseModel):
     Raises:
         ValueError: If the values or the binding would not make an
             :class:`ActionRequest`, a call to a capability safe to repeat is marked a
-            deliberate repeat, an assertion is named twice in ``replaces``, or a
-            ``wording`` is carried by a call whose exact line shows no memory's wording.
+            deliberate repeat, an assertion is named twice in ``replaces``, a
+            ``wording`` is carried by a call whose exact line shows no memory's wording,
+            or a ``place`` by a call of any capability but :data:`PLACED_CAPABILITY`.
     """
 
     # The values are the person's Tier 1 arguments, kept out of validation errors as
@@ -20359,6 +20389,9 @@ class RequestedCall(BaseModel):
     # the digest when the ticket's call runs. Left out of a dump where it is unset, so a
     # request written before it reads and is stored as it was.
     looking_for: NonBlankEncodableText | None = Field(default=None, exclude_if=_is_none)
+    # ADR-0408 §3:1, §6:7: the place a requested text goes into, set by code. Left out of a
+    # dump where it is unset, so a request written before it reads and is stored as it was.
+    place: DurableIdentifier | None = Field(default=None, exclude_if=_is_none)
 
     @property
     def request(self) -> ActionRequest:
@@ -20366,20 +20399,21 @@ class RequestedCall(BaseModel):
         return ActionRequest(tool=self.tool, parameters=self.values, egress_binding=self.binding)
 
     def same_call(self, other: RequestedCall) -> bool:
-        """Whether ``other`` has this call's capability, values and binding (§2:8).
+        """Whether ``other`` has this call's capability, values, binding and place (§2:8).
 
         Compared by their canonical JSON (ADR-0021 §1), never by Python equality, which
         reads ``true`` and ``1`` as one value: two calls the digest tells apart are two
-        calls here too.
+        calls here too. Two requested texts into two places are two calls (ADR-0408 §3:4).
         """
         return self._compared() == other._compared()
 
-    def _compared(self) -> tuple[str, bytes, bytes]:
+    def _compared(self) -> tuple[str, bytes, bytes, str | None]:
         binding = None if self.binding is None else self.binding.model_dump(mode="json")
         return (
             self.tool.capability,
             _canonical_json(self.values),
             _canonical_bytes(binding),
+            self.place,
         )
 
     @field_validator("values", mode="wrap")
@@ -20419,6 +20453,10 @@ class RequestedCall(BaseModel):
                 "only a call whose exact line shows a memory's wording, a pin's or an "
                 "unpin's, carries one (ADR-0338 §8:6)"
             )
+            raise ValueError(msg)
+        if self.place is not None and self.tool.capability != PLACED_CAPABILITY:
+            # The message names no capability and no place: both are the call's own.
+            msg = "only a requested text carries the place it goes into (ADR-0408 §3:3)"
             raise ValueError(msg)
         return self
 
@@ -20727,16 +20765,19 @@ class ApprovalDue(BaseModel):
 
 
 class TicketClaim(StrEnum):
-    """What the plan store answered a claim of a call under a ticket (ADR-0361 §5:3-§5:5).
+    """What the plan store answered a claim under a ticket (ADR-0361 §5:3-§5:5).
 
-    Closed, **added to and never renamed**. Only ``claimed`` wrote anything; a stopped
-    activation is not an answer, and raises ``ClaimStopped``, as a claim does.
+    A call's claim (``PlanStore.claim_ticket_call``) or a message's
+    (``PlanStore.claim_ticket_message``, ADR-0408 §6:2). Closed, **added to and never
+    renamed**. Only ``claimed`` wrote anything; a stopped activation is not an answer, and
+    raises ``ClaimStopped``, as a claim does.
     """
 
     CLAIMED = "claimed"
     """The effect record was written, carrying the ticket's key, and the ticket is used."""
     ALREADY_DONE = "already_done"
-    """The duplicate backstop refused the call (ADR-0306 §5:9)."""
+    """The duplicate backstop refused the call (ADR-0306 §5:9). Never a message's answer:
+    a message runs no backstop (ADR-0408 §6:3)."""
     NOT_GRANTED = "not_granted"
     """The store holds no such request, or it was not approved: no ticket was granted."""
     USED = "used"
@@ -21866,13 +21907,16 @@ class ActivationEffect(BaseModel):
         part: For a call that runs under an approval, the question part it spends:
             the asking round's id and the part number (ADR-0321 §4:9). ``None`` on
             every other record, and always on a message.
-        ticket: For a call run under a ticket, the spending key: the approval request
-            whose ticket it spends (ADR-0361 §5:5). ``None`` on every other record.
+        ticket: For a call run under a ticket, or a message sent under one, the
+            spending key: the approval request whose ticket it spends (ADR-0361 §5:5,
+            ADR-0408 §6:1). ``None`` on every other record.
         request: For ``request_approval``'s call, the approval request it wrote
-            (ADR-0361 §2:9). ``None`` on every other record.
+            (ADR-0361 §2:9). ``None`` on every other record, and always on a message.
 
     **One key at most**: a record carries at most one of ``part``, ``ticket`` and
-    ``request``, and a message none of them.
+    ``request``, and a message no question part and no request: a message sent under a
+    ticket carries the ticket alone (ADR-0408 §6:1), and is claimed with its spend by
+    ``PlanStore.claim_ticket_message``.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -21915,22 +21959,26 @@ class ActivationEffect(BaseModel):
 
     @property
     def under_approval(self) -> bool:
-        """Whether the call runs under an approval: a question part's, or a ticket's."""
+        """Whether the effect runs under an approval: a question part's, or a ticket's."""
         return self.part is not None or self.ticket is not None
 
     @model_validator(mode="after")
     def _a_call_or_a_message(self) -> ActivationEffect:
         """Refuse a record that is neither a whole call nor a whole message (ADR-0306 §6).
 
+        A message may carry the ticket it is sent under (ADR-0408 §6:1), and nothing else
+        of a call's.
+
         Raises:
             ValueError: If a call lacks its values digest or deciding decision, carries a
                 place or a position, or names no round; or a message lacks its place or
-                carries a call's fields, its question part included (ADR-0321 §4:9).
+                carries a call's fields, its question part or a request included
+                (ADR-0321 §4:9, ADR-0361 §2:9).
         """
         call_fields = (self.capability, self.values_digest, self.decision_id)
         keys = (self.part, self.ticket, self.request)
-        if self.capability is None and any(key is not None for key in keys):
-            msg = "a message's effect spends no question part or ticket and writes no request"
+        if self.capability is None and (self.part is not None or self.request is not None):
+            msg = "a message's effect spends no question part and writes no request"
             raise ValueError(msg)
         if sum(key is not None for key in keys) > 1:
             msg = "an effect carries one key at most: a question part, a ticket or a request"

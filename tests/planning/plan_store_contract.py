@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    PLACED_CAPABILITY,
     ActivationEffect,
     ActivationEffectClaim,
     ApprovalCard,
@@ -1160,6 +1161,73 @@ def _ticketed_spawn_effect(
     )
 
 
+#: The place a requested text goes into, as its request records it (ADR-0408 §3:1).
+_TEXT_PLACE: Final = "telegram:line"
+
+
+def _text_tool() -> ToolDefinition:
+    """``send_text``, as a request for a text holds it (ADR-0408 §2:1)."""
+    return ToolDefinition(
+        **with_phase_declaration(  # type: ignore[arg-type]  # heterogeneous test kwargs
+            {
+                "id": "messages",
+                "capability": PLACED_CAPABILITY,
+                "description": "Send a text into a chat.",
+                "risk_level": RiskLevel.MEDIUM,
+                "reversibility": Reversibility.IRREVERSIBLE,
+                "side_effecting": True,
+                "reads": (),
+                "writes": (),
+                "discloses": (),
+                "cost": ToolCost(basis=CostBasis.FREE),
+                "idempotency": Idempotency.NONE,
+                "parameters_schema": {
+                    "type": "object",
+                    "properties": {
+                        "connection": {"type": "string", "pattern": "^L[1-9][0-9]*$"},
+                        "words": {"type": "string"},
+                    },
+                    "required": ["connection", "words"],
+                },
+            }
+        )
+    )
+
+
+def _text_request(
+    request_id: str, *, place: str | None = _TEXT_PLACE, words: str = "Running late."
+) -> ApprovalRequest:
+    """A request for a text, recording the place it goes into (ADR-0408 §3:1)."""
+    call = RequestedCall(
+        tool=_text_tool(), values={"connection": "L1", "words": words}, place=place
+    )
+    return _request(request_id).model_copy(update={"call": call})
+
+
+async def _text_approved(
+    store: PlanStore, request_id: str, *, place: str = _TEXT_PLACE
+) -> ApprovalRequest:
+    """Write a request for a text and approve it by a tap, so it holds a ticket."""
+    await _asked(store, _text_request(request_id, place=place, words=f"The text of {request_id}."))
+    step = await store.answer_approval_request(request_id, ApprovalRequestState.APPROVED, _tap())
+    assert step.answer is ApprovalStepAnswer.CHANGED, step
+    return step.request
+
+
+def _ticket_message(
+    effect_id: str,
+    request_id: str,
+    *,
+    activation: str = "act-approval",
+    place: str = _TEXT_PLACE,
+    at: datetime = _TAP_AT,
+) -> ActivationEffect:
+    """The ticket's text, claimed as a message of the approval's work (ADR-0408 §5:1)."""
+    return _message(effect_id, activation=activation).model_copy(
+        update={"ticket": request_id, "place": place, "claimed_at": at}
+    )
+
+
 async def _write_under(  # noqa: PLR0913 — every part a case below varies
     store: PlanStore,
     task_id: str,
@@ -1363,6 +1431,32 @@ class _ClaimTicketCallOp(_ApprovalsOp):
         assert (held.ticket, held.spent_by) == (TicketState.USED, "e-D")
 
 
+class _ClaimTicketMessageOp(_ApprovalsOp):
+    """``claim_ticket_message``: a text's spend, its one step (ADR-0408 §6:2)."""
+
+    name = "claim_ticket_message"
+
+    async def prepare(self, store: PlanStore) -> None:
+        """The seeded requests, and two requests for a text, each approved."""
+        await super().prepare(store)
+        await _text_approved(store, "qT1")
+        await _text_approved(store, "qT2")
+
+    def first(self, store: PlanStore) -> Coroutine[Any, Any, object]:
+        """Claim T1's text — the call that is cancelled."""
+        return store.claim_ticket_message(_ticket_message("m-T1", "qT1"))
+
+    def second(self, store: PlanStore) -> Coroutine[Any, Any, object]:
+        """Claim T2's text concurrently."""
+        return store.claim_ticket_message(_ticket_message("m-T2", "qT2"))
+
+    async def verify(self, store: PlanStore) -> None:
+        """T2's ticket is used by its message."""
+        await super().verify(store)
+        held = await _request_held(store, "qT2")
+        assert (held.ticket, held.spent_by) == (TicketState.USED, "m-T2")
+
+
 class _ApprovalRequestsOp(_ApprovalsReadOp):
     """``approval_requests``."""
 
@@ -1450,7 +1544,8 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
     _LiveBelowOp,
     _DueOccurrencesOp,
     _StoppedActivationsOp,
-    # ADR-0361 §8:2's twelve members, each its own lock site: seven writes and five reads.
+    # ADR-0361 §8:2's twelve members, each its own lock site: seven writes and five reads,
+    # and ADR-0408 §6:2's thirteenth, one more write.
     _WriteApprovalRequestOp,
     _RecordApprovalCardOp,
     _AnswerApprovalRequestOp,
@@ -1458,6 +1553,7 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
     _VoidApprovalTicketOp,
     _MarkApprovalOutcomePushedOp,
     _ClaimTicketCallOp,
+    _ClaimTicketMessageOp,
     _ApprovalRequestsOp,
     _PersonApprovalRequestsOp,
     _ApprovalRequestByTokenOp,
@@ -1562,7 +1658,7 @@ class PlanStoreContract:
         await store.record_stop("act-1")
 
         export = await store.export()
-        assert export.schema_version == 34
+        assert export.schema_version == 35
         # ADR-0309 §5: the old path's sections left the document.
         assert set(export.model_dump()) == {
             "schema_version",
@@ -2191,7 +2287,7 @@ class PlanStoreContract:
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
 
         export = await store.export()
-        assert export.schema_version == 34
+        assert export.schema_version == 35
         assert [one.id for one in export.activation_effects] == ["e1", "m1"]
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -2445,7 +2541,7 @@ class PlanStoreContract:
         await store.record_stop("act-stopped")
 
         export = await store.export()
-        assert export.schema_version == 34
+        assert export.schema_version == 35
         assert export.observations == (a, b)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -3234,7 +3330,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 34
+        assert exported.schema_version == 35
         assert [one.id for one in exported.scheduled_tasks] == ["t2", "t1"]
         assert removed == 4
         cleared = await store.export()
@@ -3634,7 +3730,7 @@ class PlanStoreContract:
         exported = await store.export()
         await store.clear()
 
-        assert exported.schema_version == 34
+        assert exported.schema_version == 35
         assert exported.scheduled_tasks == (held,)
         assert len(exported.scheduled_tasks[0].occurrences) == 4
         assert (await store.export()).scheduled_tasks == ()
@@ -4177,6 +4273,256 @@ class PlanStoreContract:
         assert (repeated, refused) == (TicketClaim.CLAIMED, TicketClaim.ALREADY_DONE)
         assert (await _request_held(store, "q2")).ticket is TicketState.HELD
 
+    # --- a text under a ticket (ADR-0408 §3:3, §3:4, §6) ---------------------------
+
+    async def test_a_message_under_a_ticket_is_claimed_once_and_spends_it(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §6:2: the message's record, carrying the key and no outcome or position,
+        and the ticket used by it, in one step; a second claim under it is refused."""
+        await _text_approved(store, "q1")
+
+        claimed = await store.claim_ticket_message(_ticket_message("m1", "q1"))
+        again = await store.claim_ticket_message(_ticket_message("m2", "q1", activation="act-ask"))
+
+        assert (claimed, again) == (TicketClaim.CLAIMED, TicketClaim.USED)
+        held = await _request_held(store, "q1")
+        assert (held.ticket, held.spent_by) == (TicketState.USED, "m1")
+        (record,) = await store.activation_effects(["act-approval"])
+        assert record == _ticket_message("m1", "q1")
+        assert (record.is_call, record.outcome, record.position) == (False, None, None)
+        assert [one.id for one in await store.activation_effects(["act-ask"])] == ["ask-q1"]
+
+    async def test_a_message_claimed_under_a_ticket_is_finished_as_every_message_is(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §5:8, ADR-0306 §6:4: its outcome and its position, written once."""
+        await _text_approved(store, "q1")
+        await store.claim_ticket_message(_ticket_message("m1", "q1"))
+
+        await store.finish_activation_effect("m1", ToolOutcome.SUCCEEDED, position=12)
+
+        (record,) = await store.activation_effects(["act-approval"])
+        assert (record.outcome, record.position, record.ticket) == (
+            ToolOutcome.SUCCEEDED,
+            12,
+            "q1",
+        )
+        assert record in (await store.export()).activation_effects
+
+    async def test_two_messages_racing_under_one_ticket_land_once(self, store: PlanStore) -> None:
+        """ADR-0408 §6:2: the spend and the claim are one step, so the second finds it spent."""
+        await _text_approved(store, "q1")
+
+        answers = await asyncio.gather(
+            store.claim_ticket_message(_ticket_message("m1", "q1")),
+            store.claim_ticket_message(_ticket_message("m2", "q1")),
+        )
+
+        assert sorted(answers) == sorted([TicketClaim.CLAIMED, TicketClaim.USED])
+        assert len(await store.activation_effects(["act-approval"])) == 1
+
+    async def test_a_text_and_a_call_spend_one_ticket_once_between_them(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §6:2: the ticket's key is one, whichever member spent it."""
+        await _text_approved(store, "q1")
+        await _approved(store, "q2")
+
+        spent = await store.claim_ticket_message(_ticket_message("m1", "q1"))
+        by_a_call = await store.claim_ticket_call(_spending_ticket("e1", "q1"), match=None)
+        call_first = await store.claim_ticket_call(_spending_ticket("e2", "q2"), match=None)
+        by_a_message = await store.claim_ticket_message(_ticket_message("m2", "q2"))
+
+        assert (spent, by_a_call) == (TicketClaim.CLAIMED, TicketClaim.USED)
+        assert (call_first, by_a_message) == (TicketClaim.CLAIMED, TicketClaim.USED)
+        assert [one.id for one in await store.activation_effects(["act-approval"])] == [
+            "m1",
+            "e2",
+        ]
+
+    async def test_a_texts_ticket_is_refused_once_void_or_expired(self, store: PlanStore) -> None:
+        """ADR-0408 §6:2, ADR-0361 §5:3, §5:7: void by the work ending, or past its expiry."""
+        await _text_approved(store, "q-void")
+        await store.void_approval_ticket("q-void")
+        await _text_approved(store, "q-late")
+        await _text_approved(store, "q-lapsed")
+        await store.expire_approval_request("q-lapsed", _EXPIRY)
+
+        void = await store.claim_ticket_message(_ticket_message("m1", "q-void"))
+        late = await store.claim_ticket_message(_ticket_message("m2", "q-late", at=_EXPIRY))
+        lapsed = await store.claim_ticket_message(_ticket_message("m3", "q-lapsed"))
+
+        assert (void, late, lapsed) == (TicketClaim.VOID, TicketClaim.EXPIRED, TicketClaim.VOID)
+        assert await store.activation_effects(["act-approval"]) == ()
+        assert (await _request_held(store, "q-late")).ticket is TicketState.HELD
+
+    async def test_no_text_is_claimed_where_no_ticket_was_granted(self, store: PlanStore) -> None:
+        """ADR-0408 §6:2, ADR-0361 §5:9: a deny, a pending request and an unknown one."""
+        await _asked(store, _text_request("q-denied"))
+        await store.answer_approval_request("q-denied", ApprovalRequestState.DENIED, _tap())
+        await _asked(store, _text_request("q-pending", words="Back by six."))
+
+        answers = [
+            await store.claim_ticket_message(_ticket_message(f"m-{one}", one))
+            for one in ("q-denied", "q-pending", "q-unheld")
+        ]
+
+        assert answers == [TicketClaim.NOT_GRANTED] * 3
+        assert await store.activation_effects(["act-approval"]) == ()
+
+    @pytest.mark.parametrize(
+        "refused",
+        [
+            pytest.param(lambda: _spending_ticket("e1", "q1"), id="a-call"),
+            pytest.param(lambda: _message("m1", activation="act-approval"), id="no-ticket"),
+            pytest.param(
+                lambda: _ticket_message("m1", "q1").model_copy(
+                    update={"outcome": ToolOutcome.SUCCEEDED, "position": 3}
+                ),
+                id="an-outcome-and-a-position",
+            ),
+            pytest.param(
+                lambda: _ticket_message("m1", "q1").model_copy(
+                    update={"outcome": ToolOutcome.FAILED, "reason": "it was not sent"}
+                ),
+                id="a-reason",
+            ),
+            pytest.param(
+                lambda: _ticket_message("m1", "q1").model_copy(
+                    update={"home": RecordHome.person("person:sam")}
+                ),
+                id="a-home-no-write-may-carry",
+            ),
+            pytest.param(
+                lambda: _ticket_message("m1", "q1").model_copy(
+                    update={
+                        "placement": Placement(
+                            reach=_UNWRITABLE[0], set_by=PlacementSetter.DERIVED, set_at=_WHEN
+                        )
+                    }
+                ),
+                id="a-score-no-write-may-carry",
+            ),
+            pytest.param(lambda: _ticket_message("m1", "q-stay"), id="a-ticket-holding-no-text"),
+            pytest.param(
+                lambda: _ticket_message("m1", "q1", place="telegram:another"), id="another-place"
+            ),
+        ],
+    )
+    async def test_a_claim_that_is_not_the_tickets_text_is_refused_writing_nothing(
+        self, store: PlanStore, refused: Callable[[], ActivationEffect]
+    ) -> None:
+        """ADR-0408 §6:4: ``PlanningError``, no record written and the ticket still held."""
+        await _text_approved(store, "q1")
+        await _approved(store, "q-stay")
+        before = await store.export()
+
+        with pytest.raises(PlanningError) as raised:
+            await store.claim_ticket_message(refused())
+
+        assert not isinstance(raised.value, ClaimStopped)
+        after = await store.export()
+        assert after.model_copy(update={"exported_at": before.exported_at}) == before
+
+    async def test_a_message_under_a_ticket_whose_id_is_held_is_refused(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §6:4: a held id, as :meth:`claim_activation_effect` decides it."""
+        await _text_approved(store, "q1")
+        await store.claim_activation_effect(_message("m1", activation="act-other"), match=None)
+
+        with pytest.raises(PlanningError):
+            await store.claim_ticket_message(_ticket_message("m1", "q1"))
+
+        assert (await _request_held(store, "q1")).ticket is TicketState.HELD
+
+    async def test_a_stopped_activation_claims_no_text_under_a_ticket(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §6:2, ADR-0297 §2: the stop comes first, and the ticket stays held."""
+        await _text_approved(store, "q1")
+        await store.record_stop("act-approval")
+
+        with pytest.raises(ClaimStopped):
+            await store.claim_ticket_message(_ticket_message("m1", "q1"))
+        assert (await _request_held(store, "q1")).ticket is TicketState.HELD
+
+    async def test_a_message_under_a_ticket_runs_no_backstop(self, store: PlanStore) -> None:
+        """ADR-0408 §6:3: a message carries nothing the backstop compares, so a message of
+        the same work into the same place, done or not yet finished, refuses nothing."""
+        await _text_approved(store, "q1")
+        await store.claim_activation_effect(
+            _message("m0", activation="act-approval").model_copy(update={"place": _TEXT_PLACE}),
+            match=None,
+        )
+        await store.claim_activation_effect(
+            _effect("e0", activation="act-approval", capability=PLACED_CAPABILITY), match=None
+        )
+
+        assert await store.claim_ticket_message(_ticket_message("m1", "q1")) is (
+            TicketClaim.CLAIMED
+        )
+
+    async def test_the_other_claims_keep_refusing_a_message_carrying_a_ticket(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §6:5: neither ``claim_activation_effect`` nor ``claim_ticket_call``
+        claims a message carrying a ticket; nothing is written and the ticket stays held."""
+        await _text_approved(store, "q1")
+
+        with pytest.raises(PlanningError):
+            await store.claim_activation_effect(_ticket_message("m1", "q1"), match=None)
+        with pytest.raises(PlanningError):
+            await store.claim_ticket_call(_ticket_message("m2", "q1"), match=None)
+
+        assert await store.activation_effects(["act-approval"]) == ()
+        assert (await _request_held(store, "q1")).ticket is TicketState.HELD
+
+    async def test_a_requested_text_is_written_with_its_place_and_read_back(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §3:1, §6:7: the place rides with the request, through every read."""
+        await _asked(store, _text_request("q1"))
+        await store.record_approval_card("q1", _card("tok-1"))
+
+        (held,) = await store.approval_requests(["q1"])
+        (pending,) = await store.person_approval_requests(_PERSON, [ApprovalRequestState.PENDING])
+
+        assert held.call.place == _TEXT_PLACE
+        assert held == pending == await store.approval_request_by_token("tok-1")
+        assert (await store.export()).approval_requests == (held,)
+
+    async def test_a_requested_text_recording_no_place_is_not_written(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §3:3: a requested ``send_text`` carries its place; refused, writing
+        nothing."""
+        request = _text_request("q1", place=None)
+
+        with pytest.raises(PlanningError):
+            await store.write_approval_request(request, _asking(request), match=None)
+
+        assert (await store.export()).approval_requests == ()
+        assert await store.activation_effects(["act-ask"]) == ()
+
+    async def test_two_requested_texts_are_the_same_only_into_the_same_place(
+        self, store: PlanStore
+    ) -> None:
+        """ADR-0408 §3:4, ADR-0361 §2:8: the duplicate check compares the place too."""
+        await _asked(store, _text_request("q1"))
+        elsewhere = _text_request("q2", place="telegram:another")
+        again = _text_request("q3")
+
+        other_place = await store.write_approval_request(elsewhere, _asking(elsewhere), match=None)
+        same_place = await store.write_approval_request(again, _asking(again), match=None)
+
+        assert other_place.answer is ApprovalWriteAnswer.WRITTEN
+        assert (same_place.answer, same_place.request) == (
+            ApprovalWriteAnswer.ALREADY_WAITING,
+            await _request_held(store, "q1"),
+        )
+
     # --- a spawn under a ticket (ADR-0362 §3:1-§3:2) -------------------------------
 
     async def test_a_spawn_under_a_ticket_writes_its_task_and_spends_it_in_one_step(
@@ -4409,7 +4755,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 34
+        assert exported.schema_version == 35
         assert exported.approval_requests == held
         # Two requests and their two effect records.
         assert removed == 4
@@ -5029,6 +5375,56 @@ class PlanStoreContract:
 
         assert await store.export() == before
         assert await store.stopped_activations(["act-t3"]) == ()
+
+    async def test_a_bound_store_claims_a_text_under_a_ticket_as_it_claims_a_call(
+        self, sight_store_factory: Callable[[SightMode], PlanStore]
+    ) -> None:
+        """ADR-0408 §6:6, ADR-0383 §7:4, §7:11: as ``claim_ticket_call`` is answered.
+
+        A binding that holds no request answers ``not_granted`` and writes nothing; the
+        stop and a held id are read over every record, whatever the binding holds; and a
+        work's binding claims under the ticket of a request it asked, the record it
+        writes held by its own activation, whatever its home.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        await _sight_history(store)
+        await _asked(
+            store, _text_request("r-text-owner").model_copy(update={"activation_id": "act-o"})
+        )
+        await store.answer_approval_request("r-text-owner", ApprovalRequestState.APPROVED, _tap())
+        await _asked(
+            store,
+            _text_request("r-text-own", words="From the work.").model_copy(
+                update={"activation_id": OWN_ACTIVATION}
+            ),
+        )
+        await store.answer_approval_request("r-text-own", ApprovalRequestState.APPROVED, _tap())
+        shared = store.bound(SIGHTS["run-over-the-shared-things"])
+        nothing = store.bound(SIGHTS["producer-with-no-facts"])
+        own = store.bound(SIGHTS["unidentified-senders-work"])
+        before = await store.export()
+
+        assert await shared.claim_ticket_message(
+            _ticket_message("m-unheld", "r-text-owner", activation="act-x")
+        ) is (TicketClaim.NOT_GRANTED)
+        with pytest.raises(ClaimStopped):
+            await nothing.claim_ticket_message(
+                _ticket_message("m-stopped", "r-text-own", activation="act-stopped")
+            )
+        with pytest.raises(PlanningError):
+            await nothing.claim_ticket_message(
+                _ticket_message("e-owner", "r-text-own", activation="act-x")
+            )
+        assert await store.export() == before
+
+        claimed = await own.claim_ticket_message(
+            _ticket_message("m-own-text", "r-text-own", activation=OWN_ACTIVATION)
+        )
+
+        assert claimed is TicketClaim.CLAIMED
+        assert "m-own-text" in {one.id for one in await own.activation_effects([OWN_ACTIVATION])}
+        held = await _request_held(store, "r-text-own")
+        assert (held.ticket, held.spent_by) == (TicketState.USED, "m-own-text")
 
     async def test_a_writes_own_checks_read_every_record_the_store_holds(
         self, sight_store_factory: Callable[[SightMode], PlanStore]

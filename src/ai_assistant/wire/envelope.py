@@ -3035,7 +3035,14 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     the other. ``CheckedFor``, on every episode a frame carries, now admits a member of
 #:     anyone at a level above none (ADR-0397 §2:2), which a peer at 154 refuses; it rides on
 #:     this one step, and no build writes one yet. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 155
+#: 156: ADR-0124 §9:2 advances the version in the change that changes wire-carried core
+#:     types for ADR-0408 §6:1 and §6:7, as its §7:3 has the triad's lane check: on every
+#:     plan export a frame carries (``DomainExport.plans``, at ``PlanExport`` 35), a
+#:     request's ``RequestedCall`` may carry ``place``, which a peer at 155 refuses as
+#:     extra, and an ``ActivationEffect`` that is a message may carry ``ticket``, which a
+#:     peer at 155 refuses; so a frame carrying either is invalid for the older peer, though
+#:     no build writes one until ADR-0408's lane C. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 156
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

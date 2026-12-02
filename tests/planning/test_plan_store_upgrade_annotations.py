@@ -159,8 +159,8 @@ async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back
     finally:
         store.close()
 
-    assert _label(legacy) == "25"
-    assert export.schema_version == 34
+    assert _label(legacy) == "26"
+    assert export.schema_version == 35
     assert export.stopped_activations == ("act-before-stopped",)
     assert [one.id for one in export.activation_effects] == ["effect-before-remember"]
     assert export.observations == read
@@ -212,7 +212,7 @@ async def test_the_upgraded_file_takes_annotations_and_declines_and_keeps_them(
         assert stored.declines[0].reason == "Trivia."
     finally:
         reopened.close()
-    assert _label(legacy) == "25"
+    assert _label(legacy) == "26"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

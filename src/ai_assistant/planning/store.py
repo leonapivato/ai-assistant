@@ -67,6 +67,7 @@ from ai_assistant.planning.approvals import (
     checked_spawn_key,
     checked_tap,
     checked_ticket_effect,
+    checked_ticket_message,
     checked_token,
     decide_answer,
     decide_card,
@@ -999,6 +1000,31 @@ class InMemoryPlanStore:
         record = checked_ticket_effect(revalidated_claim(effect))
         named = matched_activations(match)
         book, refused = self._ticket_refusal(record, named, deliberate_repeat)
+        if refused is not None:
+            return refused
+        spend_ticket(book, record)
+        self._kept_book(book)
+        self._activation_effects[record.id] = record
+        return TicketClaim.CLAIMED
+
+    async def claim_ticket_message(self, effect: ActivationEffect, /) -> TicketClaim:
+        """Claim a message under a ticket, keyed by its request, spending it (ADR-0408 §6:2).
+
+        Decided and written with no ``await`` between, which is this store's indivisible
+        step: the stop and the held id, then the ticket and its key, read over every
+        effect record (ADR-0383 §7:11), and the text and place the ticket holds. No
+        backstop runs (§6:3).
+
+        Raises:
+            ClaimStopped: If the store holds a stop record for the activation.
+            PlanningError: If the effect is not a valid message naming a ticket, its id is
+                held, or it is not the text the ticket holds, into its place.
+        """
+        record = checked_ticket_message(revalidated_claim(effect))
+        self._decided(record, None, False)
+        book = self._book()
+        carried = any(held.ticket == record.ticket for held in self._activation_effects.values())
+        refused = decide_ticket(book, record, carried=carried)
         if refused is not None:
             return refused
         spend_ticket(book, record)

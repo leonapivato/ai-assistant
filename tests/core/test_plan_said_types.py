@@ -133,12 +133,13 @@ def test_a_framed_memory_naming_another_person_is_refused_by_its_judgment() -> N
         stored_said(held)
 
 
-def test_the_plan_export_is_labelled_34_and_round_trips_the_fields() -> None:
-    """ADR-0039 §10: a reader of 33 refuses the fields as extra, so the label moves."""
+def test_the_plan_export_carries_the_fields_and_round_trips_them() -> None:
+    """ADR-0039 §10: a reader of 33 refuses the fields as extra, so the label moved at 34;
+    the document is at the current label (35, ADR-0408 §7:3)."""
     record = _observation(say=Say.owner_with_a_stranger(), level=Sureness.WEAK)
     export = PlanExport(exported_at=_AT, observations=(record,))
 
-    assert export.schema_version == 34
+    assert export.schema_version == 35
     back = PlanExport.model_validate_json(export.model_dump_json())
     assert back == export
     assert (back.observations[0].say, back.observations[0].level) == (

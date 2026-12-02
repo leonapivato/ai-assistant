@@ -140,8 +140,8 @@ async def test_every_task_is_upgraded_to_record_who_set_it(legacy: Path) -> None
     finally:
         store.close()
 
-    assert _label(legacy) == "25"
-    assert export.schema_version == 34
+    assert _label(legacy) == "26"
+    assert export.schema_version == 35
     tasks = {one.id: one for one in export.scheduled_tasks}
     assert list(tasks) == _TASKS
     assert {
