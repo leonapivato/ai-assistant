@@ -523,7 +523,8 @@ async def test_a_later_join_widens_the_say_lowers_the_level_and_makes_nothing_re
     assert state.cut_said == Said(say=OWNERS, level=Sureness.NORMAL)
     owed = state.rerun_owed
 
-    state.take_inputs((_joined(STRANGER, Sureness.WEAK),), merged=())
+    # ADR-0407 §5:2: anyone's voice alone is at none, so the weak join names the owner too.
+    state.take_inputs((_joined(BOTH, Sureness.WEAK),), merged=())
 
     said = state.cut_said
     assert said is not None

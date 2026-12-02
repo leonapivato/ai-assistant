@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     labels_floor,
     level_field_of,
     people_meet,
+    said_taken_together,
     say_field_of,
     score_of,
     sender_said,
@@ -1892,8 +1893,9 @@ def arrived_said(
     """An arriving input's say and level as a whole (ADR-0395 §3, §3:3, §4:2).
 
     Its messages' taken together where it records any; otherwise ``said``, given for an
-    input no person sent; otherwise its senders' taken together and the lowest of their
-    levels; and otherwise a stranger's at none.
+    input no person sent; otherwise its senders' taken together; and otherwise a
+    stranger's at none. Taken together as ADR-0407 §5:2 folds texts
+    (:func:`~ai_assistant.core.types.said_taken_together`).
 
     Args:
         messages: The messages it records, each carrying its own.
@@ -1905,15 +1907,11 @@ def arrived_said(
         The say and the level.
     """
     if messages:
-        return (
-            say_field_of(one.say for one in messages),
-            level_field_of(one.level for one in messages),
-        )
+        return said_taken_together((one.say, one.level) for one in messages)
     if said is not None:
         return said
     if senders:
-        held = [sender_said(one) for one in senders]
-        return say_field_of(say for say, _ in held), level_field_of(level for _, level in held)
+        return said_taken_together(sender_said(one) for one in senders)
     return Say.a_stranger(), Sureness.NONE
 
 

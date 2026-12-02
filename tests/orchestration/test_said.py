@@ -525,8 +525,9 @@ def _forwarding_work() -> ActivationState:
         reply=WholeTextReply(),
         parties=None,
         messages=(own, forward),
+        # ADR-0407 §5:2: the forward's anyone's voice lowers no level the owner's words hold.
         say=BOTH,
-        level=Sureness.NONE,
+        level=Sureness.NORMAL,
     )
     return ActivationState(
         trigger=trigger, activation_id=WORK_ID, started_at=AT, conversation_id=None
@@ -534,6 +535,9 @@ def _forwarding_work() -> ActivationState:
 
 
 def test_forwarded_words_are_counted_as_what_lowered_the_work() -> None:
+    # Interim: the work's state still folds the forward's none in, until the state's fold
+    # takes texts as ADR-0407 §5:2 does (its §19:2 lane) and the check runs anyone's voice
+    # at none (§3:3), which replace this expectation.
     fold = _forwarding_work().said_fold
     assert (fold.say, fold.level) == (BOTH, Sureness.NONE)
     assert dict(fold.say_lowered) == {"forwarded": 1}

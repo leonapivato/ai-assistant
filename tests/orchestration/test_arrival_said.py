@@ -98,7 +98,11 @@ def test_admission_sets_each_messages_say_whatever_it_arrived_with() -> None:
     )
     said = [(one.say, one.level) for one in state.trigger.messages]
     assert said == [(_OWNER, Sureness.NORMAL), (_STRANGER, Sureness.NONE)]
-    assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NONE)
+    # ADR-0407 §5:2: the input as a whole is the owner at normal with anyone.
+    assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NORMAL)
+    # Interim: the work's state still folds the forward's none in, until the state's fold
+    # takes texts as ADR-0407 §5:2 does (its §19:2 lane) and the check runs anyone's voice
+    # at none (§3:3), which replace this expectation.
     assert (state.say, state.level) == (_BOTH, Sureness.NONE)
 
 

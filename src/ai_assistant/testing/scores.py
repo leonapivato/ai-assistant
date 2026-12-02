@@ -24,8 +24,7 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     Say,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
 )
 
 if TYPE_CHECKING:
@@ -53,9 +52,13 @@ OWNERS_SAY: Final = Say.owner()
 
 def messages_say(messages: Iterable[RecordedInputMessage]) -> SayField:
     """An input's say as its recorded messages give it (ADR-0395 §3:3): theirs together."""
-    return say_field_of(one.say for one in messages)
+    return said_taken_together((one.say, one.level) for one in messages)[0]
 
 
 def messages_level(messages: Iterable[RecordedInputMessage]) -> LevelField:
-    """An input's level as its recorded messages give it (ADR-0395 §3:3): their lowest."""
-    return level_field_of(one.level for one in messages)
+    """An input's level as its recorded messages give it (ADR-0395 §3:3, ADR-0407 §5:2).
+
+    The lowest of the levels of the messages naming a person
+    (:func:`~ai_assistant.core.types.said_taken_together`).
+    """
+    return said_taken_together((one.say, one.level) for one in messages)[1]
