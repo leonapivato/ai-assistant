@@ -74,6 +74,7 @@ from ai_assistant.core.types import (
     UnderstandingReferent,
     Validity,
 )
+from ai_assistant.orchestration.approvals import RUN_APPROVED_LABEL, RUN_APPROVED_TOOL
 from ai_assistant.orchestration.observer.reading import (
     UNLISTED_MEMORY,
     EpisodeReader,
@@ -702,25 +703,28 @@ _LATER = AT - timedelta(minutes=1)
 _LOOKING_FOR = "Where does the sister live?"
 
 
-def _rounds(*asks: bool) -> tuple[PlanningRound, ...]:
-    """One round for each of ``asks``, in order, each following the one before; one that
-    asks proposes a memory look-up looking for :data:`_LOOKING_FOR`."""
+def _rounds(*calls: str) -> tuple[PlanningRound, ...]:
+    """One round for each of ``calls``, in order, each following the one before: ``ask``
+    proposes a memory look-up looking for :data:`_LOOKING_FOR`, ``ticket`` runs an approved
+    action, which records its ticket alone, and ``""`` calls nothing."""
+    made = {
+        "ask": ProposedCall(
+            call_id="c1",
+            name="search_memories",
+            arguments={"query": "sister", LOOKING_FOR: _LOOKING_FOR},
+        ),
+        "ticket": ProposedCall(
+            call_id="c1", name=RUN_APPROVED_TOOL, arguments={RUN_APPROVED_LABEL: "A1"}
+        ),
+    }
     return tuple(
         PlanningRound(
             id=f"r{n}",
             follows=None if n == 1 else f"r{n - 1}",
             recorded_at=_LATER,
-            calls=(
-                ProposedCall(
-                    call_id=f"c{n}",
-                    name="search_memories",
-                    arguments={"query": "sister", LOOKING_FOR: _LOOKING_FOR},
-                ),
-            )
-            if one
-            else (),
+            calls=(made[one],) if one else (),
         )
-        for n, one in enumerate(asks, 1)
+        for n, one in enumerate(calls, 1)
     )
 
 
@@ -728,11 +732,11 @@ def _owners_look_up(
     cited: str,
     *,
     said_: tuple[Say, Sureness] = (OWNERS_SAY, Sureness.NORMAL),
-    rounds: tuple[bool, ...] = (True, False),
+    rounds: tuple[str, ...] = ("ask", ""),
 ) -> EpisodicMemory:
     """The owner's request in their own chat, a look-up of their records whose one item
-    cites ``cited`` as ``M1``, and a round for each of ``rounds``, those marked asking for
-    the look-up; the episode at ``said_``, the say and level its work held."""
+    cites ``cited`` as ``M1``, and a round for each of ``rounds`` (:func:`_rounds`);
+    the episode at ``said_``, the say and level its work held."""
     request = RecordedInputMessage(
         text="Where does my sister live?",
         sent_at=_DIGESTED - timedelta(minutes=1),
@@ -765,11 +769,11 @@ async def _look_ups_evidence(held: EpisodicMemory) -> tuple[SayField, LevelField
 
 @pytest.mark.parametrize(
     "rounds",
-    [(True, False), (False, True, False), (True, True, False)],
-    ids=["the-next-round", "a-round-before-it-too", "asked-again-then-a-round"],
+    [("ask", ""), ("", "ask", ""), ("ask", "ask", ""), ("ticket", "ask", "")],
+    ids=["the-next-round", "a-round-before-it-too", "asked-again-then-a-round", "a-ticket-before"],
 )
 async def test_the_owners_own_look_up_with_a_round_after_it_is_the_owner_at_normal_alone(
-    rounds: tuple[bool, ...],
+    rounds: tuple[str, ...],
 ) -> None:
     """ADR-0407 §4:6: the owner looks up their own records in their own chat, nothing from
     outside, and a round after the round that asked for the look-up took its findings in,
@@ -794,22 +798,24 @@ async def test_a_look_up_after_a_web_search_carries_the_episodes_voices_a_supers
 
 @pytest.mark.parametrize(
     "rounds",
-    [(True,), (False, True), (True, False, True), (False, False)],
+    [("ask",), ("", "ask"), ("ask", "", "ask"), ("", ""), ("ask", "", "ticket")],
     ids=[
         "the-last-round-asked",
         "a-round-before-it-alone",
         "asked-again-in-the-last-round",
         "no-round-asked",
+        "a-ticket-run-in-the-last-round",
     ],
 )
 async def test_a_look_up_no_round_took_in_still_carries_every_voice_a_memory_can_hold(
-    rounds: tuple[bool, ...],
+    rounds: tuple[str, ...],
 ) -> None:
     """ADR-0407 §4:6: the look-up was asked for in the work's last round, as where the
     round limit is reached, so no planning run was handed its findings and the episode's
     voices may miss what it read: ``UNLISTED_MEMORY`` stands for what its items do not
     cite. Every round is recorded after the digest on the clock, as where a clock steps
-    back, and none counts for it; nor does any round where none is read as asking."""
+    back, and none counts for it; nor does any round where none is read as asking. A
+    ticket's run records no *looking for*, so the last round's may have asked for it."""
     said_ = await _look_ups_evidence(_owners_look_up("m-own", rounds=rounds))
 
     assert said_ == UNLISTED_MEMORY
@@ -835,7 +841,7 @@ async def test_a_round_after_recalls_or_a_pages_digest_changes_neither_evidences
     await harness.hold(
         episode(
             "one",
-            rounds=_rounds(True, False),
+            rounds=_rounds("ask", ""),
             labels=(
                 _label("M1", LabelKind.MEMORY, "m-own"),
                 _label("R1", LabelKind.RESULT, "result-1"),

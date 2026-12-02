@@ -99,6 +99,7 @@ from ai_assistant.core.types import (
     said_taken_together,
     sender_said,
 )
+from ai_assistant.orchestration.approvals import RUN_APPROVED_TOOL
 from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
     read_outside_content,
@@ -1687,14 +1688,14 @@ def _unlisted_read(
     a round is recorded only once its model has been handed its rendering, which holds
     every finding recorded before it; and the episode's say and level are its work's at
     each write, never narrowed. So where a round followed, they hold every voice the
-    digest read. Which round asked is read from the record, never from a clock
-    (:func:`_asked_in`).
+    digest read. Which round asked is read from the record, never from a clock, and
+    where the record leaves it open, as the latest it may have been (:func:`_asked_in`).
 
     :data:`UNLISTED_MEMORY` otherwise: where no round followed, as where the round
     limit was reached, the deadline passed, the work was stopped or cancelled, or the
     next run failed before its rendering was handed over, nothing took the findings in,
     and the episode's voices may miss what the digest read; and where no round's call
-    is read as asking for it.
+    may have asked for it.
 
     Either is a superset on purpose: never a voice fewer than the digest read, and
     sometimes more, those of everything else the work read. The exact fix records what
@@ -1707,18 +1708,23 @@ def _unlisted_read(
 
 
 def _asked_in(processing: EpisodeProcessingRecord, digest: ActivationDigest) -> int | None:
-    """The position of the last round with a call looking for what ``digest`` answered.
+    """The position of the last round that may have asked for ``digest``, or ``None``.
 
     A result's digest answers its call's *looking for* (ADR-0308 §6:7), copied to it
-    unnormalised (ADR-0096 §2), and a round records its calls as proposed, that argument
-    among them (ADR-0307 §2:3): the round that asked for the digest is one whose call
-    carries it. Where several rounds do, the last is taken, which is never before the
-    one that asked; ``None`` where none does.
+    unnormalised (ADR-0096 §2). A call planning makes directly carries it as an argument,
+    and a round records its calls as proposed, that argument among them (ADR-0307 §2:3),
+    so a round with such a call carrying the digest's question may have asked for it. A
+    ticket's run carries only its ticket, its *looking for* kept with the request
+    (ADR-0364 §10:2), so a round that runs one may have asked for any digest. The last
+    of them is taken, which is never before the one that asked.
     """
     asked = [
         position
         for position, planned in enumerate(processing.rounds)
-        if any(call.arguments.get(LOOKING_FOR) == digest.question for call in planned.calls)
+        if any(
+            call.name == RUN_APPROVED_TOOL or call.arguments.get(LOOKING_FOR) == digest.question
+            for call in planned.calls
+        )
     ]
     return asked[-1] if asked else None
 
