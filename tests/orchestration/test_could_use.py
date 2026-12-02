@@ -68,8 +68,8 @@ _LINE: Final = "telegram:line"
 _MAIL: Final = "account:mail"
 _SEARCH: Final = "account:search"
 
-#: Every declaration a hub offers, as these cases have it: a weak bar, two normal ones, the
-#: Task Scheduler's, ``request_approval`` and ``send_text``.
+#: Every declaration a hub offers, as these cases have it: a weak bar, a bar of none, a normal
+#: one, the Task Scheduler's, ``request_approval`` and ``send_text``.
 _DECLARED: Final = (
     REMEMBER_CANDIDATE,
     FAKE_WEB_SEARCH,
@@ -169,22 +169,28 @@ def test_the_owner_at_weak_could_use_a_normal_bar_by_a_card() -> None:
 
 
 @pytest.mark.parametrize(
-    "runs",
-    [CheckedFor.anyone(), CheckedFor.no_one()],
+    ("runs", "anyones"),
+    [
+        (CheckedFor.anyone(), frozenset({"search_web"})),
+        (CheckedFor.no_one(), frozenset()),
+    ],
     ids=["an unidentified sender, at none", "a work carrying no authority"],
 )
 def test_a_work_that_is_no_persons_could_use_only_a_reply_into_its_own_place(
-    runs: CheckedFor,
+    runs: CheckedFor, anyones: frozenset[str]
 ) -> None:
-    """ADR-0368 §7:2, §7:4, §7:5: no default grant applies to anyone at none, and no card is
-    asked in a work that is no person's, so only a reply into its own place is left (§4:7)."""
+    """ADR-0368 §7:2, §7:4, §7:5: no default grant above a bar of none applies to anyone at
+    none, and no card is asked in a work that is no person's, so only a reply into its own
+    place is left (§4:7), with what anyone's voice may do with no card: the search, and its
+    account (ADR-0407 §8:2)."""
     authority = _no_ones(runs)
 
-    assert _capabilities(authority) == {"send_text"}
-    assert _capabilities(authority, own_place=False) == frozenset()
+    assert _capabilities(authority) == {"send_text"} | anyones
+    assert _capabilities(authority, own_place=False) == anyones
     could = _connections(authority, own=(_HERE,))
-    assert _shown(could) == [_HERE]
-    assert could.connections == frozenset()
+    accounts = [_SEARCH] if anyones else []
+    assert _shown(could) == [_HERE, *accounts]
+    assert could.connections == frozenset(accounts)
 
 
 def test_a_limit_takes_its_capability_out_of_the_offer() -> None:
@@ -306,7 +312,8 @@ def test_a_ticket_the_work_holds_puts_its_call_in_the_offer_where_the_tap_could_
 
 
 def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could() -> None:
-    """ADR-0368 §7:3: done only where the check allows it for every one."""
+    """ADR-0368 §7:3: done only where the check allows it for every one; anyone's voice may
+    search with no card (ADR-0407 §8:2)."""
     authority = WorkAuthority(
         lines=(),
         subject=CheckSubject(
@@ -318,7 +325,7 @@ def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could()
         person=None,
     )
 
-    assert _capabilities(authority) == {"send_text"}
+    assert _capabilities(authority) == {"send_text", "search_web"}
 
 
 def test_a_connection_no_call_is_made_on_is_shown_only_as_an_inputs_own() -> None:
