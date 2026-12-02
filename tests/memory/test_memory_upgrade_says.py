@@ -98,6 +98,22 @@ _STEPPED: Final[dict[str, LevelField]] = {
     "mem-outside": Sureness.NORMAL,
 }
 
+#: The forwards this step gives the owner's say at weak, which ADR-0401's step, chained
+#: after under ADR-0407 §11:2 as the coordinator read it (PR #3927), gives anyone's voice at
+#: none again: each such input's say, level and messages', and its episode's, as they end.
+_ANYONES: Final = (Say.a_stranger(), Sureness.NONE)
+_REDERIVED_RECORDS: Final = {
+    "activation:forward": (Say.owner_with_a_stranger(), Sureness.NORMAL),
+    "activation:joined": (Say.owner_with_a_stranger(), Sureness.NORMAL),
+}
+_REDERIVED_INPUTS: Final = {
+    ("activation:forward", 0): (
+        (Say.owner_with_a_stranger(), _NOTHING),
+        [(Say.owner(), _NOTHING), _ANYONES],
+    ),
+    ("activation:joined", 1): (_ANYONES, [_ANYONES]),
+}
+
 
 @pytest.fixture
 def legacy(tmp_path: Path) -> Path:
@@ -167,7 +183,8 @@ def test_the_fixture_is_what_the_previous_release_wrote() -> None:
 
 async def test_every_record_input_and_message_takes_the_last_row(legacy: Path) -> None:
     """§3's last row: the home's people's say, never a stranger's; weak by the three marks,
-    save each record's own level ADR-0401's step gives again (:data:`_STEPPED`)."""
+    save each record's own level ADR-0401's step gives again (:data:`_STEPPED`), and the
+    forwards it gives anyone's voice again (:data:`_REDERIVED_INPUTS`)."""
     exported = await _exported(legacy)
 
     assert _label(legacy) == MEMORY_RECORD_FORMAT
@@ -175,7 +192,8 @@ async def test_every_record_input_and_message_takes_the_last_row(legacy: Path) -
     owner = Say.owner()
     for record_id, (level, inputs) in _EXPECTED.items():
         record = exported[record_id]
-        assert (record.say, record.level) == (owner, _STEPPED.get(record_id, level)), record_id
+        said = _REDERIVED_RECORDS.get(record_id, (owner, _STEPPED.get(record_id, level)))
+        assert (record.say, record.level) == said, record_id
         if not isinstance(record, EpisodicMemory):
             assert inputs == ()
             continue
@@ -186,11 +204,12 @@ async def test_every_record_input_and_message_takes_the_last_row(legacy: Path) -
             *processing.joined,
         )
         assert len(held) == len(inputs), record_id
-        for one, (whole, messages) in zip(held, inputs, strict=True):
-            assert (one.say, one.level) == (owner, whole), record_id
-            assert [(m.say, m.level) for m in one.messages] == [(owner, m) for m in messages], (
-                record_id
+        for at, (one, (whole, messages)) in enumerate(zip(held, inputs, strict=True)):
+            whole_said, messages_said = _REDERIVED_INPUTS.get(
+                (record_id, at), ((owner, whole), [(owner, m) for m in messages])
             )
+            assert (one.say, one.level) == whole_said, record_id
+            assert [(m.say, m.level) for m in one.messages] == messages_said, record_id
 
 
 async def test_nothing_but_the_say_and_the_level_moves(legacy: Path) -> None:
