@@ -27,7 +27,7 @@
   in the addition ADR-0391 made; ADR-0371 (§4:3 to §4:5, §5:1, §6:1, §6:2, §7, §8:1); ADR-0391
   (§2:3, §2:5, §3:1, §3:2, §3:4 to §3:6, §7:1, §8:1, §8:4, §10:1); ADR-0392 (§6:6, and §5's reading
   in the corpus's terms); ADR-0395 (§2:3, §3's table, §3:1, §3:4, §3:5, §4:3, §5:1, §5:4, §5:6);
-  ADR-0397 (§2:2, the §2 table, §4, §7:4, §7:6); ADR-0398 (§4:1, §4:3 to §4:6, §5:2, §6:3); ADR-0400
+  ADR-0397 (§2:2, the §2 table, §4, §6:3, §7:4, §7:6); ADR-0398 (§4:1, §4:3 to §4:6, §5:2, §6:3); ADR-0400
   (§3:1); ADR-0401 (§2, §4:1); and ADR-0402 (§2:3, §3:1), each in the scope §17 gives.
 
 ## Context
@@ -246,12 +246,25 @@ read is told only to those who may see it.
 > **Normative.** `send_email` stays a person's at normal, and the floor of ADR-0021 §5 still asks
 > its person's yes (ADR-0392 §3).
 
+> **Normative.** In a task's work, a message into a place on its place list (ADR-0350 §6:7), the
+> line's chat or a place its task suggests, is a reply for ADR-0397 §6 and §8:1, as ADR-0397 §6:6
+> makes an approval's work's message into the asking activation's place one: the reply line of
+> that place's kind covers it at that kind's bar, and the mark still checks it (ADR-0370 §5:1).
+> Every other call of a task's work keeps §8:3.
+
 An unknown sender in a chat set to anyone may therefore search the web; the owner accepted that.
 `list_tasks` writes nothing and reads only the hub's own records, which is why §8:2 counts it among
 the look-ups; that count is this decision's. `note_reliance` neither writes a record nor sends, and
 is on neither list: §20 leaves its bar to the owner, before the switch, since at weak a work holding
 anyone's voice would ask a card for it. `booking_availability` reaches outside the hub and keeps its
 bar of normal.
+
+§8:5 is this decision's. A task's occurrence arrives on the schedule (`ChannelInput(target=SCHEDULE,
+...)` in `orchestration/engine.py`), so `places_inputs_came_from` gives its work no chat, and the
+schedule's kind declares no reply line (ADR-0397 §6:1). Without §8:5 a task that searches at its
+own firing ("every morning, look up X and tell me") would hold anyone's voice and ask a card at every
+firing to send its report. A person set the places on its list, on their own card where the work
+that set it held anyone's voice (§10:2), and the mark still bounds what the message may tell.
 
 ### 9. One re-run: the voices' ground and the audience's
 
@@ -353,6 +366,7 @@ on; "after" is this decision built.
 | An unknown sender in a chat set to anyone | Anyone at none: every call above none not done, no one asked; read what anyone may see | Anyone: look-ups (within what anyone may see), the web search, the forecast, the time and its reply run; every write or send is not done, no one asked |
 | A memory learnt after a search, recalled later | Written at the owner's weak, from everything the observer read; a later work fell to weak, or re-ran without it on the level's ground | Carries anyone's voice where written from the findings, the owner's where from the owner's own words; a later request that does not continue that matter re-runs without it on the voices' ground, and one that does holds anyone's voice and asks for writes and sends |
 | A reminder set after a search | Set unasked, its instruction at the owner's weak; when it fired, a call at normal asked | Setting it asks the first card; on the tap its instruction carries the owner's voice alone (§10:2), so when it fires it asks nothing for the search |
+| A scheduled task that searches at its firing, then reports | Its report a `send_text` at a bar of weak, checked for the owner at the weak the search left: sent | Its report into its own chat is a reply under that chat's reply line (§8:5): sent; any other write or send it makes asks the first card |
 | A card tapped | The call checked for the tapper at the tap's level; what it wrote carried the work's say and level | The same check, as ruled (§10:1); what it writes carries the tapper's voice alone (§10:2) |
 
 ### 16. The counts and the modes
@@ -412,6 +426,7 @@ Replaced or narrowed:
 | ADR-0395 §5:4, *and at none* | ADR-0395's own | The sender keeps its strength (§4:3) |
 | ADR-0397 §2:2, anyone at the work's level | ADR-0397's own (§14) | Anyone at none (§3:3) |
 | ADR-0397 §2's table | ADR-0397's own | §15 |
+| ADR-0397 §6:3, a reply's place one its inputs came from | ADR-0397's own (§14) | In the addition alone: for a task's work, a place on its place list too (§8:5) |
 | ADR-0397 §4, the read ceiling, whole | The owner's, 2026-11-22 | Gone (§7) |
 | ADR-0397 §7:4's first event; §7:6's *§2 to §6* | ADR-0397's own | Not written; §2, §3, §5, §6 and this decision (§16) |
 | ADR-0398 §4:1, §4:3, the level's ground | ADR-0398's own (§13) | Gone (§9:1) |
@@ -447,7 +462,8 @@ An outline, in order; the coordinator redraws it.
 
 1. `core/`: §5:2's fold.
 2. `orchestration/`: the check (`runs_for`, anyone at none), the state's fold, the findings'
-   voices from what each digest read (`built_from`), the relay mark's voices, a ticket's call's writes (§10:2), producers' records (§4:6, the
+   voices from what each digest read (`built_from`), the relay mark's voices, a task's work's
+   message into a place on its place list read as a reply (§8:5, the reply check and `could_use`), a ticket's call's writes (§10:2), producers' records (§4:6, the
    observer's `_said` among them), and the bars of §8:2 on `orchestration/` tools.
 3. `orchestration/`: the read ceiling out (§7) and the level's ground out of `cut.py` (§9), with
    their events (§16:3).
@@ -495,7 +511,8 @@ were written from, a page's anyone's until a mitigation is decided and the hub's
 code's values carrying no voice (§4:4); a producer's record carrying the voices of what it was
 written from, not everything read (§4:6); the one re-run kept on the voices' ground and the
 audience's, the level's ground gone (§9:1); what anyone may do every person may do, with the limit
-exception, and what it finds on #3911 (§14); the stored shape kept and read as each person at its
+exception, and what it finds on #3911 (§14); a task's work's message into a place on its place
+list as a reply (§8:5); the stored shape kept and read as each person at its
 level, and the fold (§5); and every wording, §1, §3:4, §4:2, §4:3, §6:2's correction note,
 `list_tasks` among the look-ups (§8:2), §11:2's reading of "an unknown sender", §11:3, and §15 to
 §20. The coordinator told the owner that a page's findings carry anyone's voice, and the second,
