@@ -8,10 +8,10 @@
   [#3948](https://github.com/leonapivato/ai-assistant/issues/3948) on
   [ADR-0407](0407-a-works-authority-is-the-set-of-voices-whose-words-it-holds-each-checked-at-its-own-strength-a-fetch-is-an-ordinary-call-and-the-audience-alone-bounds-what-a-work-sees.md),
   which is built on `main` and not deployed. It decides the re-run's ground for a weaker voice
-  (§2), leaves what a work is shown without asking open (§3), adds the cases a person meets (§4),
-  replaces the rule for records from before the switch (§5), and states the step's labels (§6),
-  the counts (§7), the `core` changes (§8), its relationships (§9), a build cut (§10), what it
-  leaves (§11) and whose each point is (§12).
+  (§2), puts what a work is shown without asking under it as any block (§3), adds the cases a
+  person meets (§4), replaces the rule for records from before the switch (§5), and states the
+  step's labels (§6), the counts (§7), the `core` changes (§8), its relationships (§9), a build
+  cut (§10), what it leaves (§11) and whose each point is (§12).
 - Authorization: the owner's rulings ADR-0407 §21 records, of which §12 quotes the two this
   decision rests on. Everything else is **this decision's own, the coordinator's under the owner's
   standing delegation, not an owner ruling** (§12), shown to the owner after. The coordinator
@@ -133,63 +133,60 @@ strength and a block naming the owner at normal is below no cut. Once a kind giv
 at strong sheds the same person's normal blocks it does not continue; §11 leaves that to the
 decision that first gives a kind strong.
 
-### 3. What a work is shown without asking: OPEN, for the coordinator's ruling
+### 3. What a work is shown without asking
 
-**This section rules nothing.** ADR-0407 §9:2 puts what a work is shown without asking, its
-profile and person model among it, under §9:1 as any block, and leaves what is shown so to the
-owner's prompt review. With §2's ground, **one weak write can leave such a block below every later
-normal work's cut**, which this lane's brief makes a STOP. From the stores and the stages as built
-on `main`:
+> **Normative.** What a work is shown without asking, its profile, the memories its kept-in-mind
+> slot shows, a pending suggestion and a pinned memory among it, is below a cut on §2:1's strength
+> limb as any other block is, as ADR-0407 §9:2 already puts it under §9:1 for the people limb: no
+> block is exempt from either limb, and the first pass is not narrowed for either (ADR-0394 §2:2
+> stands whole).
+
+That is **the coordinator's ruling, not the owner's**, for four reasons. (a) ADR-0407 §9:2 already
+puts these blocks under the voices' ground, and the owner kept what a work is shown without asking
+for their prompt review ("What a work is shown without asking is something I'll go over in a prompt
+review run, not now", ADR-0407 §21, 05:36). (b) The same cost exists on the people limb as built:
+such an item holding anyone's voice is shed, with a re-run, from every work that does not continue
+it; the profile can carry anyone's voice that way, and the slot and the suggestions shown are
+narrower only because they leave out what rests on outside content (ADR-0338 §6:4), which a weak
+message does not. A remedy for the strength limb alone would make the two limbs differ. (c) A link
+is at weak only where the owner lowered it (ADR-0366 §5:5; `_MOST_SURENESS` in
+`core/channel_validation.py` gives no kind weak), so nothing in this milestone's ordinary use writes
+such a block at weak. (d) Exempting these blocks from the strength limb is rejected: it lets words
+that came by a link the owner marked weak steer every later work at normal, which is what a strength
+is for.
+
+**How one write leaves such a block weak**, from the stores and the stages as built on `main`:
 
 - **A style-marked memory.** The observer frames each memory it writes and, where framing says it
   states how the person wants to be spoken to, records a style mark on it with no person's act
   (`add_style_mark` in `orchestration/observer/stage.py`, ADR-0338 §9:4). The memory carries the
   voices of the part it rests on (ADR-0407 §4:6), so one written from the owner's message that
-  arrived at weak names the owner at weak. The person block puts every style-marked memory in the
-  kept-in-mind slot, most recently marked first, within its budget (`person_block.py`, ADR-0338
-  §6), in front of every work of the owner's first pass. So every later work at normal is put in
-  front of a block below its cut, re-runs once, and is never shown that memory, until the mark is
-  removed, the memory replaced, or the person edits it (their own act, ADR-0407 §5:3).
+  arrived at weak names the owner at weak, and the person block shows every style-marked memory in
+  the kept-in-mind slot (`person_block.py`, ADR-0338 §6) to every work of the owner's.
 - **A pending suggestion.** A field or pin suggestion carries the voices of what it rests on
   (`_suggestion_said`, `_pinned_said`, ADR-0407 §4:6), and the person block shows pending ones
-  resting on no outside content to every work, up to a count. One resting on a message that arrived
-  at weak is below every later normal cut until the person decides it.
+  resting on no outside content to every work, up to a count, until the person decides it.
 - **The profile.** It counts at the lowest of its fields' (ADR-0400 §2:2), each at its latest
   change. A field the owner accepts from a suggestion carries the suggestion's voices (ADR-0395
   §3:6, standing by ADR-0400 §4:1), and a field a work's `set_profile_field` sets under a ticket
-  carries the tapper at the tap's strength (ADR-0407 §10:2). So accepting a suggestion resting on a
-  weak message, or tapping one card by a link at weak, puts the whole profile, one block, below
-  every later normal cut, until that field is changed again.
-- **A pinned memory** written at weak (a remembered fact in a work holding the owner at weak) is
+  carries the tapper at the tap's strength (ADR-0407 §10:2), so one such field puts the whole
+  profile, one block, at that strength until the field is changed again.
+- **A pinned memory** written at weak, a remembered fact in a work holding the owner at weak, is
   shown in the slot the same way once pinned.
 
-**What a person would notice.** After one message of theirs arrives by a link at weak (only a
-lowering takes a link there today, ADR-0366 §5:5): every later request of theirs takes a second
-understanding pass, slower each time (COUNT-M23E saw 12 to 16 s for a re-run turn against 11.6 s);
-and the assistant stops using what it learnt from that message, a preference of how they want to
-be spoken to or a profile field such as their name once they accept it, with nothing telling them
-why, until they change it on their panel. Under ADR-0407 as built the same block instead holds
-every later work at weak (#3948's fault), so leaving §9:2 as it stands is no remedy.
+**What a person would notice.** After a person lowers a link to weak and one message of theirs
+arrives by it: every later request of theirs at normal takes a second understanding pass, slower
+each time (COUNT-M23E saw 12 to 16 s for a re-run turn against 11.6 s); and the assistant does not
+use what it learnt from that message, a preference of how they want to be spoken to, or a profile
+field such as their name once they accept it, with nothing telling them why, until they change it
+on their panel, which is their own act (ADR-0407 §5:3). Under ADR-0407 as built the same block
+instead holds every later work at weak (#3948's fault).
 
 **The stories' summaries, a related fold.** A summary version folds the version it replaces
 (`story_store.py`, ADR-0407 §5:2), so once one version of a story is weak every later version is.
-That is not shown without asking, so this section does not rule it: a work continuing the story
+That is not shown without asking, and this section does not rule it: a work continuing the story
 whose link still reaches the weak episode has its cut at weak and sheds nothing; one whose link no
-longer reaches it (past the cut's walk) sheds that story's summary each time.
-
-**The resolution this lane would take**, for the coordinator to rule:
-
-- **(B), its pick:** a block shown without asking (the profile, the kept-in-mind slot's memories, a
-  pending suggestion) that names a person below the strength of the work's own inputs is left out
-  of the first pass, and shown after the cut only where it is not below the cut, so it costs no
-  re-run; a work that continues the weak story lowers its cut to that strength and is shown it.
-  The person still loses the item in their stronger requests until they re-set the field or edit
-  the memory on their panel, which is their own act and makes it theirs (ADR-0407 §5:3). Whether
-  the panel says which items came by a weaker link is the owner's prompt review's (ADR-0407 §9:2).
-  It narrows ADR-0394 §2:2's unbounded first pass for these blocks alone.
-- **(A):** as §2 has it: shed, with a re-run on every later request, and the same loss.
-- **(C), rejected:** exempt the person block from the strength limb. It lets words that came by a
-  link the owner marked weak steer every later work at normal, which is what a strength is for.
+longer reaches it, past the cut's walk, sheds that story's summary each time.
 
 ### 4. What a person meets
 
@@ -280,8 +277,8 @@ not touch.
 None. No Protocol, type, field or value changes: `Say`, `Sureness`, `SayField`, `LevelField`,
 `ApprovalTap` and `said_taken_together` serve as they stand. The ground, its events and
 `RerunGround` are `orchestration/`'s (`cut.py`, `activation_state.py`), the steps `memory/`'s and
-`planning/`'s. The removal this restores, `decf77cd3`, touched no file under `core/`. Whatever §3
-is ruled to be is to be checked again for this.
+`planning/`'s. The removal this restores, `decf77cd3`, touched no file under `core/`, and §3 adds
+no rule a build must make.
 
 ### 9. Relationship to earlier decisions
 
@@ -299,31 +296,37 @@ is ruled to be is to be checked again for this.
 | ADR-0407 §16:3, *and the level's ground leaves …* | ADR-0407's own | The level's counts come back (§7:1); `capped_sight_counted` stays unwritten |
 | ADR-0407 §17's rows for ADR-0398 §4:1, §4:3 (gone), §4:4 to §4:6 (two grounds) and §6:3 (not written) | ADR-0407's own | ADR-0398 §4:1 and §4:3 stand, as §2:2 and §2:4 read them; §4:4 to §4:6 stand whole, a member's level and the join's lowering among them; §6:3's level counts are written (§7:1) |
 
-Read through and standing: ADR-0407 §2, §3, §4, §5, §7, §8, §9:2 (subject to §3), §10, §11:1,
-§11:4, §16:1, §16:2, §16:4; ADR-0398 §4:2, §4:7, §6:1, §6:2; ADR-0394 §2:2 (subject to §3), §2:3,
+Read through and standing: ADR-0407 §2, §3, §4, §5, §7, §8, §9:2, §10, §11:1,
+§11:4, §16:1, §16:2, §16:4; ADR-0398 §4:2, §4:7, §6:1, §6:2; ADR-0394 §2:2 (§3), §2:3,
 §2:4, §4; ADR-0395 §3:6, §5:5; ADR-0400 §2; ADR-0401 §3:1; ADR-0402 §2:1; ADR-0404 §2; ADR-0326 §5:3.
 
 ### 10. A build cut
 
-An outline, in order; the coordinator redraws it.
+Three lanes, each its own PR, run side by side once this decision merges; then the count. The
+coordinator redraws it.
 
 1. `orchestration/`: the strength limb back in `cut.py` and on the activation's state (the cut's
    level beside its say, `TakenCut.linked` a say and a level, `RerunGround.LEVEL`, `below_on` and
    `Keeping`), read through ADR-0407 §5:2 as §2:3 has it, not as `level_below` was; and the counts
    of §7. The composition tests `decf77cd3` inverted (OUT-09) come back.
-2. `memory/`: the step to §5 (the memory store's and the conversation store's messages and inputs,
-   an episode's relay).
-3. `planning/`: the step's tap (§5:5). One subsystem per change makes it its own lane, unless the
-   coordinator sanctions it with 2.
-4. Whatever §3 is ruled to be.
-5. A count on a copy (ADR-0407 §16:2), then the switch's deploy.
+   §3 needs nothing more: these blocks go through the same `Keeping` and `below_on` as any other.
+2. `memory/`: the step to §5, in the memory store (`memory/sqlite_store.py`'s `_upgrade_to_voices`
+   and `memory/_voices_upgrade.py`: messages, inputs and an episode's relay) and in the
+   conversation store, whose step lives in `memory/` too (`memory/conversation_store.py`'s
+   `_upgrade_to_voices`: a user's message).
+3. `planning/`: the step's tap (§5:5), in `planning/_says_upgrade.py`'s `voiced_record`.
+4. After all three, a count on a copy (ADR-0407 §16:2), then the switch's deploy.
 
 ### 11. What this decision leaves to others
 
-- **The coordinator, then the owner:** §3, what a work is shown without asking under the strength
-  limb, and the stories' summaries' fold beside it.
+- **The owner's prompt review** ([#3951](https://github.com/leonapivato/ai-assistant/issues/3951),
+  ADR-0407 §9:2): whether a block shown without asking that is below a cut on either limb is left
+  out of the first pass, so it costs no re-run, and whether the panel says which items carry a
+  voice a request does not hold; and the stories' summaries' fold (§3). This decision rules none
+  of it.
 - **The decision that first gives a kind strong** (ADR-0366 §5:4): whether a work at strong sheds
-  the same person's normal blocks it does not continue.
+  the same person's normal blocks it does not continue. That decision must rule what a work at
+  strong sheds, and may not inherit §2:1 for it unread.
 - **Milestone 24:** a strength per person in a stored text (ADR-0407 §5:4), which §2:4's reading
   then gives way to.
 
@@ -341,10 +344,11 @@ The owner's words, verbatim, as ADR-0407 §21 records them from the walk of 2026
 
 **Everything else is this decision's own, the coordinator's under the owner's standing delegation,
 not an owner ruling:** reading the 04:53 words as a re-run ground (§2); the cut's voices, a block
-naming no person and a cut with no strength (§2:2, §2:3); the stored shape's reading (§2:4); §3's
-finding and its options; §4's rows; reading "an unknown sender" as words no person was established
-for, a sender at none, a relayed input and a tap naming no one among them, and an approval's message
-as its request's people (§5); §6 to §11; and every wording. It is shown to the owner after.
+naming no person and a cut with no strength (§2:2, §2:3); the stored shape's reading (§2:4); §3,
+the coordinator's ruling, and its finding; §4's rows; reading "an unknown sender" as words no
+person was established for, a sender at none, a relayed input and a tap naming no one among them,
+and an approval's message as its request's people (§5); §6 to §11; and every wording. It is shown
+to the owner after.
 
 ## Consequences
 
@@ -357,8 +361,9 @@ as its request's people (§5); §6 to §11; and every wording. It is shown to th
   after the switch run at normal.
 - A re-run costs a second understanding pass each time a weaker block sits in front of a request
   that does not continue it.
-- **Not settled:** what a work is shown without asking (§3); until it is ruled, one weak message
-  can make every later request re-run and lose what was learnt from it.
+- After a person lowers a link to weak and a profile field, a kept-in-mind memory or a suggestion
+  is written from a message that came by it, each later request of theirs at normal re-runs once
+  and is not shown that item until it is re-set (§3).
 - **Revisit** when a kind first gives strong, and when a second person is admitted (§11).
 
 ## Alternatives considered
@@ -371,6 +376,13 @@ as its request's people (§5); §6 to §11; and every wording. It is shown to th
 - **Let a weaker voice lower the work and clear it some other way** (an expiry on a weak episode,
   or not writing the work's level onto its episode). Rejected: the owner's model makes a weaker
   voice another voice, and the voices' ground already sheds another voice once.
+- **Leave a block shown without asking out of the first pass where it is below the cut** (this
+  lane's first pick for §3), so it costs no re-run. Not taken here: done for the strength limb
+  alone it would make the two limbs differ, and for both it narrows ADR-0394 §2:2 over what the
+  owner kept for their prompt review; it is left there, for both limbs (§11,
+  [#3951](https://github.com/leonapivato/ai-assistant/issues/3951)).
+- **Exempt what a work is shown without asking from the strength limb.** Rejected (§3): words that
+  came by a link the owner marked weak would steer every later work at normal.
 - **Old records kept as arrived** (ADR-0407 §11:2 as built). Rejected: the owner ruled old records
   the owner's at normal, save what arrived from an unknown sender, and a weak link's message is no
   unknown sender's.
