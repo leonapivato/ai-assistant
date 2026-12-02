@@ -21,9 +21,10 @@ otherwise; no effect record changes; one event of counts; and every other byte s
 The expected values are stated from the ADR here (:mod:`record_says`), never read from the
 store's own upgrade.
 
-**The head then takes the step past label 24 too** (ADR-0401 §2:5), which reads every one
-of those levels again as sure, the marks kept, so the file ends at 25 and what §3's last
-row gave a level is read through the head in its event's counts alone.
+**The head then takes the step past label 24 too** (ADR-0407 §11:1), which gives every one
+of those records its home's people at normal, the marks kept, and then the label alone to
+26, so what §3's last row gave a level is read through the head in its event's counts
+alone.
 """
 
 from __future__ import annotations
@@ -149,9 +150,11 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it_said(
         assert read[table] == expected, table
 
 
-async def test_the_marks_stay_and_every_level_ends_sure(legacy: Path) -> None:
+async def test_the_marks_stay_and_every_level_ends_the_homes_at_normal(legacy: Path) -> None:
     """§3's last row gave weak exactly where the mark is (its event's counts say so), and
-    the step past 24 reads each again as sure (ADR-0401 §2:5): the marks stay stored."""
+    the step past 24 gives each record its home's people at normal (ADR-0407 §11:1): the
+    marks stay stored, and a guest's records, whose say no write may carry (§5:4), keep
+    what §3's last row gave them."""
     with structlog.testing.capture_logs() as logs:
         store = _open(legacy)
     try:
@@ -161,30 +164,33 @@ async def test_the_marks_stay_and_every_level_ends_sure(legacy: Path) -> None:
 
     (said,) = [one for one in logs if one["event"] == "store_said_upgraded"]
     assert said["weak"] == {"framed": 1, "observation": 1, "task": 1}
-    (sure,) = [one for one in logs if one["event"] == "store_levels_upgraded"]
-    assert sure["changed"] == said["weak"]
+    (voices,) = [one for one in logs if one["event"] == "store_voices_upgraded"]
+    assert voices["changed"] == {"framed": 6, "observation": 3, "request": 2, "task": 3}
+    assert voices["kept"] == {"request": 1, "task": 1}
     tasks = {one.id: one for one in export.scheduled_tasks}
     assert tasks["t-owner-outside"].outside_content
-    assert tasks["t-owner-outside"].level is LOWERS_NOTHING
-    for task_id in ("t-owner-rule", "t-owner-once", "t-guest"):
+    assert tasks["t-owner-outside"].level is Sureness.NORMAL
+    for task_id in ("t-owner-rule", "t-owner-once"):
         assert not tasks[task_id].outside_content
-        assert tasks[task_id].level is LOWERS_NOTHING
-    assert {one.level for one in export.approval_requests} == {LOWERS_NOTHING}
+        assert tasks[task_id].level is Sureness.NORMAL
+    assert tasks["t-guest"].level is LOWERS_NOTHING
+    requests = {one.person: one.level for one in export.approval_requests}
+    assert requests == {"person:owner": Sureness.NORMAL, _GUEST: LOWERS_NOTHING}
     records = {one.episode: one for one in export.observations}
     marked = records["activation:act-0395"]
     framed = {one.memory.id: one.memory for one in marked.findings[0].framed}
     assert framed["observed:outside"].rests_on_outside_content
-    assert framed["observed:outside"].level is LOWERS_NOTHING
+    assert framed["observed:outside"].level is Sureness.NORMAL
     assert not framed["observed:own"].rests_on_outside_content
-    assert framed["observed:own"].level is LOWERS_NOTHING
-    assert marked.level is LOWERS_NOTHING
+    assert framed["observed:own"].level is Sureness.NORMAL
+    assert marked.level is Sureness.NORMAL
     for episode in ("activation:act-before-0393", "activation:act-shared"):
         held = records[episode]
-        assert held.level is LOWERS_NOTHING
+        assert held.level is Sureness.NORMAL
         for finding in held.findings:
             for one in finding.framed:
                 assert not one.memory.rests_on_outside_content
-                assert one.memory.level is LOWERS_NOTHING
+                assert one.memory.level is Sureness.NORMAL
 
 
 async def test_never_a_strangers_say(legacy: Path) -> None:

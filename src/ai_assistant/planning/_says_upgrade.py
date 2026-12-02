@@ -1,4 +1,4 @@
-"""The plan store's upgrades of a record's say and level: ADR-0395's, then ADR-0401's.
+"""The plan store's upgrades of a record's say and level: ADR-0395's, then ADR-0407 §11's.
 
 **ADR-0395's** (§4:5, §3's last row), past label 23, gives each record its say and level.
 
@@ -21,15 +21,32 @@ stranger's, and its level by the mark it carries:
 last row, and :func:`log_said` its event's shape (§6:3), under the store's code ``plans``.
 Each store's own tests hold its copy to the ADR.
 
-**ADR-0401's** (§2, §3), past label 24, reads again the level of every record the file
-holds and changes no say: the plan store holds no input, message or episode (§2:2-§2:4),
-so every record it holds a level on is sure by §2:5, sure being the level that lowers
-nothing (ADR-0395 §2:4): each task, each approval request, each observation record and
-each memory an observation record holds as framed, "a memory whatever its supports".
-:func:`sure_record` writes it, the marks stay stored as they are, and :func:`log_levels`
-writes §3:2's one event. A task's ``setting_level`` (ADR-0368 §6:1) is its setting work's
-sureness and an answer's tap ``level`` (ADR-0377 §4:1) the level its tap arrived by, not
-a record's level, so neither is read again.
+**ADR-0401's step, under ADR-0407 §11's rule** (ADR-0401 §3, ADR-0407 §11, §18), past
+label 24, gives every record the file holds its **voices**, its say as well as its level
+(ADR-0407 §17, on ADR-0391 §8:1), once, in place, at the same label ADR-0401 gave it: the
+step never ran on a deployed build (§18). :func:`voiced_record` writes it and
+:func:`log_voices` its one event (§11:4):
+
+- **every task, approval request and observation record, and each memory an observation
+  record holds as framed, is its home's people's at normal** (§11:1, :func:`homes_said`):
+  a task's or a request's home is its person, an observation record's and a framed
+  memory's their own ``home`` (ADR-0383 §3). A framed memory learnt from a web page is its
+  home's people's too, as the owner ruled (§21, question 3). A writer refuses any person
+  but the owner (§5:4), so a record whose home gives no say a write may carry, a guest's
+  or a group's, keeps what it holds;
+- **a task's setting** (ADR-0368 §6:1), the voice its work carries in advance, a person at
+  a strength (§2:1), is a voice of the record too, so it takes normal where it names its
+  home's person; an assistant's task carries no one's and keeps it;
+- **what arrived keeps what it arrived with** (§11:2). The plan store holds no input, no
+  message and no episode: no record it stores holds a
+  :class:`~ai_assistant.core.types.RecordedChannelTrigger`, a
+  :class:`~ai_assistant.core.types.JoinedInput` or a recorded message, so nothing here is
+  folded again, and it holds no held notification or outbox entry. Its one arrival is a
+  request's answer, its tap, an input from its tapper (ADR-0402 §2:1), which keeps its
+  tapper and the level its tap came by, an unrecorded one included.
+
+The marks stay stored as they are, and no effect or stop record, which carry no voice, is
+read.
 """
 
 from __future__ import annotations
@@ -39,30 +56,37 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 import structlog
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     LevelField,
     ObservationRecord,
     RecordHome,
+    Say,
+    SayField,
     Sureness,
     home_say,
+    say_may_be_written,
 )
+from ai_assistant.planning._home_columns import stored_home
 
 _log = structlog.get_logger(__name__)
 
 __all__ = [
+    "HOMES_LEVEL",
     "SAID_NAMES",
     "STORE_CODE",
-    "LevelCounts",
+    "Said",
     "SaidCounts",
-    "log_levels",
+    "VoicesCounts",
+    "homes_said",
     "log_said",
+    "log_voices",
     "said_observation",
     "said_request",
     "said_task",
-    "sure_record",
+    "voiced_record",
     "weak_where",
 ]
 
@@ -75,9 +99,6 @@ STORE_CODE: Final = "plans"
 
 #: How a level that lowers nothing is stored.
 _LOWERS_NOTHING_JSON: Final = "lowers_nothing"
-
-#: Every form a stored level field takes: a level, or lowers nothing (ADR-0395 §2:4).
-_STORED_LEVELS: Final = frozenset({*(one.value for one in Sureness), _LOWERS_NOTHING_JSON})
 
 
 def weak_where(outside: bool) -> LevelField:
@@ -252,73 +273,171 @@ def _json_level(level: LevelField) -> str:
     return str(level.value) if isinstance(level, Sureness) else _LOWERS_NOTHING_JSON
 
 
-@dataclass(slots=True)
-class LevelCounts:
-    """How many levels ADR-0401's step changed and how many it kept, by kind of record.
+#: The level ADR-0407 §11:1 gives a record its home's people's say at.
+HOMES_LEVEL: Final = Sureness.NORMAL
 
-    §3:2's counts, by kind of record: ``task``, ``request``, ``observation`` and
-    ``framed`` (a memory an observation record holds as framed). Codes alone, none a name
-    the log's redaction masks.
+#: How a stored say, level and task's setting are read: as the store's own decoder reads
+#: each, from its JSON, so a value no build wrote does not read.
+_SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
+_LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
+_SETTING: Final[TypeAdapter[Sureness]] = TypeAdapter(Sureness)
+
+type Said = tuple[SayField, LevelField]
+"""A text's say field and level field."""
+
+
+@dataclass(slots=True)
+class VoicesCounts:
+    """How many of each kind of record ADR-0407 §11's step changed and how many it kept.
+
+    §11:4's counts, by kind of record: ``task``, ``request``, ``observation`` and
+    ``framed`` (a memory an observation record holds as framed). A record is changed where
+    its say, its level or, for a task, its setting moves. Codes alone, none a name the
+    log's redaction masks (``memory`` is among its key parts, so a framed memory is
+    ``framed``).
     """
 
     changed: dict[str, int] = field(default_factory=dict)
     kept: dict[str, int] = field(default_factory=dict)
 
     def count(self, kind: str, *, changed: bool) -> None:
-        """Count one ``kind`` whose level the step ``changed`` or kept."""
+        """Count one ``kind`` the step ``changed`` or kept."""
         held = self.changed if changed else self.kept
         held[kind] = held.get(kind, 0) + 1
 
 
-def log_levels(counts: LevelCounts) -> None:
-    """Write ADR-0401 §3:2's one event for the plan store's step.
+def log_voices(counts: VoicesCounts) -> None:
+    """Write ADR-0407 §11:4's one event for the plan store's step.
 
-    The store, and by kind of record how many levels the step changed and how many it
-    kept: counts and codes alone, no text, no identifier and no person's words, in
-    :func:`log_said`'s event's shape.
+    The store, and by kind of record how many the step changed and how many it kept:
+    counts and codes alone, no text, no identifier and no person's words, to the hub's log
+    alone (ADR-0383 §11:3), in the event the memory, story, conversation and person-model
+    stores write, so one count reads all five.
 
     Args:
         counts: The step's counts.
     """
     _log.info(
-        "store_levels_upgraded",
+        "store_voices_upgraded",
         store=STORE_CODE,
         changed=dict(sorted(counts.changed.items())),
         kept=dict(sorted(counts.kept.items())),
     )
 
 
-def sure_record(record: dict[str, Any]) -> tuple[bool, tuple[bool, ...]] | None:
-    """Read again, in place, one stored record's level and each framed memory's as sure.
+def homes_said(home: RecordHome) -> Said | None:
+    """The voices ADR-0407 §11:1 gives a record of ``home``: its home's people at normal.
 
-    ADR-0401 §2:5: a task, an approval request and an observation record are sure, and so
-    is each memory an observation record's findings hold as framed, whatever its
-    supports. Only the level is written, in its place; the say, the marks and every other
-    byte stay as stored.
+    Args:
+        home: The record's home.
+
+    Returns:
+        Its home's people's say at :data:`HOMES_LEVEL`; ``None`` where the home is a
+        group's, whose people no say names, or gives a say no write may carry (§5:4, a
+        person the hub does not admit among them): such a record keeps what it holds.
+    """
+    try:
+        say = home_say(home)
+    except ValueError:
+        return None
+    if not say_may_be_written(say):
+        return None
+    return say, HOMES_LEVEL
+
+
+def voiced_record(
+    record: dict[str, Any], home: RecordHome, *, task: bool
+) -> tuple[bool, tuple[bool, ...]] | None:
+    """Give one stored record, in place, the voices ADR-0407 §11 gives it.
+
+    The record, and each memory an observation record's findings hold as framed, takes
+    its home's people's say at normal (§11:1, :func:`homes_said`): a framed memory by its
+    own home, whatever its supports, a memory learnt from a web page among them (§21,
+    question 3). A task's setting, the voice its work carries in advance (ADR-0368 §6:1,
+    ADR-0407 §2:1), takes normal too where it names its home's person, and an assistant's
+    task, which carries no one's, keeps it. A request's answer is its tap, an input from
+    its tapper (ADR-0402 §2:1), so it keeps what it arrived with (§11:2), its level
+    unrecorded included. Only the say, the level and the setting are written, each in its
+    place; the marks and every other byte stay as stored.
 
     Args:
         record: A task's, a request's or an observation record's blob as stored, decoded,
-            carrying the level ADR-0395's step or a write gave it.
+            carrying the say and level ADR-0395's step or a write gave it.
+        home: The record's home: a task's or a request's person's, an observation
+            record's own.
+        task: Whether the record is a task, whose setting the step reads too.
 
     Returns:
-        Whether the step changed the record's level, and each framed memory's, in order;
-        or ``None`` where the blob is in no shape a build at label 24 wrote: a level
-        absent or in no stored form, or findings in no shape.
+        Whether the step changed the record, and each framed memory, in order; or
+        ``None``, with nothing written, where the blob is in no shape a build at label 24
+        wrote: a say, a level or a setting that does not read as one, a framed memory's
+        home that does not read, or findings in no shape.
     """
     memories = _framed_memories(record)
     if memories is None:
         return None
-    changed = _sure(record)
-    framed = tuple(_sure(memory) for memory in memories)
-    if changed is None or None in framed:
+    own = _voices(record, home)
+    setting = _setting(record, home) if task else None
+    if own is None or (task and setting is None):
         return None
-    return changed, tuple(one is True for one in framed)
+    framed: list[tuple[Said, Said]] = []
+    for memory in memories:
+        held = memory.get("home")
+        memory_home = (
+            stored_home(held.get("kind"), held.get("id"))
+            if isinstance(held, dict) and set(held) == {"kind", "id"}
+            else None
+        )
+        voices = None if memory_home is None else _voices(memory, memory_home)
+        if voices is None:
+            return None
+        framed.append(voices)
+    changed = _written(record, own)
+    if setting is not None and setting[0] != setting[1]:
+        record["setting_level"] = _SETTING.dump_python(setting[1], mode="json")
+        changed = True
+    return changed, tuple(
+        _written(memory, voices) for memory, voices in zip(memories, framed, strict=True)
+    )
 
 
-def _sure(blob: dict[str, Any]) -> bool | None:
-    """Write sure into ``blob``'s level, in place; whether it changed, or ``None``."""
-    held = blob.get("level")
-    if not isinstance(held, str) or held not in _STORED_LEVELS:
+def _voices(blob: dict[str, Any], home: RecordHome) -> tuple[Said, Said] | None:
+    """A blob's stored say and level, and what §11:1 gives it; ``None`` where they do not read."""
+    try:
+        stored = (
+            _SAY.validate_json(json.dumps(blob.get("say"))),
+            _LEVEL.validate_json(json.dumps(blob.get("level"))),
+        )
+    except ValidationError:
         return None
-    blob["level"] = _LOWERS_NOTHING_JSON
-    return held != _LOWERS_NOTHING_JSON
+    return stored, homes_said(home) or stored
+
+
+def _setting(record: dict[str, Any], home: RecordHome) -> tuple[Sureness, Sureness] | None:
+    """A stored task's setting and what §11:1 gives it; ``None`` where it does not read.
+
+    Normal where the task names its author's person and that person is its home's people's
+    one, whose say a write may carry; kept otherwise: an assistant's task carries no one's
+    voice in advance (ADR-0368 §6:1), so none is given it.
+    """
+    author = record.get("author_person")
+    if author is not None and type(author) is not str:
+        return None
+    try:
+        held = _SETTING.validate_json(json.dumps(record.get("setting_level")))
+    except ValidationError:
+        return None
+    given = homes_said(home)
+    if author is None or given is None or not isinstance(given[0], Say):
+        return held, held
+    return held, (HOMES_LEVEL if given[0].people == (author,) else held)
+
+
+def _written(blob: dict[str, Any], voices: tuple[Said, Said]) -> bool:
+    """Write ``voices``' second into ``blob``'s say and level, in place; whether it changed."""
+    stored, given = voices
+    if given == stored:
+        return False
+    blob["say"] = _SAY.dump_python(given[0], mode="json")
+    blob["level"] = _LEVEL.dump_python(given[1], mode="json")
+    return True
