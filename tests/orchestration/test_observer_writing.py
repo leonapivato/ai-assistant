@@ -24,7 +24,6 @@ from ai_assistant.core.errors import (
     UnresolvedEvidenceError,
 )
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     BeliefBand,
     FindingUnwritten,
@@ -44,9 +43,6 @@ from ai_assistant.core.types import (
     MemoryWriteMode,
     MemoryWriterName,
     NamedRevision,
-    ObservationFinding,
-    ObservationRecord,
-    ObservationState,
     ObservationWrite,
     PeopleSet,
     PinPart,
@@ -56,7 +52,6 @@ from ai_assistant.core.types import (
     PlacementSetter,
     ProposedNarrowing,
     ReadingCertainty,
-    RecordHome,
     Say,
     SayField,
     SupportDirection,
@@ -65,7 +60,6 @@ from ai_assistant.core.types import (
     Sureness,
 )
 from ai_assistant.orchestration.observer.writing import FindingWriter, WriteLimits, outcome_of
-from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory, memory_in_band, said_support
 from ai_assistant.testing.scores import OWNERS_SAY
 
@@ -121,7 +115,6 @@ async def _write(  # noqa: PLR0913 — the writer's seams, each a case's to set
     *,
     place: Callable[[PlacementView], Awaitable[MemoryPlacement]] | None = None,
     supply: Placement | None = None,
-    said: tuple[tuple[SayField, LevelField], ...] = ((OWNERS_SAY, LOWERS_NOTHING),),
     narrowing: ProposedNarrowing | None = None,
     record: _Record | None = None,
     stale_retries: int = 2,
@@ -130,7 +123,6 @@ async def _write(  # noqa: PLR0913 — the writer's seams, each a case's to set
         framed,
         texts=_TEXTS,
         supply=supply or Placement(),
-        said=said,
         narrowing=narrowing,
         place=place or _never,
         progress=record or _Record(),
@@ -1592,60 +1584,47 @@ async def test_a_restatement_left_unwritten_is_not_taken_as_landed() -> None:
     assert window.support_at(framed.memory.supports[0].points_at) is not None
 
 
-# --- ADR-0395 §3: the say and level a memory is written with ----------------------------
+# --- ADR-0407 §4:6: the say and level a memory is written with ----------------------------
 
 
-#: What an attempt read, as the stage gives the writer it: the leaving episode, a
-#: stranger's forward at none, and a memory read at the owner's at weak.
-_READ: Final = ((OWNERS_SAY, Sureness.NORMAL), (Say.a_stranger(), Sureness.NONE))
+#: The voices framing gives a memory resting on a page's findings: anyone's, at none.
+_ANYONES: Final = (Say.a_stranger(), Sureness.NONE)
+
+
+def _carrying(framed: FramedMemory, said: tuple[SayField, LevelField]) -> FramedMemory:
+    """``framed`` carrying ``said``, as framing gave it from the parts it rests on."""
+    carried = framed.memory.model_copy(update={"say": said[0], "level": said[1]})
+    return framed.model_copy(update={"memory": carried})
 
 
 @pytest.mark.parametrize("resumed", [False, True], ids=["unresumed", "resumed"])
-async def test_a_memory_takes_the_say_and_level_of_what_its_attempt_read(*, resumed: bool) -> None:
-    """A producer's row: every record it was written from taken together, and the lowest
-    of theirs, what the framed memory carries of earlier attempts among them (#3838), so a
-    resumed attempt writes what an unresumed one does (§16:4)."""
+@pytest.mark.parametrize(
+    "said", [(OWNERS_SAY, Sureness.NORMAL), _ANYONES], ids=["owners-words", "a-page"]
+)
+async def test_a_memory_is_written_with_the_voices_framing_gave_it(
+    *, resumed: bool, said: tuple[SayField, LevelField]
+) -> None:
+    """ADR-0407 §4:6: the voices of the parts it rests on, as framing set them, whether the
+    attempt that sends it is the first or a resumed one (§16:4)."""
     harness = Harness()
     await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
     (framed,) = _framed(_SEAT)
-    carried = framed.memory.model_copy(update={"say": OWNERS_SAY, "level": Sureness.STRONG})
-    framed = framed.model_copy(update={"memory": carried})
+    framed = _carrying(framed, said)
     if resumed:
         framed = framed.model_copy(update={"state": FramedState.PROPOSING})
 
-    written = await _write(harness, (framed,), said=_READ)
+    written = await _write(harness, (framed,))
 
     (write,) = written.writes
     stored = await harness.memory.get(write.memory)
     assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    assert (stored.say, stored.level) == said
 
 
-@pytest.mark.parametrize("resumed", [False, True], ids=["unresumed", "resumed"])
-async def test_what_a_framed_memory_carries_is_never_dropped_or_raised(*, resumed: bool) -> None:
-    """#3838: a framed memory's carried say and level fold into what it is written with,
-    so this attempt's own reading, the owner's at normal, never narrows the say or raises
-    the level an earlier attempt left on it."""
-    harness = Harness()
-    await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
-    (framed,) = _framed(_SEAT)
-    carried = framed.memory.model_copy(update={"say": Say.a_stranger(), "level": Sureness.WEAK})
-    framed = framed.model_copy(update={"memory": carried})
-    if resumed:
-        framed = framed.model_copy(update={"state": FramedState.PROPOSING})
-
-    written = await _write(harness, (framed,), said=((OWNERS_SAY, Sureness.NORMAL),))
-
-    (write,) = written.writes
-    stored = await harness.memory.get(write.memory)
-    assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
-
-
-async def test_a_memory_shown_to_a_stale_placement_still_counts_after_it_is_gone() -> None:
-    """ADR-0395 §3: a stored memory an earlier placement call of the attempt was shown is
-    one the memory is written from, so a retry that no longer retrieves it keeps its say
-    and level."""
+async def test_a_stored_memory_it_is_placed_against_adds_no_voice_to_it() -> None:
+    """ADR-0407 §4:6: a stored memory the placement call is shown is read to place it, not
+    what its text rests on, so the memory framed from the owner's words is written as the
+    owner's at normal, though the stored one holds anyone's voice at none."""
     harness = Harness()
     seat = await _held_seat(harness)
     shown = seat.model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
@@ -1656,169 +1635,37 @@ async def test_a_memory_shown_to_a_stale_placement_still_counts_after_it_is_gone
             )
         ]
     )
-    calls = 0
+    (framed,) = _framed(_SEAT)
+    framed = _carrying(framed, (OWNERS_SAY, Sureness.NORMAL))
+    seen: list[PlacementView] = []
 
     async def place(view: PlacementView) -> MemoryPlacement:
-        nonlocal calls
-        calls += 1
-        # The memory it was shown is forgotten before the proposal lands: stale.
-        assert await harness.memory.delete("m-seat")
-        return await _placing(PlacedRelation.RESTATES)(view)
+        seen.append(view)
+        assert (view.framed.say, view.framed.level) == (OWNERS_SAY, Sureness.NORMAL)
+        return MemoryPlacement()
 
-    written = await _write(
-        harness, _framed(_SEAT), place=place, said=((OWNERS_SAY, Sureness.NORMAL),)
-    )
+    written = await _write(harness, (framed,), place=place)
 
-    assert calls == 1
-    (write,) = written.writes
-    stored = await harness.memory.get(write.memory)
-    assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-
-
-async def test_a_resumed_attempt_keeps_what_an_earlier_attempts_placement_was_shown() -> None:
-    """#3838, ADR-0395 §3's producer row: an earlier attempt's placement call is shown a
-    stored memory at a stranger's say and none, and fails; the plan store keeps the framed
-    memory as that attempt left it, as every store does (its conformance suite holds them
-    to it); the memory shown is gone by the retry,
-    which reads only the owner's at normal; and the memory the retry writes still carries
-    the stranger, at none. Without the plan store keeping the framed memory's say and level,
-    or without the writer folding them in, it would be written at the owner's alone."""
-    harness = Harness()
-    seat = await _held_seat(harness)
-    shown = seat.model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
-    await harness.memory.write_atomic(
-        [
-            MemoryWrite(
-                record=shown, mode=MemoryWriteMode.IF_UNCHANGED, expected_revision=seat.revision
-            )
-        ]
-    )
-    record = _Record()
-
-    async def failing(view: PlacementView) -> NoReturn:
-        assert [one.memory.id for one in view.retrieved] == ["m-seat"]
-        msg = "the placement reply did not parse"
-        raise ValueError(msg)
-
-    with pytest.raises(ValueError, match="did not parse"):
-        await _write(
-            harness,
-            _framed(_SEAT),
-            place=failing,
-            said=((OWNERS_SAY, Sureness.NORMAL),),
-            record=record,
-        )
-    (left,), _ = record.steps[-1]
-    assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-    kept = await _through_the_plan_store(harness, left)
-    assert await harness.memory.delete("m-seat")
-
-    written = await _write(harness, (kept,), place=_never, said=((OWNERS_SAY, Sureness.NORMAL),))
-
-    (created,) = written.writes
-    stored = await harness.memory.get(created.memory)
-    assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-
-
-async def _through_the_plan_store(harness: Harness, framed: FramedMemory) -> FramedMemory:
-    """``framed`` as the plan store gives it back, once written in an observation record."""
-    record = ObservationRecord(
-        episode=address("one"),
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        state=ObservationState.WAITING,
-        findings=(
-            ObservationFinding(
-                id="f1",
-                episode=address("one"),
-                claim=_SEAT,
-                rests_on=(InputPart(episode=address("one")),),
-                framed=(framed,),
-            ),
-        ),
-    )
-    await harness.plans.write_observation(record, expected_revision=0)
-    (held,) = await harness.plans.observations([address("one")])
-    (back,) = held.findings[0].framed
-    assert back == framed
-    return back
-
-
-async def test_a_resend_that_fails_keeps_what_its_attempt_read_for_the_next() -> None:
-    """#3838: a resumed attempt reading a stranger's at none sends its proposal again and
-    the store fails; the framed memory it leaves on the record carries that reading, so the
-    next attempt, which reads only the owner's at normal, still writes the stranger at none.
-    """
-    harness = Harness()
-    await _held_seat(harness)
-    restore = _down(harness)
-    first = _Record()
-    with pytest.raises(MemoryStoreError):
-        await _write(
-            harness,
-            _framed(_SEAT),
-            place=_placing(PlacedRelation.RESTATES),
-            said=((OWNERS_SAY, Sureness.NORMAL),),
-            record=first,
-        )
-    (proposing,), _ = first.steps[-1]
-    assert proposing.state is FramedState.PROPOSING
-    second = _Record()
-    with pytest.raises(MemoryStoreError):
-        await _write(
-            harness,
-            (proposing,),
-            place=_never,
-            said=((Say.a_stranger(), Sureness.NONE),),
-            record=second,
-        )
-    (left,), _ = second.steps[-1]
-    assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-    restore()
-
-    written = await _write(harness, (left,), place=_never, said=((OWNERS_SAY, Sureness.NORMAL),))
-
+    assert [one.memory.id for one in seen[0].retrieved] == ["m-seat"], "it was shown"
     (done,) = written.framed
-    assert done.state is FramedState.DONE
-    (kept,) = done.kept
-    stored = await harness.memory.get(kept)
+    assert (done.memory.say, done.memory.level) == (OWNERS_SAY, Sureness.NORMAL)
+    (installed,) = [one for one in done.kept if one != "m-seat"]
+    stored = await harness.memory.get(installed)
     assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    assert (stored.say, stored.level) == (OWNERS_SAY, Sureness.NORMAL)
 
 
-async def test_a_retrieval_that_fails_keeps_what_its_attempt_read_for_the_next(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """#3838: an attempt reading a stranger's at none fails at its first retrieval, before
-    any placement; the framed memory it leaves on the record already carries that reading,
-    so the next attempt, which reads only the owner's at normal, still writes the stranger
-    at none."""
-    from ai_assistant.orchestration.observer import writing  # noqa: PLC0415 — the seam patched
-
+async def test_what_a_framed_memory_carries_reaches_the_record_unchanged() -> None:
+    """ADR-0407 §4:6: nothing the writer reads changes a framed memory's say or level, so
+    every step it puts on the record carries what framing gave it."""
     harness = Harness()
     await harness.hold(episode("one", at=AT - timedelta(minutes=3)))
     (framed,) = _framed(_SEAT)
-    assert (framed.memory.say, framed.memory.level) == (OWNERS_SAY, LOWERS_NOTHING)
-
-    async def failing(*_args: object, **_kwargs: object) -> NoReturn:
-        msg = "the memory store failed at retrieval"
-        raise MemoryStoreError(msg)
-
-    monkeypatch.setattr(writing, "retrieved", failing)
+    framed = _carrying(framed, _ANYONES)
     record = _Record()
-    with pytest.raises(MemoryStoreError):
-        await _write(harness, (framed,), said=((Say.a_stranger(), Sureness.NONE),), record=record)
-    (left,), _ = record.steps[-1]
-    assert (left.memory.say, left.memory.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
-    monkeypatch.undo()
 
-    written = await _write(harness, (left,), said=((OWNERS_SAY, Sureness.NORMAL),))
+    await _write(harness, (framed,), record=record)
 
-    (write,) = written.writes
-    stored = await harness.memory.get(write.memory)
-    assert isinstance(stored, Memory)
-    assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    assert record.steps
+    for step, _ in record.steps:
+        assert [(one.memory.say, one.memory.level) for one in step] == [_ANYONES]

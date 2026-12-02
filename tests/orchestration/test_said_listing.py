@@ -23,7 +23,7 @@ from ai_assistant.orchestration.planning import (
     DigestedEvidence,
     DigestItem,
 )
-from ai_assistant.orchestration.said import FINDINGS, NOTHING, Recorded, Said
+from ai_assistant.orchestration.said import NOTHING, UNRULED, Recorded, Said
 from ai_assistant.orchestration.task_scheduler import (
     ActivationEntry,
     TaskEntry,
@@ -134,8 +134,9 @@ async def _evidence_block(evidence: DigestedEvidence) -> tuple[Said, str]:
     return block.said, block.said_as
 
 
-async def test_a_digest_s_findings_carry_weak_and_a_failed_digest_lowers_nothing() -> None:
-    read = BuiltFrom((Recorded(people=OWNER, said=NOTHING),))
+async def test_a_digest_s_findings_carry_what_it_read_and_a_failed_digest_lowers_nothing() -> None:
+    """ADR-0407 §4:4: a page's findings are anyone's voice; a failed digest shows code's."""
+    read = BuiltFrom((Recorded(people=OWNER, said=UNRULED),))
     answered = DigestedEvidence(
         result_id="result:1",
         answered=True,
@@ -147,7 +148,7 @@ async def test_a_digest_s_findings_carry_weak_and_a_failed_digest_lowers_nothing
         result_id="result:1", answered=False, question="space?", built_from=read
     )
 
-    assert await _evidence_block(answered) == (FINDINGS, "findings")
+    assert await _evidence_block(answered) == (UNRULED, "findings")
     assert await _evidence_block(failed) == (NOTHING, "evidence")
 
 

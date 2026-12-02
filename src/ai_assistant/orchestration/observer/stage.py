@@ -182,8 +182,7 @@ from ai_assistant.core.types import (
     SightMode,
     SuggestionKind,
     home_score,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.observer.entries import Diagnosed, ObserverEntries
@@ -423,9 +422,9 @@ class _Attempt:
     no processing record. ``supplied`` is the score of every record the attempt read: the
     episode's reading and each stored memory a placement call was shown, with what was
     read to show it; the record it writes is scored for their meet (ADR-0393 §4:3),
-    whether or not a finding carries them. ``said`` is the say and level of every record
-    the attempt read, which each memory it writes takes with those of the stored memories
-    it is placed against (ADR-0395 §3, a producer's row).
+    whether or not a finding carries them. ``reading`` is the episode as this attempt read
+    it, once read: the parts its findings rest on, whose voices the record it writes
+    carries (ADR-0407 §4:6), are read from it; ``None`` before then.
     """
 
     record: ObservationRecord
@@ -434,7 +433,7 @@ class _Attempt:
     calls: list[ObserverCall] = field(default_factory=list)
     diagnosed: Diagnosed | None = None
     supplied: list[Placement] = field(default_factory=list)
-    said: list[tuple[SayField, LevelField]] = field(default_factory=list)
+    reading: Reading | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1018,10 +1017,9 @@ class Observer:
         # person's fields, the profile they are read from.
         supplied = (*reading.supplied, *(() if person is None else (person.profile.placement,)))
         attempt.supplied.extend(supplied)
-        # ADR-0395 §3: and the say and level of each, the profile's its own (§4:1).
-        attempt.said.extend(reading.said)
-        if person is not None:
-            attempt.said.append((person.profile.say, person.profile.level))
+        # ADR-0407 §4:6: what it writes carries the voices of the parts it rests on, read
+        # from this reading, never of everything the attempt read.
+        attempt.reading = reading
         findings = attempt.record.findings
         unknown = any(one.outcome is None and one.supply is None for one in findings)
         if not findings or unknown:
@@ -1118,9 +1116,9 @@ class Observer:
                 home=attempt.record.home,
                 seen=attempt.seen,
                 score=_person_write_score(person, attempt.supplied, at=self._now()),
-                # ADR-0395 §3, a producer's row: every record the attempt read, the
-                # profile among them, taken together, at the lowest of their levels.
-                said=_said_of(*_attempt_read(attempt)),
+                # ADR-0407 §4:6: a field suggestion carries the voices of the one part it
+                # rests on, read from this reading.
+                said=lambda one: _suggestion_said(one, reading),
             )
             not_kept = FindingOutcome(at=self._now(), unwritten=FindingUnwritten.NOT_KEPT)
             findings = tuple(
@@ -1150,7 +1148,7 @@ class Observer:
         home: RecordHome,
         seen: _Seen,
         score: Placement,
-        said: tuple[SayField, LevelField],
+        said: Callable[[ProposedSuggestion], tuple[SayField, LevelField]],
     ) -> None:
         """Record each suggestion as pending, unless the store says it changes nothing.
 
@@ -1174,9 +1172,9 @@ class Observer:
                 here goes through (ADR-0383 §7:5, §7:7).
             score: Each suggestion's score: the observer's, the meet of what it was
                 written from (ADR-0393 §4:3, :func:`_person_write_score`).
-            said: Each suggestion's say and level: the observer's, every record it was
-                written from taken together, at the lowest of their levels (ADR-0395 §3,
-                a producer's row).
+            said: Each suggestion's say and level: the voices of what it rests on, taken
+                together (ADR-0407 §4:6), a field suggestion's part's or a pin
+                suggestion's memory's.
 
         Raises:
             PersonModelStoreError: If the store cannot be written: the attempt fails, and
@@ -1199,8 +1197,9 @@ class Observer:
             if one.memory_id in foreign:
                 _not_written(stage="suggestion", count=1)
                 continue
+            say, level = said(one)
             written = await people.record_suggestion(
-                person.person_id, one, placement=score, say=said[0], level=said[1]
+                person.person_id, one, placement=score, say=say, level=level
             )
             _refusal_logged(written, stage="suggestion")
 
@@ -1265,14 +1264,10 @@ class Observer:
                 )
                 outcome = _unwritten(self._now(), reason, earlier)
                 return _Decided(outcome=outcome, decided=_decided(framing, None))
-            # #3838, ADR-0395 §3: each memory carries what it is written from from the moment
-            # it is framed, so the checkpoint below, and every later one, holds it.
+            # ADR-0407 §4:6: each memory carries the voices framing gave it, of the parts
+            # it rests on, from the moment it is framed, and nothing later changes them.
             records = tuple(
-                FramedMemory(
-                    memory=_framed_with_read(one.memory, _attempt_read(attempt)),
-                    style=one.style,
-                    pin=one.pin,
-                )
+                FramedMemory(memory=one.memory, style=one.style, pin=one.pin)
                 for one in framing.memories
             )
 
@@ -1315,7 +1310,6 @@ class Observer:
             records,
             texts={one: read.text for one in finding.rests_on if (read := reading.at(one))},
             supply=finding.supply or Placement(),
-            said=_attempt_read(attempt),
             narrowing=None if annotations is None else annotations.narrowing,
             place=place,
             progress=progress,
@@ -1329,10 +1323,6 @@ class Observer:
             # score the record's findings carry, the person's profile, its home's people.
             framed_scores = (one.memory.placement for one in written.framed)
             from_ = (*attempt.supplied, *framed_scores, *_findings_scores(attempt.record.findings))
-            # ADR-0395 §3, a producer's row: a pin suggestion takes every record it was
-            # written from: what the attempt read, the profile among them, the record's
-            # own, each framed memory and what the record's findings framed.
-            framed_said = ((one.memory.say, one.memory.level) for one in written.framed)
             await self._marked(
                 person,
                 written.framed,
@@ -1340,11 +1330,6 @@ class Observer:
                 home=attempt.record.home,
                 seen=attempt.seen,
                 score=_person_write_score(person, from_, at=self._now()),
-                said=_said_of(
-                    *_attempt_read(attempt),
-                    *framed_said,
-                    *_findings_said(attempt.record.findings),
-                ),
             )
         outcome = outcome_of(written.framed, _joined(earlier, written.writes), at=self._now())
         return _Decided(outcome=outcome, decided=_decided(framing, written, set_aside))
@@ -1392,7 +1377,6 @@ class Observer:
         home: RecordHome,
         seen: _Seen,
         score: Placement,
-        said: tuple[SayField, LevelField],
     ) -> None:
         """The style marks and pin suggestions framing asked for (ADR-0338 §9:4-§9:5).
 
@@ -1407,6 +1391,10 @@ class Observer:
         the person's domain; it is logged as not written, under a code-owned reason. A pin
         suggestion is judged where it is recorded (:meth:`_suggested`).
 
+        **A pin suggestion carries the voices of the memory it pins**, as framing gave
+        them from the parts it rests on (ADR-0407 §4:6); a style mark carries neither
+        (ADR-0395 §4:1).
+
         Args:
             person: Whose marks and suggestions they are.
             framed_memories: The framed memories, as the writer left them.
@@ -1415,8 +1403,6 @@ class Observer:
             seen: The stores bound to the episode's sight (ADR-0383 §7:5, §7:7).
             score: Each mark's and pin suggestion's score: the observer's, the meet of
                 what it was written from (ADR-0393 §4:3, :func:`_person_write_score`).
-            said: Each pin suggestion's say and level, as :meth:`_suggested` takes them;
-                a style mark carries neither (ADR-0395 §4:1).
 
         Raises:
             PersonModelStoreError: If the store cannot be written: the attempt fails, and
@@ -1445,7 +1431,12 @@ class Observer:
                         kind=SuggestionKind.PIN, memory_id=memory_id, episode_id=episode
                     )
                     await self._suggested(
-                        person, [suggestion], home=home, seen=seen, score=score, said=said
+                        person,
+                        [suggestion],
+                        home=home,
+                        seen=seen,
+                        score=score,
+                        said=_carrying((one.memory.say, one.memory.level)),
                     )
 
     async def _call[T: BaseModel](  # noqa: PLR0913 — step, route, request, shape, finding, flag
@@ -1918,36 +1909,14 @@ def _observation_score(
     return Placement.narrowest_of(sides)
 
 
-def _attempt_read(attempt: _Attempt) -> tuple[tuple[SayField, LevelField], ...]:
-    """The say and level of every record a memory this attempt writes is written from.
-
-    Everything the attempt read (:attr:`_Attempt.said`), and the observation record's own,
-    which holds every earlier attempt's reading folded in at each of its writes: the
-    finding a memory is framed from may rest on what an earlier attempt read, a record
-    gone by now included (ADR-0395 §3, a producer's row; #3838).
-    """
-    return (*attempt.said, (attempt.record.say, attempt.record.level))
-
-
-def _framed_with_read(memory: Memory, read: Sequence[tuple[SayField, LevelField]]) -> Memory:
-    """A memory as framing kept it, its say and level taken with what the attempt read.
-
-    A producer's row (ADR-0395 §3): what the observer writes takes every record it was
-    written from, so a framed memory carries the attempt's reading from its first
-    checkpoint on, and a restart after that checkpoint never loses it (#3838).
-    """
-    say, level = _said_of((memory.say, memory.level), *read)
-    return memory.model_copy(update={"say": say, "level": level})
-
-
 def _observation_said(
     held: ObservationRecord | None, episode: EpisodicMemory | None
 ) -> tuple[SayField, LevelField]:
     """An observation record's say and level, at a write that is not an attempt's.
 
-    ADR-0395 §3, a producer's row: every record it was written from, taken together, and
-    the lowest of their levels: the observed episode, where it was read; and, for a record
-    written again, the say and level it had (§3:5) and each framed memory's. The plan store
+    ADR-0407 §4:6, a producer's record: the records it rests on, taken together by the one
+    fold (§5:2): the observed episode, where it was read; and, for a record written again,
+    the say and level it had (ADR-0395 §3:5) and each framed memory's. The plan store
     folds the held one's in again itself.
     """
     sides: list[tuple[SayField, LevelField]] = []
@@ -1955,12 +1924,46 @@ def _observation_said(
         sides.extend(((held.say, held.level), *_findings_said(held.findings)))
     if episode is not None:
         sides.append((episode.say, episode.level))
-    return _said_of(*sides)
+    return said_taken_together(sides)
 
 
-def _said_of(*sides: tuple[SayField, LevelField]) -> tuple[SayField, LevelField]:
-    """The says of ``sides`` taken together, and the lowest of their levels."""
-    return say_field_of(say for say, _ in sides), level_field_of(level for _, level in sides)
+def _suggestion_said(
+    suggestion: ProposedSuggestion, reading: Reading
+) -> tuple[SayField, LevelField]:
+    """A field suggestion's say and level: the voices of the part it rests on (§4:6).
+
+    A suggestion resting on no part the reading holds rests on the leaving episode, whose
+    voices it then carries: never fewer than the part's.
+    """
+    part = None if suggestion.part is None else reading.at(suggestion.part)
+    if part is not None:
+        return part.said
+    record = reading.record
+    return record.say, record.level
+
+
+def _carrying(
+    said: tuple[SayField, LevelField],
+) -> Callable[[ProposedSuggestion], tuple[SayField, LevelField]]:
+    """Every suggestion's say and level, ``said`` for each: a pin's, its memory's (§4:6)."""
+
+    def carried(_suggestion: ProposedSuggestion) -> tuple[SayField, LevelField]:
+        return said
+
+    return carried
+
+
+def _rested_on(
+    findings: Sequence[ObservationFinding], reading: Reading | None
+) -> Iterator[tuple[SayField, LevelField]]:
+    """The voices of each part ``findings`` rest on that ``reading`` holds (§4:6)."""
+    if reading is None:
+        return
+    for one in findings:
+        for part in one.rests_on:
+            read = reading.at(part)
+            if read is not None:
+                yield read.said
 
 
 def _findings_said(
@@ -2003,9 +2006,16 @@ def _with_attempt(
     """The record with this attempt's calls and end, the findings and the state given."""
     current = ObservationAttempt(started_at=attempt.started_at, calls=tuple(attempt.calls), end=end)
     held = attempt.record
-    # ADR-0395 §3, a producer's row, §3:5: the say it had taken together with each framed
-    # memory's and everything the attempt read, at the lowest of their levels.
-    say, level = _said_of((held.say, held.level), *_findings_said(findings), *attempt.said)
+    # ADR-0407 §4:6, a producer's record, and ADR-0395 §3:5: the say and level it had, the
+    # observed episode's among them, taken with each framed memory's and the voices of each
+    # part its findings rest on, by the one fold (§5:2); never everything the attempt read.
+    say, level = said_taken_together(
+        (
+            (held.say, held.level),
+            *_findings_said(findings),
+            *_rested_on(findings, attempt.reading),
+        )
+    )
     return ObservationRecord(
         episode=held.episode,
         home=held.home,

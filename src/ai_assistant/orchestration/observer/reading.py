@@ -67,7 +67,6 @@ from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
-    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWNER_PERSON_ID,
     ConfirmationPart,
@@ -88,13 +87,16 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     RoundMessagePart,
+    Say,
     SayField,
     StoryMember,
     StoryMemberKind,
     SupportOrigin,
+    Sureness,
     ToolOutcome,
     input_support_origin,
     origin_is_outside,
+    said_taken_together,
 )
 from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
@@ -153,6 +155,11 @@ __all__ = [
     "name_shown",
     "name_stored",
 ]
+
+#: Anyone's voice alone, at none (ADR-0407 §2:2): a source's text, and what code could not
+#: read the voices of, so a part is never counted as holding fewer than it might.
+_ANYONES: Final[tuple[SayField, LevelField]] = (Say.a_stranger(), Sureness.NONE)
+
 
 #: The placement a story's summary or a note supplies: the owner alone (ADR-0304 §4:1).
 _OWNER_ONLY: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
@@ -230,6 +237,8 @@ class ReadPart:
         when: The ``when`` code sets on such a support (§4:12), or ``None``.
         answers: The message it replies to, where it is a reply (ADR-0346 §5:1).
         question: For an evidence item, the question its digest answered.
+        said: The voices of its words, as code reads them from the record (ADR-0407 §4:4,
+            §4:6): what a record a producer writes from it carries. Never shown.
     """
 
     handle: str
@@ -241,6 +250,7 @@ class ReadPart:
     when: datetime | None
     answers: str | None = None
     question: str | None = None
+    said: tuple[SayField, LevelField] = _ANYONES
 
     def rendered(
         self, *, answers: bool = False, exchange: str | None = None
@@ -344,16 +354,12 @@ class ReadStory:
         story_id: Its id, exactly as held.
         summary: The lines of the summary it had then; ``None`` where none is held (§4:3).
         outside: That summary's mark (ADR-0303 §3:4).
-        said: The say and level of the version that wrote that summary (ADR-0395 §3,
-            §4:1), which carries them for its text; adds no one and lowers nothing where
-            no summary is held. Never shown.
     """
 
     handle: str
     story_id: str
     summary: tuple[str, ...] | None
     outside: bool = False
-    said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
 
     def rendered(self) -> dict[str, FrozenJson]:
         """The story as the scout is shown it."""
@@ -374,14 +380,11 @@ class ReadNote:
         handle: Its label (``N1``, ``N2``, ...).
         text: What it says; ``None`` where the story store no longer shows it.
         outside: Its mark (ADR-0303 §3:1).
-        said: Its say and level, as the note carries them (ADR-0395 §3, §4:1); adds no
-            one and lowers nothing where the store no longer shows it. Never shown.
     """
 
     handle: str
     text: str | None
     outside: bool = True
-    said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
 
     def rendered(self) -> dict[str, FrozenJson]:
         """The note as the scout is shown it."""
@@ -442,10 +445,9 @@ class Reading:
         notes: The story notes its planning labels name.
         hints: Its candidates.
         supplied: The placement of every record read, for the meet a write takes
-            (ADR-0329 §12:6).
-        said: The say and level of every record read, for those a write takes: their
-            says taken together and the lowest of their levels (ADR-0395 §3, a
-            producer's row).
+            (ADR-0329 §12:6). Whose words a write carries is no such meet: each part
+            carries its own voices (:attr:`ReadPart.said`), and a record the observer
+            writes carries those of the parts it rests on alone (ADR-0407 §4:6).
     """
 
     leaving: ReadEpisode
@@ -457,7 +459,6 @@ class Reading:
     notes: tuple[ReadNote, ...] = ()
     hints: tuple[Hint, ...] = ()
     supplied: tuple[Placement, ...] = ()
-    said: tuple[tuple[SayField, LevelField], ...] = ()
     _parts: dict[str, ReadPart] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -795,7 +796,11 @@ class EpisodeReader:
         later = {one.id for one in held if one.occurred_at > leaving.occurred_at}
         history = await self._memory.get_history(list(pointed.memories))
         labels = _Labels()
-        shown = _Shown(labels, await self._outsides_of([leaving, *earlier_records]))
+        shown = _Shown(
+            labels,
+            await self._outsides_of([leaving, *earlier_records]),
+            await self._remembered([leaving, *earlier_records], history),
+        )
         answers = _answers([leaving, *earlier_records])
         read_leaving = shown.episode(leaving, answers)
         earlier = [shown.episode(one, answers) for one in earlier_records]
@@ -843,13 +848,6 @@ class EpisodeReader:
         # whoever wrote it (ADR-0304 §4:1), so what is written over it inherits that reach.
         supplied.extend(_OWNER_ONLY for one in stories if one.summary is not None)
         supplied.extend(_OWNER_ONLY for one in notes if one.text is not None)
-        # ADR-0395 §3: what a producer writes takes the say and level of every record it
-        # was written from: a story's summary by the version that wrote it, and a note by
-        # its own (§4:1).
-        said = [(leaving.say, leaving.level), *((one.say, one.level) for one in earlier_records)]
-        said.extend((one.then.say, one.then.level) for one in memories if one.then is not None)
-        said.extend(one.said for one in stories if one.summary is not None)
-        said.extend(one.said for one in notes if one.text is not None)
         return Reading(
             leaving=read_leaving,
             understood=_understood(processing, handles, read_leaving),
@@ -862,8 +860,35 @@ class EpisodeReader:
             notes=notes,
             hints=hints,
             supplied=tuple(supplied),
-            said=tuple(said),
         )
+
+    async def _remembered(
+        self, records: Sequence[EpisodicMemory], history: Mapping[str, Memory]
+    ) -> dict[str, tuple[SayField, LevelField]]:
+        """The say and level of each memory an evidence item of ``records`` rests on (§4:4).
+
+        Read from ``history`` where the leaving episode's labels already named it, and
+        otherwise once more through the store; a memory the store does not give back is
+        left out, and an item resting on it counts as anyone's voice.
+        """
+        wanted: dict[str, None] = {}
+        for record in records:
+            processing = record.processing_record
+            if processing is None:  # pragma: no cover — the reading reads only such records
+                continue
+            named = {one.label: one.id for one in processing.labels if one.kind is LabelKind.MEMORY}
+            for digest in processing.digests:
+                for item in digest.evidence:
+                    memory_id = named.get(item.source)
+                    if memory_id is not None:
+                        wanted[memory_id] = None
+        missing = [one for one in wanted if one not in history]
+        found = {**history, **(await self._memory.get_history(missing) if missing else {})}
+        return {
+            one: (memory.say, memory.level)
+            for one in wanted
+            if (memory := found.get(one)) is not None
+        }
 
     async def _story(self, handle: str, story_id: str, position: int | None) -> ReadStory:
         """A story with the summary of its latest version at or below ``position``.
@@ -900,7 +925,6 @@ class EpisodeReader:
             story_id=story_id,
             summary=tuple(line.text for line in summary.lines),
             outside=summary.outside,
-            said=(latest.say, latest.level),
         )
 
     async def _notes(
@@ -928,7 +952,6 @@ class EpisodeReader:
                     handle=labels("N"),
                     text=None if note is None else note.text,
                     outside=True if note is None else note.outside,
-                    said=(ADDS_NO_ONE, LOWERS_NOTHING) if note is None else (note.say, note.level),
                 )
             )
         return tuple(notes)
@@ -1339,11 +1362,25 @@ def _readable(record: EpisodicMemory) -> bool:
 
 
 class _Shown:
-    """Labels parts as they are read, and sets the code-owned facts on each."""
+    """Labels parts as they are read, and sets the code-owned facts on each.
 
-    def __init__(self, labels: _Labels, outsides: Mapping[str, bool]) -> None:
+    Among them each part's voices (ADR-0407 §4:4, §4:6), from the record alone: an
+    input's message by the say and level it carries, with anyone's voice where its origin
+    is outside (a forward, or an input understanding marked relayed, §4:2, §4:3); a
+    message the work wrote, and a yes, by its episode's, the work's voices (§4:5); and an
+    evidence item by its source's: a result's, a source's text, anyone's voice; a memory's,
+    its own say and level as ``remembered`` holds them; and anyone's where neither is read.
+    """
+
+    def __init__(
+        self,
+        labels: _Labels,
+        outsides: Mapping[str, bool],
+        remembered: Mapping[str, tuple[SayField, LevelField]] | None = None,
+    ) -> None:
         self._labels = labels
         self._outsides = outsides
+        self._remembered = {} if remembered is None else remembered
         self._issued: list[ReadPart] = []
 
     def _part(  # noqa: PLR0913 — one keyword per field of the part, as the record gives it
@@ -1354,6 +1391,7 @@ class _Shown:
         text: str,
         origin: SupportOrigin,
         when: datetime | None,
+        said: tuple[SayField, LevelField],
         answers: str | None = None,
         question: str | None = None,
     ) -> ReadPart:
@@ -1367,9 +1405,23 @@ class _Shown:
             when=when,
             answers=answers,
             question=question,
+            said=said,
         )
         self._issued.append(read)
         return read
+
+    def _evidence_said(
+        self, processing: EpisodeProcessingRecord, source: str
+    ) -> tuple[SayField, LevelField]:
+        """An evidence item's voices, by the record its source label names (§4:4).
+
+        Each item rests on one record and names it (ADR-0308 §4:15): a result held as it
+        arrived is a source's text, anyone's voice; a memory record carries its own.
+        """
+        named = next((one for one in processing.labels if one.label == source), None)
+        if named is not None and named.kind is LabelKind.MEMORY:
+            return self._remembered.get(named.id, _ANYONES)
+        return _ANYONES
 
     def episode(self, record: EpisodicMemory, answers: Mapping[str, str]) -> ReadEpisode:
         """One episode and its parts, each labelled (ADR-0329 §8:6)."""
@@ -1395,6 +1447,7 @@ class _Shown:
                         text=item.text,
                         origin=SupportOrigin.EVIDENCE,
                         when=digest.recorded_at,
+                        said=self._evidence_said(processing, item.source),
                         question=digest.question,
                     )
                     for position, item in enumerate(digest.evidence)
@@ -1428,6 +1481,7 @@ class _Shown:
                     text=planned.text,
                     origin=origin,
                     when=planned.recorded_at,
+                    said=(record.say, record.level),
                     answers=said,
                 )
             )
@@ -1449,6 +1503,7 @@ class _Shown:
                 text=entry.delivered.words,
                 origin=origin,
                 when=entry.recorded_at,
+                said=(record.say, record.level),
                 answers=said,
             )
             for entry in sent
@@ -1476,8 +1531,9 @@ class _Shown:
                     InputPart(episode=record.id, message=index),
                     episode=record,
                     text=one.text,
-                    origin=input_origin(processing, index),
+                    origin=(origin := input_origin(processing, index)),
                     when=one.sent_at,
+                    said=_input_said((one.say, one.level), origin, record),
                     answers=answers,
                 )
                 for index, one in enumerate(trigger.messages)
@@ -1486,13 +1542,15 @@ class _Shown:
         text = episode_text(record)
         if not text:
             return []
+        origin = input_origin(processing, None)
         return [
             self._part(
                 InputPart(episode=record.id),
                 episode=record,
                 text=text,
-                origin=input_origin(processing, None),
+                origin=origin,
                 when=record.occurred_at,
+                said=_input_said((trigger.say, trigger.level), origin, record),
                 answers=answers,
             )
         ]
@@ -1500,9 +1558,17 @@ class _Shown:
     def confirmation(
         self, part: ConfirmationPart, *, episode: EpisodicMemory, text: str, when: datetime
     ) -> ReadPart:
-        """A yes to a wording, in the yes's episode, labelled (ADR-0328 §4:5, §4:12)."""
+        """A yes to a wording, in the yes's episode, labelled (ADR-0328 §4:5, §4:12).
+
+        Its voices are its episode's, the work the yes came in (ADR-0407 §4:5, §10:2).
+        """
         return self._part(
-            part, episode=episode, text=text, origin=SupportOrigin.CONFIRMATION, when=when
+            part,
+            episode=episode,
+            text=text,
+            origin=SupportOrigin.CONFIRMATION,
+            when=when,
+            said=(episode.say, episode.level),
         )
 
     def resting_on(self, candidate: Candidate, leaving: EpisodicMemory) -> tuple[str, ...]:
@@ -1533,6 +1599,23 @@ class _Shown:
                 and part.part.digest in digests
             )
         )
+
+
+def _input_said(
+    carried: tuple[SayField, LevelField], origin: SupportOrigin, record: EpisodicMemory
+) -> tuple[SayField, LevelField]:
+    """An input part's voices: those its words carry, with anyone's where it is outside.
+
+    A forward's words carry anyone's voice already (ADR-0407 §4:2); an input the latest
+    understanding marks relayed takes the outside origin, and the mark adds anyone's voice
+    to it, the sender's keeping its strength (§4:3). An input recording no message carries
+    no voice of its own, so its episode's stand for it, the work's voices, never fewer.
+    """
+    if carried[0] is ADDS_NO_ONE:
+        carried = (record.say, record.level)
+    if not origin_is_outside(origin):
+        return carried
+    return said_taken_together((carried, _ANYONES))
 
 
 def _result_digests(record: EpisodicMemory, results: Sequence[str]) -> frozenset[int]:

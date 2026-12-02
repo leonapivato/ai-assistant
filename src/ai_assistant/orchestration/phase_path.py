@@ -3910,7 +3910,8 @@ def digested_evidence(digested: Digested, labels: Sequence[PlanningLabel]) -> Di
         answered=digested.digest.outcome is DigestOutcome.ANSWERED,
         items=tuple(items),
         question=None if digested.result_id is None else digested.digest.question,
-        # Reading 1: what the digest read, each record's people, whose meet is its own.
+        # Reading 1: what the digest read, each record's people, whose meet is its own;
+        # and each record's say and level, which its findings carry (ADR-0407 §4:4).
         built_from=BuiltFrom(
             tuple(Recorded(people=one.people, said=one.said) for one in digested.blocks)
         ),

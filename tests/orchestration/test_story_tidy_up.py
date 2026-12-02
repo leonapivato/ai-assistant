@@ -321,14 +321,13 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
 
 
 @pytest.mark.parametrize("carried", ["episode", "other"])
-async def test_the_version_carries_the_say_and_level_of_what_the_run_was_shown(
+async def test_the_version_carries_the_voices_of_what_its_lines_restate(
     carried: str,
 ) -> None:
-    """ADR-0395 §3's producer row: the summary a run of upkeep writes carries every record
-    it was written from, their says taken together and the lowest of their levels: each
-    episode shown, which another store holds, and another story shown by the version that
-    wrote its first line, beside the notes the store folds in itself. Nothing of either is
-    shown to the model."""
+    """ADR-0407 §4:6: the summary a run of upkeep writes carries the voices of the records
+    it restates, taken together by the one fold (§5:2): each episode shown, which another
+    store holds, beside the notes the store folds in itself; another story shown by its
+    first line, to judge the flag, adds none. Nothing of either is shown to the model."""
     stories = _stories()
     read = episode("a-1", text=_USER_INPUT)
     if carried == "episode":
@@ -370,16 +369,14 @@ async def test_the_version_carries_the_say_and_level_of_what_the_run_was_shown(
     assert outcome.result is TidyUpResult.WRITTEN
     assert outcome.version is not None
     if carried == "episode":
+        # Anyone's voice alone adds a stranger and lowers no level the note names.
         assert (outcome.version.say, outcome.version.level) == (
             Say.owner_with_a_stranger(),
-            Sureness.NONE,
+            LOWERS_NOTHING,
         )
     else:
         assert _shown(model)["other_stories"], "the other story was shown"
-        assert (outcome.version.say, outcome.version.level) == (
-            Say.owner_with_a_stranger(),
-            Sureness.WEAK,
-        )
+        assert (outcome.version.say, outcome.version.level) == (OWNERS_SAY, LOWERS_NOTHING)
     shown = json.dumps(_shown(model))
     assert '"say"' not in shown
     assert '"level"' not in shown

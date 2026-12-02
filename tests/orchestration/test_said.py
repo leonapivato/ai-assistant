@@ -18,7 +18,6 @@ from structlog.testing import capture_logs
 
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
-    ADDS_NO_ONE,
     LOWERS_NOTHING,
     ActivationRecall,
     ActivationUnderstanding,
@@ -66,7 +65,6 @@ from ai_assistant.orchestration.cut import (
 )
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.said import (
-    FINDINGS,
     NOTHING,
     SAID_COUNTED,
     UNREAD,
@@ -101,6 +99,10 @@ _FOUND_NOTHING: Final = ActivationRecall(
 )
 #: The owner's own words, at the sureness the owner's sender records.
 OWNERS: Final = Said(say=OWNERS_SAY, level=Sureness.NORMAL)
+#: The owner's own record at weak: a memory a weak link wrote.
+OWNERS_WEAK: Final = Said(say=OWNERS_SAY, level=Sureness.WEAK)
+#: A digest's findings over the owner's record at weak (ADR-0407 §4:4): the record's own.
+WEAK_FINDINGS: Final = Findings(BuiltFrom((Recorded(people=OWNER, said=OWNERS_WEAK),)))
 
 
 def _work() -> ActivationState:
@@ -297,14 +299,26 @@ def test_a_raw_result_built_from_records_or_placed_by_no_ruling_is_unread() -> N
     assert _block(BlockKind.RESULT, RawResult("search_memories")).said_as == "result"
 
 
-def test_findings_add_no_one_and_carry_weak_whatever_the_digest_read() -> None:
-    """§3's digest row: the owner's worked case, a search lowers the work."""
-    strong = BuiltFrom((Recorded(people=OWNER, said=OWNERS),))
-    unruled = BuiltFrom((Recorded(people=ANYONE, said=UNRULED),))
-    assert said_of(Findings(strong)) == said_of(Findings(unruled)) == FINDINGS
-    assert Said(say=ADDS_NO_ONE, level=Sureness.WEAK) == FINDINGS
-    block = _block(BlockKind.EVIDENCE, Findings(strong))
-    assert (block.people, block.said, block.said_as) == (OWNER, FINDINGS, "findings")
+def test_findings_carry_the_voices_of_what_the_digest_read() -> None:
+    """ADR-0407 §4:4: the hub's records their own voices, a page's anyone's, taken together."""
+    owners = BuiltFrom((Recorded(people=OWNER, said=OWNERS),))
+    page = BuiltFrom((Recorded(people=ANYONE, said=UNRULED),))
+    both = BuiltFrom((*owners.parts, *page.parts))
+    assert said_of(Findings(owners)) == OWNERS, "recall's digest over the owner's records"
+    assert said_of(Findings(page)) == UNRULED, "a search's digest: anyone's voice"
+    assert said_of(Findings(both)) == Said(say=BOTH, level=Sureness.NORMAL)
+    assert said_of(WEAK_FINDINGS) == OWNERS_WEAK, "a record's own level, never raised"
+    block = _block(BlockKind.EVIDENCE, Findings(owners))
+    assert (block.people, block.said, block.said_as) == (OWNER, OWNERS, "findings")
+
+
+def test_findings_read_from_nothing_recorded_are_anyones() -> None:
+    """ADR-0407 §4:4: text no person is established for is anyone's voice, never nothing,
+    and no model's summary takes a voice out (ADR-0371 §4:4)."""
+    assert said_of(Findings(BuiltFrom())) == UNREAD
+    assert said_of(Findings(BuiltFrom((Recorded.unread(),)))) == UNREAD
+    coded = BuiltFrom((Recorded(people=ANYONE, said=NOTHING),))
+    assert said_of(Findings(coded)) == NOTHING, "a value code set carries no voice"
 
 
 def test_a_view_built_from_records_is_theirs_taken_together_and_the_lowest() -> None:
@@ -352,7 +366,7 @@ def test_another_work_s_entry_is_what_it_is_built_from_and_unread_where_not_read
 def test_a_record_shown_twice_counts_at_every_view_of_it_taken_together() -> None:
     held = BlockList()
     held.add("m-1", BlockKind.MESSAGE, Recorded(people=OWNER, said=OWNERS))
-    held.add("m-1", BlockKind.MESSAGE, Recorded(people=OWNER, said=FINDINGS))
+    held.add("m-1", BlockKind.MESSAGE, Recorded(people=OWNER, said=OWNERS_WEAK))
     (block,) = held.blocks
     assert block.said == Said(say=OWNERS_SAY, level=Sureness.WEAK)
 
@@ -368,7 +382,7 @@ def test_a_work_starts_at_its_inputs_say_and_its_sureness() -> None:
 def test_a_record_written_after_a_round_shown_a_weak_block_is_weak_and_one_before_is_not() -> None:
     state = _work()
     before = state.said_now()
-    handed_round(state, "round:1", (_block(BlockKind.EVIDENCE, Findings(BuiltFrom())),))
+    handed_round(state, "round:1", (_block(BlockKind.EVIDENCE, WEAK_FINDINGS),))
     after = state.said_now()
     assert before == (OWNERS_SAY, Sureness.NORMAL)
     assert after == (OWNERS_SAY, Sureness.WEAK)
@@ -400,13 +414,23 @@ def test_a_digest_s_run_changes_neither_though_the_mark_meets_it() -> None:
     assert [one.counts_for_said for one in state.run_blocks] == [False]
 
 
-def test_findings_lower_the_work_when_a_later_round_is_shown_them() -> None:
+def test_a_page_s_findings_add_anyones_voice_when_a_later_round_is_shown_them() -> None:
+    """ADR-0407 §4:4, §15's search row: the owner at normal and anyone, never weak."""
     state = _work()
-    handed_digest(state, "result:1", (_block(BlockKind.RESULT, Recorded.unread()),))
+    handed_digest(state, "result:1", (_block(BlockKind.RESULT, RawResult("search_web")),))
     assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL)
-    evidence = Findings(BuiltFrom((Recorded.unread(),)))
-    handed_round(state, "round:2", (_block(BlockKind.EVIDENCE, evidence),))
-    assert state.said_now() == (OWNERS_SAY, Sureness.WEAK)
+    page = Findings(BuiltFrom((Recorded(people=ANYONE, said=UNRULED),)))
+    handed_round(state, "round:2", (_block(BlockKind.EVIDENCE, page),))
+    assert state.said_now() == (BOTH, Sureness.NORMAL)
+
+
+def test_findings_over_the_owner_s_own_records_leave_the_owner_alone() -> None:
+    """ADR-0407 §4:4, §15's look-up row: recall's digest over the owner's records at normal."""
+    state = _work()
+    own = Findings(BuiltFrom((Recorded(people=OWNER, said=OWNERS),)))
+    handed_round(state, "round:1", (_block(BlockKind.EVIDENCE, own),))
+    assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL)
+    assert state.said_fold.level_lowered == {}
 
 
 def test_a_join_takes_its_input_in_and_its_facts_sureness() -> None:
@@ -521,14 +545,14 @@ def test_the_fold_counts_what_lowered_each_after_the_first_say() -> None:
         (
             step("input", OWNERS),
             step("message", OWNERS),
-            step("findings", FINDINGS),
+            step("findings", OWNERS_WEAK),
             step("unruled", UNRULED),
             step("note", NOTHING),
         ),
         sureness=Sureness.NORMAL,
     )
-    # ADR-0407 §5:2: the source's text adds anyone's voice and lowers no level; the
-    # findings, carrying no voice, still lower it (until M23-R2b gives them their voices).
+    # ADR-0407 §5:2: the source's text adds anyone's voice and lowers no level; findings
+    # over the owner's record at weak name the owner, so they lower it (§4:4).
     assert (fold.say, fold.level) == (BOTH, Sureness.WEAK)
     assert dict(fold.say_lowered) == {"unruled": 1}
     assert dict(fold.level_lowered) == {"findings": 1}
@@ -583,7 +607,7 @@ def test_forwarded_words_add_anyones_voice_and_lower_no_level() -> None:
 
 def test_the_freeze_s_event_carries_the_kinds_levels_and_counts_and_no_text() -> None:
     state = _work()
-    handed_round(state, "round:1", (_block(BlockKind.EVIDENCE, Findings(BuiltFrom())),))
+    handed_round(state, "round:1", (_block(BlockKind.EVIDENCE, WEAK_FINDINGS),))
     state.understood(_version(1, relayed=True), limit=4)
     event = _frozen(state)
     sight = state.sight

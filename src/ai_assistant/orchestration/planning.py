@@ -710,7 +710,9 @@ class DigestedEvidence:
             result (ADR-0308 §6:7); ``None`` for recall's digest, which answers the
             understood meaning.
         built_from: What the digest read, each record's people, whose meet is its own
-            (ADR-0394 §2:1, the coordinator's reading 1); ``None`` where not carried.
+            (ADR-0394 §2:1, the coordinator's reading 1), and each record's say and level,
+            which its findings carry taken together (ADR-0407 §4:4); ``None`` where not
+            carried, which counts as no one's and anyone's voice.
     """
 
     result_id: str | None
@@ -5010,8 +5012,9 @@ class _Request:
             return [f"- {_NOTHING_SHOWN}."]
         # Reading 1: a digest's people are the meet of what it read; a result's digest is
         # of what a fetch returned (ADR-0394 §2:4), recall's of what recall kept. Its say
-        # and level are findings', whatever it read (ADR-0395 §5:2); a digest that failed
-        # shows no finding, only code's notice, which adds no one and lowers nothing.
+        # and level are the voices of what it read (ADR-0407 §4:4): a page's anyone's, the
+        # hub's records their own; a digest that failed shows no finding, only code's
+        # notice, which adds no one and lowers nothing.
         read = _built(one.built_from)
         if not self._hold(
             ("evidence", one),
