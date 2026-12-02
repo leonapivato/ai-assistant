@@ -97,6 +97,7 @@ from ai_assistant.core.types import (
     input_support_origin,
     origin_is_outside,
     said_taken_together,
+    sender_said,
 )
 from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
@@ -113,6 +114,7 @@ from ai_assistant.orchestration.remembering import (
     is_remember,
 )
 from ai_assistant.orchestration.stories import episode_address
+from ai_assistant.orchestration.work_facts import tapper
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Mapping, Sequence, Set
@@ -124,6 +126,7 @@ if TYPE_CHECKING:
         ActivationEffect,
         ActivationUnderstanding,
         ApprovalRequest,
+        ApprovalTap,
         EpisodeProcessingRecord,
         FrozenJson,
         OpenQuestion,
@@ -1180,6 +1183,7 @@ class EpisodeReader:
                 episode=own,
                 text=fact,
                 when=answer.at,
+                tap=answer,
             )
             hints.append(
                 Hint(
@@ -1591,11 +1595,19 @@ class _Shown:
         ]
 
     def confirmation(
-        self, part: ConfirmationPart, *, episode: EpisodicMemory, text: str, when: datetime
+        self,
+        part: ConfirmationPart,
+        *,
+        episode: EpisodicMemory,
+        text: str,
+        when: datetime,
+        tap: ApprovalTap | None = None,
     ) -> ReadPart:
         """A yes to a wording, in the yes's episode, labelled (ADR-0328 §4:5, §4:12).
 
-        Its voices are its episode's, the work the yes came in (ADR-0407 §4:5, §10:2).
+        Its voices are its tapper's alone, at the strength the tap came by, where its
+        answer records the tap (ADR-0407 §10:2: the person saw the exact words); and
+        otherwise its episode's, the work the yes came in (§4:5).
         """
         return self._part(
             part,
@@ -1603,7 +1615,7 @@ class _Shown:
             text=text,
             origin=SupportOrigin.CONFIRMATION,
             when=when,
-            said=(episode.say, episode.level),
+            said=(episode.say, episode.level) if tap is None else sender_said(tapper(tap)),
         )
 
     def resting_on(self, candidate: Candidate, leaving: EpisodicMemory) -> tuple[str, ...]:
