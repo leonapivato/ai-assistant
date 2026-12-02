@@ -45,7 +45,13 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
 from ai_assistant.orchestration.bound_stores import BoundStores
-from ai_assistant.orchestration.cut import Block, BlockKind, TakenCut, handed_understanding
+from ai_assistant.orchestration.cut import (
+    Block,
+    BlockKind,
+    RerunGround,
+    TakenCut,
+    handed_understanding,
+)
 from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import OWNERS_SAY, FakeConversationStore, FakeMemoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
@@ -64,7 +70,8 @@ OWNER: Final = PeopleSet.owner()
 ANYONE: Final = PeopleSet.anyone()
 NO_ONE: Final = PeopleSet.no_one()
 BOTH: Final = Say.owner_with_a_stranger()
-#: The search's episode, the owner's at weak: below no cut for its level (ADR-0407 §9:1).
+#: The search's episode, the owner's at weak: below a cut at normal on the strength limb
+#: (ADR-0409 §2:1).
 WEAK_EPISODE: Final = Block(
     kind=BlockKind.EPISODE, people=OWNER, said=Said(say=OWNERS_SAY, level=Sureness.WEAK)
 )
@@ -206,13 +213,13 @@ def _never_rises(episodes: Sequence[EpisodicMemory]) -> None:
         assert level_field_of((before.level, after.level)) == after.level
 
 
-# --- ADR-0407 §9:1: no re-run for a level ------------------------------------------------------
+# --- ADR-0409 §2: a weaker voice is shed --------------------------------------------------------
 
 
-async def test_a_first_pass_shown_a_weaker_episode_alone_owes_no_re_run() -> None:
-    """ADR-0407 §9:1: the search's episode, the owner's at weak, is below no cut of the
-    owner's say for its level: the cut finds no re-run owed, and nothing of the work's
-    episode is withheld for one."""
+async def test_a_first_pass_shown_a_weaker_episode_alone_owes_a_re_run_on_its_strength() -> None:
+    """ADR-0409 §2:1: the search's episode, the owner's at weak, is below a cut of the owner
+    at normal on the strength limb: the cut finds the re-run owed on ``level``, and the
+    work's episode is withheld until its record holds the re-run (ADR-0404 §2:3)."""
     work = _Work()
     await work.admitted()
     handed_understanding(work.state, 1, (WEAK_EPISODE,))
@@ -220,10 +227,11 @@ async def test_a_first_pass_shown_a_weaker_episode_alone_owes_no_re_run() -> Non
     work.state.take_cut(
         TakenCut(people=OWNER, links=0, unread=0, first_pass=(WEAK_EPISODE,), grounds_decide=True)
     )
+    work.state.rerun_found()
 
-    assert work.state.rerun_grounds == ()
-    assert not work.state.rerun_owed
-    assert not work.state.episode_withheld
+    assert work.state.rerun_grounds == (RerunGround.LEVEL,)
+    assert work.state.rerun_owed
+    assert work.state.episode_withheld
 
 
 # --- §2:3: the window -----------------------------------------------------------------------
@@ -265,6 +273,7 @@ async def test_no_open_write_is_made_from_the_finding_until_the_record_holds_bot
 @pytest.mark.parametrize(
     ("shown", "first"),
     [
+        pytest.param(WEAK_EPISODE, (OWNERS_SAY, Sureness.WEAK), id="the-owner-at-weak"),
         pytest.param(STRANGER_AT_WEAK, (BOTH, Sureness.WEAK), id="a-stranger-at-weak"),
         pytest.param(FORWARDED, (BOTH, Sureness.NORMAL), id="a-stranger-at-normal"),
     ],

@@ -3,11 +3,11 @@
 Driven over chat turns in the owner's chat at the owner's start level, with the cut's mode
 and the check's both set to decide by hand, as PR #3903's suite sets them (the composition
 root still pins the check's to ``COUNT``). An earlier work that searched is a stored
-episode at weak (§5, OUT-09), which no later work re-runs for: no block is below a work's
-cut for its level (ADR-0407 §9:1). One that relayed a forward is stored with a stranger in
-its say: each later work shown it re-runs once on the say's ground while it is in the
-episode window, and its episode is stored at its second pass's say and level, so no work
-re-runs on account of another's (#3905). A work whose pass ends before its second pass
+episode naming the owner at weak (§5, OUT-09), below a later work's cut on the strength
+limb (ADR-0409 §2:1); one that relayed a forward is stored with a stranger in its say, below
+it on the people limb. Each later work shown either re-runs once while it is in the episode
+window, and its episode is stored at its second pass's say and level, so no work re-runs on
+account of another's (#3905, ADR-0409 §2:6). A work whose pass ends before its second pass
 records a version carries its first pass's; a restart in the window closes the record as it
 stands; and a work that does not re-run is written at every stage end, as built.
 """
@@ -208,26 +208,38 @@ def _versioned_only_with_the_re_run(episodes: Sequence[EpisodicMemory]) -> None:
 # --- §5, OUT-09: the chain of #3905 is gone ---------------------------------------------------
 
 
-async def test_after_a_search_no_later_request_re_runs_for_its_level() -> None:
-    """ADR-0407 §9:1: the search's episode, the owner's at weak, is below no later work's
-    cut for its level, so B, C and D each run once, each shown the search's episode, and no
-    re-run event is written; each episode is written at every stage end, its say the
-    owner's."""
+async def test_after_a_search_each_later_request_re_runs_once_and_stores_its_second_pass() -> None:
+    """#3905, #3948, ADR-0409 §2: B, C and D each re-run once, on the strength limb, for
+    the search's episode alone; each second pass is shown every exchange since the search,
+    its episode's meaning included, and none of the search's; each episode is stored at its
+    second pass's normal, so none re-runs on account of another's and the weak text holds no
+    later work at weak; and no first pass's version or meaning is ever stored open or
+    shown."""
     chat = await _Chat().searched()
 
     with capture_logs() as logs:
         stored = [await chat.turn(words) for words in REQUESTS]
 
-    assert _grounds(logs) == []
-    assert len(chat.model.calls) == 3
+    assert _grounds(logs) == [["level"]] * 3
     for one in stored:
         record = processing(one)
-        assert _reran(record) == 0
-        assert record.rerun is None
-        assert one.say == Say.owner()
+        assert _reran(record) == 1
+        assert record.rerun is not None
+        assert (one.say, one.level) == (Say.owner(), Sureness.NORMAL)
         _never_rises(chat.store.of(one.id))
-    for run in range(3):
-        assert SEARCH_WORDS in chat.model.shown(run)
+        _versioned_only_with_the_re_run(chat.store.of(one.id))
+    # Six runs: each request's first pass (shown the search), then its second.
+    assert len(chat.model.calls) == 6
+    for first in (0, 2, 4):
+        assert SEARCH_WORDS in chat.model.shown(first)
+    for second, earlier in ((1, ()), (3, (2,)), (5, (2, 4))):
+        shown = chat.model.shown(second)
+        assert SEARCH_WORDS not in shown
+        for run in earlier:
+            # Every exchange since: each earlier request's episode, at its second pass's.
+            assert f"meaning of run {run}" in shown
+        for run in (1, 3, 5):
+            assert f"meaning of run {run}" not in shown, "no first pass's meaning is shown"
 
 
 async def test_with_the_search_out_of_the_window_no_request_re_runs() -> None:
