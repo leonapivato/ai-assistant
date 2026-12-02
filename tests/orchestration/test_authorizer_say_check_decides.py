@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
     CheckOutcomeKind,
     DiagnosticKind,
     DiagnosticSource,
+    EgressBinding,
     GrantHow,
     LineParts,
     PermissionLineKind,
@@ -813,6 +814,46 @@ async def test_every_path_a_call_that_leaves_the_hub_takes_is_checked_at_its_lev
         for decided in (plain, asked, ticket, none):
             assert decided.read_outside_content
             assert all(one.reason != authorizer._STAND_IN for one in decided.verdicts)
+
+
+@pytest.mark.parametrize(
+    ("bar", "said"),
+    [
+        pytest.param(Sureness.WEAK, (Verdict.ALLOWED, None), id="the bar the work reaches"),
+        pytest.param(Sureness.NORMAL, (Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH), id="a bar above it"),
+    ],
+)
+async def test_a_bound_call_over_outside_content_is_held_by_the_check_and_not_the_floor(
+    bar: Sureness, said: tuple[Verdict, str | None]
+) -> None:
+    """ADR-0398 §2:3, §2:4, with the shipped policy: the lineage floor has left it.
+
+    A booking the owner granted, bound, in a work that read outside content at weak: low
+    risk, recoverable, disclosing nothing at a known cost, so the shipped policy's every
+    other rule allows it, and its binding carries the fact (§2:5). The policy reads the
+    fact no more and allows it. What holds it is the check for everyone in the say at the
+    level of the work's context (ADR-0397 §2:1, §2:5): it runs where the grant's bar is the
+    work's weak, and takes the check's first card where the bar is above it. Before the
+    floor left, the policy asked of both.
+    """
+    hub = _Hub(policy=ThresholdActionPolicy())
+    binder = hub.stage._binder
+    assert isinstance(binder, FakeEgressBinder)
+    binder.register_egress(_BOOK, reference="conn-b", identity="bookings")
+    await hub.grant("book", bar)
+
+    decided = await hub.authorize(
+        _outside(_call("c1", "book", q="a table"), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    )
+
+    (verdict,) = decided.verdicts
+    assert (verdict.verdict, verdict.reason) == said
+    assert decided.read_outside_content
+    recorded = await hub.trail.get(str(verdict.decision_id))
+    assert recorded is not None
+    assert isinstance(recorded.egress_binding, EgressBinding)
+    assert recorded.egress_binding.planned_with_external_content is True
+    assert recorded.ruling.outcome is PermissionOutcome.ALLOW
 
 
 async def test_counting_the_same_round_the_hold_still_holds() -> None:
