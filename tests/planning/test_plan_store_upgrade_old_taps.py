@@ -29,9 +29,11 @@ from ai_assistant.core.types import (
     InputSender,
     LevelField,
     PlanExport,
+    RecordHome,
     Say,
     SayField,
     Sureness,
+    home_say,
     said_taken_together,
     sender_said,
 )
@@ -159,28 +161,63 @@ def _below_normal(say: SayField, level: LevelField) -> bool:
     )
 
 
-def _named_below_normal(export: PlanExport) -> list[str]:
-    """Every voice of every record ``export`` holds that names a person below normal."""
+def _the_owners(home: RecordHome) -> bool:
+    """Whether a record's home is the owner's or the shared things', whose people are the
+    owner (ADR-0369 §7:1)."""
+    try:
+        return home_say(home).people == (OWNER_PERSON_ID,)
+    except ValueError:
+        return False
+
+
+def _tasks_below_normal(export: PlanExport) -> list[str]:
+    """Each owner's task naming a person below normal, by its say or by its setting."""
     found: list[str] = []
     for task in export.scheduled_tasks:
+        if not _the_owners(RecordHome.person(task.person)):
+            continue
         if _below_normal(task.say, task.level):
             found.append(f"task {task.id}")
-        if task.author_person is not None and task.setting_level < Sureness.NORMAL:
+        if task.author_person == task.person and task.setting_level < Sureness.NORMAL:
             found.append(f"task {task.id}'s setting")
+    return found
+
+
+def _requests_below_normal(export: PlanExport) -> list[str]:
+    """Each owner's request naming a person below normal, by its say or by its tap."""
+    found: list[str] = []
     for request in export.approval_requests:
+        if not _the_owners(RecordHome.person(request.person)):
+            continue
         if _below_normal(request.say, request.level):
             found.append(f"request {request.id}")
         tap = request.answer
         if tap is not None and tap.person is not None and tap.level_read < Sureness.NORMAL:
             found.append(f"request {request.id}'s tap")
+    return found
+
+
+def _named_below_normal(export: PlanExport) -> list[str]:
+    """Every voice of the owner's records and the shared things' ``export`` holds that names
+    a person below normal.
+
+    The property's scope, in so many words: the owner's records and the shared things'.
+    It leaves two kinds the step keeps as they hold, a guest-homed record and a task's
+    setting naming another than its home's person, since ADR-0409 §1:2 rules a hub that
+    admits the owner alone, §5:6 keeps ADR-0407 §11:1's rule for every other record, and
+    ADR-0407 §5:4 has every writer refuse a say naming any person but the owner; neither
+    can arise on a hub that has only admitted the owner, and what such an old record
+    becomes is milestone 24's.
+    """
+    found = [*_tasks_below_normal(export), *_requests_below_normal(export)]
     for record in export.observations:
-        if _below_normal(record.say, record.level):
+        if _the_owners(record.home) and _below_normal(record.say, record.level):
             found.append(f"observation {record.episode}")
         found.extend(
             f"framed {one.memory.id}"
             for finding in record.findings
             for one in finding.framed
-            if _below_normal(one.memory.say, one.memory.level)
+            if _the_owners(one.memory.home) and _below_normal(one.memory.say, one.memory.level)
         )
     return found
 
@@ -215,8 +252,10 @@ def _held_at(path: Path, level: str | None) -> None:
 async def test_no_record_leaves_the_step_naming_a_person_below_normal(
     legacy: Path, held: str | None
 ) -> None:
-    """§5:1, §5:5, §5:6: every record held at ``held``, whatever its kind, its setting and
-    its tap among them, leaves the step naming no person below normal; and each answered
+    """§5:1, §5:5, §5:6: every record of the owner's and the shared things' held at
+    ``held``, whatever its kind, its setting and its tap among them, leaves the step naming
+    no person below normal (the scope :func:`_named_below_normal` states, and the two kinds
+    it leaves); and each answered
     request's own voices taken together with its tap's (ADR-0402 §2:1, ADR-0407 §5:2) are
     its person's at normal."""
     _held_at(legacy, held)
