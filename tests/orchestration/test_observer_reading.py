@@ -554,29 +554,65 @@ async def test_each_part_is_read_with_the_voices_of_its_words() -> None:
     assert all("said" not in json.dumps(one.rendered()) for one in reading.leaving.parts)
 
 
-async def test_evidence_carries_every_memory_its_digest_may_have_read_whatever_it_cites() -> None:
-    """ADR-0407 §4:4, ADR-0371 §4:4: recall's digest read the owner's memory and one holding
-    anyone's voice; its one item cites the owner's alone. The item still carries both: which
-    record a model cites takes no voice out."""
-    harness = Harness()
+async def _owners_and_a_pages(harness: Harness) -> None:
+    """Two memories: the owner's at normal, and one written from a page, anyone's at none."""
     owners = memory("m-own", "The user's sister lives in Porto.", said_support(address("past")))
     page = memory("m-page", "Porto's museums close on Mondays.", said_support(address("past")))
-    recalled = ActivationDigest(
+    await harness.hold(
+        owners.model_copy(update={"say": OWNERS_SAY, "level": Sureness.NORMAL}),
+        page.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}),
+    )
+
+
+def _citing_the_owners(result: str | None) -> ActivationDigest:
+    """A digest whose one item cites the owner's memory alone, as ``M1``."""
+    return ActivationDigest(
+        result=result,
         question="Where does the sister live?",
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text="The sister lives in Porto.", source="M1"),),
         recorded_at=AT,
     )
+
+
+async def test_recalls_evidence_carries_every_memory_recall_returned_whatever_it_cites() -> None:
+    """ADR-0407 §4:4, ADR-0371 §4:4: recall returned the owner's memory and one holding
+    anyone's voice, and its digest read both; its one item cites the owner's, which alone the
+    digest labels, as digesting records it. The item still carries both voices: which record
+    a model cites takes no voice out."""
+    harness = Harness()
+    await _owners_and_a_pages(harness)
     await harness.hold(
-        owners.model_copy(update={"say": OWNERS_SAY, "level": Sureness.NORMAL}),
-        page.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}),
+        episode(
+            "one",
+            labels=(_label("M1", LabelKind.MEMORY, "m-own"),),
+            recall=_recall(
+                _recalled(MemoryKind.SEMANTIC, "m-own", "The user's sister lives in Porto."),
+                _recalled(MemoryKind.SEMANTIC, "m-page", "Porto's museums close on Mondays."),
+            ),
+            digests=(_citing_the_owners(None),),
+        ),
+    )
+
+    reading = await _read(harness, "one")
+
+    (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
+    assert evidence.said == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+
+
+async def test_a_look_ups_evidence_adds_anyones_voice_for_what_the_record_does_not_list() -> None:
+    """ADR-0407 §4:4: a look-up held by its records names none of them on the episode but
+    those its items cite, so anyone's voice stands for the rest, beside the owner's cited."""
+    harness = Harness()
+    await _owners_and_a_pages(harness)
+    await harness.hold(
         episode(
             "one",
             labels=(
+                _label("R1", LabelKind.RESULT, "result-1"),
                 _label("M1", LabelKind.MEMORY, "m-own"),
-                _label("M2", LabelKind.MEMORY, "m-page"),
             ),
-            digests=(recalled,),
+            digests=(_citing_the_owners("R1"),),
         ),
     )
 

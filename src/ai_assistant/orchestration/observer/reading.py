@@ -868,10 +868,10 @@ class EpisodeReader:
     ) -> dict[str, tuple[SayField, LevelField]]:
         """The say and level of each memory a digest of ``records`` may have read (§4:4).
 
-        Every memory an episode with evidence labels, read from ``history`` where the
-        leaving episode's labels already named it, and otherwise once more through the
-        store; a memory the store does not give back is left out, and counts as anyone's
-        voice.
+        For an episode with evidence, every memory it labels and every memory its recall
+        runs returned, read from ``history`` where the leaving episode's labels already
+        named it, and otherwise once more through the store; a memory the store does not
+        give back is left out, and counts as anyone's voice.
         """
         wanted: dict[str, None] = {}
         for record in records:
@@ -881,6 +881,7 @@ class EpisodeReader:
             for one in processing.labels:
                 if one.kind is LabelKind.MEMORY:
                     wanted[one.id] = None
+            wanted.update(dict.fromkeys(_recalled(processing)))
         missing = [one for one in wanted if one not in history]
         found = {**history, **(await self._memory.get_history(missing) if missing else {})}
         return {
@@ -1415,24 +1416,28 @@ class _Shown:
         """Every evidence item's voices of ``digest``: those of what it read (§4:4).
 
         Set from the record, never from which record an item cites, so no model's choice
-        of citation takes a voice out (ADR-0371 §4:4). A digest of a result held as it
-        arrived read that one result, a source's text: anyone's voice. Recall's digest, or
-        a look-up's held by its records, read memory records the episode's labels name;
-        the record keeps no list of which, so it carries the voices of every memory the
-        episode labels, taken together, a superset of what it read, and anyone's for one
-        the store does not give back or an item citing anything but a memory.
+        of citation takes a voice out (ADR-0371 §4:4); a digest labels only the records
+        its items cite, so its labels are no record of what it read.
+
+        - A digest of a result held as it arrived read that one result, a source's text:
+          anyone's voice.
+        - Recall's digest read records its recall runs returned: it carries the voices of
+          every memory the episode's recall runs record, taken together, a superset of
+          what it read, with those its items cite.
+        - A look-up held by its records read records the episode keeps no list of, so
+          anyone's voice stands for those its items do not cite, beside those they do.
+
+        A memory the store does not give back counts as anyone's voice.
         """
         kinds = {one.label: one for one in processing.labels}
         cited = [kinds.get(item.source) for item in digest.evidence]
-        memories = [one for one in cited if one is not None and one.kind is LabelKind.MEMORY]
+        memories = [one.id for one in cited if one is not None and one.kind is LabelKind.MEMORY]
         if digest.result is not None and not memories:
             return _ANYONES
-        voices = [
-            self._remembered.get(one.id, _ANYONES)
-            for one in processing.labels
-            if one.kind is LabelKind.MEMORY
-        ]
-        if len(memories) < len(cited) or not voices:
+        voices = [self._remembered.get(one, _ANYONES) for one in memories]
+        if digest.result is None:
+            voices.extend(self._remembered.get(one, _ANYONES) for one in _recalled(processing))
+        if digest.result is not None or len(memories) < len(cited) or not voices:
             voices.append(_ANYONES)
         return said_taken_together(voices)
 
@@ -1613,6 +1618,18 @@ class _Shown:
                 and part.part.digest in digests
             )
         )
+
+
+def _recalled(processing: EpisodeProcessingRecord) -> tuple[str, ...]:
+    """The ids of the memory records an episode's recall runs returned, each once."""
+    return tuple(
+        dict.fromkeys(
+            item.id
+            for run in (processing.recall, processing.recall_second_run)
+            for item in (() if run is None else run.items)
+            if item.kind is not MemoryKind.EPISODIC
+        )
+    )
 
 
 def _input_said(
