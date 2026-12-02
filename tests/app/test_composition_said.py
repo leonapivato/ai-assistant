@@ -6,6 +6,11 @@ What each model is shown, each round handed the authorizer and its verdict, and 
 sent are the same in both (§6:1: nothing decides on these values); only what the work
 writes is stored differently (§5:6), and the freeze writes its event (§6:2).
 
+§6:1 is ADR-0395's own build's: from ADR-0397 §7:6's switch, which this root's
+:data:`~ai_assistant.app.composition.SAY_CHECK_MODE` makes, ADR-0397's check reads these
+values and decides. So the comparison here is made on the root with that one value set back
+to counting by hand, as the build before the switch composed it.
+
 **Nothing here opens a socket.** Every case builds over the hashing embedder and closes what
 it built.
 """
@@ -19,6 +24,7 @@ import pytest
 from phases_composition_support import REPLY, build_phased, wired_phases
 from structlog.testing import capture_logs
 
+from ai_assistant.app import composition
 from ai_assistant.core.types import CapabilityResult, Say, Sureness
 from ai_assistant.orchestration import cut
 from ai_assistant.orchestration.authorizer import AuthorizingStage
@@ -26,6 +32,7 @@ from ai_assistant.orchestration.cut import RAW_RESULT_CLASS, RAW_RESULT_DECLARES
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.person_calls import PIN, SET_PROFILE, UNPIN
 from ai_assistant.orchestration.said import SAID_COUNTED, UNRULED
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.tools.booking import BOOKING_ACT, BOOKING_AVAILABILITY
 from ai_assistant.tools.forecast import FORECAST_READ
 from ai_assistant.tools.send_email import EMAIL
@@ -57,7 +64,10 @@ def _plain(text: str) -> str:
 async def _turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lowered: bool
 ) -> tuple[dict[str, Any], tuple[SayField, LevelField], list[dict[str, Any]]]:
-    """One turn in the owner's chat: what was rendered and decided, what it stored, its event."""
+    """One turn in the owner's chat: what was rendered and decided, what it stored, its event.
+
+    Built with ADR-0397's check counting, as ADR-0395 §6:1 was built (the module's note)."""
+    monkeypatch.setattr(composition, "SAY_CHECK_MODE", SayCheckMode.COUNT)
     if lowered:
         monkeypatch.setattr(cut, "said_of", lambda _source: UNRULED)
     handed: list[RoundToAuthorize] = []

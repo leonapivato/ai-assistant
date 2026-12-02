@@ -86,17 +86,24 @@ async def test_a_line_made_is_listed_and_kept_across_starts(tmp_path: Path) -> N
 
 
 async def test_every_declared_tool_with_a_default_grant_is_listed(tmp_path: Path) -> None:
-    """§5:1, §3:1: ``text`` among them, as every hub's phases declare it last."""
+    """§5:1, §3:1: ``text`` among them, as every hub's phases declare it last; and, the
+    check for everyone in a work's say deciding in this build, each kind's reply line beside
+    them, a grant to anyone of ``text`` at its kind's bar, none (ADR-0397 §6:2, §6:7)."""
     engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
     try:
         listed = await engine.permission_lines()
     finally:
         await engine.aclose()
 
-    defaults = {one.tool_id: one for one in listed if not one.made}
+    defaults = {one.tool_id: one for one in listed if not one.made and not one.reply_line}
+    replies = [one for one in listed if one.reply_line]
     assert str(TEXT_CALL.id) in defaults
     assert all(one.who == ANYONE_GROUP_ID for one in defaults.values())
-    assert len(defaults) == len(listed)
+    assert replies, "the reply lines are listed (§6:7)"
+    assert {(one.who, one.action, one.how, one.bar) for one in replies} == {
+        (ANYONE_GROUP_ID, str(TEXT_CALL.capability), GrantHow.ALLOWED, Sureness.NONE)
+    }
+    assert len(defaults) + len(replies) == len(listed)
 
 
 @pytest.mark.parametrize("connection", [SCHEDULE_CONNECTION, APPROVALS_CONNECTION, _LINE_PLACE])

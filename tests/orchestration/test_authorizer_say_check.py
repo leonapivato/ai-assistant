@@ -454,16 +454,18 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
 # --- the mode, and a count that never reaches a verdict ---------------------------------------
 
 
-def test_the_stage_refuses_to_be_built_deciding() -> None:
-    """§7:1, §7:6: only the switch builds the deciding value; none counts under it."""
-    with pytest.raises(ValueError, match="switch"):
-        AuthorizingStage(
-            stores=holder(),
-            registry=FakeToolRegistry(()),
-            policy=_Allowing(),
-            trail=FakeAuditTrail(now=_now),
-            say_check=SayCheckMode.DECIDE,
-        )
+@pytest.mark.parametrize("mode", list(SayCheckMode))
+def test_the_stage_keeps_the_mode_it_is_built_with(mode: SayCheckMode) -> None:
+    """§7:1, §7:6: the mode is fixed at construction and kept as given, deciding included,
+    which the switch builds; a stage given none counts."""
+    built = AuthorizingStage(
+        stores=holder(),
+        registry=FakeToolRegistry(()),
+        policy=_Allowing(),
+        trail=FakeAuditTrail(now=_now),
+        say_check=mode,
+    )
+    assert built.say_check is mode
     assert _Hub().stage.say_check is SayCheckMode.COUNT
 
 

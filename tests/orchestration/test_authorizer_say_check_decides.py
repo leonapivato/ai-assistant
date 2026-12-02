@@ -1,7 +1,7 @@
 """ADR-0397's check deciding, behind its mode, set on the stage by hand (§7:6).
 
-The stage's construction still refuses the deciding mode, which only the switch lifts, so
-each hub here builds the stage counting and sets the mode on it by hand. Over the stage and
+Each hub here builds the stage counting and sets the mode on it by hand, as it was built
+before the switch lifted the construction's refusal of the deciding mode. Over the stage and
 the canonical fakes: every row of §2's table; each limb of §2:5 and their order; the first
 card joined with the mark's yes and with ADR-0021 §5's floor (§3:5); the second card on the
 first's ticket (ADR-0392 §2:5); the reply line (§6:3, §6:4, §6:6) and a round's own message
@@ -853,15 +853,3 @@ async def test_deciding_writes_neither_count(bound: bool) -> None:
         events = _events(logs)
         assert (SAY_CHECK_COUNTED in events) is expected
         assert (STAND_IN_COUNTED in events) is expected
-
-
-def test_the_stage_still_refuses_to_be_built_deciding() -> None:
-    """The refusal is the switch's to lift: this lane leaves it."""
-    with pytest.raises(ValueError, match="switch"):
-        AuthorizingStage(
-            stores=holder(),
-            registry=FakeToolRegistry(()),
-            policy=_Allowing(),
-            trail=FakeAuditTrail(now=_now),
-            say_check=SayCheckMode.DECIDE,
-        )

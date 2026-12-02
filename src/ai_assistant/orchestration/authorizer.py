@@ -1711,17 +1711,12 @@ class AuthorizingStage:
                 §9:1): fixed here, by the composition root, and read from no setting or
                 running act. Counting, every send runs or asks as it does today.
             say_check: Whether ADR-0397's check for everyone in a work's say decides or
-                only counts (§7:1): fixed here, by the composition root, and read from no
-                setting or running act. Counting, every call and message runs as built, and
-                one whose worked-out outcome differs writes an event (§7:2, §7:3).
-
-        Raises:
-            ValueError: If ``say_check`` is to decide, which only ADR-0397 §7:6's switch
-                builds: this build refuses it rather than count under a deciding value.
+                only counts (§7:1): fixed here, by the composition root, read from no
+                setting or running act, and kept as given. Counting, every call and message
+                runs as built, and one whose worked-out outcome differs writes an event
+                (§7:2, §7:3); deciding, the check takes the built one's place outside a
+                ticket and the stand-in's hold is gone (§7:6, ADR-0398 §2:3, §6:6).
         """
-        if SayCheckMode(say_check) is not SayCheckMode.COUNT:
-            msg = "the check for everyone in a work's say decides only from its switch"
-            raise ValueError(msg)
         self._registry = registry
         self._policy = policy
         self._trail = trail
@@ -1738,11 +1733,11 @@ class AuthorizingStage:
         self._diagnostics = diagnostics
         self._send_check = SendCheckMode(send_check)
         self._deciding = self._send_check is SendCheckMode.DECIDE
-        self._say_check = SayCheckMode.COUNT
+        self._say_check = SayCheckMode(say_check)
 
     @property
     def say_check(self) -> SayCheckMode:
-        """The mode ADR-0397's check runs in, fixed at construction (§7:1): counting."""
+        """The mode ADR-0397's check runs in, fixed at construction (§7:1), as it was given."""
         return self._say_check
 
     @property

@@ -1,8 +1,9 @@
 """A whole work re-runs once on the say's or the level's ground, through the engine (ADR-0398 §4).
 
 Driven over a chat turn in the owner's chat at the owner's start level, recall finding
-what its first run finds, with the cut's mode and the check's set by hand as the switch's
-build would read them (the composition root still pins the check's to ``COUNT``). Where
+what its first run finds, with the cut's mode and the check's set by hand, each build of
+the four as its engine reads them (the composition root's build is the one where both
+decide). Where
 both decide, a work whose first pass was shown a block below its cut on any ground re-runs
 once, its second pass and planning shown nothing below it, its level counted afresh; in
 every other build nothing changes (ADR-0398 §6:2).
