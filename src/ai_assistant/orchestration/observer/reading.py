@@ -1426,7 +1426,7 @@ class _Shown:
         return read
 
     def _evidence_said(
-        self, processing: EpisodeProcessingRecord, digest: ActivationDigest
+        self, record: EpisodicMemory, processing: EpisodeProcessingRecord, digest: ActivationDigest
     ) -> tuple[SayField, LevelField]:
         """Every evidence item's voices of ``digest``: those of what it read (§4:4).
 
@@ -1439,9 +1439,9 @@ class _Shown:
         - Recall's digest read records its recall runs returned, a re-run's included: it
           carries the voices of every memory the episode's recall runs record, taken
           together, a superset of what it read, with those its items cite.
-        - A look-up held by its records read records the episode keeps no list of, so
-          :data:`UNLISTED_MEMORY` stands for those its items do not cite, beside those
-          they do.
+        - A look-up held by its records read records the episode keeps no list of: those
+          its items cite carry their own voices, and :func:`_unlisted_read` stands for
+          the rest.
 
         A memory the store does not give back counts as :data:`UNLISTED_MEMORY` too.
         """
@@ -1451,12 +1451,14 @@ class _Shown:
         if digest.result is not None and not memories:
             return _ANYONES
         voices = [self._remembered.get(one, UNLISTED_MEMORY) for one in memories]
-        if digest.result is None:
+        if digest.result is not None:
+            voices.append(_unlisted_read(record, processing, digest))
+        else:
             voices.extend(
                 self._remembered.get(one, UNLISTED_MEMORY) for one in _recalled(processing)
             )
-        if digest.result is not None or not voices:
-            voices.append(UNLISTED_MEMORY)
+            if not voices:
+                voices.append(UNLISTED_MEMORY)
         if len(memories) < len(cited):
             voices.append(_ANYONES)
         return said_taken_together(voices)
@@ -1478,7 +1480,7 @@ class _Shown:
             for one in processing.rounds:
                 parts.extend(self._messages(record, one, origin, said))
             for index, digest in enumerate(processing.digests):
-                voices = self._evidence_said(processing, digest)
+                voices = self._evidence_said(record, processing, digest)
                 parts.extend(
                     self._part(
                         EvidenceItemPart(episode=record.id, digest=index, item=position),
@@ -1668,6 +1670,36 @@ def _recalled(processing: EpisodeProcessingRecord) -> tuple[str, ...]:
             if item.kind is not MemoryKind.EPISODIC
         )
     )
+
+
+def _unlisted_read(
+    record: EpisodicMemory, processing: EpisodeProcessingRecord, digest: ActivationDigest
+) -> tuple[SayField, LevelField]:
+    """What stands for the records a look-up's ``digest`` read that its items do not cite.
+
+    The episode's own say and level, where the episode records a planning round after
+    the digest (ADR-0407 §4:6): a digest's own run counts nothing toward its work's say
+    and level, and its findings count once a later planning run is handed them, carrying
+    the voices of every record its model read (ADR-0395 §5:2,
+    :func:`~ai_assistant.orchestration.cut.findings_said`). A round is recorded only
+    once its model has been handed its rendering, which holds every finding recorded
+    before it, and the episode's say and level are its work's at each write, never
+    narrowed; so where one followed, they hold every voice the digest read.
+    "After" is read from the two recorded instants, strictly, on the one clock the hub
+    records both by: a round recorded at the digest's own instant is not after it.
+
+    :data:`UNLISTED_MEMORY` otherwise: where no round followed, as where the round
+    limit was reached, the deadline passed, the work was stopped or cancelled, or the
+    next run failed before its rendering was handed over, nothing took the findings in,
+    and the episode's voices may miss what the digest read.
+
+    Either is a superset on purpose: never a voice fewer than the digest read, and
+    sometimes more, those of everything else the work read. The exact fix records what
+    each digest read on the episode, a ``core`` change (#3940).
+    """
+    if any(one.recorded_at > digest.recorded_at for one in processing.rounds):
+        return record.say, record.level
+    return UNLISTED_MEMORY
 
 
 def _input_said(

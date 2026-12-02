@@ -10,7 +10,7 @@ from the record (ADR-0329 §8:5, §8:6).
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import NoReturn
 
 import pytest
@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     EvidenceItemPart,
     InputPart,
     LabelKind,
+    LevelField,
     MemoryKind,
     MemoryOperation,
     MemoryOperationKind,
@@ -48,6 +49,7 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     PlanningLabel,
+    PlanningRound,
     RecallCue,
     RecalledItem,
     RecallOutcome,
@@ -57,6 +59,7 @@ from ai_assistant.core.types import (
     RoundMessagePart,
     RoundResponse,
     Say,
+    SayField,
     StoryActor,
     StoryMember,
     StoryMemberKind,
@@ -607,8 +610,9 @@ async def test_a_look_ups_evidence_carries_every_voice_a_memory_it_read_can_hold
     cited: str,
 ) -> None:
     """ADR-0407 §4:4: a look-up held by its records names none of them on the episode but
-    those its items cite, so what an unlisted record can hold stands for the rest: the
-    owner, at weak, and anyone (``UNLISTED_MEMORY``), whichever record the item cites."""
+    those its items cite, and no round after it took its findings in, so what an unlisted
+    record can hold stands for the rest: the owner, at weak, and anyone
+    (``UNLISTED_MEMORY``), whichever record the item cites."""
     harness = Harness()
     await _owners_and_a_pages(harness)
     await harness.hold(
@@ -685,6 +689,136 @@ async def test_evidence_resting_on_a_memory_the_store_does_not_give_back_holds_e
 
     (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
     assert evidence.said == UNLISTED_MEMORY
+
+
+#: When a look-up's round, its digest and a round after it were recorded, in that order.
+_LOOKED_UP = AT - timedelta(minutes=3)
+_DIGESTED = AT - timedelta(minutes=2)
+_AFTER = AT - timedelta(minutes=1)
+
+
+def _rounds(*at: datetime) -> tuple[PlanningRound, ...]:
+    """A round recorded at each of ``at``, each following the one before."""
+    return tuple(
+        PlanningRound(id=f"r{n}", follows=None if n == 1 else f"r{n - 1}", recorded_at=one)
+        for n, one in enumerate(at, 1)
+    )
+
+
+def _owners_look_up(
+    cited: str,
+    *,
+    said_: tuple[Say, Sureness] = (OWNERS_SAY, Sureness.NORMAL),
+    after: tuple[datetime, ...] = (_AFTER,),
+) -> EpisodicMemory:
+    """The owner's request in their own chat, a look-up of their records whose one item
+    cites ``cited`` as ``M1``, and a round recorded at each of ``after``; the episode at
+    ``said_``, the say and level its work held."""
+    request = RecordedInputMessage(
+        text="Where does my sister live?",
+        sent_at=_LOOKED_UP,
+        say=OWNERS_SAY,
+        level=Sureness.NORMAL,
+    )
+    looked_up = _citing_the_owners("R1").model_copy(update={"recorded_at": _DIGESTED})
+    return episode(
+        "one",
+        messages=(request,),
+        rounds=_rounds(_LOOKED_UP, *after),
+        labels=(
+            _label("R1", LabelKind.RESULT, "result-1"),
+            _label("M1", LabelKind.MEMORY, cited),
+        ),
+        digests=(looked_up,),
+    ).model_copy(update={"say": said_[0], "level": said_[1]})
+
+
+async def _look_ups_evidence(held: EpisodicMemory) -> tuple[SayField, LevelField]:
+    harness = Harness()
+    await _owners_and_a_pages(harness)
+    weak = memory("m-weak", "The user's sister moved last year.", said_support(address("past")))
+    await harness.hold(weak.model_copy(update={"say": OWNERS_SAY, "level": Sureness.WEAK}), held)
+    reading = await _read(harness, "one")
+    (evidence,) = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
+    return evidence.said
+
+
+async def test_the_owners_own_look_up_with_a_round_after_it_is_the_owner_at_normal_alone() -> None:
+    """ADR-0407 §4:6: the owner looks up their own records in their own chat, nothing from
+    outside, and a round after the look-up took its findings in, so the episode's voices
+    hold every voice its digest read and stand for what its items do not cite."""
+    said_ = await _look_ups_evidence(_owners_look_up("m-own"))
+
+    assert said_ == (OWNERS_SAY, Sureness.NORMAL)
+
+
+async def test_a_look_up_after_a_web_search_carries_the_episodes_voices_a_superset() -> None:
+    """ADR-0407 §4:6: the same look-up in a work that read a page earlier. The episode's
+    voices stand for what the look-up's items do not cite, and they hold anyone's voice
+    from the page: a superset of what the look-up read, on purpose, never a voice fewer
+    (#3940 is the exact fix)."""
+    said_ = await _look_ups_evidence(
+        _owners_look_up("m-own", said_=(Say.owner_with_a_stranger(), Sureness.NORMAL))
+    )
+
+    assert said_ == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+
+
+@pytest.mark.parametrize(
+    "after",
+    [(), (_DIGESTED,), (_LOOKED_UP,)],
+    ids=["no-round-after-it", "a-round-at-its-own-instant", "a-round-before-it"],
+)
+async def test_a_look_up_no_round_took_in_still_carries_every_voice_a_memory_can_hold(
+    after: tuple[datetime, ...],
+) -> None:
+    """ADR-0407 §4:6: the look-up was the work's last round's, as where the round limit is
+    reached, so no planning run was handed its findings and the episode's voices may miss
+    what it read: ``UNLISTED_MEMORY`` stands for what its items do not cite. A round
+    recorded at the digest's own instant, or before it, is not after it."""
+    said_ = await _look_ups_evidence(_owners_look_up("m-own", after=after))
+
+    assert said_ == UNLISTED_MEMORY
+
+
+async def test_a_look_ups_cited_memory_at_weak_keeps_its_level_beside_an_episode_at_normal() -> (
+    None
+):
+    """ADR-0407 §4:4: what an item cites carries that record's own voices, so a memory at
+    weak keeps the evidence at weak, whatever level the episode holds."""
+    said_ = await _look_ups_evidence(_owners_look_up("m-weak"))
+
+    assert said_ == (OWNERS_SAY, Sureness.WEAK)
+
+
+async def test_a_round_after_recalls_or_a_pages_digest_changes_neither_evidences_voices() -> None:
+    """ADR-0407 §4:4: only a look-up's evidence takes its episode's voices for what it does
+    not list; recall's carries every memory its recall runs returned, and a page's
+    anyone's, with a round after either as without."""
+    harness = Harness()
+    await _owners_and_a_pages(harness)
+    recalled = _citing_the_owners(None).model_copy(update={"recorded_at": _DIGESTED})
+    await harness.hold(
+        episode(
+            "one",
+            rounds=_rounds(_LOOKED_UP, _AFTER),
+            labels=(
+                _label("M1", LabelKind.MEMORY, "m-own"),
+                _label("R1", LabelKind.RESULT, "result-1"),
+            ),
+            recall=_recall(
+                _recalled(MemoryKind.SEMANTIC, "m-own", "The user's sister lives in Porto."),
+                _recalled(MemoryKind.SEMANTIC, "m-page", "Porto's museums close on Mondays."),
+            ),
+            digests=(recalled, digest("The museum opens at nine.", at=_DIGESTED)),
+        ).model_copy(update={"say": OWNERS_SAY, "level": Sureness.NORMAL}),
+    )
+
+    reading = await _read(harness, "one")
+
+    recall, page = [one for one in reading.leaving.parts if isinstance(one.part, EvidenceItemPart)]
+    assert recall.said == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+    assert page.said == (Say.a_stranger(), Sureness.NONE)
 
 
 async def test_the_understanding_is_rendered_with_its_referents_by_label() -> None:

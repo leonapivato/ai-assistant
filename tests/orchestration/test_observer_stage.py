@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     EpisodicMemory,
+    EvidenceItem,
     FindingUnwritten,
     InputPart,
     LabelKind,
@@ -433,6 +434,86 @@ async def test_a_memory_learnt_after_a_search_carries_the_voices_it_was_written_
     (finding,) = record.findings
     assert finding.outcome is not None
     (write,) = finding.outcome.writes
+    stored = await harness.memory.get(write.memory)
+    assert isinstance(stored, Memory)
+    assert (stored.say, stored.level) == voices
+
+
+#: What the owner's look-up of their own records found, citing their memory ``M1``.
+_LOOKED_UP_SAYS = "The user's dentist is Dr Lopes."
+
+
+async def _the_owners_look_up(harness: Harness, *, round_after: bool) -> None:
+    """The owner asks in their own chat, nothing from outside; a look-up reads their
+    memory, at normal, and its digest cites it; and, where ``round_after``, a later round
+    is recorded, which planning hands the digest's findings to."""
+    looked_up = AT - timedelta(minutes=5)
+    digested = AT - timedelta(minutes=4)
+    owners = memory("m-own", "Dr Lopes is the user's dentist.", said_support(address("past")))
+    words = RecordedInputMessage(
+        text="Who is my dentist?", sent_at=looked_up, say=OWNERS_SAY, level=Sureness.NORMAL
+    )
+    rounds = [said("r1", "", at=looked_up)]
+    if round_after:
+        rounds.append(
+            said("r2", "", at=AT - timedelta(minutes=3)).model_copy(update={"follows": "r1"})
+        )
+    await harness.hold(
+        owners.model_copy(update={"say": OWNERS_SAY, "level": Sureness.NORMAL}),
+        episode(
+            "one",
+            at=looked_up,
+            text="Who is my dentist?",
+            messages=(words,),
+            rounds=rounds,
+            labels=(
+                PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result-1"),
+                PlanningLabel(label="M1", kind=LabelKind.MEMORY, id="m-own"),
+            ),
+            digests=(
+                digest(_LOOKED_UP_SAYS, at=digested).model_copy(
+                    update={"evidence": (EvidenceItem(text=_LOOKED_UP_SAYS, source="M1"),)}
+                ),
+            ),
+        ).model_copy(update={"say": OWNERS_SAY, "level": Sureness.NORMAL}),
+        episode("two", at=AT - timedelta(minutes=2), text="What time is it?"),
+        episode("three", at=AT - timedelta(minutes=1), text="Thanks."),
+    )
+
+
+@pytest.mark.parametrize(
+    ("round_after", "voices"),
+    [
+        (True, (OWNERS_SAY, Sureness.NORMAL)),
+        (False, (_BOTH, Sureness.WEAK)),
+    ],
+    ids=["a-round-after-it", "no-round-after-it"],
+)
+async def test_a_memory_framed_from_the_owners_own_look_up_carries_its_episodes_voices(
+    round_after: bool,
+    voices: tuple[Say, Sureness],
+) -> None:
+    """ADR-0407 §4:6: a memory framed from the owner's own look-up of their own records is
+    the owner at normal alone where a round after the look-up took its findings in, so the
+    episode's voices hold all it read; with no round after it, as at the round limit,
+    what the look-up's items do not cite stays every voice a memory can hold."""
+    harness = Harness()
+    await _the_owners_look_up(harness, round_after=round_after)
+    observer = harness.observer(
+        scout=FakeModelProvider.scripted(scouted(found(_LOOKED_UP_SAYS, "P2"))),
+        # The memory the look-up read is shown to place the framed one: written apart.
+        commit=FakeModelProvider.scripted(
+            framing(framed(_LOOKED_UP_SAYS, "P1")),
+            placing(("M1", "independent", "Says who, not what.")),
+        ),
+    )
+
+    await observer.run()
+
+    (record,) = await harness.plans.observations(["activation:one"])
+    (finding,) = record.findings
+    assert finding.outcome is not None
+    (write,) = [one for one in finding.outcome.writes if one.memory != "m-own"]
     stored = await harness.memory.get(write.memory)
     assert isinstance(stored, Memory)
     assert (stored.say, stored.level) == voices
