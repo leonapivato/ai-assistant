@@ -152,9 +152,16 @@ from ai_assistant.memory._sight import (
     made_by_id,
     seen_sql,
 )
-from ai_assistant.memory._sure_upgrade import SureCounts, json_level, log_sure, record_level
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory._understanding_upgrade import understood_episode
+from ai_assistant.memory._voices_upgrade import (
+    VoicesCounts,
+    homes_said,
+    log_voices,
+    record_voices,
+    refold_inputs,
+    said_json,
+)
 from ai_assistant.memory._walk import (
     check_walk_limit,
     check_walk_name,
@@ -787,7 +794,7 @@ class SqliteMemoryStore:
         self._upgrade_to_scored(conn, found)
         self._upgrade_to_shown(conn, found)
         self._upgrade_to_said(conn, found)
-        self._upgrade_to_sure(conn, found)
+        self._upgrade_to_voices(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -2118,19 +2125,33 @@ class SqliteMemoryStore:
         conn.execute("UPDATE episode_record_format SET version = ?", (SAID_RECORD_FORMAT,))
         log_said(counts)
 
-    def _upgrade_to_sure(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Read every record's level again by ADR-0401 §2, and move the label to 33.
+    def _upgrade_to_voices(self, conn: sqlite3.Connection, found: int | None) -> None:
+        """Give every record the voices ADR-0407 §11 names, and move the label to 33.
 
-        ADR-0401 §3:1's one step for this store. Runs inside :meth:`_setup`'s ``BEGIN
-        IMMEDIATE``, last in the chain, after :meth:`_upgrade_to_said` has carried a file
-        to 32, so every row it reads is one the chain has carried to this build's record
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3). Each
-        episode and memory is decoded and its own level read again
-        (:func:`~ai_assistant.memory._sure_upgrade.record_level`): an episode's by its own
-        inputs alone, a memory's as sure. **Only that one field moves**, and only on a row
-        whose level it changes: no say, no input's or message's level (§2:2), no mark, no
-        revision and no other column. A row the decoder refuses is left as it is, for
-        every later read to refuse as before. One log event gives the counts (§3:2).
+        ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule. Runs inside
+        :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, after
+        :meth:`_upgrade_to_said` has carried a file to 32, so every row it reads is one the
+        chain has carried to this build's record (ADR-0326 §4:5), and it completes or rolls
+        back with the transaction (§4:3). For each episode and memory, on the row as stored
+        (:mod:`~ai_assistant.memory._voices_upgrade`):
+
+        - **each input that records messages is folded again from them first**, on the
+          stored JSON and before the record is decoded (§11:2, §5:2,
+          :func:`~ai_assistant.memory._voices_upgrade.refold_inputs`): a build before this
+          one stored a person's message beside a forward at ``none``, which the input's
+          validator now refuses, so decoding first would leave the row unreadable. No
+          message moves;
+        - the record is then decoded, and its own say and level become its home's people's
+          at normal (§11:1), an episode's taken together with its trigger's and each
+          joined input's (§11:3,
+          :func:`~ai_assistant.memory._voices_upgrade.record_voices`).
+
+        **Only those fields move**, and only on a row whose say or level they change: no
+        message, mark, revision or other column. A row whose inputs or messages do not
+        read, and one the decoder refuses once they are folded, are left exactly as they
+        are, for every later read to refuse as before; a record whose home gives no say a
+        write may carry keeps its own say and level, its inputs folded again. One log event
+        gives the counts (§11:4), by kind: ``episode``, ``statement`` and ``input``.
 
         Args:
             conn: The connection, inside :meth:`_setup`'s transaction.
@@ -2139,23 +2160,31 @@ class SqliteMemoryStore:
         """
         if found is None or found >= MEMORY_RECORD_FORMAT:
             return
-        counts = SureCounts()
+        counts = VoicesCounts()
 
-        def reread(stored: dict[str, Any]) -> bool:
+        def voiced(stored: dict[str, Any]) -> bool:
+            folded = refold_inputs(stored)
+            if folded is None:
+                return False
             try:
                 record = self._decode(json.dumps(stored))
             except MemoryStoreError:
                 return False
-            level = record_level(record)
+            refolded = False
+            for one_before, one_after in folded:
+                refolded |= counts.count("input", before=one_before, after=one_after)
+            home = homes_said(record.home)
+            before = (record.say, record.level)
+            after = before if home is None else record_voices(record, home)
             kind = "episode" if isinstance(record, EpisodicMemory) else "statement"
-            if not counts.count(kind, before=record.level, after=level):
-                return False
-            stored["level"] = json_level(level)
-            return True
+            changed = counts.count(kind, before=before, after=after)
+            if changed:
+                stored["say"], stored["level"] = said_json(after)
+            return changed or refolded
 
-        self._rewrite_rows(conn, reread)
+        self._rewrite_rows(conn, voiced)
         conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
-        log_sure(counts, store="memory")
+        log_voices(counts, store="memory")
 
     @classmethod
     def _upgrade_to_home_columns(cls, conn: sqlite3.Connection, found: int | None) -> None:

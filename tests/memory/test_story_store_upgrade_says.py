@@ -161,8 +161,8 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
 
 async def test_every_note_and_version_takes_the_last_row(legacy: Path) -> None:
     """ADR-0395 §3's last row: its home's people's say, the owner's, never a stranger's;
-    and its level, which ADR-0401's step, chained after, reads again as sure whatever the
-    record's mark (ADR-0401 §2:5), the mark staying stored."""
+    and its level, which ADR-0401's step, chained after under ADR-0407 §11, gives as normal
+    whatever the record's mark (ADR-0407 §11:1), the mark staying stored."""
     store = _open(legacy)
     try:
         exported = await store.export()
@@ -175,7 +175,7 @@ async def test_every_note_and_version_takes_the_last_row(legacy: Path) -> None:
     held: list[StoryNote | StorySummaryVersion] = [*notes, *versions]
     for record in held:
         assert record.say == Say.owner()
-        assert record.level is LOWERS_NOTHING
+        assert record.level is Sureness.NORMAL
     assert any(one.outside for one in notes)
     assert any(one.outside for one in versions)
 

@@ -43,11 +43,11 @@ database file, restricted before the first write (ADR-0004 §4).
   tables are created. A file at version 1, 2 or 3, every earlier release's, is upgraded
   in place when the store opens, in the transaction that prepares it (ADR-0326 §4:1,
   §4:3): 1 to 2 as "Scores" below has it, then 2 to 3 as "Says and levels" has it, then
-  3 to 4 by ADR-0401's step, which reads every level again as sure, so the upgrades
-  chain. A file carrying tables under any other version is refused before
-  anything is written: a later version is one this code does not understand (ADR-0326
-  §5:3), and no release wrote an earlier one. Every later schema change ships its upgrade
-  from the version it replaces (§4:1).
+  3 to 4 by ADR-0401's step under ADR-0407 §11's rule, which gives every record its
+  home's people's say at normal, so the upgrades chain. A file carrying tables under any
+  other version is refused before anything is written: a later version is one this code
+  does not understand (ADR-0326 §5:3), and no release wrote an earlier one. Every later
+  schema change ships its upgrade from the version it replaces (§4:1).
 
 **Scores** (ADR-0393 §4:1, §4:2). The profile, each change, pin, style mark and suggestion
 carries its score, a :class:`~ai_assistant.core.types.Placement` held as JSON text in a
@@ -156,8 +156,14 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
-from ai_assistant.memory._sure_upgrade import SURE, SureCounts, log_sure, read_level
 from ai_assistant.memory._transactions import transaction
+from ai_assistant.memory._voices_upgrade import (
+    VoicesCounts,
+    homes_said,
+    log_voices,
+    read_said,
+    said_text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -216,9 +222,10 @@ SCORED_PERSON_MODEL_SCHEMA_VERSION: Final = 2
 #: upgraded through it.
 SAID_PERSON_MODEL_SCHEMA_VERSION: Final = 3
 
-#: The schema this code writes: ADR-0401's step (§3:1), which changes no shape. Every change
-#: and suggestion a file at 3 holds is read again as sure, and the profile as its fields
-#: stand at those changes (ADR-0401 §2:5, ADR-0400 §2:2); no say moves. A file at any
+#: The schema this code writes: ADR-0401's step (§3:1) under ADR-0407 §11's rule, which
+#: changes no shape. Every change and suggestion a file at 3 holds is given its home's
+#: people's say at normal (ADR-0407 §11:1), and the profile its fields' as they stand at
+#: those changes (ADR-0400 §2:2). A file at any
 #: earlier version is upgraded to it when the store opens; an earlier build, which opens
 #: version 3 and upgrades 1 and 2, refuses it (ADR-0326 §5:3).
 PERSON_MODEL_SCHEMA_VERSION: Final = 4
@@ -843,7 +850,7 @@ class SqlitePersonModelStore:
             }:
                 self._upgrade_to_said(conn)
             if version != PERSON_MODEL_SCHEMA_VERSION:
-                self._upgrade_to_sure(conn)
+                self._upgrade_to_voices(conn)
             return
         for statement in _SCHEMA:
             conn.execute(statement)
@@ -986,54 +993,59 @@ class SqlitePersonModelStore:
         log_said(counts, store=_STORE_CODE)
 
     @staticmethod
-    def _upgrade_to_sure(conn: sqlite3.Connection) -> None:
-        """Version 3 to 4, in the caller's transaction (ADR-0401 §2:5, §3:1).
+    def _upgrade_to_voices(conn: sqlite3.Connection) -> None:
+        """Version 3 to 4, in the caller's transaction (ADR-0407 §11:1, ADR-0401 §3:1).
 
-        ADR-0401's one step for this store, run after :meth:`_upgrade_to_said` where the
-        file was at 1 or 2, so the upgrades chain. A suggestion and its change are records
-        a work or a producer wrote, never what arrived, so each one the file holds, decided
-        and removed ones included, is read again as sure: a level that lowers nothing. The
-        **profile** then takes its fields' as ADR-0400 §2:2 gives them, each field holding
-        a value at its latest change as this step leaves it (:func:`_fields_said`), which
-        is sure. **Only the level columns move**, and only where they are not sure already:
-        no say, and no mark a suggestion's proposal carries. A row :meth:`_upgrade_to_said`
-        left with no level, and one whose level does not read as one, stay as they are, for
-        the read to refuse as corrupt, and so does a profile whose fields
-        :func:`_fields_said` cannot read. The change log's guard
-        against an update is lifted for this one write and put back as it was, in the same
-        transaction. The label then advances, so an older build, which opens 3 and upgrades
-        1 and 2, refuses the file (ADR-0326 §5:3), and one log event gives the counts
-        (ADR-0401 §3:2).
+        ADR-0401's one step for this store, under ADR-0407 §11's rule, run after
+        :meth:`_upgrade_to_said` where the file was at 1 or 2, so the upgrades chain. A
+        suggestion and a change are records a work, a producer or a person's act wrote,
+        never what arrived, so each one the file holds, decided and removed ones included,
+        is given its home's people's say at normal, its person's domain's
+        (:func:`~ai_assistant.memory._voices_upgrade.homes_said`). The **profile** then
+        takes its fields' as ADR-0400 §2:2 gives them, which ADR-0407 §10:2 leaves standing:
+        each field holding a value at its latest change as this step leaves it
+        (:func:`_fields_said`), so its home's people's at normal where a field holds a
+        value, and adding no one and lowering nothing where none does. **Only the say and
+        level columns move**, and only where they change: no mark a suggestion's proposal
+        carries. A row :meth:`_upgrade_to_said` left with neither, one either of whose does
+        not read as one, and one whose person's id gives no say a write may carry, stay as
+        they are, for the read to judge as before, and so does a profile whose fields
+        :func:`_fields_said` cannot read. The change log's guard against an update is lifted
+        for this one write and put back as it was, in the same transaction. The label then
+        advances, so an older build, which opens 3 and upgrades 1 and 2, refuses the file
+        (ADR-0326 §5:3), and one log event gives the counts (ADR-0407 §11:4).
         """
-        sure = _LEVEL.dump_json(SURE).decode()
-        counts = SureCounts()
+        counts = VoicesCounts()
         conn.execute("DROP TRIGGER changes_append_only_update")
         for table, kind in (("suggestions", "suggestion"), ("changes", "change")):
-            for seq, level in conn.execute(
-                f"SELECT seq, level FROM {table} WHERE level IS NOT NULL ORDER BY seq"  # noqa: S608 — only constants are interpolated
+            for seq, person_id, say, level in conn.execute(
+                f"SELECT seq, person_id, say, level FROM {table} ORDER BY seq"  # noqa: S608 — only constants are interpolated
             ).fetchall():
-                held = read_level(level, column=True)
-                if held is not None and counts.count(kind, before=held, after=SURE):
+                held = read_said(say, level, column=True)
+                home = homes_said(_home_of(person_id))
+                if held is None or home is None:
+                    continue
+                if counts.count(kind, before=held, after=home):
                     conn.execute(
-                        f"UPDATE {table} SET level = ? WHERE seq = ?",  # noqa: S608 — only constants are interpolated
-                        (sure, seq),
+                        f"UPDATE {table} SET say = ?, level = ? WHERE seq = ?",  # noqa: S608 — only constants are interpolated
+                        (*said_text(home), seq),
                     )
-        for seq, person_id, level in conn.execute(
-            "SELECT seq, id, profile_level FROM persons ORDER BY seq"
+        for seq, person_id, say, level in conn.execute(
+            "SELECT seq, id, profile_say, profile_level FROM persons ORDER BY seq"
         ).fetchall():
             fields = None if _home_of(person_id) is None else _fields_said(conn, person_id)
-            held = read_level(level, column=True)
+            held = read_said(say, level, column=True)
             if fields is None or held is None:
                 continue
-            if counts.count("profile", before=held, after=fields[1]):
+            if counts.count("profile", before=held, after=fields):
                 conn.execute(
-                    "UPDATE persons SET profile_level = ? WHERE seq = ?",
-                    (_LEVEL.dump_json(fields[1]).decode(), seq),
+                    "UPDATE persons SET profile_say = ?, profile_level = ? WHERE seq = ?",
+                    (*said_text(fields), seq),
                 )
         conn.execute(_CHANGES_APPEND_ONLY_UPDATE)
         conn.execute(f"PRAGMA user_version = {PERSON_MODEL_SCHEMA_VERSION}")
         _log.info("person_model_upgraded", version=PERSON_MODEL_SCHEMA_VERSION)
-        log_sure(counts, store=_STORE_CODE)
+        log_voices(counts, store=_STORE_CODE)
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).

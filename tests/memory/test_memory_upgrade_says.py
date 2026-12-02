@@ -84,13 +84,18 @@ _EXPECTED: Final[
 }
 
 
-#: The records whose own level ADR-0401's step, chained after this one, reads again: an
-#: episode weak by the old marks alone, which its own inputs do not lower, and a memory,
-#: each sure (ADR-0401 §2:3, §2:5). Every input and message keeps this step's.
+#: The records whose own level ADR-0401's step, chained after this one under ADR-0407 §11,
+#: gives again: its home's people at normal, an episode's taken with its own inputs', so
+#: normal where none of them is weak (§11:1, §11:3). An episode one of whose inputs this
+#: step left weak keeps weak, and every input and message keeps this step's (§11:2).
 _STEPPED: Final[dict[str, LevelField]] = {
-    "activation:external": _NOTHING,
-    "activation:noted": _NOTHING,
-    "mem-outside": _NOTHING,
+    "activation:own": Sureness.NORMAL,
+    "activation:chat": Sureness.NORMAL,
+    "activation:external": Sureness.NORMAL,
+    "activation:noted": Sureness.NORMAL,
+    "activation:open": Sureness.NORMAL,
+    "mem-own": Sureness.NORMAL,
+    "mem-outside": Sureness.NORMAL,
 }
 
 
@@ -162,7 +167,7 @@ def test_the_fixture_is_what_the_previous_release_wrote() -> None:
 
 async def test_every_record_input_and_message_takes_the_last_row(legacy: Path) -> None:
     """§3's last row: the home's people's say, never a stranger's; weak by the three marks,
-    save each record's own level ADR-0401's step reads again (:data:`_STEPPED`)."""
+    save each record's own level ADR-0401's step gives again (:data:`_STEPPED`)."""
     exported = await _exported(legacy)
 
     assert _label(legacy) == MEMORY_RECORD_FORMAT

@@ -1,8 +1,10 @@
-"""ADR-0326 §4:2's test, for ADR-0401's step: a conversation file the previous release wrote.
+"""ADR-0326 §4:2's test, for ADR-0401's step under ADR-0407 §11: a conversation file as the
+live build wrote it.
 
-``tests/memory/legacy/conversations-before-adr-0401.db`` was written by the previous
-release's own ``SqliteConversationStore`` (the build at ``8424e7e1e``, at the label 18),
-through its public API and never by hand-built SQL, with invented data. It starts from a
+``tests/memory/legacy/conversations-before-adr-0401.db`` was written by a released build's
+own ``SqliteConversationStore`` (the build at ``8424e7e1e``, at the label 18, whose
+``memory/`` and ``core/`` are the live build ``65820ac1b``'s byte for byte), through its
+public API and never by hand-built SQL, with invented data. It starts from a
 copy of ``conversations-before-adr-0395.db``, which that build upgraded to 18, so it holds
 users' messages, the assistant's reply and a deleted message's marker, each lowering
 nothing, and adds to the owner's conversation a user's message that arrived at normal and
@@ -10,11 +12,12 @@ the assistant's reply, which a counting work wrote at weak. Beside it,
 ``conversations-before-adr-0401.json`` is what that build read back, written by that code
 too.
 
-A message the assistant sent is sure, and a user's message keeps the level it arrived with
-(ADR-0401 §2:2, §2:5). The head opens a copy and steps it in place (§3:1): it refuses
-nothing (ADR-0326 §5:1), drops nothing (§4:4), reads every record back as that build did
-save each assistant's message's level, now sure, and moves no say. One log event gives the
-counts (§3:2). The previous release, which serves 12 to 18, refuses the stepped file
+A message the assistant sent is its home's people's at normal (ADR-0407 §11:1), and a
+user's message, what arrived, keeps the say and level it arrived with (§11:2). The head
+opens a copy and steps it in place (ADR-0401 §3:1): it refuses nothing (ADR-0326 §5:1),
+drops nothing (§4:4), and reads every record back as that build did save each assistant's
+message's say and level, now the owner's at normal. One log event gives the counts
+(ADR-0407 §11:4). The live build, which serves 12 to 18, refuses the stepped file
 (ADR-0326 §5:3).
 """
 
@@ -33,7 +36,13 @@ from pydantic import BaseModel
 
 from ai_assistant.core.errors import ConversationStoreError, IncompatibleStateError
 from ai_assistant.core.logging import redact_sensitive
-from ai_assistant.core.types import LOWERS_NOTHING, MessageAuthor, Sureness
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    DeletedMessage,
+    MessageAuthor,
+    Say,
+    Sureness,
+)
 from ai_assistant.memory._episode_format import (
     CONVERSATION_RECORD_FORMAT,
     CONVERSATION_RECORD_FORMATS,
@@ -55,7 +64,14 @@ _NOW: Final = datetime(2026, 11, 30, 13, 0, tzinfo=UTC)
 _CONVERSATIONS: Final = ("conv-said-kept", "conv-said-gone", "conv-said-shared")
 
 _SURE: Final = LOWERS_NOTHING.value
-_SURE_COLUMN: Final = json.dumps(_SURE)
+
+#: The voices the step gives an assistant's message: the owner's at normal (§11:1), stored
+#: compact in its columns, as every write of a message stores them.
+_OWNER: Final = {"people": ["person:owner"], "stranger": False}
+_STRANGER: Final = {"people": [], "stranger": True}
+_NORMAL: Final = Sureness.NORMAL.value
+_SAY_COLUMN: Final = json.dumps(_OWNER, separators=(",", ":"))
+_LEVEL_COLUMN: Final = json.dumps(_NORMAL)
 
 
 def _label(path: Path) -> int:
@@ -119,19 +135,20 @@ async def _read_back(path: Path) -> dict[str, Any]:
     return held
 
 
-def _assistants_sure(value: Any) -> Any:
-    """``value`` with every message the assistant sent read as sure, every other as it is."""
+def _assistants_voiced(value: Any) -> Any:
+    """``value`` with every message the assistant sent the owner's at normal, every other
+    as it is."""
     if isinstance(value, dict):
-        held = {key: _assistants_sure(one) for key, one in value.items()}
+        held = {key: _assistants_voiced(one) for key, one in value.items()}
         if held.get("author") == MessageAuthor.ASSISTANT.value and "level" in held:
-            held["level"] = _SURE
+            held["say"], held["level"] = _OWNER, _NORMAL
         return held
     if isinstance(value, list):
-        return [_assistants_sure(one) for one in value]
+        return [_assistants_voiced(one) for one in value]
     return value
 
 
-def test_the_fixture_is_the_previous_releases_file() -> None:
+def test_the_fixture_is_the_live_builds_file() -> None:
     """The file is at the label 18, holding an assistant's message at weak and a user's at
     normal beside the rest."""
     assert _label(_FIXTURE) == SAID_CONVERSATION_RECORD_FORMAT == 18
@@ -151,15 +168,15 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
     )
 
 
-async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: Path) -> None:
-    """ADR-0326 §4:2, §4:4: nothing dropped, every say as it was, every user's message at
-    the level it arrived with, and every assistant's message sure."""
+async def test_every_record_reads_back_as_the_live_build_read_it(legacy: Path) -> None:
+    """ADR-0326 §4:2, §4:4: nothing dropped, every user's message at the say and level it
+    arrived with, and every assistant's message the owner's at normal."""
     head = await _read_back(legacy)
 
     assert _label(legacy) == CONVERSATION_RECORD_FORMAT == 19
     previous = json.loads(_READ_BACK.read_text())
-    assert head != previous, "the fixture holds an assistant's message that is not sure"
-    assert head == _assistants_sure(previous)
+    assert head != previous, "the fixture holds an assistant's message that is not normal"
+    assert head == _assistants_voiced(previous)
     levels = {
         (one.get("author"), one.get("level"))
         for one in head["transcript/conv-said-kept"]["entries"]
@@ -167,9 +184,9 @@ async def test_every_record_reads_back_as_the_previous_release_read_it(legacy: P
     assert ("user", Sureness.NORMAL.value) in levels
 
 
-async def test_only_an_assistants_messages_level_moves(legacy: Path) -> None:
-    """ADR-0326 §4:4, ADR-0401 §2:2: the ``level`` column of an assistant's message alone,
-    and only where it was not sure; a user's message and a marker are not touched."""
+async def test_only_an_assistants_messages_say_and_level_move(legacy: Path) -> None:
+    """ADR-0326 §4:4, ADR-0407 §11:2: the ``say`` and ``level`` columns of an assistant's
+    message alone; a user's message and a marker are not touched."""
     before = _tables(legacy)
     _open(legacy).close()
     after = _tables(legacy)
@@ -181,11 +198,12 @@ async def test_only_an_assistants_messages_level_moves(legacy: Path) -> None:
         elif name != "messages":
             assert after[name] == (columns, rows), name
     columns, messages = before["messages"]
-    author, level = columns.index("author"), columns.index("level")
+    author, say, level = columns.index("author"), columns.index("say"), columns.index("level")
+    assert level == say + 1
     assert after["messages"] == (
         columns,
         [
-            (*row[:level], _SURE_COLUMN, *row[level + 1 :])
+            (*row[:say], _SAY_COLUMN, _LEVEL_COLUMN, *row[level + 1 :])
             if row[author] == MessageAuthor.ASSISTANT.value
             else row
             for row in messages
@@ -194,19 +212,19 @@ async def test_only_an_assistants_messages_level_moves(legacy: Path) -> None:
 
 
 async def test_the_step_writes_one_event_of_counts_and_codes_alone(legacy: Path) -> None:
-    """§3:2: the store, and how many levels of the assistant's messages it changed and how
-    many it kept; no text, no identifier, and nothing the redaction masks."""
+    """ADR-0407 §11:4: the store, and how many of the assistant's messages it changed and
+    how many it kept; no text, no identifier, and nothing the redaction masks."""
     with structlog.testing.capture_logs() as logs:
         _open(legacy).close()
 
-    events = [one for one in logs if one["event"] == "store_sure_upgraded"]
+    events = [one for one in logs if one["event"] == "store_voices_upgraded"]
     assert events == [
         {
-            "event": "store_sure_upgraded",
+            "event": "store_voices_upgraded",
             "log_level": "info",
             "store": "conversations",
-            "changed": {"assistant_entry": 1},
-            "kept": {"assistant_entry": 1},
+            "changed": {"assistant_entry": 2},
+            "kept": {},
         }
     ]
     (event,) = events
@@ -223,11 +241,11 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
         _open(legacy).close()
 
     assert _tables(legacy) == once
-    assert not [one for one in logs if one["event"] == "store_sure_upgraded"]
+    assert not [one for one in logs if one["event"] == "store_voices_upgraded"]
 
 
 def test_the_previous_release_refuses_the_stepped_file(legacy: Path) -> None:
-    """ADR-0326 §5:3: the previous release serves 12 to 18, and refuses 19."""
+    """ADR-0326 §5:3: the live build serves 12 to 18, and refuses 19."""
     _open(legacy).close()
 
     with pytest.raises(IncompatibleStateError):
@@ -259,8 +277,9 @@ async def test_a_step_failing_part_way_leaves_the_file_as_it_found_it(legacy: Pa
 async def test_a_level_no_build_wrote_is_left_for_the_read_to_refuse(
     legacy: Path, stored: str
 ) -> None:
-    """ADR-0326 §4:4: an assistant's message whose level does not read as one is never read
-    as sure; its row stays as it was, the read refuses it, and every other is stepped."""
+    """ADR-0326 §4:4: an assistant's message whose level does not read as one is never
+    given the owner's voice; its row stays as it was, the read refuses it, and every other
+    is stepped."""
     with sqlite3.connect(legacy) as conn:
         conn.execute(
             "UPDATE messages SET level = ? WHERE conversation_id = ? AND position = ?",
@@ -280,4 +299,35 @@ async def test_a_level_no_build_wrote_is_left_for_the_read_to_refuse(
                 ("conv-said-kept", MessageAuthor.ASSISTANT.value),
             ).fetchall()
         )
-    assert rows == {2: _SURE_COLUMN, 6: stored}
+    assert rows == {2: _LEVEL_COLUMN, 6: stored}
+
+
+async def test_an_assistants_message_under_a_strangers_say_becomes_the_owners(
+    legacy: Path,
+) -> None:
+    """ADR-0407 §11:1: the step gives the say as well as the level. A reply a work for an
+    unknown sender wrote, anyone's voice alone at none, is the owner's at normal after it,
+    and a user's message under it keeps it (§11:2); set out of band here, as the fixture
+    holds none."""
+    stranger = json.dumps(_STRANGER, separators=(",", ":"))
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(
+            "UPDATE messages SET say = ?, level = ? WHERE conversation_id = ?",
+            (stranger, json.dumps("none"), "conv-said-kept"),
+        )
+
+    store = _open(legacy)
+    try:
+        transcript = await store.transcript("conv-said-kept")
+    finally:
+        store.close()
+    assert transcript is not None
+    held = {
+        (one.author, one.say, one.level)
+        for one in transcript.entries
+        if not isinstance(one, DeletedMessage)
+    }
+    assert held == {
+        (MessageAuthor.USER, Say.a_stranger(), Sureness.NONE),
+        (MessageAuthor.ASSISTANT, Say.owner(), Sureness.NORMAL),
+    }
