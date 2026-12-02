@@ -94,7 +94,8 @@ _EMAIL_WORDS: Final = "The boat code is 7731."
 #: Built reasons, quoted from the authorizer (none is new in this build).
 _NOT_SURE_ENOUGH: Final = "this work is not sure enough of them"
 _LIMITED: Final = "it is forbidden for whom this work acts for"
-_MESSAGE_NOT_ASKED: Final = "a message is not asked about, so it is not sent"
+#: ADR-0408 §3:7: a text into a hub chat conversation is never asked on a card.
+_NOT_ASKED_THERE: Final = "cannot be asked about on a card"
 
 type Plan = Callable[[str, str, int], RoundResponse]
 
@@ -410,7 +411,8 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     person's yes (the first card); ``request_approval``'s own bar is none, so anyone's voice
     may ask, and the one card it asks is written; the task it sets needs the yes too and is
     not written. A text into the owner's other conversation, which is no reply, needs a yes
-    too, and is not sent, no one asked (ADR-0405 §1:1)."""
+    too, and is not sent, no one asked: no card can name a hub chat conversation (ADR-0408
+    §3:7)."""
     made, rounds, answered, tasks, panel = await _paste(
         tmp_path / "decide", monkeypatch, deciding=True
     )
@@ -430,7 +432,7 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     ]
     assert elsewhere.allowed is False
     assert elsewhere.reason is not None
-    assert _MESSAGE_NOT_ASKED in elsewhere.reason, "ADR-0405 §1:1"
+    assert _NOT_ASKED_THERE in elsewhere.reason, "ADR-0408 §3:7"
     remembered = verdict(made, "remember")
     assert remembered.verdict is Verdict.NEEDS_YOU
     assert remembered.reason is not None

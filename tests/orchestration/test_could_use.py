@@ -49,6 +49,7 @@ from ai_assistant.orchestration.could_use import (
     connection_key,
     connections_it_could_use,
     records_it_needs,
+    ticket_could_run,
 )
 from ai_assistant.orchestration.lookups import ConnectionSearch
 from ai_assistant.orchestration.message_tools import TEXT_CALL
@@ -211,21 +212,23 @@ def test_a_limit_on_one_connection_hides_it_and_nothing_else() -> None:
     assert "send_text" in _capabilities(authority, own_place=False)
 
 
-def test_a_message_needing_a_yes_is_not_usable_where_another_call_is() -> None:
-    """ADR-0356 §7:7, ADR-0361 §2:9: a message is never asked about, so a shortfall leaves
-    it unusable where it leaves any other call to a card. ``request_approval``, never asked
-    about either, needs no yes at none: anyone's voice may ask (ADR-0407 §8:2)."""
+def test_a_message_needing_a_yes_is_usable_by_a_card_where_a_card_can_name_its_place() -> None:
+    """ADR-0408 §2:2: a ``send_text`` is a tool a work could use by a card, as any call is,
+    so a shortfall leaves it usable into the line's chat; never into the system's own chat,
+    whose conversations no card can tell apart (§3:7). ``request_approval``, never asked
+    about, needs no yes at none: anyone's voice may ask (ADR-0407 §8:2)."""
     authority = _owner(Sureness.NONE)
 
     usable = _capabilities(authority, own_place=False)
 
     assert "remember_fact" in usable
     assert "search_web" in usable
-    assert "send_text" not in usable
+    assert "send_text" in usable
     assert "request_approval" in usable
     could = _connections(authority)
     assert OWN_CHAT_CONNECTION not in could.connections
-    assert _LINE not in _shown(could)
+    assert _HERE not in _shown(could)
+    assert _LINE in _shown(could)
     assert APPROVALS_CONNECTION in _shown(could)
     assert SCHEDULE_CONNECTION in _shown(could)
 
@@ -312,6 +315,30 @@ def test_a_ticket_the_work_holds_puts_its_call_in_the_offer_where_the_tap_could_
     offered = _capabilities(authority, tickets=(_ticket(level),))
 
     assert ("remember_fact" in offered) is usable
+
+
+def _text_ticket(place: str) -> Ticket:
+    """A ticket for a text into ``place``, as a request records one (ADR-0408 §3:1)."""
+    held = _ticket(Sureness.NORMAL)
+    call = RequestedCall(
+        tool=TEXT_CALL, values={"connection": "L3", "words": "Running late."}, place=place
+    )
+    return Ticket(request=held.request.model_copy(update={"call": call}))
+
+
+@pytest.mark.parametrize(("place", "runs"), [(_LINE, False), (_HERE, True)])
+def test_a_text_tickets_thing_is_read_from_the_place_its_request_records(
+    place: str, *, runs: bool
+) -> None:
+    """ADR-0408 §3:5: the ticket's text goes into the place its request records, so a limit
+    on texts into the line's chat takes it out of the offer there, and nowhere else."""
+    authority = WorkAuthority(
+        lines=(_line(PermissionLineKind.LIMIT, "send_text", thing=_LINE),),
+        subject=CheckSubject(runs=(CheckedFor.no_one(),)),
+        person=None,
+    )
+
+    assert ticket_could_run(authority, _text_ticket(place)) is runs
 
 
 def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could() -> None:
@@ -540,4 +567,5 @@ def test_a_persons_work_holding_anyones_voice_lists_tasks_and_asks_with_no_card(
     usable = _capabilities(authority, own_place=False)
 
     assert {"list_tasks", "request_approval", "spawn_task", "search_web"} <= usable
-    assert "send_text" not in usable, "a message is never asked about"
+    # ADR-0408 §2:2: a text into the line's chat, by the first card to the owner.
+    assert "send_text" in usable

@@ -813,23 +813,32 @@ async def test_a_text_into_the_inputs_place_stays_outside_and_another_is_decided
 
 
 @pytest.mark.parametrize(
-    ("person", "reason"),
+    ("person", "cards", "needs_you", "reason"),
     [
-        (OWNER_PERSON_ID, authorizer._MESSAGE_NOT_ASKED),
-        (None, authorizer._NO_ONE_ASKED),
+        (OWNER_PERSON_ID, frozenset({_LINE}), True, authorizer._NOT_SURE_ENOUGH),
+        (OWNER_PERSON_ID, frozenset(), False, authorizer._TEXT_NOT_ASKED_THERE),
+        (None, frozenset({_LINE}), False, authorizer._NO_ONE_ASKED),
     ],
-    ids=["a person's work", "no person's work"],
+    ids=["a person's work", "a place no card names", "no person's work"],
 )
-async def test_a_text_needing_a_yes_is_not_sent(person: str | None, reason: str) -> None:
-    """A message is never asked about: one the check has need a yes is not sent."""
+async def test_a_text_needing_a_yes_needs_the_person(
+    person: str | None, cards: frozenset[str], needs_you: bool, reason: str
+) -> None:
+    """ADR-0408 §2:1: a text the check has need a yes runs nothing and needs the person, as
+    any call does; not where no card can name its place (§3:6), and in a work that is no
+    person's no one is asked (§2:4)."""
     hub = _Hub(lines=FakePermissionLineStore(now=_now))
 
     decided = await hub.authorize(
-        _texts(_LINE, subject=CheckSubject(runs=(CheckedFor.anyone(),)), person=person)
+        replace(
+            _texts(_LINE, subject=CheckSubject(runs=(CheckedFor.anyone(),)), person=person),
+            card_places=cards,
+        )
     )
 
     (into_line,) = decided.call_messages
-    assert (into_line.allowed, into_line.reason) == (False, reason)
+    assert (into_line.allowed, into_line.needs_you, into_line.reason) == (False, needs_you, reason)
+    assert into_line.effect_id is None
 
 
 async def test_the_rounds_own_message_is_no_call_and_carries_no_check() -> None:

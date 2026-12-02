@@ -94,6 +94,15 @@ from ai_assistant.core.types import (
     ToolResult,
 )
 from ai_assistant.orchestration.activation_state import active_state, work_sight
+from ai_assistant.orchestration.channel_kinds import card_name
+from ai_assistant.orchestration.message_tools import (
+    CONNECTION_ARGUMENT,
+    TEXT_CAPABILITY,
+    WORDS_ARGUMENT,
+    exact_words,
+    reworded,
+    text_arguments,
+)
 from ai_assistant.orchestration.person_block import PinRefusal
 from ai_assistant.orchestration.renames import current_name
 from ai_assistant.orchestration.stories import episode_address
@@ -130,6 +139,7 @@ __all__ = [
     "NotDone",
     "PersonModelCalls",
     "recorded_wording",
+    "text_wording",
     "worded_argument",
 ]
 
@@ -305,22 +315,55 @@ def worded_argument(capability: str, /) -> str | None:
 
 
 def recorded_wording(call: RequestedCall) -> dict[str, str] | None:
-    """What a request's exact line shows in place of its memory (ADR-0338 §8:6).
+    """What a request's exact line shows in place of its memory, or of a text's label.
 
     The memory's wording as the asking round read it, recorded with the request, so the
-    card, the panel and the ticket line show the call as it was asked (ADR-0361 §2:11).
+    card, the panel and the ticket line show the call as it was asked (ADR-0338 §8:6,
+    ADR-0361 §2:11). For a ``send_text`` call, :func:`text_wording`'s.
 
     Args:
         call: The call a request holds.
 
     Returns:
-        The worded argument and its wording, for :func:`exact_line`'s ``worded``; ``None``
-        for a call that shows no memory by its wording, or records none.
+        Each worded argument and its wording, for :func:`exact_line`'s ``worded``;
+        ``None`` for a call that shows every value as it is sent, or records no wording.
     """
+    if str(call.tool.capability) == TEXT_CAPABILITY:
+        return text_wording(call)
     argument = worded_argument(str(call.tool.capability))
     if argument is None or call.wording is None:
         return None
     return {argument: call.wording}
+
+
+def text_wording(call: RequestedCall) -> dict[str, str] | None:
+    """What a requested ``send_text`` call's exact line shows (ADR-0408 §4:1-§4:3).
+
+    In place of its ``connection``'s ``L`` label, the place the request records named for
+    a person reading a card by its connection kind (:func:`card_name`), never by the
+    place's identifier; and in place of the words planning wrote, the text the send will
+    carry: the words with their exact parts read out and their tags removed, as the
+    wording step renders them (ADR-0364 §9:6-§9:9), character for character what a
+    ticket's text sends. Every other argument shows as recorded.
+
+    Args:
+        call: The call a request holds.
+
+    Returns:
+        The two shown arguments, either one left out where it cannot be read; ``None``
+        where the call records no place, or neither can be.
+    """
+    if call.place is None:
+        return None
+    shown: dict[str, str] = {}
+    name = card_name(str(call.place))
+    if name is not None:
+        shown[CONNECTION_ARGUMENT] = name
+    checked = text_arguments(call.values)
+    read = None if isinstance(checked, str) else exact_words(checked.words)
+    if read is not None and not isinstance(read, str):
+        shown[WORDS_ARGUMENT] = reworded(read)
+    return shown or None
 
 
 #: Reads the approval requests named, from the plan store, as

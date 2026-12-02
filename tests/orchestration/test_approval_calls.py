@@ -75,6 +75,7 @@ from ai_assistant.orchestration.approvals import (
     nested_call,
     ticket_of,
 )
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePlanStore
 from ai_assistant.testing.scores import OWNERS_SAY
 
@@ -489,6 +490,34 @@ def test_a_cards_state_is_where_its_request_stands(fields: dict[str, object], st
 def test_a_pending_request_past_its_expiry_shows_expired() -> None:
     """§3:5: no tap can approve it now, whether or not the sensor has ended it."""
     assert card_state(_request(), now=_AT + _DAY) == "expired"
+
+
+def test_a_texts_card_names_its_place_by_its_kind_and_shows_the_text_it_sends() -> None:
+    """ADR-0408 §4:1-§4:4: the exact line shows "Telegram" for the line's chat, never the
+    ``L`` label or the place's identifier, and the words as the send carries them, exact
+    parts read out and tags removed; nothing else on the card changes."""
+    call = RequestedCall(
+        tool=TEXT_CALL,
+        values={"connection": "L3", "words": "Running late, <exact>back by six</exact>."},
+        place="telegram:secret-chat",
+    )
+    origin = ChannelIdentity(channel_type="conversation", instance_id="conversation:secret")
+    request = _request(call=call, why="You asked me to text you on Telegram.")
+
+    text = card_text(request, CardFacts(origin=origin, read_outside=False), now=_AT)
+
+    assert text.split("\n") == [
+        "Approval needed:",
+        'send_text — connection: "Telegram"; words: "Running late, back by six."',
+        "",
+        "Why: You asked me to text you on Telegram.",
+        "Asked in the hub chat.",
+        f"Expires {_AT + _DAY:%Y-%m-%d %H:%M} UTC.",
+        "",
+        "Waiting for your answer.",
+    ]
+    assert "secret" not in text
+    assert "L3" not in text
 
 
 def test_a_card_whose_origin_is_not_recorded_says_so() -> None:

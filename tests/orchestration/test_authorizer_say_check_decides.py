@@ -607,16 +607,21 @@ async def test_a_limit_on_text_stops_a_reply_and_the_rounds_own_message() -> Non
 
 async def test_a_message_that_needs_a_yes_is_not_sent_saying_why() -> None:
     """§3:6: into the line's chat, no input's place, a forward's work falls short: the
-    round's own message is never asked about; a ``send_text`` stays not sent as built until
-    it can be asked on a card."""
-    decided = await _Hub().authorize(_messages(place=_LINE, check_for=_NO_ONE, say_check=_FORWARD))
+    round's own message is never asked about; a ``send_text`` needs the person, as any call
+    does, to be asked on a card (ADR-0408 §2:1)."""
+    given = _messages(place=_LINE, check_for=_NO_ONE, say_check=_FORWARD)
+    decided = await _Hub().authorize(replace(given, card_places=frozenset({_LINE})))
     assert decided.message is not None
     assert (decided.message.allowed, decided.message.reason) == (
         False,
         authorizer._MESSAGE_NOT_ASKED,
     )
     (text,) = decided.call_messages
-    assert (text.allowed, text.reason) == (False, authorizer._MESSAGE_NOT_ASKED)
+    assert (text.allowed, text.needs_you, text.reason) == (
+        False,
+        True,
+        authorizer._NOT_SURE_ENOUGH,
+    )
 
 
 async def test_an_approvals_message_where_the_request_was_asked_is_a_reply() -> None:

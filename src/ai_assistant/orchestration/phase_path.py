@@ -360,6 +360,7 @@ from ai_assistant.orchestration.approvals import (
 )
 from ai_assistant.orchestration.authorizer import (
     AllowedCall,
+    AskedText,
     AuthorizingStage,
     CallToAuthorize,
     MessageVerdict,
@@ -373,6 +374,7 @@ from ai_assistant.orchestration.candidates import pending_candidates
 from ai_assistant.orchestration.channel_kinds import (
     FORECAST_ACCOUNT_KIND,
     SEARCH_ACCOUNT_KIND,
+    card_places,
     place_channel,
     place_of,
     places_inputs_came_from,
@@ -693,6 +695,9 @@ _NOT_OFFERED: Final = frozenset({"report_current_time"})
 
 #: The place check's refusal where it gave no reason of its own.
 _NOT_ALLOWED_THERE: Final = "the message may not go there"
+#: ADR-0408 §3:2: what a ``request_approval``'s ``send_text`` call that cannot be read is
+#: refused under, as planning says of any nested call it refuses.
+_THE_CALL_ASKED: Final = "the call to approve: "
 
 
 @dataclass(frozen=True, slots=True)
@@ -3869,13 +3874,17 @@ def _emailed(one: ActedCall) -> RecordedDelivery | None:
 def _text_outcome(
     round_id: str, call_id: str, sent: _Sent | None, verdict: MessageVerdict | None
 ) -> CallOutcome | None:
-    """What came of a ``text`` call, or ``None`` where it is no ``text`` call or not yet."""
+    """What came of a ``text`` call, or ``None`` where it is no ``text`` call or not yet.
+
+    One that needs the person's yes needs you, as any call does (ADR-0408 §2:1).
+    """
     if sent is not None:
         return CallOutcome(
             round_id, call_id, sent.kind, reason=sent.reason, delivered=sent.delivered
         )
     if verdict is not None and not verdict.allowed:
-        return CallOutcome(round_id, call_id, CallOutcomeKind.REFUSED, reason=verdict.reason)
+        kind = CallOutcomeKind.NEEDS_YOU if verdict.needs_you else CallOutcomeKind.REFUSED
+        return CallOutcome(round_id, call_id, kind, reason=verdict.reason)
     return None
 
 
@@ -6682,6 +6691,7 @@ class PhasePath:
                 ticket=one.ticket,
                 nested_repeat=one.nested_repeat,
                 nested_looking_for=one.nested_looking_for,
+                asked_text=self._asked_text(working, one.call),
             )
             for one in planned.calls
             if one.call.name != TEXT_CAPABILITY
@@ -6792,6 +6802,9 @@ class PhasePath:
             # ADR-0397 §2:1, §7:2: what the worked-out check reads, once for the round.
             say_check=None if state is None else say_check_facts(state, working.lines_read),
             ticket_places=ticket_places,
+            # ADR-0408 §3:6, §3:7: the places a text that needs a yes may be asked into,
+            # of every connection the hub holds, as the Connections section was built.
+            card_places=card_places(one.place for one in working.connections),
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -6840,6 +6853,10 @@ class PhasePath:
         held = working.labels.labels
         for one in decided.call_messages:
             if one.allowed or one.call_id is None:
+                continue
+            if one.needs_you:
+                # ADR-0408 §2:1: it ran nothing, and is asked for by request_approval alone.
+                latest.sent[one.call_id] = _Sent(CallOutcomeKind.NEEDS_YOU, reason=one.reason)
                 continue
             if one.call_id in ticket_calls:
                 latest.sent[one.call_id] = _Sent(CallOutcomeKind.REFUSED, reason=one.reason)
@@ -6939,6 +6956,32 @@ class PhasePath:
                 continue
             messages.append(RoundMessage(reworded(read), place, call.call_id))
         return tuple(messages)
+
+    def _asked_text(self, working: PhaseWorking, call: ProposedCall) -> AskedText | None:
+        """The ``send_text`` call a ``request_approval`` asks about, read in this work.
+
+        ADR-0408 §3:1: its ``connection``'s ``L`` label resolved as a direct ``send_text``
+        call's is (:meth:`_text_place`), and its words' exact parts read (ADR-0364
+        §9:6-§9:9), so its card shows the text the send will carry (§4:2); its place's
+        audience read now (ADR-0396 §3:1). A label that names no connection the work was
+        shown that takes a text message is refused, and words whose exact parts do not
+        read are not done, each saying why (§3:2). ``None`` for any other call.
+        """
+        if call.name != REQUEST_APPROVAL_CAPABILITY:
+            return None
+        nested = nested_call(call.arguments)
+        if nested is None or nested[0] != TEXT_CAPABILITY:
+            return None
+        checked = text_arguments(nested[1])
+        if isinstance(checked, str):
+            return AskedText(refused=f"{_THE_CALL_ASKED}{checked}")
+        place = self._text_place(working, checked.connection, working.labels.labels)
+        if isinstance(place, _Nowhere):
+            return AskedText(refused=f"{_THE_CALL_ASKED}{place.reason}")
+        read = exact_words(checked.words)
+        if isinstance(read, str):
+            return AskedText(refused=f"{_THE_CALL_ASKED}{read}", tool_check=True)
+        return AskedText(message=self._heard(RoundMessage(reworded(read), place, call.call_id)))
 
     def _text_place(
         self, working: PhaseWorking, connection: str, labels: Sequence[PlanningLabel]
