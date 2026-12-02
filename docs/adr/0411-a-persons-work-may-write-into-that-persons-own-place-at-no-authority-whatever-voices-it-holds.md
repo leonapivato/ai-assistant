@@ -1,6 +1,6 @@
 # 411. A person's work may write into that person's own place at no authority, whatever voices it holds
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
