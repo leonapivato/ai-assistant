@@ -145,6 +145,17 @@ and no rule here reads whether the activation read outside content for a call (A
 §2:3, §2:4), every call that leaves the hub being checked at the level of its work's
 context or not done (§2:1, §2:2). Neither count is written (ADR-0397 §7:3, ADR-0398 §6:4).
 
+**A ticket's text** (ADR-0408 §5). A ``run_approved`` whose ticket holds a ``send_text``
+reaches here as a ``text`` call naming its ticket, its words and place the request's, as
+the phases filled them in. It is sent only where ADR-0361 §5:3's checks hold against the
+request as the plan store holds it then, the message being that request's text into that
+request's place (§5:2); where its place still stands as the phases read it, admitted for
+that text alone whatever place list the work holds (§5:3-§5:5); where the check allows it
+for its tapper alone, at the level the tap came by, as a ticket's call is checked, never
+kept outside the check; and past the mark as a ticket's call is (§5:6, ADR-0396 §4:7). It
+is never ruled by the policy, as no message is. Whatever fails, it is not sent, saying why,
+and its ticket stays as it was (§5:2, §5:7).
+
 **It logs stage and code-owned reason only**, never arguments or rulings' text (ADR-0275
 §8).
 
@@ -243,6 +254,7 @@ from ai_assistant.orchestration.message_tools import (
     WORDS_ARGUMENT,
     exact_words,
     reworded,
+    text_arguments,
 )
 from ai_assistant.orchestration.outside_content import from_outside, is_outside_episode
 from ai_assistant.orchestration.permission_check import CheckSubject, call_thing, checked
@@ -306,6 +318,7 @@ if TYPE_CHECKING:
     )
     from ai_assistant.core.types import (
         ActivationEffect,
+        ApprovalRequest,
         ApprovalTap,
         FrozenJson,
         FrozenJsonMapping,
@@ -394,6 +407,11 @@ _TICKET_EXPIRED: Final = "the ticket has expired: running the call takes a new r
 _TICKET_NOT_THE_CALL: Final = (
     "the call the ticket holds can no longer run as the person approved it"
 )
+#: ADR-0408 §5:3: a ticket's text whose request's place no longer stands as it runs.
+_TICKET_PLACE_GONE: Final = (
+    "the connection the ticket's text goes into is gone, disconnected or no longer takes a "
+    "text message, so it is not sent"
+)
 
 
 def _held_by_this_rounds_requests(state: _Round) -> None:
@@ -429,6 +447,28 @@ def _held_by_this_rounds_requests(state: _Round) -> None:
         else one
         for one in state.verdicts
     ]
+
+
+def _the_ticket_text(asked: RequestedCall, message: RoundMessage) -> bool:
+    """Whether ``message`` is the text the request's call holds, into its place (§5:1).
+
+    ADR-0408 §5:1, ADR-0361 §5:2: the call is a ``send_text`` under the very declaration
+    its card showed, which every round still offers, and the message is its words as the
+    wording step renders them, into the place the request records (§3:1, §3:5), as the
+    phases filled them in. The ``L`` label in its values is read by no one.
+    """
+    if (
+        str(asked.tool.capability) != TEXT_CAPABILITY
+        or not _same_model(asked.tool, TEXT_CALL)
+        or asked.place is None
+        or asked.place != message.place
+    ):
+        return False
+    checked = text_arguments(asked.values)
+    if isinstance(checked, str):
+        return False
+    read = exact_words(checked.words)
+    return not isinstance(read, str) and reworded(read) == message.text
 
 
 def _not_asked(reason: str | None) -> str:
@@ -683,12 +723,19 @@ class RoundMessage:
         audience: Its place's audience (ADR-0396 §3:1), as ADR-0393 §3:2 gives it, read
             when the round is authorized and never the place's start level; ``None`` where
             it was not read, which the check of a send reads as anyone, never narrower.
+        ticket: For a ticket's text (ADR-0408 §5:1), the approval request whose ticket it
+            runs under, a ``run_approved`` planning handed on as its ``send_text``; ``None``
+            on every other message. Its text and place are the ones the phases filled in
+            from that request, and a claim to check: it is sent only where §5:3's checks
+            hold against the request as the plan store holds it, and it is that request's
+            text into that request's place.
     """
 
     text: str
     place: str | None
     call_id: str | None = None
     audience: PeopleSet | None = None
+    ticket: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -807,13 +854,19 @@ class RoundToAuthorize:
             mode decides, it is what the check reads in place of ``check_for``'s runs,
             ``check_for`` still naming the connection a condition is met for; ``None``
             there leaves every call and message the check reaches not done.
+        ticket_places: The places a ticket's text among ``call_messages`` goes into that
+            stand as the round is authorized: a connection that still takes a text message
+            and is neither gone nor disconnected (ADR-0408 §5:3), read by the phases for
+            those texts alone. A ticket's text is admitted into its request's place where
+            that place is here, whatever ``places`` holds; it widens no place any other
+            message may go into (§5:4, §5:5).
 
     Raises:
         ValueError: If two calls or message calls share a call id, a message call names
-            no call the round proposed, or a call is not one the round proposed under
-            that id and name. A ticket run by its label is recorded under
-            ``run_approved`` and handed on as its capability's call (ADR-0361 §5:2), so it
-            is matched by its id alone.
+            no call the round proposed, a call is not one the round proposed under that
+            id and name, or the round's own message names a ticket. A ticket run by its
+            label is recorded under ``run_approved`` and handed on as its capability's
+            call (ADR-0361 §5:2), so it is matched by its id alone.
     """
 
     activation_id: str
@@ -838,9 +891,13 @@ class RoundToAuthorize:
     reaching_named: frozenset[str] | None = None
     card_line: PeopleSet | None = None
     say_check: SayCheckFacts | None = None
+    ticket_places: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        """Each call is one the round proposed, once."""
+        """Each call is one the round proposed, once; only a ``text`` call runs a ticket."""
+        if self.message is not None and self.message.ticket is not None:
+            msg = "the round's own message is no call, so no ticket runs it (ADR-0408 §5:1)"
+            raise ValueError(msg)
         proposed = {one.call_id: one.name for one in self.round.calls}
         ids = [one.call.call_id for one in self.calls]
         messages = [one.call_id for one in self.call_messages]
@@ -1325,6 +1382,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         else frozenset(str(one) for one in given.reaching_named),
         card_line=_detached_people(given.card_line),
         say_check=None if given.say_check is None else given.say_check.detached(),
+        ticket_places=tuple(str(one) for one in given.ticket_places),
     )
 
 
@@ -1394,6 +1452,7 @@ def _detached_message(message: RoundMessage) -> RoundMessage:
         None if message.place is None else str(message.place),
         None if message.call_id is None else str(message.call_id),
         _detached_people(message.audience),
+        None if message.ticket is None else str(message.ticket),
     )
 
 
@@ -1862,7 +1921,13 @@ class AuthorizingStage:
             )
         call_messages: list[MessageVerdict] = []
         for text in snapshot.call_messages:
-            call_messages.append(await self._call_message(snapshot, text, state))
+            # ADR-0408 §5:1: a ticket's text is checked as a ticket's, every other as built.
+            checking = (
+                self._call_message(snapshot, text, state)
+                if text.ticket is None
+                else self._ticket_message(snapshot, text, state)
+            )
+            call_messages.append(await checking)
         verdicts = tuple(
             one if one.call_id not in state.made else replace(one, check=state.made[one.call_id][1])
             for one in state.verdicts
@@ -2461,21 +2526,20 @@ class AuthorizingStage:
         state.note(one.call, "ticket", "held", None)
         await self._check_approved(one, ticketed, state)
 
-    async def _ticket_shown(self, one: CallToAuthorize, state: _Round) -> _Shown | str:  # noqa: PLR0911 — each of §5:3's checks is a return of its own
-        """Check §5:3's facts against the records, and rebuild the ticket's call (§5:2).
+    async def _ticket_held(  # noqa: PLR0911 — each of §5:3's checks is a return of its own
+        self, request_id: str | None, state: _Round
+    ) -> tuple[ApprovalRequest, ApprovalTap] | str:
+        """Check §5:3's facts of a ticket against the records, read afresh (ADR-0361 §5:3).
 
         The label named a ticket this round was shown (planning's check); here, read
         afresh from the plan store, the request was approved by its person, the activation
         calling holds the approval's input (§5:6), the ticket is unused and not void, and
-        it has not expired. The call is rebuilt from the request's: its declaration still
-        offered, its values its own, its binding through ``EgressBinder.rebind`` (§5:2,
-        ADR-0321 §4:2, §4:16). Each failing check is said in words planning reads.
+        it has not expired. Each failing check is said in words planning reads. A ticket's
+        call and a ticket's text (ADR-0408 §5:2) are each checked so.
 
         Returns:
-            The rebuilt call and the tap's approval where every check holds; otherwise
-            why not.
+            The request and its tap where every check holds; otherwise why not.
         """
-        request_id = one.ticket
         if request_id is None or request_id not in state.tickets:
             return _TICKET_NOT_HELD
         try:
@@ -2499,6 +2563,23 @@ class AuthorizingStage:
             return _TICKET_VOID
         if self._now() >= request.expires_at:
             return _TICKET_EXPIRED
+        return request, answer
+
+    async def _ticket_shown(self, one: CallToAuthorize, state: _Round) -> _Shown | str:
+        """Check §5:3's facts against the records, and rebuild the ticket's call (§5:2).
+
+        :meth:`_ticket_held` checks the ticket. The call is then rebuilt from the
+        request's: its declaration still offered, its values its own, its binding through
+        ``EgressBinder.rebind`` (§5:2, ADR-0321 §4:2, §4:16).
+
+        Returns:
+            The rebuilt call and the tap's approval where every check holds; otherwise
+            why not.
+        """
+        held_ticket = await self._ticket_held(one.ticket, state)
+        if isinstance(held_ticket, str):
+            return held_ticket
+        request, answer = held_ticket
         # ADR-0364 §8:6: a ticket written under an old name is read as the new tool's call.
         held = translated(request.call, await self._declared_by_name())
         if isinstance(held, Void) or one.call.name != held.tool.capability:
@@ -2912,7 +2993,7 @@ class AuthorizingStage:
         §4:7). One that needs a yes is not sent, since a message is never asked about, and
         in a work that is no person's no one is asked either way (ADR-0368 §7:4). Where
         ADR-0397's check decides, every text is checked, none kept outside it (§6:4), by
-        :meth:`_message_decided`.
+        :meth:`_message_decided`. A ticket's text is :meth:`_ticket_message`'s.
         """
         if state.deciding is not None:
             ran, why = await self._message_decided(snapshot, message, state)
@@ -2960,6 +3041,90 @@ class AuthorizingStage:
         # ADR-0396 §4:1, §4:6: the check of a send, last, whether or not the text stayed
         # outside the check.
         return self._message_sent(replace(verdict, check=made), message, state)
+
+    # --- a ticket's text (ADR-0408 §5) ---------------------------------------------------
+
+    async def _ticket_message(
+        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
+    ) -> MessageVerdict:
+        """A ticket's text: its ticket, its place as it stands, the check, then the mark.
+
+        §5:2: ADR-0361 §5:3's checks against the request as the plan store holds it now,
+        the message being the text that request holds into the place it records, else
+        not sent, saying why, and nothing spent. §5:3-§5:5: its place admitted where it
+        still stands (``ticket_places``), for this text alone, whatever place list the work
+        holds. §5:6, §5:7: the check for its tapper alone at the level the tap came by,
+        as a ticket's call is checked (ADR-0367 §5:5, ADR-0407 §10:1), so one that needs
+        another yes is not sent; then the mark as a ticket's call meets it (ADR-0396
+        §4:7). No policy rules it: it is a message.
+        """
+        held = await self._ticket_held(message.ticket, state)
+        if isinstance(held, str):
+            return self._ticket_not_sent(message, "ticket", held, state)
+        request, tap = held
+        if not _the_ticket_text(request.call, message):
+            return self._ticket_not_sent(message, "ticket", _TICKET_NOT_THE_CALL, state)
+        if message.call_id is not None:
+            state.note_call(message.call_id, "ticket", "held", None)
+        if message.place is None or message.place not in snapshot.ticket_places:
+            return self._ticket_not_sent(message, "place", _TICKET_PLACE_GONE, state)
+        tapper = CheckSubject(runs=(tap_runs_for(tap),))
+        made = await self._check_lines(
+            message.call_id or "", TEXT_CALL, state, subject=tapper, place=message.place
+        )
+        thing = call_thing(TEXT_CAPABILITY, place=message.place)
+        decided = await self._decided(made, state, thing=thing, tap=tap)
+        if decided.verdict is not Verdict.ALLOWED:
+            return self._not_sent(message, decided.reason or _CHECK_FAILED, made, state)
+        verdict = MessageVerdict(
+            place=message.place,
+            allowed=True,
+            effect_id=self._new_effect_id(),
+            call_id=message.call_id,
+            check=made,
+        )
+        if not self._deciding or tap.person == state.person:
+            # ADR-0396 §4:7: answered by its person, it passes the mark; a call under a
+            # ticket writes no count (§9:3).
+            return verdict
+        return self._ticket_text_sent(verdict, message, state)
+
+    @staticmethod
+    def _ticket_not_sent(
+        message: RoundMessage, check: str, reason: str, state: _Round
+    ) -> MessageVerdict:
+        """A ticket's text not sent, saying why, before the check reached it (§5:2, §5:3)."""
+        _log.info("authorizing_message_not_allowed", stage="authorizing", reason=check)
+        if message.call_id is not None:
+            state.note_call(message.call_id, check, Verdict.NOT_DONE.value, reason)
+        return MessageVerdict(
+            place=message.place, allowed=False, reason=reason, call_id=message.call_id
+        )
+
+    @staticmethod
+    def _ticket_text_sent(
+        verdict: MessageVerdict, message: RoundMessage, state: _Round
+    ) -> MessageVerdict:
+        """The mark, deciding, for a ticket's text whose tap was not its person's (§4:7).
+
+        As :meth:`_call_sent` meets a ticket's call that its person did not answer: beyond
+        the mark, it needs the person's yes, so it is not sent; with its person outside the
+        mark, or in a work that is no person's, not sent, saying why (ADR-0396 §4:4,
+        §4:5). Its audience is its place's, read when the round is authorized (§3:1).
+        """
+        audience = PeopleSet.anyone() if message.audience is None else message.audience
+        outcome = send_outcome(audience, state.mark, person=state.person)
+        if outcome is SendCheckOutcome.PASSES:
+            return verdict
+        reason = (
+            _BEYOND_THE_MARK
+            if outcome is SendCheckOutcome.BEYOND_THE_MARK
+            else _CALL_NOT_SENT[outcome]
+        )
+        _log.info("authorizing_message_not_allowed", stage="authorizing", reason="send")
+        if message.call_id is not None:
+            state.note_call(message.call_id, "send", Verdict.NOT_DONE.value, reason)
+        return replace(verdict, allowed=False, effect_id=None, reason=reason)
 
     # --- the check for everyone in a work's say, deciding (ADR-0397 §7:6) ----------------
 
