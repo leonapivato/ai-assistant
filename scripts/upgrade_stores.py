@@ -2125,8 +2125,10 @@ def _plans_voiced(record: dict[str, Json]) -> Json:
     if "say" in held and owners:
         held["say"] = _PLANS_OWNERS_SAY
         held["level"] = _PLANS_NORMAL
-        if "instruction" in held and held.get("author_person") == OWNER_PERSON_ID:
-            held["setting_level"] = _PLANS_NORMAL
+    # A task's setting, whatever the base read back of its say: a base before ADR-0395
+    # reads back none, and the head's step still writes the owner's setting at normal.
+    if owners and "setting_level" in held and held.get("author_person") == OWNER_PERSON_ID:
+        held["setting_level"] = _PLANS_NORMAL
     findings = held.get("findings")
     if isinstance(findings, list):
         held["findings"] = [_plans_voiced_framed(one) for one in findings]

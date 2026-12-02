@@ -1193,6 +1193,62 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
 
 
 @pytest.mark.integration
+def test_the_plan_stores_sure_carry_gives_a_setting_with_no_say_read_back(
+    tmp_path: Path,
+) -> None:
+    """ADR-0407 §11:1: a base before ADR-0395 reads back a task's setting and no say, and
+    the head's step still gives the owner's setting normal, so the carry says so too.
+
+    Taken over the file the release before ADR-0395 wrote (label 23, the same shape), its
+    owner's task set at weak out of band, as a build at that label could write one.
+    """
+    import shutil  # noqa: PLC0415
+
+    legacy = Path(__file__).resolve().parents[1] / "planning" / "legacy"
+    shutil.copyfile(legacy / "plans-before-adr-0395.db", tmp_path / "plans.db")
+    with sqlite3.connect(tmp_path / "plans.db") as conn:
+        (data,) = conn.execute(
+            "SELECT data FROM scheduled_tasks WHERE id = 't-owner-rule'"
+        ).fetchone()
+        task = {**json.loads(data), "setting_level": "weak"}
+        assert task["author_person"] == "person:owner"
+        assert "say" not in task
+        conn.execute(
+            "UPDATE scheduled_tasks SET data = ? WHERE id = 't-owner-rule'", (json.dumps(task),)
+        )
+        base: Records = {
+            "stopped": [],
+            **{
+                f"effect/{effect_id}": json.loads(data)
+                for effect_id, data in conn.execute("SELECT id, data FROM activation_effects")
+            },
+            "observations": [
+                json.loads(data)
+                for (data,) in conn.execute("SELECT data FROM observations ORDER BY episode_id")
+            ],
+            **{
+                f"task/{task_id}": json.loads(data)
+                for task_id, data in conn.execute("SELECT id, data FROM scheduled_tasks")
+            },
+            **{
+                f"approval/{request_id}": json.loads(data)
+                for request_id, data in conn.execute("SELECT id, data FROM approval_requests")
+            },
+        }
+    (plans,) = [one for one in STORES if one.name == "plans"]
+
+    carried = plans.carries[10](base)
+    head = asyncio.run(plans.read(tmp_path))
+
+    assert upgrade_check.compare_records("plans", carried, head) == []
+    carried_task = carried["task/t-owner-rule"]
+    assert isinstance(carried_task, dict)
+    assert carried_task["setting_level"] == "normal"
+    assert "say" not in carried_task
+    assert upgrade_check.compare_records("plans", base, head) != []
+
+
+@pytest.mark.integration
 def test_the_plan_stores_home_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
     """ADR-0383 §5:1: the carry from shape 7 says what the head's upgrade past 21 reads back.
 
