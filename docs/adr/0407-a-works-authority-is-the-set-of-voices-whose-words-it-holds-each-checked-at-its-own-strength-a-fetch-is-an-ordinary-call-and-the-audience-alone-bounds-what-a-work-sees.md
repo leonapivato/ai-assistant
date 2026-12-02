@@ -1,6 +1,6 @@
 # 407. A work's authority is the set of voices whose words it holds, each checked at its own strength, a fetch is an ordinary call, and the audience alone bounds what a work sees
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Scope: the redo of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
