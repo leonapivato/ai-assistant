@@ -1478,11 +1478,13 @@ class PersonModelStoreContract:
         profile = (await owner(store)).profile
         assert (profile.say, profile.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
 
-    async def test_the_profile_is_its_fields_taken_together_and_the_lowest_of_them(
+    async def test_the_profile_is_its_fields_taken_together_by_the_one_fold(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0400 §2:2, §2:3: two fields at their own writes; a write of one replaces that
-        field's alone, so the owner setting another leaves a weak one weak."""
+        """ADR-0400 §2:2, §2:3, ADR-0407 §5:2: two fields at their own writes; a write of one
+        replaces that field's alone, so the owner setting another anew lifts the owner's
+        none, and the field holding anyone's voice alone keeps the stranger in the say but
+        lowers no level."""
         await self._written(store, ProfileField.NAME, "Robin", (A_STRANGER, Sureness.WEAK))
         await self._written(store, ProfileField.LANGUAGE, "English", (OWNERS_SAY, Sureness.NONE))
         both = (await owner(store)).profile
@@ -1491,7 +1493,7 @@ class PersonModelStoreContract:
 
         profile = (await owner(store)).profile
         assert (both.say, both.level) == (OWNER_WITH_A_STRANGER, Sureness.NONE)
-        assert (profile.say, profile.level) == (OWNER_WITH_A_STRANGER, Sureness.WEAK)
+        assert (profile.say, profile.level) == (OWNER_WITH_A_STRANGER, LOWERS_NOTHING)
 
     async def test_every_field_write_logs_its_own_say_and_each_value_traces_to_one_change(
         self, store: PersonModelStore
@@ -1614,7 +1616,8 @@ class PersonModelStoreContract:
         self, store: PersonModelStore
     ) -> None:
         """ADR-0395 §3:6: accepting is no review, so the field carries the suggestion's say
-        and level, and the profile folds them in (§3:5)."""
+        and level, and the profile folds them in (§3:5) by ADR-0407 §5:2's one fold, which
+        gives anyone's voice alone :attr:`Sureness.NONE`."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.LANGUAGE, "Português"),
@@ -1631,7 +1634,7 @@ class PersonModelStoreContract:
         model = await owner(store)
         [change] = model.changes
         assert (change.say, change.level) == (A_STRANGER, Sureness.WEAK)
-        assert (model.profile.say, model.profile.level) == (A_STRANGER, Sureness.WEAK)
+        assert (model.profile.say, model.profile.level) == (A_STRANGER, Sureness.NONE)
         [suggestion] = (await store.export()).suggestions
         assert (suggestion.say, suggestion.level) == (A_STRANGER, Sureness.WEAK)
 

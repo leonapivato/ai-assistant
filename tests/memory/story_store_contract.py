@@ -1056,7 +1056,8 @@ class StoryStoreContract:
     ) -> None:
         """§3's producer row, §3:5: a version carries its draft's say and level folded with
         those of each note it takes in, each version its run read and the version it
-        replaces: their says taken together, and the lowest of their levels."""
+        replaces, by ADR-0407 §5:2's one fold: their people together, a stranger where any
+        holds one, and the lowest of the levels of those naming a person."""
         story_id = await made(store, act("a1"))
         other = await made(store, act("b1"))
         read_from = await written(
@@ -1104,19 +1105,19 @@ class StoryStoreContract:
             (Say.owner_with_a_stranger(), Sureness.NONE),
         ]
 
-    @pytest.mark.parametrize("lowest", ["note", "read", "replaced"])
-    async def test_each_record_a_version_is_written_from_lowers_it_alone(
-        self, store: StoryStore, lowest: str
+    @pytest.mark.parametrize("anyones", ["note", "read", "replaced"])
+    async def test_each_record_a_version_is_written_from_counts_alone(
+        self, store: StoryStore, anyones: str
     ) -> None:
-        """§3's producer row: each of the store's records a version is written from counts
-        on its own: the note it takes in, the other story's version its run read, or the
-        version it replaces, whichever alone holds a stranger at none, gives the version
-        both, under a draft that is the owner's at normal."""
+        """§3's producer row, ADR-0407 §5:2: each of the store's records a version is
+        written from counts on its own: the note it takes in, the other story's version its
+        run read, or the version it replaces, whichever alone holds anyone's voice at none,
+        adds the stranger and lowers no level, under a draft that is the owner's at normal."""
         story_id = await made(store, act("a1"))
         other = await made(store, act("b1"))
 
         def at(source: str) -> tuple[Say, Sureness]:
-            if source == lowest:
+            if source == anyones:
                 return Say.a_stranger(), Sureness.NONE
             return OWNERS_SAY, Sureness.STRONG
 
@@ -1158,7 +1159,66 @@ class StoryStoreContract:
             as_of=state.as_of,
         )
 
-        assert (version.say, version.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        assert (version.say, version.level) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
+
+    @pytest.mark.parametrize(
+        ("drafted", "noted", "expected"),
+        [
+            pytest.param(
+                (OWNERS_SAY, Sureness.NORMAL),
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.owner_with_a_stranger(), Sureness.NORMAL),
+                id="owner-beside-anyone",
+            ),
+            pytest.param(
+                (OWNERS_SAY, Sureness.NORMAL),
+                (OWNERS_SAY, Sureness.WEAK),
+                (OWNERS_SAY, Sureness.WEAK),
+                id="owner-twice",
+            ),
+            pytest.param(
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.a_stranger(), Sureness.NONE),
+                (Say.a_stranger(), Sureness.NONE),
+                id="anyone-only",
+            ),
+        ],
+    )
+    async def test_a_summary_version_takes_its_texts_by_the_one_fold(
+        self,
+        store: StoryStore,
+        drafted: tuple[Say, Sureness],
+        noted: tuple[Say, Sureness],
+        expected: tuple[Say, Sureness],
+    ) -> None:
+        """ADR-0407 §5:2 (#3924): a note in anyone's voice alone, taken in beside a draft
+        naming the owner, adds the stranger and lowers no level; between texts naming the
+        owner the lower level holds; texts in anyone's voice alone give a stranger at
+        none."""
+        story_id = await made(store, act("a1"))
+        await store.append_note(
+            story_id,
+            "Noted.",
+            author=_PLANNING,
+            placement=OWNERS_SCORE,
+            say=noted[0],
+            level=noted[1],
+            written_during="a1",
+        )
+        state = await state_of(store, story_id)
+        version = await written(
+            store,
+            story_id,
+            draft(
+                line("Taken in."),
+                took_in_notes=tuple(one.note_id for one in state.pending_notes),
+                say=drafted[0],
+                level=drafted[1],
+            ),
+            as_of=state.as_of,
+        )
+
+        assert (version.say, version.level) == expected
 
     async def test_a_summary_version_never_takes_anyone_out_or_rises(
         self, store: StoryStore

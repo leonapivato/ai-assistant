@@ -75,8 +75,9 @@ refused before any I/O where :func:`~ai_assistant.core.types.checked_said` refus
 judged as handed (§2:5); the change an accepted field suggestion makes carries the
 suggestion's (§3:6); and the profile's are its fields' as they stand (ADR-0400 §2, §3:1):
 each field holding a value at its latest change's say and level, one holding none adding no
-one and lowering nothing, taken together and the lowest of them, set in the same step as
-every write that changes a field, so a write may raise them. A new profile and the hub's
+one and lowering nothing, taken together by ADR-0407 §5:2's one fold (their people together,
+and the lowest of the levels of those naming a person), set in the same step as every write
+that changes a field, so a write may raise them. A new profile and the hub's
 seed's change add no one and lower nothing (§3, a value code sets).
 No other write moves either: deciding a suggestion, and removing a pin or a mark, write
 values code sets. A row whose say or level is missing or does not read as one is corrupt,
@@ -151,8 +152,7 @@ from ai_assistant.core.types import (
     encodable_text,
     home_say,
     home_score,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
 )
 from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
@@ -645,14 +645,17 @@ def _fields_said(conn: sqlite3.Connection, person_id: object) -> tuple[SayField,
 
     Each field holding a value counts at its latest logged change's say and level, as the
     change log holds them in the order written; one holding none adds no one and lowers
-    nothing. Their says taken together, and the lowest of their levels.
+    nothing. They are taken together by ADR-0407 §5:2's one fold
+    (:func:`~ai_assistant.core.types.said_taken_together`): their people together, a
+    stranger where any holds one, and the lowest of the levels of the changes that name a
+    person, so a change holding anyone's voice alone lowers no level beside one that names
+    a person.
 
     Returns:
         The two, or ``None`` where a field holds a value no change with a readable say
         and level logged, which no release writes.
     """
-    says: list[SayField] = []
-    levels: list[LevelField] = []
+    texts: list[tuple[SayField, LevelField]] = []
     for (field,) in conn.execute(
         "SELECT field FROM fields WHERE person_id = ?", (person_id,)
     ).fetchall():
@@ -664,11 +667,10 @@ def _fields_said(conn: sqlite3.Connection, person_id: object) -> tuple[SayField,
         if row is None:
             return None
         try:
-            says.append(_say_from(row[0]))
-            levels.append(_level_from(row[1]))
+            texts.append((_say_from(row[0]), _level_from(row[1])))
         except ValidationError, TypeError:
             return None
-    return say_field_of(says), level_field_of(levels)
+    return said_taken_together(texts)
 
 
 def _stored_mark(proposed: object) -> bool | None:
@@ -938,8 +940,9 @@ class SqlitePersonModelStore:
           other change lowers nothing;
         - the **profile** not by §3's last row but as ADR-0400 §3:2 has it: from its fields
           as they stand, each at its latest change as this step labels it
-          (:func:`_fields_said`), so weak where a field's present value came from such a
-          change, and adding no one and lowering nothing where it holds no value.
+          (:func:`_fields_said`, ADR-0407 §5:2's fold): as every change this step labels
+          names its person, weak where a field's present value came from such a change,
+          and adding no one and lowering nothing where it holds no value.
 
         A pin and a style mark carry neither and do not move. A row whose person's id reads
         as no person's home, and a suggestion whose stored proposal does not decode, are left
@@ -1481,8 +1484,8 @@ class SqlitePersonModelStore:
 
         The change carries ``score``, and the profile takes the meet of its score and that
         one (ADR-0393 §4:5); each suggestion the write takes up takes the same meet. The
-        change carries ``said``, and the profile takes it folded in (ADR-0395 §3:5): its say
-        taken together with the change's and the lower of the two levels. Taking a
+        change carries ``said``, and the profile then takes its fields' as they stand
+        (ADR-0400 §2, :meth:`_profile_said_now`), by ADR-0407 §5:2's one fold. Taking a
         suggestion up writes its state and an instant, values code sets, so its say and
         level stay as they are.
         """
@@ -1526,8 +1529,9 @@ class SqlitePersonModelStore:
         """Set the profile's say and level from its fields as they stand (ADR-0400 §2, §3:1).
 
         Each field that holds a value counts at its latest logged change's say and level,
-        and one that holds none adds no one and lowers nothing; the profile's are their says
-        taken together and the lowest of their levels. Run in the same step as the write
+        and one that holds none adds no one and lowers nothing; the profile's are those taken
+        together by ADR-0407 §5:2's one fold (:func:`_fields_said`): their people together,
+        and the lowest of the levels of those naming a person. Run in the same step as the write
         that changed a field, after its change is logged and its value written, so a write
         may raise the profile's level or take someone out of its say, this record alone.
 

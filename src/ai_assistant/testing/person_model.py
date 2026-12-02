@@ -24,7 +24,9 @@ is read.
 :meth:`FakePersonModelStore.record_suggestion` record the say and level they are handed, the
 change an accepted field suggestion makes carries the suggestion's (§3:6), and each change's
 set the profile's as its fields stand (ADR-0400 §2, §3:1): each field holding a value at its
-latest change's, taken together and the lowest of them. A new profile adds no one and
+latest change's, taken together by ADR-0407 §5:2's one fold
+(:func:`~ai_assistant.core.types.said_taken_together`): their people together, and the
+lowest of the levels of those naming a person. A new profile adds no one and
 lowers nothing. A say or
 a level :func:`~ai_assistant.core.types.checked_said` refuses, judged as handed, is a
 ``ValueError`` before anything is read.
@@ -96,8 +98,7 @@ from ai_assistant.core.types import (
     checked_score,
     encodable_text,
     home_score,
-    level_field_of,
-    say_field_of,
+    said_taken_together,
 )
 from ai_assistant.testing._home_count import count_homes
 
@@ -199,16 +200,15 @@ def _fields_said(
     Each field holding a value counts at its latest change's say and level; one holding
     none adds no one and lowers nothing. A field a test planted on the fake's own record,
     with no change logged, counts at the say and level the profile held before the write.
+    They are taken together by ADR-0407 §5:2's one fold, as the store's are.
     """
-    says: list[SayField] = []
-    levels: list[LevelField] = []
+    texts: list[tuple[SayField, LevelField]] = []
     for one_field in ProfileField:
         if profile.value(one_field) is None:
             continue
         latest = next((one for one in reversed(changes) if one.field is one_field), None)
-        says.append(held.say if latest is None else latest.say)
-        levels.append(held.level if latest is None else latest.level)
-    return say_field_of(says), level_field_of(levels)
+        texts.append((held.say, held.level) if latest is None else (latest.say, latest.level))
+    return said_taken_together(texts)
 
 
 def _checked(value: object, *, name: str) -> str:
