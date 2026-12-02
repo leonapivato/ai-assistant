@@ -39,9 +39,9 @@ them over the runs that count for it (ADR-0395 §5:1), a digest's not among them
 (:attr:`RunBlocks.counts_for_said`), as its mark meets every run's people.
 
 **The voices' ground** (ADR-0398 §4, ADR-0407 §9:1 as ADR-0409 §2 has it) is taken with
-the cut, in the same reads: the links' says and levels taken together by the one fold
-(:attr:`TakenCut.linked`), which the activation's state takes with its own inputs' and its
-sureness as they stand
+the cut, in the same reads: each linked episode's say and level (:attr:`TakenCut.linked`),
+which the activation's state takes with its own inputs' and its sureness as they stand, all
+in one call to the one fold
 (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.cut_said`). A block is
 below the cut on its **people limb** where its say names a person or holds a stranger the
 cut's does not (:func:`say_below`), and on its **strength limb** where it names a person at
@@ -932,10 +932,12 @@ class TakenCut:
         unread: How many of them could not be read, each narrowing the cut to no one.
         first_pass: The blocks of its first pass's understanding run.
         linked: What its links gave the cut's say and level (ADR-0398 §4:2 to §4:4,
-            ADR-0409 §2:2): each member's episode's, or a story's activation members'
-            episodes', taken together by the one fold (ADR-0407 §5:2), through its story
-            members; a member not given back, and a link that could not be read, add no
-            one and lower nothing.
+            ADR-0409 §2:2): each member's episode's say and level, or a story's activation
+            members' episodes', through its story members, each episode once, in the order
+            reached; a member not given back, and a link that could not be read, add none.
+            Kept apart, not folded here: the one fold is not associative over texts
+            naming no person (ADR-0407 §5:2), so the cut folds them in the same call as
+            its own inputs and sureness, and no voice-free level is lost.
         unread_said: How many links added nothing to its say and level for not being
             read: each story link whose own walk was not read whole, or every link where
             the reads failed.
@@ -949,7 +951,7 @@ class TakenCut:
     links: int
     unread: int
     first_pass: tuple[Block, ...]
-    linked: Said = NOTHING
+    linked: tuple[Said, ...] = ()
     unread_said: int = 0
     grounds_decide: bool = False
 
@@ -1035,7 +1037,7 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
         read = _Linked(
             people=PeopleSet.no_one(),
             unread=len(members),
-            said=NOTHING,
+            said=(),
             unread_said=len(members),
         )
     return TakenCut(
@@ -1057,7 +1059,7 @@ class _Linked:
 
     people: PeopleSet
     unread: int
-    said: Said
+    said: tuple[Said, ...]
     unread_said: int
 
 
@@ -1076,9 +1078,9 @@ async def _linked_people(
     walk not read whole narrows the audience to no one, every story link counted unread.
 
     A story's say and level are read the same way (ADR-0398 §4:4, ADR-0409 §2:2), in the
-    same walk and the same read of the episodes: every episode reached through a link,
-    taken together by the one fold (ADR-0407 §5:2), so an episode holding anyone's voice
-    alone adds a stranger and lowers no level a person is named at. Each story link counts
+    same walk and the same read of the episodes: every episode reached through a link, each
+    once, kept apart for the cut's one fold (ADR-0407 §5:2), so an episode holding anyone's
+    voice alone adds a stranger and lowers no level a person is named at. Each story link counts
     by itself: one whose own walk could not be read whole adds no one and lowers nothing,
     and is counted unread for them, while every link read whole adds its own.
 
@@ -1106,7 +1108,7 @@ async def _linked_people(
                 unread = len(named)
                 met = PeopleSet.no_one()
     episodes = await _episode_scores(memory, activations)
-    said = said_together(episodes[one].said for one in dict.fromkeys(saying) if one in episodes)
+    said = tuple(episodes[one].said for one in dict.fromkeys(saying) if one in episodes)
     return _Linked(
         people=_meet((met, *(one.people for one in episodes.values()))),
         unread=unread,

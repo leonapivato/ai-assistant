@@ -1258,7 +1258,7 @@ class ActivationState:
         sureness = self.sureness
         started = () if sureness is None else (Said(say=ADDS_NO_ONE, level=sureness),)
         own = (one.said for one in self._own_input_steps())
-        return said_together((*own, *started, taken.linked))
+        return said_together((*own, *started, *taken.linked))
 
     def _own_input_steps(self) -> Iterator[SaidStep]:
         """The steps of the work's own inputs: its trigger's, then each joined one's.

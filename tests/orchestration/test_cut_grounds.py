@@ -60,7 +60,7 @@ from ai_assistant.orchestration.cut import (
     strength_below,
     take_cut,
 )
-from ai_assistant.orchestration.said import NOTHING, Said
+from ai_assistant.orchestration.said import NOTHING, Said, said_together
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
@@ -368,6 +368,29 @@ async def test_a_work_that_links_the_search_takes_its_weak_level_and_holds_nothi
     assert event["rerun_beyond_audience"] is False
 
 
+async def test_a_voice_free_level_a_link_gives_is_not_lost_to_anyone_s_voice() -> None:
+    """ADR-0409 §2:2, ADR-0407 §5:2: the one fold is not associative over texts naming no
+    person, so the links' episodes are folded in the same call as the work's own inputs and
+    sureness, never first among themselves: an episode carrying no voice at weak beside one
+    holding anyone's voice alone lowers the cut to weak, and the owner's block at weak is
+    below it on no ground."""
+    memory = await memory_of(
+        _said("a-plain", ADDS_NO_ONE, Sureness.WEAK), _said("a-forward", STRANGER, Sureness.NONE)
+    )
+    state = _work(OWNER)
+
+    (event,) = await _run(
+        state,
+        _version(1, activation("a-plain"), activation("a-forward")),
+        (OWNERS_INPUT, LEVEL_ALONE),
+        memory=memory,
+    )
+
+    assert state.cut_said == Said(say=BOTH, level=Sureness.WEAK)
+    assert event["level_below"] == _kinds()
+    assert event["rerun_beyond_audience"] is False
+
+
 async def test_a_link_to_anyone_s_voice_alone_lowers_no_strength() -> None:
     """ADR-0407 §5:2 read into the cut (ADR-0409 §2:2): an episode holding anyone's voice
     alone, at none, adds a stranger to the cut's say and lowers no strength the owner is
@@ -417,14 +440,14 @@ async def test_a_story_s_say_and_level_are_its_episodes_through_its_story_member
     taken = await _taken((story(outer), story(absorbed)), memory, stories)
 
     # The stranger is the story member's; weak is a-4's, the merge target's.
-    assert taken.linked == Said(say=BOTH, level=Sureness.WEAK)
+    assert said_together(taken.linked) == Said(say=BOTH, level=Sureness.WEAK)
     assert (taken.links, taken.unread) == (2, 0)
 
 
 async def test_an_activation_link_gives_its_episode_s_say_and_level() -> None:
     memory = await memory_of(_said("a-1", STRANGER, Sureness.NONE))
     taken = await _taken((activation("a-1"),), memory, _stories())
-    assert taken.linked == Said(say=STRANGER, level=Sureness.NONE)
+    assert said_together(taken.linked) == Said(say=STRANGER, level=Sureness.NONE)
 
 
 async def test_a_member_not_given_back_adds_no_one_and_lowers_nothing() -> None:
@@ -435,13 +458,13 @@ async def test_a_member_not_given_back_adds_no_one_and_lowers_nothing() -> None:
 
     taken = await _taken((story(trip), story("never"), activation("gone-too")), memory, stories)
 
-    assert taken.linked == Said(say=OWNERS, level=Sureness.NORMAL)
+    assert said_together(taken.linked) == Said(say=OWNERS, level=Sureness.NORMAL)
     assert taken.unread == 0
 
 
 async def test_with_no_link_nothing_is_added_and_nothing_lowered() -> None:
     taken = await _taken((), FakeMemoryStore(now=lambda: AT), _stories())
-    assert taken.linked == NOTHING
+    assert said_together(taken.linked) == NOTHING
 
 
 # --- a link whose read fails (the lane's reading, flagged) ------------------------------------
@@ -455,7 +478,7 @@ async def test_a_story_store_that_cannot_be_read_adds_no_one_and_lowers_nothing(
 
     taken = await _taken((story(trip), activation("a-1")), memory, failing(stories, "view"))
 
-    assert taken.linked == NOTHING
+    assert said_together(taken.linked) == NOTHING
     assert (taken.unread, taken.unread_said) == (2, 2)
 
 
@@ -471,7 +494,7 @@ async def test_a_memory_store_that_cannot_be_read_adds_no_one_and_lowers_nothing
 
     taken = await take_cut(OWNER, (activation("a-1"),), first_pass=(), stories=None, memory=bound)
 
-    assert (taken.linked, taken.unread, taken.unread_said) == (NOTHING, 1, 1)
+    assert (taken.linked, taken.unread, taken.unread_said) == ((), 1, 1)
 
 
 async def test_a_deadline_that_passes_adds_no_one_and_lowers_nothing() -> None:
@@ -486,7 +509,7 @@ async def test_a_deadline_that_passes_adds_no_one_and_lowers_nothing() -> None:
         memory=memory.bound(_sight()),
         deadline=asyncio.get_running_loop().time() - 1,
     )
-    assert (taken.linked, taken.unread) == (NOTHING, 1)
+    assert (taken.linked, taken.unread) == ((), 1)
 
 
 async def test_a_story_walk_past_its_limit_adds_nothing_of_what_it_reached(
@@ -505,7 +528,7 @@ async def test_a_story_walk_past_its_limit_adds_nothing_of_what_it_reached(
 
     taken = await _taken((story(outer), activation("a-3")), memory, stories)
 
-    assert taken.linked == Said(say=OWNERS, level=Sureness.WEAK)
+    assert said_together(taken.linked) == Said(say=OWNERS, level=Sureness.WEAK)
     assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 1, 1)
 
 
@@ -528,7 +551,7 @@ async def test_a_story_read_whole_keeps_its_say_and_level_beside_one_past_the_li
     taken = await _taken((story(read_whole), story(too_far)), memory, stories)
 
     # ADR-0407 §5:2: anyone's voice alone is at none, whatever level it was stored at.
-    assert taken.linked == Said(say=STRANGER, level=Sureness.NONE)
+    assert said_together(taken.linked) == Said(say=STRANGER, level=Sureness.NONE)
     assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 2, 1)
 
 
@@ -546,14 +569,14 @@ async def test_a_later_link_read_from_stories_already_read_is_read_whole(
 
     taken = await _taken((story(outer), story(inner)), memory, stories)
 
-    assert taken.linked == Said(say=BOTH, level=Sureness.WEAK)
+    assert said_together(taken.linked) == Said(say=BOTH, level=Sureness.WEAK)
     assert (taken.people, taken.unread, taken.unread_said) == (OWNER, 0, 0)
 
 
 async def test_a_story_link_where_no_story_store_is_wired_adds_nothing() -> None:
     memory = await memory_of(_said("a-1", OWNERS, Sureness.WEAK))
     taken = await _taken((story("s-1"), activation("a-1")), memory, None)
-    assert taken.linked == Said(say=OWNERS, level=Sureness.WEAK)
+    assert said_together(taken.linked) == Said(say=OWNERS, level=Sureness.WEAK)
     assert (taken.unread, taken.unread_said) == (1, 1)
 
 
@@ -707,7 +730,7 @@ async def test_the_taken_cut_with_its_say_and_level_is_taken_once() -> None:
             links=0,
             unread=0,
             first_pass=(),
-            linked=Said(say=OWNERS, level=Sureness.WEAK),
+            linked=(Said(say=OWNERS, level=Sureness.WEAK),),
         )
     )
     assert state.taken_cut is taken
