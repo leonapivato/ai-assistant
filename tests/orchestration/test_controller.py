@@ -86,6 +86,7 @@ class _Phases:
     latest_digests_due: bool = False
     latest_calls_beyond_tidy_ups: bool = False
     latest_brings_another: bool = False
+    latest_message_held: bool = False
 
 
 #: The controller's mechanism cases' own table: the rows of §3's table that answer
@@ -1248,6 +1249,39 @@ _TIDIED: Final = replace(_FINISHED, latest_calls_beyond_tidy_ups=False)
     ],
 )
 def test_the_next_round_is_due_once_every_call_other_than_a_tidy_up_has_finished(
+    latest: _Phases, due: ControllerRule
+) -> None:
+    assert _phase_due(latest).name is due
+
+
+#: A round with its own message and no call, which the check of a send held (ADR-0412 §5:3).
+_HELD: Final = _Phases(
+    rounds=1,
+    latest_round="r",
+    latest_has_text=True,
+    latest_authorized=True,
+    latest_message_held=True,
+)
+
+
+@pytest.mark.parametrize(
+    ("latest", "due"),
+    [
+        # It comes back to planning: a further round, as after a round whose calls finished.
+        (_HELD, ControllerRule.ROUND_DUE),
+        # Within the round limit: at it, the pass ends there.
+        (replace(_HELD, rounds=3), ControllerRule.ROUND_LIMIT_REACHED),
+        # A message not held, with no call, ends the pass as before (ADR-0315 §2:3).
+        (replace(_HELD, latest_message_held=False), ControllerRule.NOTHING_DUE),
+        # Beside a call still running, it waits for the call, as any round does.
+        (
+            replace(_HELD, latest_has_calls=True, latest_allows=True),
+            ControllerRule.ROUND_AUTHORIZED,
+        ),
+    ],
+    ids=["held", "held-at-the-limit", "not-held", "held-beside-a-running-call"],
+)
+def test_a_round_whose_own_message_the_check_of_a_send_held_brings_another(
     latest: _Phases, due: ControllerRule
 ) -> None:
     assert _phase_due(latest).name is due

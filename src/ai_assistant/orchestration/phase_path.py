@@ -513,6 +513,7 @@ from ai_assistant.orchestration.say_check import (
     say_check_facts,
     would_carry,
 )
+from ai_assistant.orchestration.send_check import SendCheckMode, inside_the_mark
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_calls import (
     MEMBER_WRITTEN,
@@ -605,7 +606,6 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
     from ai_assistant.orchestration.planning import FullViewPart, PlannedCall
     from ai_assistant.orchestration.recall import RecallStage
-    from ai_assistant.orchestration.send_check import SendCheckMode
     from ai_assistant.orchestration.story_calls import StoryCalls
     from ai_assistant.orchestration.story_links import Candidates, ShortView, StoryCandidates
     from ai_assistant.orchestration.task_manager import ScheduledTaskCalls
@@ -2949,6 +2949,24 @@ class PhaseWorking:
             return False
         latest = self._rounds[-1]
         return latest.waiting or (latest.acted is not None and latest.acted.set_aside)
+
+    @property
+    def latest_message_held(self) -> bool:
+        """The check of a send held the latest round's own message (ADR-0412 §5:3).
+
+        Production planning writes no round's own message (ADR-0356 §7:3), so this answers
+        only for a round some other planning hands in with one.
+        """
+        decided = self._rounds[-1].authorization if self._rounds else None
+        return decided is not None and decided.message is not None and decided.message.held
+
+    @property
+    def held_message(self) -> str | None:
+        """Why the latest round's own message was held by the check of a send, or ``None``."""
+        decided = self._rounds[-1].authorization if self._rounds else None
+        if decided is None or decided.message is None or not decided.message.held:
+            return None
+        return decided.message.reason
 
     # --- what the stages read and write ---
 
@@ -5552,7 +5570,7 @@ class PhasePath:
             raise
         except Exception:
             if not _stopped(state):
-                await self._couldnt_finish(working)
+                await self._couldnt_finish(working, state)
             raise
         else:
             if _unfinished(working, state):
@@ -5560,7 +5578,7 @@ class PhasePath:
                     # Unfinished, so the episode and the state say *couldn't finish*
                     # beside the message, not done (ADR-0317 §3:5).
                     state.unfinished = True
-                await self._couldnt_finish(working)
+                await self._couldnt_finish(working, state)
         finally:
             if state is not None:
                 # The state's digests are counted too: one recorded there whose append
@@ -5629,7 +5647,7 @@ class PhasePath:
             target=target,
         )
         try:
-            await self._couldnt_finish(working)
+            await self._couldnt_finish(working, state)
         finally:
             # Whatever cancels the write, a message the place took is what the episode
             # records it sent (ADR-0284 §4:1), as :meth:`run` keeps it.
@@ -5822,6 +5840,10 @@ class PhasePath:
             handed=None if state is None else partial(handed_round, state),
             # ADR-0394 §2:3, §2:4: the one keeping every stage of the work decides by.
             keeping=keeping(state, self._cut_mode, say_check=self.say_check_mode),
+            # ADR-0412 §4:6: each place it may write into whose audience it no longer covers.
+            not_covered=self._not_covered(state, working),
+            # ADR-0412 §5:3: the last round's own message the check of a send held.
+            message_held=working.held_message,
         )
         try:
             async with asyncio.timeout_at(given.deadline):
@@ -6989,6 +7011,48 @@ class PhasePath:
             and verdict.call_id in looking
         }
 
+    def _covers(self, state: ActivationState | None, place: str) -> bool:
+        """Whether the work's privacy covers ``place``'s audience (ADR-0412 §5:1, §4:6).
+
+        The check of a send's own test (:func:`inside_the_mark`), against the mark the work
+        carries now, or its home's people where it carries none (ADR-0396 §4:2). Where the
+        check of a send counts, no audience is attached, or no work's state is held, it
+        holds nothing back, as built.
+        """
+        if (
+            state is None
+            or self._audience is None
+            or self.send_check_mode is not SendCheckMode.DECIDE
+        ):
+            return True
+        mark = state.mark
+        return inside_the_mark(
+            self._audience(place), home_people(state.home) if mark is None else mark
+        )
+
+    def _not_covered(self, state: ActivationState | None, working: PhaseWorking) -> tuple[str, ...]:
+        """Each place the work may write into that its privacy no longer covers (§4:6).
+
+        Its own places (ADR-0387 §2), an approval's work's where its request was asked
+        among them, and in a task's or an approval's work each place on its list, each
+        once, of those a text may go into.
+        """
+        scheduling = working.scheduling
+        places = dict.fromkeys(
+            (
+                *_own_places(state, working),
+                *(() if working.asked_from is None else working.asked_from.places),
+                *(
+                    scheduling.targets
+                    if scheduling is not None and scheduling.speaks_by_label
+                    else ()
+                ),
+            )
+        )
+        return tuple(
+            place for place in places if takes_text(place) and not self._covers(state, place)
+        )
+
     @overload
     def _heard(self, message: RoundMessage) -> RoundMessage: ...
 
@@ -8130,7 +8194,9 @@ class PhasePath:
         )
         return delivered, fitted.text, target.channel
 
-    async def _couldnt_finish(self, working: PhaseWorking) -> None:
+    async def _couldnt_finish(
+        self, working: PhaseWorking, state: ActivationState | None = None
+    ) -> None:
         """Write the fixed *couldn't finish* message, listing the effects that happened.
 
         Written only where ADR-0317 §3:2-§3:4 name a case, which :meth:`run` and
@@ -8149,6 +8215,22 @@ class PhasePath:
             places = tuple(one.place for one in scheduling.places if one.suggested)
         else:
             places = (None,) if self._target(working) is not None else ()
+        if not places:
+            return
+        # ADR-0412 §5:4: it passes the check of a send as any message does, so a place whose
+        # audience the work's privacy does not cover is not written into, and nothing is
+        # written in its stead.
+        target = self._target(working)
+        default = None if target is None else target.place
+        held = {
+            one
+            for one in places
+            if (where := default if one is None else one) is not None
+            and not self._covers(state, where)
+        }
+        if held:
+            _log.info("couldnt_finish_held", stage="end", reason="beyond_the_mark")
+            places = tuple(one for one in places if one not in held)
         if not places:
             return
         effects = await self._effects(working)

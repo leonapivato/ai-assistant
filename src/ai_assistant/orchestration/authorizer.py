@@ -1079,6 +1079,10 @@ class MessageVerdict:
         needs_you: For a ``text`` call not allowed, whether it needs the person's yes,
             and so comes back as a call ruled to need the person does, to be asked about
             through ``request_approval`` (ADR-0408 §2:1, ADR-0361 §2:4).
+        held: For the round's own message, whether the check of a send held it, deciding:
+            it then comes back to planning as not sent, with ``reason``, and a further
+            round is due (ADR-0412 §5:3). ``False`` for a ``text`` call, which comes back
+            as any call does.
     """
 
     place: str | None
@@ -1088,6 +1092,7 @@ class MessageVerdict:
     call_id: str | None = None
     check: CallCheck | None = None
     needs_you: bool = False
+    held: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -3808,6 +3813,8 @@ class AuthorizingStage:
             reason=reason,
             call_id=verdict.call_id,
             check=verdict.check,
+            # ADR-0412 §5:3: the round's own message the check holds comes back to planning.
+            held=message.call_id is None,
         )
 
     # --- the check for everyone in a work's say, counted (ADR-0397 §7) -------------------

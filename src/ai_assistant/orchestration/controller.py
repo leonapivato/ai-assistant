@@ -243,6 +243,14 @@ class PhaseFacts(Protocol):
         held back for an offer it was not shown.
         """
 
+    @property
+    def latest_message_held(self) -> bool:
+        """The check of a send held the latest round's own message (ADR-0412 §5:3).
+
+        It comes back to planning as not sent, with the reason, so the round brings
+        another once it has finished, within the round limit.
+        """
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -307,12 +315,17 @@ def _another_round_called_for(facts: PassFacts) -> bool:
     tidy-ups, like a round with no calls, ends the activation after its message (§2:2,
     §2:3); the round limit ends every loop this makes (§2:4). ADR-0349 §7:14, §7:26: a
     waiting round, and a round whose acts were held back for an offer, bring another
-    whatever they called, once they have finished.
+    whatever they called, once they have finished. ADR-0412 §5:3: so does a round whose
+    own message the check of a send held.
     """
     phases = _phases(facts)
     return (
         phases.rounds > 0
-        and (phases.latest_calls_beyond_tidy_ups or phases.latest_brings_another)
+        and (
+            phases.latest_calls_beyond_tidy_ups
+            or phases.latest_brings_another
+            or phases.latest_message_held
+        )
         and _round_finished(phases)
     )
 
