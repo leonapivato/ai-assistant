@@ -383,9 +383,13 @@ async def test_a_field_set_with_no_logged_change_reads_at_the_profile_s_own() ->
 # --- a work that is no person's: the name of the person whose place it is (§2:1) ---------------
 
 
-async def test_an_unknown_sender_is_not_shown_the_place_s_person_s_name() -> None:
-    """§5's eighth row: the name names the owner, whom a stranger's voice does not, so it is
-    not given; with no voices handed, as built, it is."""
+async def test_an_unknown_sender_s_voices_leave_the_place_s_person_s_name_out_on_no_ground() -> (
+    None
+):
+    """§5's eighth row as ADR-0406 §2:4 reads §2:2: a stranger's voices hold anyone's, the
+    lowest, so the name is left out on no ground of the voices; the work's starting privacy
+    still decides whether it is shown (ADR-0412 §3:5), and in a chat set to anyone it is
+    not (``test_shed_only_what_lowers``). Built, the voices left it out."""
     world = await _World().field(ProfileField.NAME, "Robin", level=Sureness.NORMAL)
 
     built = await place_named(world.blocks, OWNERS_FACTS, sight=OWNERS_SIGHT, stage="test")
@@ -395,7 +399,7 @@ async def test_an_unknown_sender_is_not_shown_the_place_s_person_s_name() -> Non
 
     assert built is not None
     assert built[0] == "Robin"
-    assert chosen is None
+    assert chosen == built
 
 
 async def test_a_chosen_name_comes_with_a_view_of_the_name_alone() -> None:

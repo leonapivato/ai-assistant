@@ -16,7 +16,9 @@ built reader of a work's facts returns (§1:3, §7:2). Where the authorizer's mo
   as a default line (§6:3, :func:`with_reply_line`), covering a reply and, in a person's
   work, a text into a place that is that person's own (ADR-0411 §2:3); and **the join**
   in its order, the first card's bar and the grant a ruling names (§2:5, §2:6, §3,
-  :func:`worked_out`).
+  :func:`worked_out`). A work that carries an unidentified sender's authority and no
+  person's is checked as anyone alone, and a ruling names the made grant the run for
+  anyone's voice rests on (ADR-0406 §4:1, §4:3).
 - **The mode** (§7:1, :class:`SayCheckMode`), fixed at the authorizer's construction, which
   refuses to be built deciding; and **the event** (§7:3, §7:5, :func:`counted`), in codes
   and levels alone, to the hub's log alone. A call under a ticket writes none.
@@ -406,6 +408,13 @@ def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
     for another in the say (§3:4). A work that would carry no one's authority runs for no
     one, and a reply in it for a member of anyone at none.
 
+    ADR-0406 §4:1: a work that would carry an unidentified sender's authority and no
+    person's runs once, for a member of anyone at none, whatever else its say names, so no
+    person its voices name is run for: anyone's voice is the lowest, and what anyone may do
+    every person may (ADR-0407 §2:3, §2:4). A work carrying a person's authority and an
+    unidentified sender's together (ADR-0368 §7:3) is not that, and runs as above (ADR-0406
+    §11).
+
     Args:
         facts: What the round reads.
         reply: Whether the call or message is a reply.
@@ -416,6 +425,9 @@ def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
     carries = facts.carries
     if carries.carries_none:
         return (SayRun(CheckedFor.anyone() if reply else CheckedFor.no_one(), carried=True),)
+    if carries.unidentified and not carries.persons:
+        # ADR-0406 §4:1: no person's work, checked as anyone alone.
+        return (SayRun(CheckedFor.anyone(), carried=True),)
     level = facts.context_level
     runs = [SayRun(CheckedFor.for_person(one, level), carried=True) for one in carries.persons]
     if carries.unidentified:
@@ -498,8 +510,10 @@ class WorkedOut:
         outcome: The worked-out outcome.
         runs: Each run's outcome, in :func:`runs_for`'s order.
         bar: For a first card, the level a tap must reach (§3:2); ``None`` otherwise.
-        rests_on: The made grant a ruling would name, only where the check ran for one
-            alone and it allowed resting on one (§2:6); ``None`` otherwise.
+        rests_on: The made grant a ruling would name, where the call is allowed: the one
+            its run for anyone's voice allowed it resting on, whatever other runs the check
+            made (ADR-0406 §4:3); otherwise the one a check run for one alone allowed it
+            resting on (§2:6); ``None`` otherwise.
         refused: For a call not done by §2:5's first limb, what refused it for one whose
             authority the work carries: a limit before no grant (ADR-0367 §4:2), which the
             authorizer says why by when the check decides; ``None`` otherwise, a card no
@@ -597,14 +611,7 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
     if outcome in _FIRST_CARDS and asked is not None:
         first_bar = _first_card_bar(lines, tool, thing=thing, met=met, person=asked, bar=bar)
     runs = tuple(CheckRun(checked_for=run.checked_for, outcome=one) for run, one in made)
-    only = runs[0].outcome if len(runs) == 1 else None
-    rests_on = (
-        only.line
-        if only is not None
-        and only.kind is CheckOutcomeKind.ALLOWED_ON_MADE_GRANT
-        and outcome is WorkedOutcome.ALLOWED
-        else None
-    )
+    rests_on = _named_grant(runs) if outcome is WorkedOutcome.ALLOWED else None
     return WorkedOut(
         outcome=outcome,
         runs=runs,
@@ -612,6 +619,23 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
         rests_on=rests_on,
         refused=refused if outcome is WorkedOutcome.NOT_DONE else None,
     )
+
+
+def _named_grant(runs: Sequence[CheckRun]) -> str | None:
+    """The made grant a ruling on an allowed call names, or ``None`` (§2:6, ADR-0406 §4:3).
+
+    The run for anyone's voice's, where it allowed the call resting on a made grant,
+    whatever other runs the check made: that grant applies to anyone at none, so to every
+    voice the work holds (ADR-0407 §2:4). Otherwise, the one run's where the check ran for
+    one alone and it allowed resting on one, as ADR-0397 §2:6 has it.
+    """
+    anyones = next(
+        (one.outcome for one in runs if one.checked_for.kind is CheckedForKind.ANYONE), None
+    )
+    held = anyones if anyones is not None else (runs[0].outcome if len(runs) == 1 else None)
+    if held is None or held.kind is not CheckOutcomeKind.ALLOWED_ON_MADE_GRANT:
+        return None
+    return held.line
 
 
 def _first_card_bar(  # noqa: PLR0913 — the lines, the call, and whom it asks

@@ -476,11 +476,12 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
 
 
 async def _unidentified_in_a_chat_set_to_anyone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool, link: bool = False
 ) -> tuple[list[str], list[str], list[Mapping[str, Any]]]:
     """The owner says something in their chat set to anyone and a memory is kept; then the
-    phone's link is lowered to none and a second work begins: what it was shown."""
-    phased = build(tmp_path, monkeypatch, deciding=deciding)
+    phone's link is lowered to none and a second work begins: what it was shown. With
+    ``link``, its understanding links the owner's earlier turn, continuing it."""
+    phased = build(tmp_path, monkeypatch, deciding=deciding, link=link)
     try:
         await phased.engine.start()
         conversation = await set_to_anyone(phased)
@@ -510,10 +511,9 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
     alone (ADR-0399 §2:2). The counting build shows it nothing of the chat, and counts what sight
     by score would have added.
 
-    Built as the audience switch's build was, its authority half counting by hand: from the
-    authority switch, such a work re-runs once on the say's ground and only its first pass is
-    shown what the owner said there (ADR-0398 §4:2, ADR-0391 §8:3;
-    ``test_composition_authority_switch``)."""
+    Built as the audience switch's build was, its authority half counting by hand. Where the
+    authority half decides, such a work keeps the owner's words on every pass and re-runs
+    nothing (ADR-0406 §2:1; ``test_composition_authority_switch``)."""
     with monkeypatch.context() as patched:
         audience_switched(patched)
         shown, planned, _ = await _unidentified_in_a_chat_set_to_anyone(

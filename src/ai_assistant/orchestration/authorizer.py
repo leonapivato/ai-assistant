@@ -132,11 +132,13 @@ in it is logged and passed over.
 built check's place outside a ticket. Every call, ``request_approval``'s own and the call
 it asks about included, is checked once for each one §2:2 names, each voice at its own
 strength (ADR-0407 §3:2, §3:3): each person at the level of the work's context the round is
-handed once (§2:1), anyone's voice at none; and decided in §2:5's order: not done,
-asking no one, for a limit or no grant for one whose authority the work carries; the first
-card, needing the person, where one of them falls short or another in the say may not make
-it; the second card, the holder's yes as built; allowed otherwise, naming a made grant only
-where it ran for one alone (§2:6). A card in a work that is no person's, or one asked of
+handed once (§2:1), anyone's voice at none; a work carrying an unidentified sender's
+authority and no person's for anyone alone (ADR-0406 §4:1); and decided in §2:5's order:
+not done, asking no one, for a limit or no grant for one whose authority the work carries;
+the first card, needing the person, where one of them falls short or another in the say may
+not make it; the second card, the holder's yes as built; allowed otherwise, naming the made
+grant its run for anyone's voice rested on (ADR-0406 §4:3), or one only where it ran for one
+alone (§2:6). A card in a work that is no person's, or one asked of
 ``request_approval`` or the round's own message, is not done, saying why (§3:1, §3:6,
 §5:4); a ``send_text`` call that needs a yes needs the person (ADR-0408 §2:1). No
 message stays outside the check: each ``text`` call and the round's own message is checked
@@ -3520,7 +3522,9 @@ class AuthorizingStage:
         authority the work carries (ADR-0367 §4:2); the first card, needing the person, on
         the level, on another in the say or on both (§3:1); the second card, the yes of
         whoever the call's thing belongs to, as :meth:`_yes_needed` builds it (§3:7); and
-        allowed, naming a made grant only where the check ran for one alone (§2:6). A card
+        allowed, naming the made grant its run for anyone's voice rested on, whatever other
+        runs it made (ADR-0406 §4:3), or otherwise one only where the check ran for one
+        alone (§2:6). A card
         in a work that is no person's, or that carries no one's authority but theirs, is
         not done, no one asked (§3:1, ADR-0368 §7:4); one no card can carry is not done
         with ``unasked`` (§3:6, §5:4). A check that did not run is not done, as built.
