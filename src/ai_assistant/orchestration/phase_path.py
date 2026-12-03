@@ -7014,21 +7014,20 @@ class PhasePath:
     def _covers(self, state: ActivationState | None, place: str) -> bool:
         """Whether the work's privacy covers ``place``'s audience (ADR-0412 §5:1, §4:6).
 
-        The check of a send's own test (:func:`inside_the_mark`), against the mark the work
-        carries now, or its home's people where it carries none (ADR-0396 §4:2). Where the
-        check of a send counts, no audience is attached, or no work's state is held, it
+        The check of a send's own test (:func:`inside_the_mark`), read as authorizing reads
+        it (ADR-0396 §3:1, §4:2): the place's audience, anyone where none is attached; the
+        mark the work carries now, or its home's people where it carries none, and no one
+        where no work's state is held, failing closed. Where the check of a send counts, it
         holds nothing back, as built.
         """
-        if (
-            state is None
-            or self._audience is None
-            or self.send_check_mode is not SendCheckMode.DECIDE
-        ):
+        if self.send_check_mode is not SendCheckMode.DECIDE:
             return True
-        mark = state.mark
-        return inside_the_mark(
-            self._audience(place), home_people(state.home) if mark is None else mark
-        )
+        audience = PeopleSet.anyone() if self._audience is None else self._audience(place)
+        if state is None:
+            mark = PeopleSet.no_one()
+        else:
+            mark = home_people(state.home) if state.mark is None else state.mark
+        return inside_the_mark(audience, mark)
 
     def _not_covered(self, state: ActivationState | None, working: PhaseWorking) -> tuple[str, ...]:
         """Each place the work may write into that its privacy no longer covers (§4:6).
