@@ -1,6 +1,6 @@
 # 410. What a work is shown without asking is chosen by the voices of its own inputs, and anyone may note what it relied on
 
-- Status: Partially superseded by ADR-0412 (§2:7: an item is put in front of a first pass only where the work's starting privacy admits it)
+- Status: Partially superseded by ADR-0412 (§2:7: an item is put in front of a first pass only where the work's starting privacy admits it) and ADR-0406 (§2:2, in the voices' ground it reads: where the own inputs' voices hold anyone's voice, no item is left out on it)
 - Date: 2026-12-02
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -30,6 +30,7 @@
   (§4:1, in which items the news names); and ADR-0375 (§6:3, in the name's role as whose place it
   is), each in the scope §8 gives.
 - Partially superseded: 2026-12-03 by [ADR-0412](0412-privacy-is-who-may-see-a-thing-and-audience-who-will-see-a-place-a-work-starts-at-its-places-privacy-only-its-own-models-make-it-more-private-and-it-writes-only-where-its-privacy-covers-the-audience.md) — §2:7: an item is put in front of a work, its first pass included, only where its starting privacy, the floor, admits it as well as ADR-0410 §2:2's choice (ADR-0412 §3:5). Every other clause stands. This replacement takes effect on ratification of ADR-0412. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
+- Partially superseded: 2026-12-03 by [ADR-0406](0406-a-work-sheds-only-what-would-lower-it-anyones-voice-is-the-lowest-and-a-work-that-is-no-persons-is-checked-as-anyone-alone.md) — §2:2, in the voices' ground it reads *as the cut's are*: where the voices of the work's own inputs, taken with its sureness, hold anyone's voice, no item of §2:1 is left out on that ground, and the work's starting privacy still decides whether it is put in front (ADR-0406 §2:4, ADR-0412 §3:5). Every other clause stands. This replacement takes effect on ratification of ADR-0406. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

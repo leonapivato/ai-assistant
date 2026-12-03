@@ -24,6 +24,7 @@
   ADR-0393 (§4:3, §4:5), ADR-0394 (§2:2, §4:1, §4:3, §4:7), ADR-0396 (§4:8, §8:3), ADR-0397
   (§3:6), ADR-0398 (§4:6), ADR-0407 (§9:1), ADR-0408 (§2:4) and ADR-0410 (§2:7), each in the scope
   §14 gives.
+- Note (2026-12-03): the Context's bullet on a round's own message, and the *As built* cells of §10's third and fourth rows, describe the build at `20121506b` wrongly on one point. Production makes no round's own message: a round writes none (ADR-0356 §7:3), `PlannedRound.message` in `orchestration/planning.py` is always `None`, and every message planning writes is a `send_text` call. A `send_text` the check of a send held already came back to planning, as a call that makes a further round due (`ROUND_DUE`), its outcome in the next report. And the place did not see nothing: it got "I couldn't finish this." (`COULDNT_FINISH` in `orchestration/chat.py`, ADR-0317 §3), written there with no check of a send where the planner then wrote nothing, and again at the round limit. Found by the build lane of [#3969](https://github.com/leonapivato/ai-assistant/pull/3969) on 2026-12-03, whose build makes that message pass the check of a send (§5:4). No clause of this decision changes, and the ratified body below is preserved.
 
 ## Context
 
