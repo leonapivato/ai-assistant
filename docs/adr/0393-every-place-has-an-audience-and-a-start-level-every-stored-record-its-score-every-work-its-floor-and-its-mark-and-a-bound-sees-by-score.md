@@ -1,6 +1,6 @@
 # 393. Every place has an audience and a start level, every stored record its score, every work its floor and its mark, and a bound sees by score
 
-- Status: Partially superseded by ADR-0399 (§6:2, in its reach: in this milestone a bound sees by score a transcript message alone, with its conversation, and every episode by its home)
+- Status: Partially superseded by ADR-0399 (§6:2, in its reach: in this milestone a bound sees by score a transcript message alone, with its conversation, and every episode by its home) and ADR-0412 (§4:3, in a message a work sends, *with that place's audience then*: its mark alone; §4:5, for an episode's freezing write: the mark at freezing, not met with its open writes')
 - Date: 2026-11-29
 - Scope: decision D1 of milestone 23, "Every place has an audience, and sends are checked"
   (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798)), the first of the
@@ -27,6 +27,7 @@
   ADR-0298 (§5:1's table, in the addition alone) and ADR-0390 (§5:4, in its reach and in the
   addition alone), as §10 records.
 - Partially superseded: 2026-11-29 by [ADR-0399](0399-in-this-milestone-a-bound-sees-by-score-a-message-alone-and-an-episode-by-its-home.md) — §6:2, in its reach: in this milestone a bound sees by score one kind of record, a transcript message, a bound store holding its conversation wherever it holds a message of it; an episode is seen by its home alone, with every other stored record (§6:3), until the later decision on how a memory is written; the words "two kinds of record" and the limb from "; and an `EpisodicMemory`" to the clause's end are superseded (ADR-0399 §2). Every other clause stands. This replacement takes effect on ratification of ADR-0399. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-03 by [ADR-0412](0412-privacy-is-who-may-see-a-thing-and-audience-who-will-see-a-place-a-work-starts-at-its-places-privacy-only-its-own-models-make-it-more-private-and-it-writes-only-where-its-privacy-covers-the-audience.md) — §4:3, in a message a work sends, *with that place's audience then*: its mark alone, met with the records it names (ADR-0412 §6:1). §4:5, for an episode's freezing write alone: the mark at freezing, not met with the placeholder its open writes carry (ADR-0412 §6:1). Every other clause stands. This replacement takes effect on ratification of ADR-0412. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
