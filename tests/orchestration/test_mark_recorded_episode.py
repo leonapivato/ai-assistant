@@ -1,16 +1,18 @@
 """A work's episode, scored and marked from its mark once ADR-0393 §4:4 has ended.
 
-ADR-0393 §4:3, §4:5, ADR-0394 §3:3, §4:7, §5:1: while §4:4 holds every write of a work's
-episode is scored for its home's people and records no mark, exactly as before. Once it
-has ended the open episode takes the mark as it stands and the freezing write the mark at
-freezing, ADR-0204's stamp meeting it; each write meets the score the stored record had,
-so an episode whose work re-ran keeps its first pass's narrowing, while its processing
-record's mark is the second pass's, as the state keeps it.
+ADR-0393 §4:3, ADR-0394 §3:3, §5:1, ADR-0412 §6:1: while §4:4 holds every write of a
+work's episode is scored for its home's people and records no mark, exactly as before.
+Once it has ended the open episode takes the mark as it stands, each open write meeting the
+score the stored record had (ADR-0393 §4:5, for the open writes); and the freezing write
+sets the mark at freezing in place of that placeholder, rather than meeting it (ADR-0412
+§6:1), ADR-0204's stamp meeting it. An episode whose work re-ran meets in the mark its
+first pass held at the finding (ADR-0404 §4:2), while its processing record's mark is the
+second pass's, as the state keeps it.
 
 **An open episode is held narrower than anyone** (ADR-0286 §1:3, which stands, and the
-type's validator with it): an open write meets the mark with the home's people, and the
-freezing write meets what the open ones had, so a work whose mark is anyone still writes
-an episode scored for its home's people, its processing record's mark anyone.
+type's validator with it): an open write meets the mark with the home's people, so a work
+whose mark is anyone writes an open episode scored for its home's people, and freezes it
+at anyone.
 """
 
 from __future__ import annotations
@@ -142,7 +144,8 @@ async def test_while_section_4_4_holds_every_write_is_as_before() -> None:
         assert [v.shown for v in one.processing_record.understanding] in ([], [None])
 
 
-async def test_once_it_has_ended_an_anyone_mark_is_recorded_on_an_owner_scored_episode() -> None:
+async def test_once_it_has_ended_an_anyone_mark_s_episode_is_held_then_freezes_at_anyone() -> None:
+    """ADR-0412 §6:1: open, the placeholder ADR-0286 §1:3 holds; frozen, the work's privacy."""
     wiring = Wiring()
     state = await _state(wiring, recorded=True, labels=(ANYONE,))
     await wiring.admit(state)
@@ -153,7 +156,8 @@ async def test_once_it_has_ended_an_anyone_mark_is_recorded_on_an_owner_scored_e
     assert extended.processing_record.mark == ANYONE
     frozen = await _frozen(wiring, state)
 
-    assert [one.placement for one in (opened, extended, frozen)] == [TODAYS] * 3
+    assert [one.placement for one in (opened, extended)] == [TODAYS] * 2
+    assert frozen.placement == Placement(), "set in place of the placeholder, not met with it"
     assert frozen.processing_record is not None
     assert frozen.processing_record.mark == ANYONE
     assert [one.shown for one in frozen.processing_record.understanding] == [ANYONE]
@@ -203,13 +207,16 @@ async def test_the_stamp_of_a_withheld_supply_meets_the_frozen_score() -> None:
 
 
 async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> None:
-    """ADR-0394 §4:7: one record with one score, the meet of every write's; its processing
-    record's mark is the second pass's, which agrees with the state (§4:4)."""
+    """ADR-0404 §4:2: the first pass's mark at the finding is met in, the freezing write's
+    included; its processing record's mark is the second pass's, which agrees with the
+    state (ADR-0394 §4:4)."""
     wiring = Wiring()
     state = await _state(wiring, recorded=True, labels=(ANYONE,))
     await wiring.admit(state)
     await _first_pass(wiring, state, ANYONES_INPUT, OWNERS_MEMORY)
     assert state.rerun_owed
+    state.rerun_found()  # as the engine does where the mode decides
+    assert state.first_pass_mark == OWNER
     first = await _stored(wiring)
     assert first.processing_record is not None
     assert first.processing_record.mark is None, "no mark the re-run would widen"
@@ -225,7 +232,7 @@ async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> Non
     assert frozen.processing_record.mark == ANYONE
     assert [one.shown for one in frozen.processing_record.understanding] == [OWNER, ANYONE]
     assert first.placement.reach == OWNER
-    assert frozen.placement.reach == OWNER, "the first pass's write narrowed the record"
+    assert frozen.placement.reach == OWNER, "the first pass's mark is met in at freezing"
 
 
 async def test_a_work_with_no_floor_writes_its_episode_as_before() -> None:

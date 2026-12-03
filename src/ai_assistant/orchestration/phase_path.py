@@ -824,12 +824,15 @@ class Fitted:
             it lists are: it adds no one to a say and lowers nothing (ADR-0395 §3's row
             for them), where a message a work writes takes the work's (§5:6).
         audience: The audience of the place it goes into, as its kind declares it, read
-            when it is written (ADR-0393 §3:2): what its score meets the work's mark with
-            once that is kept (ADR-0396 §8:3). ``None`` where no audience was attached,
-            read as anyone, as the check of a send reads it.
+            when it is written (ADR-0393 §3:2): the score a ticket's text takes once the
+            mark is kept (``on_a_yes``, ADR-0412 §5:5); every other text is scored the
+            work's mark alone, never met with it (§6:1). ``None`` where no audience was
+            attached, read as anyone, as the check of a send reads it.
         said: For a ticket's text (ADR-0408 §5:8), the say and level its tapper's voice
             alone gives it, at the tap's strength, which a place that records a say writes
             in place of the work's (ADR-0407 §10:2); ``None`` for every other text.
+        on_a_yes: Whether it is a ticket's text, sent on its person's yes beyond the mark
+            (ADR-0396 §4:7, §8:3's last limb), so its score is the place's audience.
     """
 
     text: str
@@ -837,6 +840,7 @@ class Fitted:
     shipped: bool = False
     audience: PeopleSet | None = None
     said: tuple[SayField, LevelField] | None = None
+    on_a_yes: bool = False
 
 
 class PlaceWriter(Protocol):
@@ -920,12 +924,14 @@ def _work_score_at(home: RecordHome, at: datetime) -> Placement:
     return state.score_at(home, at)
 
 
-def _work_sent_score(home: RecordHome, audience: PeopleSet | None) -> Placement:
-    """The score a message the running work sends into a place carries (ADR-0396 §8:3).
+def _work_sent_score(
+    home: RecordHome, audience: PeopleSet | None, *, on_a_yes: bool = False
+) -> Placement:
+    """The score a message the running work sends into a place carries (ADR-0412 §6:1).
 
-    ``ActivationState.sent_score``, with the place's audience, anyone where none was read.
-    No message goes on a yes in this build: a text beyond the mark is not sent and is never
-    asked about (§4:8), and a round's own message is no call, so none is sent under a ticket.
+    ``ActivationState.sent_score``: the work's mark alone, and for a ticket's text, sent on
+    a yes (``on_a_yes``), the place's audience, anyone where none was read (ADR-0412 §5:5,
+    ADR-0396 §8:3's last limb). A round's own message is no call, so none goes on a yes.
 
     Raises:
         RuntimeError: If no work is running, so a message has no score to carry.
@@ -934,7 +940,9 @@ def _work_sent_score(home: RecordHome, audience: PeopleSet | None) -> Placement:
     if state is None:
         msg = "no work is running, so a record has no score to be written with"
         raise RuntimeError(msg)
-    return state.sent_score(home, PeopleSet.anyone() if audience is None else audience)
+    return state.sent_score(
+        home, PeopleSet.anyone() if audience is None else audience, on_a_yes=on_a_yes
+    )
 
 
 def _work_said() -> tuple[SayField, LevelField]:
@@ -1055,10 +1063,10 @@ class _ConversationWriter:
         message = NewMessage(
             author=MessageAuthor.ASSISTANT,
             home=home,
-            # ADR-0393 §4:4: a message the work sends, scored for its home's people.
-            # ADR-0393 §4:3, ADR-0396 §8:3: a message the work sends, its mark with the
-            # place's audience once the mark is kept; its home's people while not (§4:4).
-            placement=_work_sent_score(home, fitted.audience),
+            # ADR-0412 §6:1: a message the work sends, its mark alone once the mark is
+            # kept, and a ticket's text the place's audience (§5:5); its home's people
+            # while not (ADR-0393 §4:4).
+            placement=_work_sent_score(home, fitted.audience, on_a_yes=fitted.on_a_yes),
             say=say,
             level=level,
             text=fitted.text,
@@ -8137,6 +8145,7 @@ class PhasePath:
             shipped=shipped,
             audience=None if self._audience is None else self._audience(target.place),
             said=None if ticketed is None else ticketed.said,
+            on_a_yes=ticketed is not None,
         )
         home = _work_home()
         claimed_at = self._now()

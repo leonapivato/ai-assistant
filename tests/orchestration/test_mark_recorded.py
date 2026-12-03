@@ -5,11 +5,11 @@ ADR-0393 §4:4 ends only where the cut's mode and the send check's both decide
 §8:2), and the engine hands that one answer to each work's state at admission. While it
 holds, every score a work's write reads off its state is its home's people, exactly as
 before, and no shown and no mark is written. Once it has ended, each record a work writes
-takes the mark then (§4:3), a message the work sends the mark with the place's audience,
-or the audience alone on a yes (ADR-0396 §8:3), a task and a request record the work's
-mark (ADR-0394 §3:5), each run records its shown, and the episode's processing record
-its mark after each run that follows the cut and at freezing (§3:3). A work with no floor
-has no mark, and its writes stay as they were.
+takes the mark then (§4:3), a message the work sends the mark alone (ADR-0412 §6:1), or
+the place's audience on a yes (ADR-0396 §8:3's last limb, ADR-0412 §5:5), a task and a
+request record the work's mark (ADR-0394 §3:5), each run records its shown, and the
+episode's processing record its mark after each run that follows the cut and at freezing
+(§3:3). A work with no floor has no mark, and its writes stay as they were.
 """
 
 from __future__ import annotations
@@ -166,12 +166,13 @@ def test_once_section_4_4_has_ended_a_work_s_write_takes_its_mark_then() -> None
     assert state.mark_for(PERSONS_HOME) == OWNER
 
 
-def test_a_message_the_work_sends_takes_its_mark_with_the_place_s_audience() -> None:
-    """ADR-0396 §8:3, ADR-0372 §3:2: the meet of the two, set by the write's rule."""
+def test_a_message_the_work_sends_takes_its_mark_alone() -> None:
+    """ADR-0412 §6:1, superseding ADR-0396 §8:3 and ADR-0372 §3:2 there: the work's mark,
+    not met with the place's audience, set by the write's rule."""
     state = _work(ANYONE, recorded=True)
     handed_understanding(state, 1, (ANYONES_INPUT,))
 
-    assert state.sent_score(HOME, OWNER) == OWNERS_SCORE, "anyone's mark, the owner's chat"
+    assert state.sent_score(HOME, OWNER) == Placement(), "anyone's mark, the owner's chat"
     assert state.sent_score(HOME, ANYONE) == Placement(), "anyone's mark, an unbounded place"
 
     handed_round(state, "round:1", (NO_ONES_MEMORY,))
