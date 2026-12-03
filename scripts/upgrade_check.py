@@ -8,6 +8,13 @@ wrote, as the head's upgrades carry it (§7:2), or where the directory holds a f
 store in ``scripts/upgrade_stores.py`` claims, which is how a store added without being
 added to the check is caught (§7:3).
 
+The head's upgrades are carried two ways. A shape carry turns what the base read back at
+an older shape into the head's shape. A label carry says what a step rewritten in place
+before its label was deployed does, and is applied only where the head's step runs over
+the base's file: ``read`` reads the label each such store's file holds before the head
+opens it, says which label carries it applied by store, and fails where a label cannot
+be read (``scripts/upgrade_stores.py`` says when one is owed).
+
 Three commands, and the two that touch the stores are the contract between builds:
 
 - ``write DIR SNAPSHOT`` — run by the **base** build. Composes a hub's stores over the
@@ -47,6 +54,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from upgrade_stores import Json, Records, Store
+
+#: The label a store's file held before the head opened it, or why it could not be read.
+type StoredLabel = int | str
 
 #: The snapshot file's own format. A change to its layout raises it, and ``read``
 #: refuses a format it does not know rather than comparing past it.
@@ -210,8 +220,98 @@ def carried(store: Store, shape: int, records: Records) -> tuple[Records | None,
     return records, None
 
 
+def applied_label_carries(store: Store, label: StoredLabel | None) -> list[int]:
+    """The steps of ``store``'s label carries the head's upgrade runs over a file at ``label``.
+
+    Args:
+        store: The head's entry for the store.
+        label: The label the base left in the store's file, or why it could not be read.
+
+    Returns:
+        Each such step's label, in order; none where the label was not read.
+    """
+    if not isinstance(label, int):
+        return []
+    return sorted(one.step for one in store.label_carries if label < one.step)
+
+
+def label_carried(
+    store: Store, label: StoredLabel | None, records: Records
+) -> tuple[Records | None, str | None]:
+    """The base's read-back of ``store``, carried by each label carry whose step runs.
+
+    Args:
+        store: The head's entry for the store.
+        label: The label the base left in the store's file, or why it could not be read;
+            ``None`` where nothing read it.
+        records: What the base read back, carried to the head's shape.
+
+    Returns:
+        The carried records, or ``None`` and why they cannot be carried: a label not
+        read, which leaves unknown whether the head's step runs, or a record a label
+        carry does not restate.
+    """
+    if not store.label_carries:
+        return records, None
+    if not isinstance(label, int):
+        why = "nothing read it" if label is None else label
+        return None, (
+            f"{store.name}: the check cannot read the label the base left in its file "
+            f"({why}), so it cannot tell whether the head's step runs over it, and does "
+            "not compare past it"
+        )
+    steps = applied_label_carries(store, label)
+    for carry in sorted(store.label_carries, key=lambda one: one.step):
+        if carry.step not in steps:
+            continue
+        try:
+            records = carry.carry(records)
+        except (TypeError, ValueError) as exc:
+            return None, f"{store.name} {exc}"
+    return records, None
+
+
+def label_notes(stores: Sequence[Store], labels: Mapping[str, StoredLabel]) -> list[str]:
+    """What the check says of each store's label carries: applied, or not and why.
+
+    Args:
+        stores: The head's stores.
+        labels: The label each store with label carries left, or why it could not be read.
+
+    Returns:
+        One line per store with label carries, and one naming those applied.
+    """
+    notes: list[str] = []
+    applied: list[str] = []
+    for store in stores:
+        if not store.label_carries:
+            continue
+        label = labels.get(store.name)
+        steps = applied_label_carries(store, label)
+        if not isinstance(label, int):
+            notes.append(f"{store.name}: its label was not read; no label carry applied")
+            continue
+        for carry in store.label_carries:
+            if carry.step in steps:
+                notes.append(
+                    f"{store.name}: the base left label {label}, below {carry.step}: the "
+                    f"head's step runs, carried as {carry.restates}"
+                )
+                applied.append(f"{store.name} to {carry.step}")
+            else:
+                notes.append(
+                    f"{store.name}: the base left label {label}, at or above {carry.step}: "
+                    "the head's step does not run, no label carry"
+                )
+    notes.append(f"label carries applied: {', '.join(applied) or 'none'}")
+    return notes
+
+
 def compare(
-    snapshot: Mapping[str, Json], head: Mapping[str, Records], stores: Sequence[Store]
+    snapshot: Mapping[str, Json],
+    head: Mapping[str, Records],
+    stores: Sequence[Store],
+    labels: Mapping[str, StoredLabel] | None = None,
 ) -> list[str]:
     """Every way the head's read-back differs from the base's, store by store.
 
@@ -219,6 +319,9 @@ def compare(
         snapshot: The base's snapshot, as ``write`` saved it.
         head: Each store's read-back by the head.
         stores: The head's stores.
+        labels: The label each store with label carries left in its file before the
+            head opened it, or why it could not be read. A store with label carries and
+            no entry here is not compared past them, which is a finding.
 
     Returns:
         One line per difference; empty where the head reads back what the base wrote.
@@ -247,6 +350,8 @@ def compare(
         shape = section["shape"]
         assert isinstance(shape, int)  # noqa: S101  # checked just above
         expected, why = carried(store, shape, cast_records(section.get("records")))
+        if expected is not None:
+            expected, why = label_carried(store, (labels or {}).get(name), expected)
         if expected is None:
             problems.append(why or name)
             continue
@@ -304,6 +409,32 @@ async def compose(directory: Path) -> str | None:
     except Exception as exc:  # any refusal is the finding, whatever its class
         return f"the build refuses the data directory: {type(exc).__name__}: {exc}"
     return None
+
+
+def stored_labels(directory: Path, stores: Sequence[Store]) -> dict[str, StoredLabel]:
+    """The label each store with label carries holds in its file, read from a copy.
+
+    Read before the head opens ``directory``, which steps each file to its own label.
+
+    Args:
+        directory: The data directory the base wrote.
+        stores: The head's stores.
+
+    Returns:
+        Each such store's label, or why it could not be read.
+    """
+    labels: dict[str, StoredLabel] = {}
+    with tempfile.TemporaryDirectory(prefix="upgrade-label-") as scratch:
+        copy = Path(scratch) / "data"
+        shutil.copytree(directory, copy, symlinks=True)
+        for store in stores:
+            if store.label is None:
+                continue
+            try:
+                labels[store.name] = store.label(copy)
+            except Exception as exc:  # any failure to read it leaves the step unplaced
+                labels[store.name] = f"{type(exc).__name__}: {exc}"
+    return labels
 
 
 async def read_back(
@@ -400,16 +531,19 @@ def read(directory: Path, snapshot_path: Path) -> list[str]:
 
 
 async def _check(directory: Path, snapshot: Mapping[str, Json]) -> list[str]:
-    """:func:`read`'s stores: compose, check the files, read each back, compare."""
+    """:func:`read`'s stores: read the labels, compose, check the files, read back, compare."""
     stores, not_stores = _stores()
     problems: list[str] = []
+    labels = stored_labels(directory, stores)
+    for note in label_notes(stores, labels):
+        print(f"upgrade check (head): {note}", flush=True)
     refused = await compose(directory)
     if refused is not None:
         problems.append(refused)
     problems.extend(coverage(directory, stores, not_stores))
     records, unread = await read_back(directory, stores)
     problems.extend(unread)
-    problems.extend(compare(snapshot, records, stores))
+    problems.extend(compare(snapshot, records, stores, labels))
     return problems
 
 
