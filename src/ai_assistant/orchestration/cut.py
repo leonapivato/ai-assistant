@@ -21,10 +21,12 @@ by record, from what the run is handed, before it renders: the understanding sta
 phase module's and imports none, so every phase may list its blocks here (ADR-0309 §2:3).
 
 **The cut** (§4:1) is taken once a work's first pass's understanding is recorded
-(:func:`take_cut`): the meet of the work's floor and, for each member that version's
-``story_links`` names, that story's audience or that activation's episode's score, each
-read as it stands through the work's bound stores (§4:2); with no link it is the floor.
-It is kept on the activation's state, which meets it with each later join's label.
+(:func:`take_cut`). On the audience's side it is the work's floor, its starting privacy,
+and no story link narrows it (ADR-0412 §3:3); its links are read for its say and level
+alone. It is kept on the activation's state, which meets it with each later join's label.
+Every run, the first pass's included, is bounded by it or by the floor (:func:`keeping`,
+ADR-0412 §3:2), and a work re-runs on the voices' ground and understanding's ask alone
+(§3:4, §4:3, :func:`ask_answers`).
 
 **The mark** (§3:1 to §3:3) is kept on the activation's state from each run's blocks:
 a run's **shown** is the meet of its blocks' people (:attr:`RunBlocks.shown`), and the
@@ -119,7 +121,7 @@ from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.orchestration.story_privacy import activation_of
-from ai_assistant.orchestration.work_facts import carries_in_advance
+from ai_assistant.orchestration.work_facts import carries_in_advance, persons_work
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -161,6 +163,7 @@ __all__ = [
     "ResultClass",
     "RunBlocks",
     "TakenCut",
+    "ask_answers",
     "below",
     "counted_digest",
     "counted_round",
@@ -214,6 +217,9 @@ GROUNDS_RUN_COUNTED: Final = "reading_grounds_run_counted"
 #: event when a work re-runs, naming the grounds on which it did, in codes alone.
 GROUNDS_RERAN: Final = "reading_grounds_reran"
 
+#: What a keeping decides by once a work looks narrower: its sight alone (ADR-0412 §4:3).
+_SIGHT: Final = "sight"
+
 #: How many stories one cut reads, at most, walking its links' story members: a walk
 #: that would read more is not read on, and narrows the cut as one that could not be.
 STORY_WALK_LIMIT: Final = 256
@@ -245,11 +251,15 @@ class RerunGround(StrEnum):
     """
 
     AUDIENCE = "audience"
-    """Its people do not take in the cut's (ADR-0372 §6:4, ADR-0394 §4:3)."""
+    """Its people do not take in the cut's (ADR-0372 §6:4, ADR-0394 §4:3). Retired by
+    ADR-0412 §3:4: no work re-runs on it, and no event names it."""
     SAY = "say"
     """Its say names a person, or holds a stranger, the cut's does not (ADR-0398 §4:2)."""
     LEVEL = "level"
     """It names a person at a strength below the cut's level (ADR-0409 §2:1, §2:4)."""
+    ASK = "ask"
+    """Not a block's ground but understanding's: its first run asked to look narrower, in
+    a work where the ask answers (ADR-0412 §4:3, :func:`ask_answers`)."""
 
 
 class BlockKind(StrEnum):
@@ -929,9 +939,9 @@ class TakenCut:
     """A work's cut as code took it, once its first pass's understanding was recorded.
 
     Attributes:
-        people: The cut as taken: its floor met with each link's people (§4:1).
+        people: The cut as taken: its floor, which no link narrows (ADR-0412 §3:3).
         links: How many members the first pass's version named.
-        unread: How many of them could not be read, each narrowing the cut to no one.
+        unread: How many of them could not be read, as the count's event reports them.
         first_pass: The blocks of its first pass's understanding run.
         linked: What its links gave the cut's say and level (ADR-0398 §4:2 to §4:4,
             ADR-0409 §2:2): each member's episode's say and level, or a story's activation
@@ -961,30 +971,33 @@ class TakenCut:
         """Whether its first pass was put in front of a block below ``cut`` (§4:3)."""
         return any(kept_back(one, cut) for one in self.first_pass)
 
-    def below_on(self, cut: PeopleSet, said: Said | None) -> tuple[RerunGround, ...]:
-        """Each ground on which its first pass was put in front of a block below the cut.
+    def below_on(self, said: Said | None, *, asked: bool = False) -> tuple[RerunGround, ...]:
+        """Each ground on which the work's re-run is owed, from its first pass.
 
-        The audience's, against ``cut`` (§4:3); and where the voices' ground decides
-        (:attr:`grounds_decide`), its people limb's (``say``) and its strength limb's
-        (``level``) against ``said``, the cut's say and level as they stand (ADR-0398
-        §4:6, ADR-0409 §2:1). Where it does not, the audience's alone, as built (§6:2). In
-        that order, each once: the work re-runs once whichever apply (ADR-0409 §2:5).
+        Where the voices' ground decides (:attr:`grounds_decide`), its people limb's
+        (``say``) and its strength limb's (``level``), where the first pass was shown a
+        block below ``said``, the cut's say and level as they stand (ADR-0398 §4:6,
+        ADR-0409 §2:1); then understanding's ask (``ask``), where it asked and the ask
+        answers (ADR-0412 §4:3). In that order, each once: the work re-runs once whichever
+        apply (ADR-0409 §2:5, ADR-0412 §4:5). The audience's ground retires (ADR-0412
+        §3:4): a block below the work's starting privacy is no ground.
 
         Args:
-            cut: The cut's audience as it stands.
             said: The cut's say and level as they stand; ``None`` where not taken.
+            asked: Whether understanding's first run asked to look narrower, where the
+                ask answers.
 
         Returns:
-            The grounds, none where nothing its first pass was shown is below the cut.
+            The grounds, none where none answers.
         """
         grounds: list[RerunGround] = []
-        if self.first_pass_below(cut):
-            grounds.append(RerunGround.AUDIENCE)
         if self.grounds_decide and said is not None:
             if any(kept_back_on_say(one, said.say) for one in self.first_pass):
                 grounds.append(RerunGround.SAY)
             if any(kept_back_on_strength(one, said.level) for one in self.first_pass):
                 grounds.append(RerunGround.LEVEL)
+        if asked:
+            grounds.append(RerunGround.ASK)
         return tuple(grounds)
 
 
@@ -997,21 +1010,21 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     memory: Bound[MemoryStore],
     deadline: float | None = None,
 ) -> TakenCut:
-    """A work's cut (§4:1): its floor met with each named story's audience or episode's score.
+    """A work's cut: its floor, and what its first pass's links give its say and level.
 
-    Each read as it stands through the work's bound stores, and a member a bound store
-    does not give back narrows nothing (§4:2). The reads stop where
-    :func:`~ai_assistant.orchestration.read_allowance.reads_until` says, so counting never
-    spends the time the stages after it need. A read that fails, runs past that or is not
-    begun for want of time, a story walk past :data:`STORY_WALK_LIMIT` and a story link
-    where no story store is wired narrow the cut to no one, so a cut is never wider for
-    what could not be read; none of them fails the pass.
+    On the audience's side the cut is the work's starting privacy, its floor, and nothing
+    a story link names narrows it: no story's audience and no linked episode's score is
+    read for it (ADR-0412 §3:3, superseding ADR-0394 §4:1).
 
-    The same reads give what the links add to the cut's say and level (ADR-0398 §4:4,
-    ADR-0409 §2:2, :attr:`TakenCut.linked`). A link that could not be read adds no one and
-    lowers nothing, as one not given back: the cut's say and level stay as the work's own
-    inputs make them, so on neither limb is a block counted as not below them for what
-    could not be read.
+    The links are read for what they add to the cut's say and level alone (ADR-0398 §4:4,
+    ADR-0409 §2:2, :attr:`TakenCut.linked`), each as it stands through the work's bound
+    stores; a member a bound store does not give back adds nothing. The reads stop where
+    :func:`~ai_assistant.orchestration.read_allowance.reads_until` says, so they never
+    spend the time the stages after them need. A link that could not be read, a story walk
+    past :data:`STORY_WALK_LIMIT` and a story link where no story store is wired add no
+    one and lower nothing, as one not given back: the cut's say and level stay as the
+    work's own inputs make them, so on neither limb is a block counted as not below them
+    for what could not be read; none of them fails the pass.
 
     Args:
         floor: The work's floor as it stands.
@@ -1026,24 +1039,20 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
     """
     members = tuple(links)
     if not members:
-        # §4:1: with no link the cut is the floor, and nothing is read for it.
+        # With no link, nothing is read for the cut.
         return TakenCut(people=floor, links=0, unread=0, first_pass=tuple(first_pass))
     until = reads_until(deadline)
     try:
         if until is None:
             raise TimeoutError
         async with asyncio.timeout_at(until):
-            read = await _linked_people(members, stories=stories, memory=memory)
+            read = await _linked_said(members, stories=stories, memory=memory)
     except StoryStoreError, MemoryStoreError, TimeoutError:
         _log.warning("reading_cut_unread", stage="understanding")
-        read = _Linked(
-            people=PeopleSet.no_one(),
-            unread=len(members),
-            said=(),
-            unread_said=len(members),
-        )
+        read = _Linked(unread=len(members), said=(), unread_said=len(members))
     return TakenCut(
-        people=people_meet(floor, read.people),
+        # ADR-0412 §3:3: no link narrows the cut's audience.
+        people=floor,
         links=len(members),
         unread=read.unread,
         first_pass=tuple(first_pass),
@@ -1054,37 +1063,32 @@ async def take_cut(  # noqa: PLR0913 — the floor, the links, the run's blocks,
 
 @dataclass(frozen=True, slots=True)
 class _Linked:
-    """What a cut's links gave: the audience's meet, and the say and level.
+    """What a cut's links gave its say and level, and how many were not read.
 
-    Each with how many links added nothing to it for not being read.
+    ``unread`` is how many links could not be read as the count's event reports them;
+    ``unread_said`` how many added nothing to the say and level for not being read.
     """
 
-    people: PeopleSet
     unread: int
     said: tuple[Said, ...]
     unread_said: int
 
 
-async def _linked_people(
+async def _linked_said(
     links: Sequence[StoryMember],
     *,
     stories: Bound[StoryStore] | None,
     memory: Bound[MemoryStore],
 ) -> _Linked:
-    """The meet of each link's people and their say and level, and what was not read.
+    """Each link's say and level, and what was not read (ADR-0398 §4:4, ADR-0409 §2:2).
 
-    A story's audience is the meet of its activation members' episodes' scores and its
-    story members' audiences (§4:2), so the meet of every link's is the meet of the score
-    of every episode reached through them: the links' own activations and each activation
-    member of each story reached, following story members and a merge to its target. A
-    walk not read whole narrows the audience to no one, every story link counted unread.
-
-    A story's say and level are read the same way (ADR-0398 §4:4, ADR-0409 §2:2), in the
-    same walk and the same read of the episodes: every episode reached through a link, each
-    once, kept apart for the cut's one fold (ADR-0407 §5:2), so an episode holding anyone's
-    voice alone adds a stranger and lowers no level a person is named at. Each story link counts
-    by itself: one whose own walk could not be read whole adds no one and lowers nothing,
-    and is counted unread for them, while every link read whole adds its own.
+    Every episode reached through a link: the links' own activations and each activation
+    member of each story reached, following story members and a merge to its target, each
+    episode once, kept apart for the cut's one fold (ADR-0407 §5:2), so an episode holding
+    anyone's voice alone adds a stranger and lowers no level a person is named at. Each
+    story link counts by itself: one whose own walk could not be read whole adds no one and
+    lowers nothing, and is counted unread for them, while every link read whole adds its
+    own. No episode's score is read for the cut (ADR-0412 §3:3).
 
     Raises:
         StoryStoreError: If the story store cannot be read.
@@ -1094,29 +1098,19 @@ async def _linked_people(
     named = [one.id for one in links if one.kind is StoryMemberKind.STORY]
     unread = 0
     unread_said = 0
-    met = PeopleSet.anyone()
-    saying = list(activations)
     if named:
         if stories is None:
             unread = unread_said = len(named)
-            met = PeopleSet.no_one()
         else:
             walked = await _story_activations(stories, named)
             for reached in walked.values():
                 activations.extend(reached or ())
-                saying.extend(reached or ())
             unread_said = sum(1 for one in named if walked[one] is None)
             if unread_said:
                 unread = len(named)
-                met = PeopleSet.no_one()
     episodes = await _episode_scores(memory, activations)
-    said = tuple(episodes[one].said for one in dict.fromkeys(saying) if one in episodes)
-    return _Linked(
-        people=_meet((met, *(one.people for one in episodes.values()))),
-        unread=unread,
-        said=said,
-        unread_said=unread_said,
-    )
+    said = tuple(episodes[one].said for one in dict.fromkeys(activations) if one in episodes)
+    return _Linked(unread=unread, said=said, unread_said=unread_said)
 
 
 async def _story_activations(
@@ -1409,20 +1403,22 @@ def grounds_run_counted(state: ActivationState, blocks: Sequence[Block], *, stag
 
 
 def grounds_reran(state: ActivationState | None) -> None:
-    """Write the one event of a work's re-run where the voices' ground decides (ADR-0398 §4:7).
+    """Write the one event of a work's re-run, naming its grounds (ADR-0398 §4:7).
 
-    The coordinator's ruling R2. Written as its re-run begins, read before it does, while
-    the grounds it is owed on stand (:attr:`~ai_assistant.orchestration.activation_state.
-    ActivationState.rerun_grounds`): which of the three put its first pass in front of a
-    block below its cut, as codes (:class:`RerunGround`), ``level`` among them (ADR-0409
-    §7:1), in the family of §6:3's event, with the cut's say's kind and its level, and the
-    work's kind and bounds as ADR-0383 §11:2 codes them. No record's text, no person's
-    words and no identifier, to the hub's log alone (§6:4); the episode records nothing of
-    it beyond ADR-0394 §4:6's ``rerun`` (§4:7). The level is carried under ``cut_level``,
-    as §6:3's events carry it: ``level`` is the log's own key. Nothing where the ground
-    counts (§6:2), for a work whose cut is not taken or that owes no re-run, its re-run
-    begun included, for one with no sight, which takes no cut, or for a pass no channel
-    admitted.
+    The coordinator's ruling R2, with understanding's ask among the grounds (ADR-0412
+    §12:3). Written as its re-run begins, read before it does, while the grounds it is
+    owed on stand (:attr:`~ai_assistant.orchestration.activation_state.
+    ActivationState.rerun_grounds`): each limb of the voices' ground that put its first
+    pass in front of a block below its cut, ``level`` among them (ADR-0409 §7:1), and
+    ``ask`` where understanding asked to look narrower, as codes (:class:`RerunGround`),
+    in the family of §6:3's event, with the cut's say's kind and its level, and the work's
+    kind and bounds as ADR-0383 §11:2 codes them. No record's text, no person's words and
+    no identifier, to the hub's log alone (§6:4); the episode records nothing of it beyond
+    ADR-0394 §4:6's ``rerun`` (§4:7). The level is carried under ``cut_level``, as §6:3's
+    events carry it: ``level`` is the log's own key. Nothing for a work that owes no
+    re-run, as where the voices' ground counts and understanding did not ask (§6:2), for
+    a work whose cut is not taken, its re-run begun included, for one with no sight, which
+    takes no cut, or for a pass no channel admitted.
 
     Args:
         state: The work's activation state, its re-run about to begin; ``None`` for a pass
@@ -1430,9 +1426,8 @@ def grounds_reran(state: ActivationState | None) -> None:
     """
     if state is None:
         return
-    taken = state.taken_cut
     said = state.cut_said
-    if taken is None or said is None or not taken.grounds_decide:
+    if state.taken_cut is None or said is None:
         return
     grounds = state.rerun_grounds
     sight = state.sight
@@ -1817,19 +1812,30 @@ def keeping(
     """What a run of the work keeps back as it stands now, or ``None`` where it keeps nothing.
 
     Only where the mode decides (§6:5); while it counts every stage puts in front what it
-    puts today (§6:2). After the first pass, once the cut is taken, every run is bounded
-    by the cut as it stands (§2:3), and a work with no sender's fetches by its floor too
-    (§2:4); on the first pass a work with a sender is unbounded by its floor (§2:2), and a
-    work with no sender is bounded by it (§2:2's last limb, §2:5). Which work has a sender
-    is :func:`has_a_sender`'s to say, by both modes: one whose inputs hold none, a task's
-    occurrence, an approval's outcome, an event, is one with no sender, save, from the
-    check's switch, a task's work whose author in advance is a person (ADR-0398 §5:1). A
-    work with no floor, as a pass built with no labels has, takes no cut and keeps nothing
-    back, as it counts nothing; a cut that could not be read is no one's, below which
-    nothing is. Where the voices' ground decides for the work, as read once when its cut
-    was taken (:attr:`TakenCut.grounds_decide`), every run after the cut is bounded by the
-    cut's say and level as they stand too (ADR-0398 §4:6, ADR-0409 §2:5), so a second pass
-    and every later stage is put in front of no block below the cut on any ground.
+    puts today (§6:2). Every run, the first pass's included, is bounded by the work's
+    starting privacy (ADR-0412 §3:2, superseding ADR-0394 §2:2): its floor before the cut
+    is taken, and the cut as it stands after, which is that floor met with each later join
+    (§3:3). A work's own inputs and what a fetch returned are never kept back by it
+    (:func:`kept_back`); a work with no sender's fetches are bounded by its floor too
+    (§2:4, ADR-0412 §4:2). Which work has a sender is :func:`has_a_sender`'s to say, by
+    both modes: one whose inputs hold none, a task's occurrence, an approval's outcome, an
+    event, is one with no sender, save, from the check's switch, a task's work whose author
+    in advance is a person (ADR-0398 §5:1). A work with no floor, as a pass built with no
+    labels has, takes no cut and keeps nothing back, as it counts nothing. Before the cut,
+    a person's work whose starting privacy takes in no one but that person, as in their
+    own private place at its default privacy, keeps nothing back: that privacy admits
+    everything the person may see (ADR-0412 §3, §12), so it is put in front of what it was
+    before.
+
+    Once a work's re-run on understanding's ask has begun (ADR-0412 §4:3), its second pass
+    and every later stage is bounded by no starting privacy, only by what its sight
+    admits, which the stores bound to that sight already hold to: the keeping's bound is
+    no one, below which nothing is (``against`` ``sight``). Where the voices' ground
+    decides for the work, as read once when its cut was taken
+    (:attr:`TakenCut.grounds_decide`), every run after the cut is bounded by the cut's say
+    and level as they stand too (ADR-0398 §4:6, ADR-0409 §2:5), the second pass after an
+    ask included (ADR-0412 §4:5), so it is put in front of no block below the cut on that
+    ground.
 
     Args:
         state: The work's activation state, or ``None`` for a pass no channel admitted.
@@ -1845,14 +1851,64 @@ def keeping(
     if floor is None:
         return None
     sender = has_a_sender(state, cut=mode, say_check=say_check)
+    fetch_floor = None if sender else floor
     cut = state.cut
     taken = state.taken_cut
     if cut is not None and taken is not None:
         said = state.cut_said if taken.grounds_decide else None
-        return Keeping(bound=cut, against="cut", fetch_floor=None if sender else floor, said=said)
-    if sender:
+        if state.looks_narrower:
+            # ADR-0412 §4:3, §4:5: the work's sight alone, and the voices' ground.
+            return Keeping(
+                bound=PeopleSet.no_one(), against=_SIGHT, fetch_floor=fetch_floor, said=said
+            )
+        return Keeping(bound=cut, against="cut", fetch_floor=fetch_floor, said=said)
+    limit = _persons_limit(state)
+    if sender and limit is not None and not below(limit, floor):
+        # ADR-0412 §3's last paragraph, §12: a person's work whose starting privacy takes in
+        # no one but that person admits everything the person may see, as their own private
+        # place at its default privacy does: there is nothing to keep back.
         return None
-    return Keeping(bound=floor, against="floor", fetch_floor=floor)
+    return Keeping(bound=floor, against="floor", fetch_floor=fetch_floor)
+
+
+def _persons_limit(state: ActivationState) -> PeopleSet | None:
+    """A person's work's limit as a people set (ADR-0412 §4:2): that person alone.
+
+    ``None`` for a work that is no person's
+    (:func:`~ai_assistant.orchestration.work_facts.persons_work`), an unidentified
+    sender's among them.
+    """
+    person = persons_work(state.work_facts, state.held_senders)
+    return None if person is None else PeopleSet.named(people=(person,))
+
+
+def ask_answers(state: ActivationState, mode: CutMode, *, say_check: SayCheckMode) -> bool:
+    """Whether understanding's ask makes ``state``'s work re-run (ADR-0412 §4:3).
+
+    Where the mode decides, in a person's work
+    (:func:`~ai_assistant.orchestration.work_facts.persons_work`) with a sender
+    (:func:`has_a_sender`), whose starting privacy is anyone or names a person other than
+    that person: one that would keep back a record that person alone may see. Read as the
+    work's first pass's understanding is recorded, against its floor then. Anywhere else,
+    an unidentified sender's work, a work with no sender, a person's own private place at
+    its default privacy among them, the ask is read and nothing re-runs, and a work with
+    no sender never becomes more private than it starts (§4:2).
+
+    Args:
+        state: The work's activation state.
+        mode: The engine's mode for ADR-0394's reads.
+        say_check: The mode of ADR-0397's check, the one its authorizer was built with.
+
+    Returns:
+        Whether the ask answers.
+    """
+    floor = state.floor
+    if mode is not CutMode.DECIDE or floor is None or state.sight is None:
+        return False
+    limit = _persons_limit(state)
+    if limit is None or not has_a_sender(state, cut=mode, say_check=say_check):
+        return False
+    return below(limit, floor)
 
 
 # --- what a work is shown without asking (ADR-0410 §2) -----------------------------------

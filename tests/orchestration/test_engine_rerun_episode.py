@@ -101,13 +101,17 @@ class _Understanding(FakeModelProvider):
     """Understanding's model: each run's meaning names its call, and a call may wait or fail.
 
     ``held`` is the call that waits for :attr:`release`; ``fails`` the call whose reply
-    cannot be read, which ends the stage on a model failure.
+    cannot be read, which ends the stage on a model failure; with ``asks``, every run asks
+    to look narrower (ADR-0412 §4:3).
     """
 
-    def __init__(self, *, held: int | None = None, fails: int | None = None) -> None:
+    def __init__(
+        self, *, held: int | None = None, fails: int | None = None, asks: bool = False
+    ) -> None:
         super().__init__(reply=self._reply)
         self.held = held
         self.fails = fails
+        self.asks = asks
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
 
@@ -116,7 +120,7 @@ class _Understanding(FakeModelProvider):
         if call - 1 == self.fails:
             msg = "the reply could not be read"
             raise ValueError(msg)
-        return json.dumps({"understanding": f"meaning of run {call}"})
+        return json.dumps({"understanding": f"meaning of run {call}", "look_narrower": self.asks})
 
     async def complete(self, messages: Sequence[Message], *, model: str | None = None) -> Message:
         if len(self.calls) == self.held:
@@ -345,25 +349,22 @@ async def test_a_restart_in_the_window_closes_the_record_as_it_stands() -> None:
     await until(ended, what="the work to end")
 
 
-# --- §4:2: the audience's score ---------------------------------------------------------------
+# --- §4:2: the score of a work that re-ran on understanding's ask --------------------------------
 
 
-async def test_a_work_that_re_ran_for_the_audience_keeps_the_score_its_first_pass_s_mark_gave() -> (
-    None
-):
-    """§4:2, ADR-0394 §4:7: in a chat set to anyone, the owner's memory is below the cut on
-    the audience's ground; once the mark is recorded, the episode is scored for the owner,
-    the first pass's mark met in, as the withheld writes would have scored it, though its
-    second pass was shown only what anyone may see."""
-    chat = _Chat(level=ANYONE, records_mark=True)
+async def test_a_work_that_re_ran_on_the_ask_is_scored_as_private_as_its_second_pass() -> None:
+    """§4:2, ADR-0412 §4:3, §4:4: in a chat set to anyone, the owner's memory is not put in
+    front of the first pass; understanding asks, the second pass is shown it, and once the
+    mark is recorded the episode is scored for the owner."""
+    chat = _Chat(level=ANYONE, records_mark=True, model=_Understanding(asks=True))
     await chat.store.add(memory("m-owners", "kayak rental with Ada", placement=OWNERS_SCORE))
 
     with capture_logs() as logs:
         written = await chat.turn(REQUESTS[0])
 
-    assert _grounds(logs) == [["audience"]]
-    assert "Ada" in chat.model.shown(0)
-    assert "Ada" not in chat.model.shown(1)
+    assert _grounds(logs) == [["ask"]]
+    assert "Ada" not in chat.model.shown(0)
+    assert "Ada" in chat.model.shown(1)
     assert written.placement.reach == OWNER
     assert {one.placement.reach for one in chat.store.of(written.id)} == {OWNER}
 

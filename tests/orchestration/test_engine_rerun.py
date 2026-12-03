@@ -1,11 +1,14 @@
-"""A work re-runs once without what is below its cut (ADR-0394 §4:3 to §4:6).
+"""A work starts at its place's privacy and re-runs once when understanding asks.
 
-Driven where the mode decides, through the engine's controller over a chat turn: a work
-whose first pass was put in front of a block below its cut re-runs once and only once; its
-second pass's recall and understanding hold nothing below the cut; its episode records the
-re-run beside the first pass's recall, every version it recorded unchanged; and planning is
-given the second pass's recall. A work whose first pass was shown nothing below its cut does
-not re-run, and while the mode counts no work re-runs, what it is shown unchanged (§6:2).
+ADR-0412 §3 and §4:3 to §4:5, over ADR-0394 §4:3 to §4:6's mechanics, driven where the mode
+decides through the engine's controller over a chat turn. In a chat set to anyone, standing
+in for a group (§10): a work's first pass, its recall included, is shown only what its
+starting privacy admits, and it re-runs for nothing it was shown; where understanding's
+first run asks to look narrower it re-runs once and only once, its second pass's recall and
+understanding and its planning shown what its sight admits, the owner's records among them,
+and its mark the owner; its episode records the re-run beside the first pass's recall, every
+version it recorded unchanged. In the owner's own chat an ask re-runs nothing, and while
+the mode counts no work re-runs, what it is shown unchanged (§6:2).
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from ai_assistant.core.types import (
     PeopleSet,
     StageOutcome,
 )
-from ai_assistant.orchestration.cut import RUN_DECIDED, BlockKind, CutMode
+from ai_assistant.orchestration.cut import GROUNDS_RERAN, RUN_DECIDED, BlockKind, CutMode
 from ai_assistant.orchestration.planning import PlanningStage
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -59,6 +62,8 @@ OWNER: Final = PeopleSet.owner()
 ASKED: Final = "camping trip"
 #: What only the owner's memory says.
 OWNERS_WORDS: Final = "camping trip with Ada"
+#: Understanding's first run asking to look narrower (ADR-0412 §4:3), and its second's reply.
+ASKING: Final = json.dumps({"understanding": "A question about a trip.", "look_narrower": True})
 
 
 class _Chat:
@@ -110,14 +115,17 @@ class _Chat:
         return str(self.model.calls[call].messages[1].content)
 
 
-async def _chat(
+async def _chat(  # noqa: PLR0913 — the mode, the chat's privacy, its records and understanding
     mode: CutMode = CutMode.DECIDE,
     *,
     level: PeopleSet = ANYONE,
     secret: bool = True,
     model: FakeModelProvider | None = None,
     plain: bool = True,
+    asks: bool = False,
 ) -> _Chat:
+    if asks:
+        model = FakeModelProvider.scripted(ASKING, STATED_PROPOSAL)
     return await _Chat(mode, level=level, secret=secret, model=model, plain=plain).open()
 
 
@@ -143,16 +151,39 @@ def _decided(logs: list[MutableMapping[str, Any]], stage: str) -> list[dict[str,
     ]
 
 
-# --- a work whose first pass was shown a block below its cut ---------------------------
+# --- an ordinary request in a chat set wider (ADR-0412 §3, §10) ---------------------------
 
 
-async def test_a_work_shown_a_block_below_its_cut_re_runs_once_and_only_once() -> None:
-    """§4:3, §4:4: ``rerun_due`` makes recall due once, understanding runs once more, and
-    the pass goes on from the second pass as from a first: story links, recall's second
-    run and planning each once (ADR-0372 §7:3)."""
+async def test_an_ordinary_request_is_shown_only_what_its_starting_privacy_admits() -> None:
+    """§3:2, §3:4: the first pass, recall's first run included, is bounded by the chat's
+    privacy; the owner's memory is never shown, so nothing re-runs and planning is never
+    handed it."""
     chat = await _chat()
 
-    record = processing(await chat.turn())
+    with capture_logs() as logs:
+        record = processing(await chat.turn())
+
+    assert ControllerRule.RERUN_DUE not in _ran(record, ControllerStage.RECALL)
+    assert record.rerun is None
+    assert len(chat.model.calls) == 1
+    assert _found(record) == ["m-plain"]
+    assert "Ada" not in chat.understood(0)
+    assert "camping trip by the lake" in chat.understood(0)
+    assert "Ada" not in chat.planning.calls[0].exchange.briefing
+    assert not [one for one in logs if one["event"] == GROUNDS_RERAN]
+
+
+# --- a request whose understanding asks to look narrower (§4:3 to §4:5) --------------------
+
+
+async def test_a_work_whose_understanding_asks_re_runs_once_and_only_once() -> None:
+    """§4:3: ``rerun_due`` makes recall due once, understanding runs once more, and the pass
+    goes on from the second pass as from a first: story links, recall's second run and
+    planning each once (ADR-0372 §7:3)."""
+    chat = await _chat(asks=True)
+
+    with capture_logs() as logs:
+        record = processing(await chat.turn())
 
     assert entries(record)[:7] == [
         (
@@ -175,26 +206,29 @@ async def test_a_work_shown_a_block_below_its_cut_re_runs_once_and_only_once() -
     assert record.stages[-1].due is ControllerRule.NOTHING_DUE
     assert [one.version for one in record.understanding] == [1, 2]
     assert len(chat.model.calls) == 2
+    # §12:3: the one event of the re-run names the ask.
+    (reran,) = [one for one in logs if one["event"] == GROUNDS_RERAN]
+    assert reran["grounds"] == ["ask"]
 
 
-async def test_the_second_pass_s_recall_and_understanding_hold_nothing_below_the_cut() -> None:
-    """§4:5: recall searches as the first run does and keeps only what is not below the
-    cut; understanding is shown that recall, and nothing the first pass found."""
-    chat = await _chat()
+async def test_the_second_pass_is_shown_what_the_work_s_sight_admits() -> None:
+    """§4:3, §4:4: recall's first run is bounded by the chat's privacy; once understanding
+    asks, recall runs again and understanding is shown the owner's memory, straight to the
+    work's limit (the mark meeting it is ``test_start_wide_and_the_ask``'s)."""
+    chat = await _chat(asks=True)
 
     record = processing(await chat.turn())
 
-    assert _found(record) == ["m-plain", "m-secret"], "the first pass is unbounded (§2:2)"
-    assert _found(record, rerun=True) == ["m-plain"]
-    assert "Ada" in chat.understood(0)
-    assert "Ada" not in chat.understood(1)
-    assert "camping trip by the lake" in chat.understood(1)
+    assert _found(record) == ["m-plain"]
+    assert _found(record, rerun=True) == ["m-plain", "m-secret"]
+    assert "Ada" not in chat.understood(0)
+    assert "Ada" in chat.understood(1)
 
 
 async def test_the_episode_records_the_re_run_beside_the_first_pass_s_recall() -> None:
-    """§4:6: ``rerun`` holds the second pass's run of recall and how many versions it
-    replaced, ``recall`` keeps the first pass's, and no recorded version changes."""
-    chat = await _chat()
+    """ADR-0394 §4:6: ``rerun`` holds the second pass's run of recall and how many versions
+    it replaced, ``recall`` keeps the first pass's, and no recorded version changes."""
+    chat = await _chat(asks=True)
 
     record = processing(await chat.turn())
 
@@ -208,18 +242,16 @@ async def test_the_episode_records_the_re_run_beside_the_first_pass_s_recall() -
     assert not record.is_open
 
 
-async def test_planning_is_given_the_second_pass_s_recall() -> None:
-    """§4:6's last sentence: planning reads ``rerun``'s recall, so nothing it is handed is
-    below the cut and its own filter keeps nothing back; the briefing names no find of the
-    first pass's alone."""
-    chat = await _chat()
+async def test_planning_after_the_ask_keeps_nothing_back_for_the_chat_s_privacy() -> None:
+    """§4:3: every later stage of the work is put in front of what its sight admits, so
+    planning is shown the owner's memory and keeps nothing back for the chat's privacy."""
+    chat = await _chat(asks=True)
 
     with capture_logs() as logs:
         await chat.turn()
 
     briefing = chat.planning.calls[0].exchange.briefing
-    assert "camping trip by the lake" in briefing
-    assert "Ada" not in briefing
+    assert "Ada" in briefing
     planning = _decided(logs, "planning")
     assert planning, "planning decides what it is handed"
     assert all(one["memory"] == 0 for one in planning)
@@ -229,12 +261,12 @@ def _recalled_section(rendered: str) -> str:
     return Rendered(rendered).section("Recalled memories")
 
 
-async def test_a_second_pass_whose_every_find_recall_held_back_says_only_that_nothing_is_shown(
+async def test_a_first_pass_whose_every_find_recall_held_back_says_only_that_nothing_is_shown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ADR-0353 §8:2: recall found the owner's memory, and the re-run's recall held it back
-    below the cut before understanding or planning was handed it. The second pass says only
-    that nothing is shown, never that recall found no memory; planning is told so too."""
+    """ADR-0353 §8:2: recall found the owner's memory, and its first run held it back below
+    the chat's privacy before understanding or planning was handed it. Understanding says
+    only that nothing is shown, never that recall found no memory; planning is told so too."""
     handed: list[PlanningInputs] = []
     plan = PlanningStage.plan
 
@@ -247,11 +279,10 @@ async def test_a_second_pass_whose_every_find_recall_held_back_says_only_that_no
 
     record = processing(await chat.turn())
 
-    assert _found(record) == ["m-secret"]
-    assert _found(record, rerun=True) == []
-    assert "Ada" in chat.understood(0)
-    assert _recalled_section(chat.understood(1)) == "Nothing is shown."
-    assert "Ada" not in chat.understood(1)
+    assert _found(record) == []
+    assert record.rerun is None
+    assert _recalled_section(chat.understood(0)) == "Nothing is shown."
+    assert "Ada" not in chat.understood(0)
     assert handed
     assert all(one.recall_held_back == {BlockKind.MEMORY} for one in handed)
 
@@ -267,36 +298,39 @@ async def test_a_recall_that_truly_found_nothing_still_says_so() -> None:
     )
 
 
-async def test_the_window_s_records_below_the_cut_are_left_out_of_the_second_pass() -> None:
-    """§2:3, §4:5: a later turn's first pass is shown the earlier reply, its home's people's,
-    which is below a chat set to anyone; the second pass is not."""
+async def test_a_later_request_is_not_shown_a_reply_more_private_than_the_chat() -> None:
+    """§3:2, §3:3 (§10's next message in the group, and a request after a private exchange):
+    a later turn starts at the chat's privacy again, so the earlier reply, scored for the
+    owner (this harness records no mark, so ADR-0393 §4:4 scores it for its home's people),
+    is not put in front of it, and nothing re-runs for it; the person's own earlier words,
+    at the chat's privacy, are."""
     chat = await _chat(secret=False)
     first = processing(await chat.turn())
-    assert first.rerun is None, "the first turn's pass was shown nothing below its cut"
+    assert first.rerun is None
 
     second = processing(await chat.turn("and the canoe?", message_id="m-2"))
 
-    assert second.rerun is not None
-    assert DEFAULT_ROUND_TEXT in chat.understood(1)
-    assert DEFAULT_ROUND_TEXT not in chat.understood(2)
-    assert "camping trip" in chat.understood(2), "the person's own earlier words, at anyone"
+    assert second.rerun is None
+    assert DEFAULT_ROUND_TEXT not in chat.understood(1)
+    assert "camping trip" in chat.understood(1), "the person's own earlier words, at anyone"
 
 
-# --- a work whose first pass was not ---------------------------------------------------
+# --- where an ask re-runs nothing --------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("level", "secret"),
+    ("level", "asks"),
     [
-        pytest.param(ANYONE, False, id="nothing-below-anyone"),
-        pytest.param(OWNER, True, id="a-chat-at-its-own-level"),
+        pytest.param(ANYONE, False, id="no-ask"),
+        pytest.param(OWNER, True, id="the-owners-own-chat-asking"),
+        pytest.param(OWNER, False, id="the-owners-own-chat"),
     ],
 )
-async def test_a_work_shown_nothing_below_its_cut_does_not_re_run(
-    level: PeopleSet, secret: bool
-) -> None:
-    """§4:3: no block of its first pass below its cut, so the first pass counts."""
-    chat = await _chat(level=level, secret=secret)
+async def test_a_work_re_runs_only_on_an_ask_that_answers(level: PeopleSet, *, asks: bool) -> None:
+    """§4:3: no ask, no re-run; and in the owner's own chat at its default privacy, which
+    admits everything the owner may see, an ask is read and nothing re-runs: its one pass is
+    shown the owner's memory, as it was before (the guard)."""
+    chat = await _chat(level=level, asks=asks)
 
     record = processing(await chat.turn())
 
@@ -304,14 +338,19 @@ async def test_a_work_shown_nothing_below_its_cut_does_not_re_run(
     assert record.rerun is None
     assert [one.version for one in record.understanding] == [1]
     assert len(chat.model.calls) == 1
+    if level == OWNER:
+        assert _found(record) == ["m-plain", "m-secret"]
+        assert "Ada" in chat.understood(0)
+        assert "Ada" in chat.planning.calls[0].exchange.briefing
 
 
 # --- while the mode counts ---------------------------------------------------------------
 
 
 async def test_while_the_mode_counts_no_work_re_runs_and_nothing_shown_changes() -> None:
-    """§6:2: ``rerun_due`` never answers; the first pass is the pass, shown everything."""
-    chat = await _chat(CutMode.COUNT)
+    """§6:2: ``rerun_due`` never answers, an ask included; the first pass is the pass,
+    shown everything."""
+    chat = await _chat(CutMode.COUNT, asks=True)
 
     with capture_logs() as logs:
         record = processing(await chat.turn())
@@ -330,7 +369,7 @@ async def test_while_the_mode_counts_no_work_re_runs_and_nothing_shown_changes()
 
 
 def test_an_engine_that_could_not_re_run_is_not_built_deciding() -> None:
-    """§4:3: the re-run makes recall due, so the deciding mode needs it beside
+    """ADR-0394 §4:3: the re-run makes recall due, so the deciding mode needs it beside
     understanding; an engine without understanding takes no cut and re-runs nothing."""
     with pytest.raises(ConfigurationError, match="recall stage wired beside understanding"):
         Harness(understanding=understanding_stage(), cut_mode=CutMode.DECIDE)
@@ -352,7 +391,9 @@ async def test_a_relay_mark_the_first_pass_recorded_holds_on_the_second_pass_s_v
     """The second pass's model is shown no first-pass relay mark (ADR-0372 §6:7), and the
     version it records carries it, so the episode is captured whole."""
     model = FakeModelProvider.scripted(
-        json.dumps({"understanding": "A pasted note about a trip.", "relayed": True}),
+        json.dumps(
+            {"understanding": "A pasted note about a trip.", "relayed": True, "look_narrower": True}
+        ),
         json.dumps({"understanding": "A note about a trip.", "relayed": False}),
     )
     chat = await _chat(model=model)

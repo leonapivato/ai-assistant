@@ -198,18 +198,27 @@ def _belonging(messages: Sequence[Message]) -> str:
     return json.dumps({"understanding": "As said.", "belongs_to": links})
 
 
-async def owners_second_work(
+def _asking(messages: Sequence[Message]) -> str:
+    """Understanding asking, on every run, to look narrower (ADR-0412 §4:3)."""
+    if messages[0].content not in UNDERSTANDING_INSTRUCTIONS:
+        return "Noted."
+    return json.dumps({"understanding": "As said.", "look_narrower": True})
+
+
+async def owners_second_work(  # noqa: PLR0913 — the build, its level, and what understanding says
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     deciding: bool,
     level: Sureness = Sureness.NORMAL,
     story: bool = False,
+    asks: bool = False,
 ) -> OwnersRun:
     """The owner's first work and a kept memory, then a second work at ``level``.
 
     With ``story``, understanding names the matter it is shown, so the second work
-    continues the first's story. ``deciding`` is the audience switch's build
+    continues the first's story; with ``asks``, understanding asks to look narrower on every
+    run (ADR-0412 §4:3). ``deciding`` is the audience switch's build
     (:func:`audience_switched`); otherwise the build before it (:func:`counting`).
     """
     if deciding:
@@ -219,6 +228,8 @@ async def owners_second_work(
     phased = build_phased(tmp_path, monkeypatch)
     if story:
         phased = understood_as(phased, monkeypatch, _belonging)
+    if asks:
+        phased = understood_as(phased, monkeypatch, _asking)
     engine = phased.engine
     try:
         await engine.start()
@@ -297,23 +308,29 @@ def _shown_and_marks(episode: EpisodicMemory) -> list[PeopleSet | None]:
 
 
 @pytest.mark.parametrize(
-    ("level", "story"),
-    [(Sureness.NORMAL, False), (Sureness.WEAK, False), (Sureness.NORMAL, True)],
-    ids=["normal", "weak", "continuing-a-story"],
+    ("level", "story", "asks"),
+    [
+        (Sureness.NORMAL, False, False),
+        (Sureness.WEAK, False, False),
+        (Sureness.NORMAL, True, False),
+        (Sureness.NORMAL, False, True),
+    ],
+    ids=["normal", "weak", "continuing-a-story", "understanding-asking"],
 )
 async def test_the_owners_work_in_their_own_chat_is_the_counting_builds(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, level: Sureness, story: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, level: Sureness, *, story: bool, asks: bool
 ) -> None:
     """#3798: "For the owner on their own private chats, with no outside content, nothing
     changes." The second work's every rendered model input, the chat it leaves, each
     message's score included, and the episode it freezes are the counting build's, byte
     for byte; the one thing written beside them is ADR-0394 §3:3's record of the shown and
-    the mark, which are the owner's, as the floor and the cut are."""
+    the mark, which are the owner's, as the floor and the cut are. ADR-0412 §4:3: there,
+    understanding asking to look narrower re-runs nothing."""
     deciding = await owners_second_work(
-        tmp_path / "decide", monkeypatch, deciding=True, level=level, story=story
+        tmp_path / "decide", monkeypatch, deciding=True, level=level, story=story, asks=asks
     )
     counted = await owners_second_work(
-        tmp_path / "count", monkeypatch, deciding=False, level=level, story=story
+        tmp_path / "count", monkeypatch, deciding=False, level=level, story=story, asks=asks
     )
     record = deciding.episode.processing_record
     assert record is not None

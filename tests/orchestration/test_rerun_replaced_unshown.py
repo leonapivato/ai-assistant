@@ -235,8 +235,12 @@ async def _works_now(other: ActivationState, memory: _Reading | None = None) -> 
     return meanings
 
 
-def _first_pass_below(other: ActivationState) -> TakenCut:
-    """The other work's first pass shown a record below its cut, its version recorded."""
+def _first_pass_below(other: ActivationState, *, asked: bool = True) -> TakenCut:
+    """The other work's first pass shown a record below its cut, its version recorded; with
+    ``asked``, its understanding asked to look narrower, which owes the re-run (ADR-0412
+    §4:3), a block below the cut owing none (§3:4)."""
+    if asked:
+        other.asked_narrower()
     handed_understanding(other, 1, (BELOW,))
     other.understood(_version(1, FIRST), limit=8)
     return TakenCut(people=PeopleSet.anyone(), links=0, unread=0, first_pass=(BELOW,))
@@ -288,7 +292,7 @@ async def test_no_meaning_is_shown_while_the_cut_that_may_find_a_re_run_is_taken
     owed, its meaning is not shown; once none is found, it is."""
     other = _admitted()
     other.rerun_pending = True
-    cut = _first_pass_below(other)
+    cut = _first_pass_below(other, asked=False)
     pending = dict(await _works_now(other))
     other.take_cut(replace(cut, first_pass=()))
     other.rerun_pending = other.rerun_owed

@@ -33,7 +33,7 @@ The stimulus comes first, under its own heading, then the context: knowledge, th
 
 Reply with one JSON object and nothing outside it. It has exactly this shape:
 
-`{"understanding": "<the understanding you pass on, in full>", "cites": ["<label>"], "unclear": [{"gap": "<what you would need to know>", "readings": ["<what the stimulus means if one way>", "<what it means if the other>"]}], "belongs_to": ["<label of a matter, or of an earlier stimulus>"], "meant_for": ["<label of a concurrent stimulus whose work this one is meant for>"], "relayed": <true or false>}`
+`{"understanding": "<the understanding you pass on, in full>", "cites": ["<label>"], "unclear": [{"gap": "<what you would need to know>", "readings": ["<what the stimulus means if one way>", "<what it means if the other>"]}], "belongs_to": ["<label of a matter, or of an earlier stimulus>"], "meant_for": ["<label of a concurrent stimulus whose work this one is meant for>"], "relayed": <true or false>, "look_narrower": <true or false>}`
 
 What each field holds:
 
@@ -45,6 +45,7 @@ What each field holds:
 - `meant_for`: the concurrent stimuli whose work this stimulus is meant for: where that work, carried on without it, would now do the wrong thing or something no longer wanted, because this stimulus corrects, completes, cancels or changes it, whether or not the work has acted yet.
   - A stimulus asking for separate work, even on the same matter, is meant for none. Only `meant_for` makes the stimulus part of that work: a concurrent stimulus's label cited anywhere else makes it part of nothing.
 - `relayed`: whether the stimulus passes on a message someone else wrote, such as a pasted email or a quoted text message, rather than the sender's own words. A few words quoted inside the sender's own message are still the sender's own.
+- `look_narrower`: whether understanding the stimulus may need something more private than you were given. If true, the system looks again and shows you more.
 
 Throughout the reply:
 

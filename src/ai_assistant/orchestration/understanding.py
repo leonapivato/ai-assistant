@@ -1118,6 +1118,7 @@ class UnderstandingStage:
         place_name: str | None = None,
         input_messages: Sequence[RecordedInputMessage] = (),
         kept_from: frozenset[KeptFrom] = frozenset(),
+        asked: Callable[[bool], None] | None = None,
     ) -> ActivationUnderstanding:
         """Read one input against its context, and record what it was understood to mean.
 
@@ -1181,6 +1182,9 @@ class UnderstandingStage:
                 is shown, and a clause or line that might be untrue is left out
                 (ADR-0353 §8:2). Empty, every note and clause renders as it does when
                 nothing is kept back.
+            asked: Where the reply's ask is read (ADR-0412 §4:3): called once, with its
+                ``look_narrower``, as the version is recorded. The ask is not on the
+                version and nothing stores it (§12:1); ``None`` reads it nowhere.
 
         Returns:
             The recorded understanding.
@@ -1250,6 +1254,8 @@ class UnderstandingStage:
                 msg = "the understanding stage's repaired output did not parse (ADR-0276 §6)"
                 raise UnderstandingError(msg)
         assert proposal is not None  # noqa: S101 — a first output with no problem parsed
+        if asked is not None:
+            asked(proposal.look_narrower)
         return _resolved(
             proposal,
             brief.labels,

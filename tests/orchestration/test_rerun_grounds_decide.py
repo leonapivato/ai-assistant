@@ -3,8 +3,9 @@
 On the activation's state: where the cut's mode and the work's one reading of the check's
 both decide, read once as the cut is taken
 (:attr:`~ai_assistant.orchestration.cut.TakenCut.grounds_decide`), the re-run is owed on
-any of the three grounds, the audience's and the voices' ground's two limbs, its people
-(``say``) and its strength (``level``, ADR-0409 §2), once whichever apply
+the voices' ground's two limbs, its people (``say``) and its strength (``level``, ADR-0409
+§2), and on understanding's ask (ADR-0412 §4:3, §4:5), the audience's retired (§3:4),
+once whichever apply
 (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.rerun_grounds`); every
 run after the cut keeps back a block below it on any, a fetch staying a fetch
 (:func:`~ai_assistant.orchestration.cut.keeping`); a later join widens the cut's say, lowers
@@ -229,14 +230,14 @@ async def test_the_re_run_is_owed_on_the_voices_ground_only_where_both_modes_dec
         pytest.param(
             ANYONE,
             (AUDIENCE_ALONE, STRANGER_FOR_ANYONE),
-            (RerunGround.AUDIENCE, RerunGround.SAY),
-            id="audience-and-say",
+            (RerunGround.SAY, RerunGround.ASK),
+            id="say-and-the-ask",
         ),
         pytest.param(
             ANYONE,
             (AUDIENCE_ALONE, WEAK_FOR_ANYONE),
-            (RerunGround.AUDIENCE, RerunGround.LEVEL),
-            id="audience-and-level",
+            (RerunGround.LEVEL, RerunGround.ASK),
+            id="level-and-the-ask",
         ),
         pytest.param(
             OWNER,
@@ -249,9 +250,12 @@ async def test_the_re_run_is_owed_on_the_voices_ground_only_where_both_modes_dec
 async def test_blocks_below_on_two_grounds_owe_one_re_run_naming_both(
     labels: PeopleSet, blocks: tuple[Block, ...], grounds: tuple[RerunGround, ...]
 ) -> None:
-    """§4:6, ADR-0409 §2:5: a work re-runs once whichever grounds apply, and the one event
-    names each; never a second re-run."""
+    """§4:6, ADR-0409 §2:5, ADR-0412 §4:5: a work re-runs once whichever grounds apply,
+    understanding's ask among them, and the one event names each; never a second re-run.
+    A block below the cut's audience alone is no ground (ADR-0412 §3:4)."""
     state = _work(labels, decides=True)
+    if RerunGround.ASK in grounds:
+        state.asked_narrower()
     await _first_pass(state, (OWNERS_INPUT, *blocks), counting=False)
 
     owed = state.rerun_grounds
@@ -542,7 +546,7 @@ async def test_the_re_run_s_event_names_its_grounds_in_codes_alone() -> None:
     assert event == {
         "event": GROUNDS_RERAN,
         "log_level": "info",
-        "grounds": ["audience", "say", "level"],
+        "grounds": ["say", "level"],
         "say": "owner",
         "cut_level": "normal",
         "reader": sight.reader.value,

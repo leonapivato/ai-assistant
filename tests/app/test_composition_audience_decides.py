@@ -1,12 +1,13 @@
 """What the audience switch turns on, through the production root as this build composes it.
 
 Milestone 23, #3798's half A, read for one person: where a chat is set to anyone, a work is
-held to its cut and its mark, re-runs once without what is narrower than its story, and
-sees what was said there by score; a send beyond the mark asks on its call's one card; and
-every record a work writes carries the work's mark as its score (ADR-0393 §4:3, ADR-0394
-§2 to §4, ADR-0396 §4 to §8, ADR-0399). Each case drives the root as composed, the
-model-facing seams alone substituted (:mod:`phases_composition_support`); where a case
-compares, the counting build is the same root with the switch's three values set back.
+held to its starting privacy and its mark, re-runs once where its understanding asks to look
+narrower (ADR-0412 §3, §4), and sees what was said there by score; a send beyond the mark
+asks on its call's one card; and every record a work writes carries the work's mark as its
+score (ADR-0393 §4:3, ADR-0394 §2 to §4, ADR-0396 §4 to §8, ADR-0399). Each case drives
+the root as composed, the model-facing seams alone substituted
+(:mod:`phases_composition_support`); where a case compares, the counting build is the same
+root with the switch's three values set back.
 
 The email account is configured but not connected on a test hub, so the binder's one read of
 its connection record is stood in for by an active account (:func:`connected`), and the call
@@ -19,6 +20,7 @@ nothing is sent anywhere.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import count
 from typing import TYPE_CHECKING, Any, Final
 
@@ -89,6 +91,8 @@ _KEPT: Final = "The boat code is kept in the blue tin."
 _ASKED: Final = "what is the boat code?"
 #: What the owner asks to be emailed, and the words the email carries.
 _EMAIL_ASKED: Final = "email Bob the boat code"
+#: A later request in the same chat, about the same boat.
+_LATER: Final = "and is the boat still at the jetty?"
 _EMAIL_WORDS: Final = "The boat code is 7731."
 #: What the owner asks to be reminded of.
 _REMIND: Final = "remind me to check the boat"
@@ -202,6 +206,20 @@ def _linking(messages: Sequence[Message]) -> str:
     return json.dumps({"understanding": "As said.", "belongs_to": links})
 
 
+def _asking(messages: Sequence[Message], *, link: bool = False) -> str:
+    """Understanding asking to look narrower (ADR-0412 §4:3) where the stimulus is the
+    question about the boat code, which only the owner's memory answers; with ``link``,
+    naming the earlier turn it is shown as belonging with this one too."""
+    if messages[0].content not in UNDERSTANDING_INSTRUCTIONS:
+        return "Noted."
+    import json  # noqa: PLC0415 — this one stand-in's alone
+
+    rendered = str(messages[-1].content)
+    asks = _ASKED in section(rendered, "# The stimulus")
+    links = ["H1"] if link and 'label="H1"' in rendered else []
+    return json.dumps({"understanding": "As said.", "look_narrower": asks, "belongs_to": links})
+
+
 # --- driving the root -------------------------------------------------------------------------
 
 
@@ -246,16 +264,25 @@ def checked_sends(monkeypatch: pytest.MonkeyPatch) -> list[SendCheckOutcome | No
 
 
 def build(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool = True, link: bool = False
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    deciding: bool = True,
+    link: bool = False,
+    asks: bool = False,
 ) -> Phased:
-    """The root over ``tmp_path``, planning scripted, the email account configured."""
+    """The root over ``tmp_path``, planning scripted, the email account configured; with
+    ``link``, understanding links the earlier turn, and with ``asks``, it asks to look
+    narrower where the stimulus asks the boat code."""
     if not deciding:
         counting(monkeypatch)
     phased = build_phased(
         tmp_path, monkeypatch, completer=FakeToolCallingCompleter(Script()), **_MAIL
     )
     connected(monkeypatch, phased)
-    if link:
+    if asks:
+        phased = understood_as(phased, monkeypatch, partial(_asking, link=link))
+    elif link:
         phased = understood_as(phased, monkeypatch, _linking)
     return phased
 
@@ -311,20 +338,12 @@ def _counted(logs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 # --- what a work is shown in a chat set to anyone ---------------------------------------------
 
 
-async def test_in_a_chat_set_to_anyone_a_work_re_runs_once_without_what_is_below_its_cut(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """ADR-0394 §2:2 to §2:3, §4:1 to §4:6; #3798's "A work is shown what its place may see"
-    and "The re-run by story" (RER, read for one person).
-
-    In the owner's chat set to anyone, the second work's floor and cut are anyone. Its
-    first pass, a work with a sender, is shown everything as today: the owner's memory among
-    it. That is below its cut, so it re-runs once: the second pass and planning are not
-    shown it, what the owner said there and the earlier reply still shown, the reply scored
-    its work's privacy, anyone (ADR-0412 §6:1); and the record keeps the first pass, its
-    version replaced, beside the second pass's recall.
-    """
-    phased = build(tmp_path, monkeypatch)
+async def _asked_in_a_chat_set_to_anyone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, asks: bool
+) -> tuple[Phased, EpisodeProcessingRecord, list[str], int, int]:
+    """The owner says the code in their chat set to anyone and a memory of theirs is kept;
+    then they ask the code. Its record, the chat's replies, and where its runs began."""
+    phased = build(tmp_path, monkeypatch, asks=asks)
     try:
         await phased.engine.start()
         conversation = await set_to_anyone(phased)
@@ -338,80 +357,121 @@ async def test_in_a_chat_set_to_anyone_a_work_re_runs_once_without_what_is_below
         answered = await phased.answered(conversation)
     finally:
         await phased.engine.aclose()
+    return phased, record, answered, models, rounds
+
+
+async def test_in_a_chat_set_to_anyone_an_ordinary_request_is_shown_what_anyone_may_see(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0412 §3:2 to §3:5 (§10: a chat set wider, an ordinary request).
+
+    In the owner's chat set to anyone, the second work starts at anyone. Its first pass, its
+    recall's included, is put in front of only what anyone may see: what the owner said
+    there and the earlier reply, its work's privacy, anyone (§6:1), and not the owner's
+    memory. Nothing re-runs for what it was not shown, and planning is shown the same; its
+    mark stays anyone.
+    """
+    phased, record, answered, models, rounds = await _asked_in_a_chat_set_to_anyone(
+        tmp_path, monkeypatch, asks=False
+    )
 
     assert answered == ["Reply 1", "Reply 2"]
-    first_pass, second_pass = understood(phased, models)
-    assert "Reply 1" in first_pass, "the first pass is unbounded by its floor (§2:2)"
-    assert "blue tin" in first_pass
-    assert _SAID in second_pass, "what the owner said there is anyone's"
-    assert "Reply 1" in second_pass, "the earlier reply is anyone's (ADR-0412 §6:1)"
-    assert "blue tin" not in second_pass
+    (first_pass,) = understood(phased, models)
+    assert _SAID in first_pass, "what the owner said there is anyone's"
+    assert "Reply 1" in first_pass, "the earlier reply is its work's privacy, anyone (§6:1)"
+    assert "blue tin" not in first_pass
     planned = "".join(briefed(phased, rounds))
     assert _SAID in planned
     assert "Reply 1" in planned
     assert "blue tin" not in planned
+    assert record.rerun is None
+    assert [one.version for one in record.understanding] == [1]
+    assert record.recall is not None
+    assert "m-kept" not in [one.id for one in record.recall.items]
+    assert record.mark == ANYONE
+    assert not record.is_open
+
+
+async def test_in_a_chat_set_to_anyone_a_request_whose_understanding_asks_re_runs_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0412 §4:3, §4:4 (§10: a chat set wider, a request that needs something private).
+
+    Understanding's first run, shown only what anyone may see, asks to look narrower; the
+    work re-runs once, recall's first run and understanding again, its second pass and
+    planning shown what the owner may see, the owner's memory among it, and its mark the
+    owner. The record keeps the first pass, its version replaced,
+    beside the second pass's recall (ADR-0394 §4:6).
+    """
+    phased, record, answered, models, rounds = await _asked_in_a_chat_set_to_anyone(
+        tmp_path, monkeypatch, asks=True
+    )
+
+    assert answered == ["Reply 1", "Reply 2"], "the chat's audience is the owner (§5:1)"
+    first_pass, second_pass = understood(phased, models)
+    assert "blue tin" not in first_pass
+    assert "blue tin" in second_pass
+    planned = "".join(briefed(phased, rounds))
+    assert "blue tin" in planned
 
     # Once, and never twice (§4:3, §4:4).
     ran = [(one.stage, one.due) for one in record.stages]
     assert ran.count((ControllerStage.RECALL, ControllerRule.RERUN_DUE)) == 1
     assert [one for one, _ in ran].count(ControllerStage.UNDERSTANDING) == 2
     assert [one.version for one in record.understanding] == [1, 2]
-    # The first pass kept, its version replaced (§4:6, ADR-0372 §6:9).
     assert record.rerun is not None
     assert record.rerun.replaced == 1
     assert record.recall is not None
-    assert "m-kept" in [one.id for one in record.recall.items]
-    assert "m-kept" not in [one.id for one in record.rerun.recall.items]
-    # Only the second pass counts toward the mark (§4:4): nothing it was shown is narrower.
-    assert record.mark == ANYONE
+    assert "m-kept" not in [one.id for one in record.recall.items]
+    assert "m-kept" in [one.id for one in record.rerun.recall.items]
+    assert record.mark == OWNER
     assert not record.is_open
 
 
-async def test_the_second_pass_says_only_that_nothing_is_shown_where_the_cut_emptied_recall(
+async def test_a_first_pass_says_only_that_nothing_is_shown_where_its_privacy_emptied_recall(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3879, ADR-0353 §8:2: a section the cut emptied says only that nothing is shown. The
-    second pass's recall found the owner's memory and kept it back by the cut."""
-    phased = build(tmp_path, monkeypatch)
+    """#3879, ADR-0353 §8:2: a section the starting privacy emptied says only that nothing is
+    shown. The first pass's recall found the owner's memory and kept it back."""
+    phased, _, _, models, _ = await _asked_in_a_chat_set_to_anyone(
+        tmp_path, monkeypatch, asks=False
+    )
+
+    (first_pass,) = understood(phased, models)
+    assert recalled(first_pass).strip() == "Nothing is shown."
+
+
+async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_unasked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0412 §3:3 (§10: the owner's next message there, and a request after a private
+    exchange): the first turn asks to look narrower and is answered from the owner's memory,
+    so its reply keeps the owner's privacy (§6:1). A later work whose understanding links
+    that turn takes no privacy from the link, so its cut stays anyone, it does not re-run,
+    and it is not shown the private reply or the memory; its mark is anyone."""
+    phased = build(tmp_path, monkeypatch, link=True, asks=True)
     try:
         await phased.engine.start()
         conversation = await set_to_anyone(phased)
-        first = await phased.say(_SAID, conversation)
-        await phased.memory.add(
-            memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
-        )
-        models = len(phased.model.calls)
-        await phased.say(_ASKED, conversation)
-    finally:
-        await phased.engine.aclose()
-
-    first_pass, second_pass = understood(phased, models)
-    assert "blue tin" in first_pass
-    assert recalled(second_pass).strip() == "Nothing is shown."
-
-
-async def test_a_work_that_continues_its_story_does_not_re_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """§4:1, §4:3: a work whose understanding links the earlier turn takes that episode's
-    score into its cut; that episode froze at its work's privacy, anyone (ADR-0412 §6:1), and
-    the earlier reply is anyone's too, so nothing is below the cut: the work does not re-run,
-    is shown the reply on every run, and its mark is anyone."""
-    phased = build(tmp_path, monkeypatch, link=True)
-    try:
-        await phased.engine.start()
-        conversation = await set_to_anyone(phased)
-        await phased.say(_SAID, conversation)
+        await phased.memory.add(memory("m-kept", _KEPT, placement=OWNERS_SCORE))
+        first = await phased.say(_ASKED, conversation)
         rounds = len(phased.completer.calls)
-        second = await phased.say(_ASKED, conversation)
+        second = await phased.say(_LATER, conversation)
         record = processing(await phased.stored(second.address))
+        asked = processing(await phased.stored(first.address))
+        written = await phased.messages(conversation)
     finally:
         await phased.engine.aclose()
 
+    assert asked.rerun is not None, "the premise: the first turn looked narrower"
+    replies = [one for one in written if one.author is MessageAuthor.ASSISTANT]
+    assert replies[0].placement.reach == OWNER, "the premise: its reply is the owner's"
     assert record.understanding[-1].story_links, "the premise: it continues the first's story"
     assert record.rerun is None
     assert [one.version for one in record.understanding] == [1]
-    assert "Reply 1" in "".join(briefed(phased, rounds))
+    briefing = "".join(briefed(phased, rounds))
+    assert "Reply 1" not in briefing
+    assert "blue tin" not in briefing
     assert record.mark == ANYONE
 
 
@@ -725,7 +785,7 @@ async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
     with monkeypatch.context() as patched:
         written, task, conversation, rerun, reminded = await _written_deciding(tmp_path, patched)
     assert written.rerun is not None
-    assert written.mark == ANYONE
+    assert written.mark == OWNER
     assert task.mark == ANYONE
 
     with monkeypatch.context() as patched:
@@ -752,8 +812,9 @@ async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
 async def _written_deciding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[EpisodeProcessingRecord, ScheduledTask, str, Turn, Turn]:
-    """The deciding build's writes in a chat set to anyone: a work that re-ran, and a task."""
-    phased = build(tmp_path, monkeypatch)
+    """The deciding build's writes in a chat set to anyone: a work that re-ran on its ask,
+    and a task."""
+    phased = build(tmp_path, monkeypatch, asks=True)
     try:
         await phased.engine.start()
         conversation = await set_to_anyone(phased)
