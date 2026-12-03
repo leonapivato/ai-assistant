@@ -46,6 +46,7 @@ from ai_assistant.core.types import (
     ApprovalChoice,
     ApprovalPanelTapAnswer,
     ApprovalRequestState,
+    CheckedFor,
     ProposedCall,
     RequestingDevice,
     RoundResponse,
@@ -605,28 +606,50 @@ async def test_for_the_owner_in_their_own_chat_nothing_else_changes(
     assert not [one for one in decided.logs if one["event"] in _STOPPED]
 
 
-async def test_an_unidentified_senders_work_in_a_chat_set_to_anyone_re_runs_on_the_say_as_built(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("link", [False, True], ids=["an-unrelated-subject", "continuing"])
+async def test_an_unidentified_senders_work_in_a_chat_set_to_anyone_keeps_the_owners_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link: bool
 ) -> None:
-    """ADR-0398 §4:2, §4:6, ADR-0391 §8:3, as built: the work of a sender the hub cannot
-    identify, in the owner's chat set to anyone, has a stranger's say at none; what the
-    owner said there names a person its cut's say does not, so it is below the cut on the
-    say's ground. Its first pass is shown it (ADR-0390 §2:3, sight by score); it re-runs once
-    on the say's ground, and its second pass and planning are not shown it. #3798's AUD-16,
-    as amended, held for planning in the audience switch's build
-    (``test_composition_audience_decides``); in this build it holds for the first pass alone."""
+    """ADR-0406 §2:1, §4:1, §7's first two rows; #3911 (AUD-16), whose as-built pin this
+    was: the work of a sender the hub cannot identify, in the owner's chat set to anyone,
+    holds anyone's voice, the lowest, so nothing is below its cut on the voices' ground.
+    Continuing what the owner said there or on an unrelated subject, it is shown the owner's
+    words there on its one understanding pass and in planning, re-runs nothing, and is
+    checked as anyone alone; its reply runs. The owner's memory, seen by its home alone,
+    stays out (ADR-0399 §2:2). Built, it re-ran once on the say's ground, and only its first
+    pass was shown the owner's words."""
     from test_composition_audience_decides import (  # noqa: PLC0415
         _unidentified_in_a_chat_set_to_anyone,
     )
 
+    made = authorized(monkeypatch)
     shown, planned, logs = await _unidentified_in_a_chat_set_to_anyone(
-        tmp_path, monkeypatch, deciding=True
+        tmp_path, monkeypatch, deciding=True, link=link
     )
-    first_pass, second_pass = shown
-    assert _SAID in first_pass
-    assert _SAID not in second_pass
-    assert _SAID not in "".join(planned)
-    (reran,) = [one for one in logs if one["event"] == GROUNDS_RERAN]
-    # ADR-0409 §2:3, §7:1: anyone's voice alone is the people limb's; the cut's level is
-    # carried, and a cut of anyone's voice alone is at none.
-    assert (reran["grounds"], reran["say"], reran["cut_level"]) == (["say"], "stranger", "none")
+
+    (only,) = shown
+    assert _SAID in only
+    # The owner's turn is shown as ``H1``, which a continuing work's understanding links.
+    assert 'label="H1"' in only
+    assert _SAID in "".join(planned)
+    assert "blue tin" not in "".join((*shown, *planned))
+    assert not [one for one in logs if one["event"] == GROUNDS_RERAN]
+    first = made[0].activation_id
+    strangers = [one for one in made if one.activation_id != first]
+    assert strangers, "the stranger's work's rounds were authorized"
+    checks = [
+        one.check
+        for round_ in strangers
+        for one in (
+            *round_.verdicts,
+            *round_.call_messages,
+            *(() if round_.message is None else (round_.message,)),
+        )
+    ]
+    assert checks
+    for check in checks:
+        assert check is not None
+        assert [one.checked_for for one in check.runs] == [CheckedFor.anyone()]
+    replies = [one for round_ in strangers for one in round_.call_messages]
+    assert replies
+    assert all(one.allowed for one in replies)

@@ -418,20 +418,52 @@ async def test_a_second_card_in_a_work_no_person_holds_asks_no_one() -> None:
     assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._NO_ONE_ASKED)]
 
 
-async def test_a_ruling_names_a_made_grant_only_where_the_check_ran_for_one() -> None:
-    """§2:6: run for the owner alone, the ruling rests on their grant; run for the owner and
-    a stranger, both allowed, it names none, so ADR-0021 §5's floor still asks."""
+async def test_a_ruling_names_the_grant_anyones_run_rests_on_or_the_one_runs() -> None:
+    """§2:6 as ADR-0406 §4:3 amends it: run for the owner alone, the ruling rests on their
+    grant; run for the owner and a stranger, both allowed, it names the grant the run for
+    anyone's voice rested on, the grant to anyone, so ADR-0021 §5's floor is met by it.
+    Built, it named none."""
     hub = _Hub()
     made = await hub.grant("book", Sureness.WEAK)
     # Anyone's voice is checked at none (ADR-0407 §3:3): only a grant to anyone at none
     # covers it.
-    await hub.grant("book", Sureness.NONE, who=ANYONE_GROUP_ID)
+    anyones = await hub.grant("book", Sureness.NONE, who=ANYONE_GROUP_ID)
     alone = await hub.authorize(_calls("book", check_for=_NO_ONE, say_check=_SEARCHED))
     ((call,),) = [[one.call.request.rests_on for one in alone.allowed]]
     assert call == made
     both = await hub.authorize(_calls("book", check_for=_NO_ONE, say_check=_TASK_WITH_A_STRANGER))
     assert _said(both) == [("c1", Verdict.ALLOWED, None)]
-    assert [one.call.request.rests_on for one in both.allowed] == [None]
+    assert [one.call.request.rests_on for one in both.allowed] == [anyones]
+
+
+async def test_a_strangers_work_is_checked_for_anyone_alone_the_owners_limit_binding_not() -> None:
+    """ADR-0406 §4:1, §4:3, §5:1, §7's third row, through the stage: a work carrying an
+    unidentified sender's authority and no person's, the owner's words in its voices, is
+    checked once, for anyone at none. A call a made grant to anyone allows is allowed, the
+    request carrying that grant, and a limit naming the owner does not bind it; a call only
+    the owner's own grant covers is not done, and no one is asked."""
+    keeping_the_owners = replace(_UNIDENTIFIED, say=_FORWARD.say, level=Sureness.NORMAL)
+    hub = _Hub()
+    anyones = await hub.grant("book", Sureness.NONE, who=ANYONE_GROUP_ID)
+    await hub.limit("book")
+    owners = _Hub()
+    await owners.grant("book", Sureness.WEAK)
+
+    decided = await hub.authorize(
+        _calls("book", "lookup", check_for=_ANYONE, person=None, say_check=keeping_the_owners)
+    )
+    refused = await owners.authorize(
+        _calls("book", check_for=_ANYONE, person=None, say_check=keeping_the_owners)
+    )
+
+    assert _said(decided) == [("c1", Verdict.ALLOWED, None), ("c2", Verdict.ALLOWED, None)]
+    booking, lookup = decided.verdicts
+    assert _runs(booking.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_MADE_GRANT)]
+    assert _runs(lookup.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
+    assert [one.call.request.rests_on for one in decided.allowed] == [anyones, None]
+    assert _said(refused) == [("c1", Verdict.NOT_DONE, authorizer._NOT_GRANTED)]
+    ((refusal,),) = [[one.check for one in refused.verdicts]]
+    assert _runs(refusal) == [(CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT)]
 
 
 # --- the first card joined with the mark's yes and the floor (§3:5) ----------------------------

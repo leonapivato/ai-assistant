@@ -49,7 +49,10 @@ below the cut on its **people limb** where its say names a person or holds a str
 cut's does not (:func:`say_below`), and on its **strength limb** where it names a person at
 a strength below the cut's level (:func:`strength_below`, ADR-0409 §2:4): a block naming no
 person, carrying no voice or whose level lowers nothing is below no strength, and nothing
-is below a cut whose level is not a strength (§2:3). ADR-0398 adds no mode: the ground
+is below a cut whose level is not a strength (§2:3). Where the cut's voices hold anyone's
+voice, the lowest, nothing is below it on either limb, and nothing re-runs on that ground
+(:func:`holds_anyones_voice`, ADR-0406 §2:1 to §2:3): a work sheds only what would lower
+it. ADR-0398 adds no mode: the ground
 decides where this mode and ADR-0397 §7:1's both decide (§6:1), which code reads once, as
 the cut is taken, from this mode and the work's one reading of the check's
 (:attr:`TakenCut.grounds_decide`). There the re-run is owed on any ground
@@ -179,6 +182,7 @@ __all__ = [
     "handed_round",
     "handed_understanding",
     "has_a_sender",
+    "holds_anyones_voice",
     "keeping",
     "kept_back",
     "kept_back_on_say",
@@ -773,6 +777,25 @@ def say_below(say: SayField, cut: SayField) -> bool:
     return bool(set(say.people) - set(cut.people)) or (say.stranger and not cut.stranger)
 
 
+def holds_anyones_voice(said: Said) -> bool:
+    """Whether voices ``said`` holds anyone's voice, the lowest (ADR-0406 §2:1).
+
+    Read off its say holding a stranger (``Say.stranger``). Where a cut's voices hold it,
+    nothing is below the cut on the voices' ground, on any limb: another person's words,
+    the same person's at any strength and more of anyone's each lower nothing (ADR-0407
+    §2:3), so nothing is shed and nothing re-runs on that ground. Where they hold none, the
+    voices' ground stands as ADR-0409 §2 has it (ADR-0406 §2:2).
+
+    Args:
+        said: A cut's say and level, or the own inputs' voices an item is chosen by.
+
+    Returns:
+        Whether they hold anyone's voice.
+    """
+    say = said.say
+    return isinstance(say, Say) and say.stranger
+
+
 def kept_back_on_say(block: Block, cut: SayField) -> bool:
     """Whether the cut's say would keep ``block`` back (ADR-0398 §4:2, §4:6).
 
@@ -980,7 +1003,10 @@ class TakenCut:
         ADR-0409 §2:1); then understanding's ask (``ask``), where it asked and the ask
         answers (ADR-0412 §4:3). In that order, each once: the work re-runs once whichever
         apply (ADR-0409 §2:5, ADR-0412 §4:5). The audience's ground retires (ADR-0412
-        §3:4): a block below the work's starting privacy is no ground.
+        §3:4): a block below the work's starting privacy is no ground. Where the cut's
+        voices hold anyone's voice (:func:`holds_anyones_voice`), no block is below it on
+        the voices' ground and neither limb is a ground (ADR-0406 §2:1); a join that brings
+        anyone's voice in takes either away, and makes nothing re-run (§2:3).
 
         Args:
             said: The cut's say and level as they stand; ``None`` where not taken.
@@ -991,7 +1017,7 @@ class TakenCut:
             The grounds, none where none answers.
         """
         grounds: list[RerunGround] = []
-        if self.grounds_decide and said is not None:
+        if self.grounds_decide and said is not None and not holds_anyones_voice(said):
             if any(kept_back_on_say(one, said.say) for one in self.first_pass):
                 grounds.append(RerunGround.SAY)
             if any(kept_back_on_strength(one, said.level) for one in self.first_pass):
@@ -1323,7 +1349,9 @@ def grounds_cut_counted(state: ActivationState, *, stage: str) -> None:
     either where the audience alone would not have had it re-run. Nothing reads it, and
     nothing decides on it (§6:2). Written for a work whose cut is taken and that has a
     sight, only while the ground counts (§6:3): nothing where it decides
-    (:attr:`TakenCut.grounds_decide`), and nothing otherwise.
+    (:attr:`TakenCut.grounds_decide`), and nothing otherwise. Each limb is counted as
+    ADR-0409 §7:1 has it, a cut holding anyone's voice among them: ADR-0406 changes what
+    decides (§2) and no count (§8:1).
 
     Args:
         state: The work's activation state, its cut just taken.
@@ -1368,7 +1396,8 @@ def grounds_run_counted(state: ActivationState, blocks: Sequence[Block], *, stag
     (``kept``, ADR-0409 §7:1); with the cut's say's kind and its level as they stand, and
     the work's kind and bounds. Codes and numbers alone (§6:5). Written once the cut is
     taken, for a work with a sight, only while the ground counts (§6:3): nothing where it
-    decides (:attr:`TakenCut.grounds_decide`), and nothing otherwise.
+    decides (:attr:`TakenCut.grounds_decide`), and nothing otherwise. Counted as
+    :func:`grounds_cut_counted` counts, ADR-0406 §2 deciding nothing here (§8:1).
 
     Args:
         state: The work's activation state.
@@ -1718,8 +1747,9 @@ class Keeping:
     sender's floor (§2:4). Where the voices' ground decides, a block below the cut's say
     and level (:attr:`said`) on either limb is kept back too, with the same two exceptions
     (ADR-0398 §4:6, ADR-0409 §2:5); what a work is shown without asking among them, with no
-    block exempt (ADR-0409 §3:1). A stage decides each record against it before it
-    renders.
+    block exempt (ADR-0409 §3:1). Where the cut's voices as they stand hold anyone's voice,
+    a join's among them, no block is below them on that ground (ADR-0406 §2:1, §2:3). A
+    stage decides each record against it before it renders.
 
     Attributes:
         bound: The cut as it stands; on a first pass of a work with no sender, its floor.
@@ -1739,8 +1769,10 @@ class Keeping:
         if kept_back(block, self.bound):
             return False
         said = self.said
-        if said is not None and (
-            kept_back_on_say(block, said.say) or kept_back_on_strength(block, said.level)
+        if (
+            said is not None
+            and not holds_anyones_voice(said)
+            and (kept_back_on_say(block, said.say) or kept_back_on_strength(block, said.level))
         ):
             return False
         return self.fetch_floor is None or not fetch_kept_back(block, self.fetch_floor)
@@ -1923,7 +1955,9 @@ class ChosenBy:
     state (:func:`shown_chosen_by`), so every run of it reads one choice, and neither a
     later join nor a story link adds an item back (§2:3). An item is put in front only
     where it is below none of them on either limb of the voices' ground, read as the cut's
-    are (:func:`say_below`, :func:`strength_below`).
+    are (:func:`say_below`, :func:`strength_below`); where they hold anyone's voice, no
+    item is below them (ADR-0406 §2:4). The work's starting privacy still decides whether
+    an item is put in front (ADR-0412 §3:5), by its own read, not here.
 
     Attributes:
         said: The own inputs' say and level, with the work's sureness.
@@ -1936,7 +1970,12 @@ class ChosenBy:
     decides: bool
 
     def puts_in_front(self, said: Said) -> bool:
-        """Whether an item of ``said`` is below none of the voices, on either limb (§2:2)."""
+        """Whether an item of ``said`` is below none of the voices, on either limb (§2:2).
+
+        Every item is, where the voices hold anyone's voice (ADR-0406 §2:4).
+        """
+        if holds_anyones_voice(self.said):
+            return True
         return not (say_below(said.say, self.said.say) or strength_below(said, self.said.level))
 
     def shows(self, said: Said) -> bool:
