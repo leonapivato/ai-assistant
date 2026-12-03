@@ -286,15 +286,16 @@ set wider than its audience, which is the owner's act, and the coordinator repor
 (ADR-0412's Context). The person's-work changes need a block naming the owner at weak, which needs
 a link the owner lowered, or a grant to anyone the owner made covering a disclosing tool.
 
-**The rehearsal on a copy** before the deploy reads the copy's links and made lines. It must show:
+> **Normative.** No build of this decision is deployed before the coordinator has rehearsed it on a
+> copy of the live store and read there: the owner's private chats unchanged, with no re-run where
+> there was none and the same calls asked; in a chat set to anyone, an unidentified sender's work
+> continuing what the owner said there and one on an unrelated subject, each keeping the owner's
+> words with no re-run (no `reading_grounds_reran` naming the say); and that sender's calls checked
+> as anyone alone.
 
-- The owner's private chats unchanged: no re-run where there was none, and the same calls asked.
-- In a chat set to anyone, the stranger's two cases, continuing and unrelated, each keeping the
-  owner's words with no re-run (no `reading_grounds_reran` naming the say).
-- The stranger's calls checked as anyone alone.
-
-Where the copy holds a lowered link or such a grant, the deploy waits for the coordinator's
-planning.
+> **Normative.** Before that deploy the coordinator reads the copy's links and made lines, and
+> where a link is set below normal or a grant to anyone a person made covers a disclosing tool, the
+> deploy waits for the coordinator's planning.
 
 **`core`:** none. No Protocol, type, field or value changes; `Say.stranger`, `CheckedFor` and
 `WouldCarry` serve as they stand. **Labels and stored formats:** none; nothing stored is written
