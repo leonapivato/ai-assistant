@@ -1539,6 +1539,12 @@ class PlanningInputs:
             work as it stands: the cut, and a work with no sender's floor on what a
             fetch returned; ``None`` keeps everything back from nothing, as the counting
             mode does.
+        not_covered: Each place the work may write into whose audience its privacy no
+            longer covers, where the check of a send decides (ADR-0412 §4:6): its own
+            places and, in a task's or an approval's work, those on its place list. Each
+            round's briefing or report says so for each, in a line code sets.
+        message_held: Why the last round's own message was not sent, where the check of
+            a send held it (ADR-0412 §5:3), which its report says; ``None`` otherwise.
     """
 
     activation_id: str
@@ -1594,6 +1600,8 @@ class PlanningInputs:
     matters_now_scores: Mapping[str, Recorded] = field(default_factory=dict)
     handed: Callable[[str, tuple[Block, ...]], None] | None = None
     keeping: Keeping | None = None
+    not_covered: tuple[str, ...] = ()
+    message_held: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2965,6 +2973,8 @@ class _Request:
         understanding = self._understanding()
         # §3:5: every connection an item names by ``where`` is shown, after the rest.
         connections.extend(self._connections_named())
+        # ADR-0412 §4:6: each place it may no longer write into, once its label is minted.
+        situation.extend(self._not_covered())
         sections = [
             _STIMULUS,
             *stimulus,
@@ -5181,6 +5191,9 @@ class _Request:
         self._fetching = False
         started = self._stories_started(work, outcomes, results, shown.stories)
         news = self._news(shown, [one for at, one in fresh if at not in reported], work.round_id)
+        if inputs.message_held is not None:
+            # ADR-0412 §5:3: the round's own message the check of a send held comes back.
+            news.insert(0, f"- Your last message was not sent: {inputs.message_held}.")
         self._name_running()
         profile, withheld = self._profile_now(shown, work.round_id)
         return (
@@ -5384,7 +5397,19 @@ class _Request:
             news[understood_at:understood_at] = self._understood_lines(understanding)
         news.extend(self._connections_joined(shown))
         news.extend(rest)
+        # ADR-0412 §4:6: each place it may no longer write into, after every label is minted.
+        news.extend(self._not_covered())
         return news
+
+    def _not_covered(self) -> list[str]:
+        """One line for each place the work's privacy no longer covers (ADR-0412 §4:6).
+
+        Code's own words, carrying no voice, the place by its ``L`` label where it holds one.
+        """
+        return [
+            f"- Not everyone in {self._place_named(place)} may see what this work has read."
+            for place in self._inputs.not_covered
+        ]
 
     def _earlier_work_news(self, shown: NewsShown) -> list[str]:
         """Each finished work whose view is not what the exchange showed of it (§5:5)."""
