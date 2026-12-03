@@ -318,11 +318,11 @@ async def test_in_a_chat_set_to_anyone_a_work_re_runs_once_without_what_is_below
     and "The re-run by story" (RER, read for one person).
 
     In the owner's chat set to anyone, the second work's floor and cut are anyone. Its
-    first pass, a work with a sender, is shown everything as today: the earlier reply,
-    scored the owner's (its mark met with the chat's audience, ADR-0396 §8:3), and the
-    owner's memory. That is below its cut, so it re-runs once: the second pass and planning
-    are shown neither, what the owner said there still shown; and the record keeps the
-    first pass, its version replaced, beside the second pass's recall.
+    first pass, a work with a sender, is shown everything as today: the owner's memory among
+    it. That is below its cut, so it re-runs once: the second pass and planning are not
+    shown it, what the owner said there and the earlier reply still shown, the reply scored
+    its work's privacy, anyone (ADR-0412 §6:1); and the record keeps the first pass, its
+    version replaced, beside the second pass's recall.
     """
     phased = build(tmp_path, monkeypatch)
     try:
@@ -344,11 +344,11 @@ async def test_in_a_chat_set_to_anyone_a_work_re_runs_once_without_what_is_below
     assert "Reply 1" in first_pass, "the first pass is unbounded by its floor (§2:2)"
     assert "blue tin" in first_pass
     assert _SAID in second_pass, "what the owner said there is anyone's"
-    assert "Reply 1" not in second_pass
+    assert "Reply 1" in second_pass, "the earlier reply is anyone's (ADR-0412 §6:1)"
     assert "blue tin" not in second_pass
     planned = "".join(briefed(phased, rounds))
     assert _SAID in planned
-    assert "Reply 1" not in planned
+    assert "Reply 1" in planned
     assert "blue tin" not in planned
 
     # Once, and never twice (§4:3, §4:4).
@@ -394,8 +394,9 @@ async def test_a_work_that_continues_its_story_does_not_re_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§4:1, §4:3: a work whose understanding links the earlier turn takes that episode's
-    score into its cut, the owner's; the earlier reply is then not below it, so the work
-    does not re-run and is shown it on every run; its mark is the owner."""
+    score into its cut; that episode froze at its work's privacy, anyone (ADR-0412 §6:1), and
+    the earlier reply is anyone's too, so nothing is below the cut: the work does not re-run,
+    is shown the reply on every run, and its mark is anyone."""
     phased = build(tmp_path, monkeypatch, link=True)
     try:
         await phased.engine.start()
@@ -411,7 +412,7 @@ async def test_a_work_that_continues_its_story_does_not_re_run(
     assert record.rerun is None
     assert [one.version for one in record.understanding] == [1]
     assert "Reply 1" in "".join(briefed(phased, rounds))
-    assert record.mark == OWNER
+    assert record.mark == ANYONE
 
 
 async def _unidentified_in_a_chat_set_to_anyone(
@@ -444,9 +445,9 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
 ) -> None:
     """#3798, AUD-16 as amended by ADR-0390 §2:3; ADR-0393 §6:1, ADR-0399 §2:1: a bound
     sees a message by its score, so the work of a sender the hub cannot identify is shown
-    what the owner said in the chat set to anyone, and none of the owner's other records:
-    not the reply, scored the owner's, and not the memory, seen by its home alone
-    (ADR-0399 §2:2). The counting build shows it nothing of the chat, and counts what sight
+    what was said in the chat set to anyone, the owner's words and the reply, scored its
+    work's privacy, anyone (ADR-0412 §6:1); and not the owner's memory, seen by its home
+    alone (ADR-0399 §2:2). The counting build shows it nothing of the chat, and counts what sight
     by score would have added.
 
     Built as the audience switch's build was, its authority half counting by hand: from the
@@ -465,7 +466,7 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
     everything = "".join((*shown, *planned))
     assert _SAID in "".join(shown)
     assert _SAID in "".join(planned)
-    assert "Reply 1" not in everything
+    assert "Reply 1" in everything
     assert "blue tin" not in everything
 
     assert _SAID not in "".join((*counted_shown, *counted_planned))
@@ -678,9 +679,10 @@ async def test_every_record_a_work_writes_carries_its_mark(
 
     In a chat set to anyone, the first work is shown nothing narrower than anyone, so its
     mark is anyone. With ADR-0393 §4:4 ended, the task it sets is scored by that mark and
-    records it; the reply it sends takes the mark met with the chat's audience, the owner's;
-    its processing record carries the mark and each run's shown; and its episode stays its
-    home's people's (ADR-0286 §1:3). In the counting build every one of them is the home's
+    records it; the reply it sends takes the mark alone, not met with the chat's audience
+    (ADR-0412 §6:1); its processing record carries the mark and each run's shown; and its
+    episode, held for its home's people while open (ADR-0286 §1:3), freezes at the mark
+    (§6:1). In the counting build every one of them is the home's
     people's and no mark is recorded."""
     episode, messages, task = await _remind(tmp_path / "decide", monkeypatch, deciding=True)
     counted_episode, counted_messages, counted_task = await _remind(
@@ -697,8 +699,8 @@ async def test_every_record_a_work_writes_carries_its_mark(
     assert said.author is MessageAuthor.USER
     assert said.placement.reach == ANYONE, "a person's message takes the start level"
     assert reply.author is MessageAuthor.ASSISTANT
-    assert reply.placement.reach == OWNER, "the mark met with the chat's audience"
-    assert episode.placement.reach == OWNER
+    assert reply.placement.reach == ANYONE, "the mark alone"
+    assert episode.placement.reach == ANYONE, "the mark at freezing"
 
     counted_record = processing(counted_episode)
     assert counted_record.mark is None

@@ -29,6 +29,8 @@ from ai_assistant.orchestration.cut import Block, BlockKind, CutMode
 from ai_assistant.orchestration.planning import PlanningStage
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED
 from ai_assistant.orchestration.understanding import UnderstandingStage
+from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.memories import memory, said_support
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -123,7 +125,9 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§3:1: by the time understanding's model is asked, the mark has met what its rendering
-    shows; and a run that then fails has met it all the same."""
+    shows; and a run that then fails has met it all the same. The second turn is shown a
+    memory scored for the owner: the earlier reply and episode are anyone's, as the first
+    work's privacy was (ADR-0412 §6:1), so nothing else it is shown is narrower."""
     states: list[ActivationState] = []
     marks: list[PeopleSet | None] = []
     understand = UnderstandingStage.understand
@@ -144,7 +148,15 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
     try:
         conversation = await built.start_conversation()
         await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
-        await built.say("Is the camping trip still on?", conversation)
+        first = await built.say("Is the camping trip still on?", conversation)
+        await built.memory.add(
+            memory(
+                "m-canoe",
+                "The canoe is booked for the camping trip.",
+                said_support(first.address),
+                placement=OWNERS_SCORE,
+            )
+        )
         await built.say("And is the canoe booked?", conversation)
     finally:
         await built.engine.aclose()
