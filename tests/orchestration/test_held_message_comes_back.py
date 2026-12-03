@@ -435,3 +435,49 @@ async def test_a_text_into_the_wide_place_asks_a_card_only_where_one_can_name_it
     else:
         assert text.reason is not None
         assert _NO_CARD in text.reason
+
+
+# --- read as authorizing reads it, failing closed (ADR-0396 §3:1, §4:2) ------------------------
+
+
+async def test_with_no_audience_read_a_place_is_held_as_anyones() -> None:
+    """Deciding, a place whose audience no reader gives is anyone's, as authorizing reads
+    it: the owner's work does not cover it, so the line is shown for it and *couldn't
+    finish* is not written there."""
+    nowhere = ProposedCall(call_id="c", name="nowhere", arguments={})
+    completer = FakeToolCallingCompleter(
+        lambda ex, _t: RoundResponse(
+            calls=(nowhere.model_copy(update={"call_id": f"c{len(ex.steps)}"}),)
+        )
+    )
+    harness = _hub(completer)
+    phases = harness.engine._phases
+    assert phases is not None
+    phases._audience = None
+    conversation = await open_conversation(harness)
+
+    _, episode = await chat_turn(harness, _ASKED, conversation=conversation)
+
+    assert _end(episode) is ControllerRule.ROUND_LIMIT_REACHED
+    assert _line("L1") in _briefing(completer, 0)
+    assert _assistant(await written(harness, conversation)) == []
+    await harness.engine.aclose()
+
+
+@pytest.mark.parametrize(
+    ("mode", "covers"), [(SendCheckMode.DECIDE, False), (SendCheckMode.COUNT, True)]
+)
+async def test_with_no_works_state_nothing_is_covered_while_the_check_decides(
+    mode: SendCheckMode, *, covers: bool
+) -> None:
+    """No mark and no home to read: no one, as authorizing's ``_marked`` gives; counting,
+    nothing is held back."""
+    harness = phases_harness(
+        FakeToolCallingCompleter(),
+        phases={"authorizing": functools.partial(AuthorizingStage, send_check=mode)},
+    )
+    phases = harness.engine._phases
+    assert phases is not None
+
+    assert phases._covers(None, "conversation:c1") is covers
+    await harness.engine.aclose()
