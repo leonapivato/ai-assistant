@@ -6535,6 +6535,15 @@ class ProposedActivationUnderstanding(BaseModel):
     reads: that the input carries words its sender did not write themselves, such as a
     pasted email or a quoted message. ``False`` marks nothing. It only lowers what the
     input's parties give, and changes no party (§5:8).
+
+    ``look_narrower`` (ADR-0412 §4:3) is the reply's **ask**: that what understanding was
+    shown is not enough to understand the input, and that the work should look narrower,
+    at what is more private. ``False``, the default, asks nothing. It is an ask and never
+    an act: code alone acts on it, and only on understanding's first run. In a person's
+    work whose starting privacy is anyone or names a person other than that person, code
+    makes the work re-run once, its second pass put in front of what the work's sight
+    admits (``rerun_due``); anywhere else the ask is read and nothing re-runs. It is not
+    copied onto :class:`ActivationUnderstanding` and nothing stores it (ADR-0412 §12:1).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -6544,6 +6553,7 @@ class ProposedActivationUnderstanding(BaseModel):
     belongs_to: tuple[EncodableText, ...] = ()
     meant_for: tuple[EncodableText, ...] = ()
     relayed: bool = False
+    look_narrower: bool = False
 
 
 #: ADR-0276 §2: an excerpt is a bounded prefix of the referent's rendered text.
@@ -6742,7 +6752,9 @@ class ControllerRule(StrEnum):
     ADR-0309 §3). It ends a pass, so it is in :data:`ENDING_CONTROLLER_RULES`."""
     ROUND_DUE = "round_due"
     """The latest round made a call other than a tidy-up, and every call of it has
-    finished, whatever its calls brought back (ADR-0315 §2:1): ``planning`` is due."""
+    finished, whatever its calls brought back (ADR-0315 §2:1); or the check of a send held
+    the round's own message, which comes back to planning as not sent, with the reason
+    (ADR-0412 §5:3): ``planning`` is due."""
     UNDERSTOOD_NOT_RECALLED = "understood_not_recalled"
     """An understanding is recorded on the pass and there is no second-run decision
     (ADR-0308 §2:9, ADR-0309 §3): ``recall`` is due, its second run."""
@@ -6756,11 +6768,16 @@ class ControllerRule(StrEnum):
     sits immediately after ``story_links_unrecorded``. It makes a stage due, so it is not
     among the ending rules."""
     RERUN_DUE = "rerun_due"
-    """The work's cut is taken, it has not re-run, and its first pass was put in front of
-    a block below its cut (ADR-0394 §4:3): ``recall`` is due, the second pass's run. Its
-    row sits immediately before ``not_understood``, so it is decided before the
-    story-links decision. It makes a stage due, so it is not among the ending rules.
-    While ADR-0394 §6's mode counts it never answers (§6:2)."""
+    """The work's cut is taken, it has not re-run, and a ground answers (ADR-0412 §3:4):
+    the voices' ground, its first pass put in front of a block below its cut's say or level
+    (ADR-0398 §4:6, ADR-0409 §2:1); or understanding's ask, its first run's
+    :attr:`ProposedActivationUnderstanding.look_narrower`, in a person's work whose starting
+    privacy is anyone or names a person other than that person (ADR-0412 §4:3). A block
+    below its starting privacy is no longer a ground. ``recall`` is due, the second pass's
+    run, at most once whichever grounds apply. Its row sits immediately before
+    ``not_understood``, so it is decided before the story-links decision. It makes a stage
+    due, so it is not among the ending rules. While ADR-0394 §6's mode counts it never
+    answers (§6:2)."""
 
 
 #: The rules that end a pass rather than make a stage due (ADR-0280 §4, §5).

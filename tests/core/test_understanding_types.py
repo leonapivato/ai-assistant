@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -9,11 +10,14 @@ from pydantic import ValidationError
 
 import ai_assistant.core.types as core_types
 from ai_assistant.core.errors import AssistantError, UnderstandingError
+from ai_assistant.core.reply_shapes import reply_schema
 from ai_assistant.core.types import (
+    ENDING_CONTROLLER_RULES,
     LOWERS_NOTHING,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationUnderstanding,
     ChannelContext,
+    ControllerRule,
     EpisodeProcessingRecord,
     NewConversation,
     ProcessingReason,
@@ -147,8 +151,9 @@ def test_understanding_error_is_an_assistant_error_with_the_standard_constructor
 # --- ADR-0353 §9:2: the proposal is the reply ------------------------------------
 
 
-def test_a_proposal_is_the_replys_six_keys_and_no_identity() -> None:
-    """§9:2: the reply's own names, and no id, timestamp, version or producer."""
+def test_a_proposal_is_the_replys_seven_keys_and_no_identity() -> None:
+    """§9:2: the reply's own names, and no id, timestamp, version or producer; ADR-0412
+    §12:1 adds the seventh, understanding's ask."""
     proposal = ProposedActivationUnderstanding(
         understanding="Maren asks to compare the two quotes.",
         cites=("H1", "P2", "R1"),
@@ -163,8 +168,10 @@ def test_a_proposal_is_the_replys_six_keys_and_no_identity() -> None:
         "belongs_to",
         "meant_for",
         "relayed",
+        "look_narrower",
     }
     assert proposal.relayed is False
+    assert proposal.look_narrower is False
     for forbidden in ("version", "recorded_at", "producer", "id", "meaning_ground", "answers"):
         with pytest.raises(ValidationError):
             ProposedActivationUnderstanding.model_validate(
@@ -181,7 +188,8 @@ def test_every_field_but_the_understanding_may_be_empty() -> None:
         proposal.belongs_to,
         proposal.meant_for,
         proposal.relayed,
-    ) == ((), (), (), (), False)
+        proposal.look_narrower,
+    ) == ((), (), (), (), False, False)
     for blank in ("", "   "):
         with pytest.raises(ValidationError):
             ProposedActivationUnderstanding(understanding=blank)
@@ -201,6 +209,67 @@ def test_a_proposal_carries_its_labels_unjudged() -> None:
     assert proposal.cites == ("not a label", "R1", "R1")
     assert proposal.belongs_to == ("R2", "M1")
     assert proposal.meant_for == ("H1",)
+
+
+# --- ADR-0412 §4:3, §12: understanding's ask --------------------------------------
+
+
+def test_the_ask_is_no_by_default_and_a_reply_may_say_yes() -> None:
+    """§4:3, §12:1: a yes or no understanding sets, no where the reply leaves it out."""
+    assert ProposedActivationUnderstanding(understanding="hi").look_narrower is False
+    asked = ProposedActivationUnderstanding.model_validate_json(
+        '{"understanding": "what did the doctor say", "look_narrower": true}'
+    )
+    assert asked.look_narrower is True
+    assert asked.model_copy(update={"look_narrower": False}) == (
+        ProposedActivationUnderstanding(understanding="what did the doctor say")
+    )
+
+
+def test_a_reply_written_without_the_ask_reads_as_before() -> None:
+    """The guard (§12's last paragraph): the reply's schema gains one boolean key that no
+    reply must name, so a reply as understanding writes it today reads unchanged, and its
+    other keys keep their schema."""
+    schema = reply_schema(ProposedActivationUnderstanding)
+    properties = schema["properties"]
+    assert isinstance(properties, dict)
+    assert schema["required"] == ["understanding"]
+    assert properties["look_narrower"] == {"default": False, "type": "boolean"}
+    assert properties["look_narrower"] == properties["relayed"]
+    today = (
+        '{"understanding": "book the dentist", "cites": ["H1"], "unclear": [], '
+        '"belongs_to": ["S1"], "meant_for": [], "relayed": false}'
+    )
+    read = ProposedActivationUnderstanding.model_validate_json(today)
+    assert read.look_narrower is False
+    assert read.model_dump(exclude={"look_narrower"}) == json.loads(today) | {
+        "cites": ("H1",),
+        "unclear": (),
+        "belongs_to": ("S1",),
+        "meant_for": (),
+    }
+
+
+def test_the_record_carries_no_ask_and_still_refuses_unknown_fields() -> None:
+    """§12:1: the ask is not copied onto the recorded version, and nothing stores it; the
+    record still refuses a field it does not know, the ask's name included."""
+    assert "look_narrower" not in ActivationUnderstanding.model_fields
+    assert ActivationUnderstanding.model_config.get("extra") == "forbid"
+    for value in (True, False):
+        with pytest.raises(ValidationError):
+            _understanding(look_narrower=value)
+    with pytest.raises(ValidationError):
+        _understanding(narrower=True)
+    assert "look_narrower" not in _understanding().model_dump()
+
+
+def test_the_two_rules_keep_their_values() -> None:
+    """§12:2: ``round_due`` and ``rerun_due`` keep their values, and each still makes a
+    stage due; only their documented conditions take §5:3's and §4:3's cases."""
+    assert ControllerRule("round_due") is ControllerRule.ROUND_DUE
+    assert ControllerRule("rerun_due") is ControllerRule.RERUN_DUE
+    for rule in (ControllerRule.ROUND_DUE, ControllerRule.RERUN_DUE):
+        assert rule not in ENDING_CONTROLLER_RULES
 
 
 # --- ADR-0353 §9:3: an unclear point ----------------------------------------------------
