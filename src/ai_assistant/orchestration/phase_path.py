@@ -281,6 +281,7 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     ChannelIdentity,
+    CheckedForKind,
     ControllerRule,
     ControllerStage,
     DeletedMessage,
@@ -2506,6 +2507,34 @@ def _task_places(working: PhaseWorking) -> tuple[str, ...]:
     if scheduling is None or scheduling.task is None:
         return ()
     return tuple(scheduling.targets)
+
+
+def _a_persons(subject: CheckSubject, person: str | None) -> str | None:
+    """Whose work the offer is weighed for is, where it is a person's (ADR-0411 §2:1).
+
+    The work's person, where the subject its offer is weighed for runs for that person
+    alone: a work carrying that person's authority and no other's, the person its first
+    card would ask. ``None`` for a work that is no person's, one carrying no one's
+    authority, an unidentified sender's or another's beside it.
+    """
+    if person is None or len(subject.runs) != 1:
+        return None
+    (run,) = subject.runs
+    return person if run.kind is CheckedForKind.PERSON and run.person == person else None
+
+
+def _writable(working: PhaseWorking) -> tuple[str, ...]:
+    """Each connection the work is weighed for that a text may go into (ADR-0411 §2:5).
+
+    Each the hub has that takes a text message, and, for a work that keeps a place list,
+    only those on it (ADR-0350 §6:7, ADR-0361 §6:7): a place is never widened.
+    """
+    places = tuple(one.place for one in working.connections if takes_text(one.place))
+    scheduling = working.scheduling
+    if scheduling is not None and scheduling.speaks_by_label:
+        listed = frozenset(scheduling.targets)
+        return tuple(one for one in places if one in listed)
+    return places
 
 
 def _ticket_text(
@@ -4777,6 +4806,8 @@ class PhasePath:
         # attached by the engine, which reads each place's kind's declaration.
         self._audience: Callable[[str], PeopleSet] | None = None
         self._card_line: PeopleSet | None = None
+        # ADR-0411 §2:2: whose own place a place is, read now, attached with the audiences.
+        self._whose_own: Callable[[str], Awaitable[str | None]] | None = None
         self._append: Callable[[], Awaitable[None]] | None = None
         self._spawn: Callable[[Coroutine[None, None, None]], None] = self._spawn_held
         self._closing: Callable[[], bool] = _never
@@ -5000,7 +5031,11 @@ class PhasePath:
         self._connections = connections
 
     def attach_audiences(
-        self, audience: Callable[[str], PeopleSet], *, card_line: PeopleSet
+        self,
+        audience: Callable[[str], PeopleSet],
+        *,
+        card_line: PeopleSet,
+        whose_own: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> None:
         """Read each send's audience through ``audience`` (ADR-0396 §3, ADR-0393 §3:2).
 
@@ -5010,6 +5045,11 @@ class PhasePath:
         and handed in with it; a path none is attached to hands in none, which the check of
         a send reads as anyone.
 
+        ``whose_own`` reads whose own place a place is (ADR-0411 §2:2), its start level
+        read now and a fault read as no person's own: for each message's place when its
+        round is authorized, and for each connection a work could write into as its offer
+        is weighed. A path none is attached to holds no place a person's own, as built.
+
         Raises:
             ValueError: If they are attached already.
         """
@@ -5018,6 +5058,46 @@ class PhasePath:
             raise ValueError(msg)
         self._audience = audience
         self._card_line = card_line
+        self._whose_own = whose_own
+
+    async def _messages_owned(
+        self,
+        given: PhasePass,
+        message: RoundMessage | None,
+        texts: Iterable[RoundMessage | CallToAuthorize],
+    ) -> dict[str, str]:
+        """Whose own place each message of a round goes into is, read as it is authorized.
+
+        The round's own message's, each ``text`` call's and each text a request asks about
+        (ADR-0408 §3:2), read within the phase's deadline as the round's other reads are.
+        """
+        places = [None if message is None else message.place]
+        for one in texts:
+            if isinstance(one, RoundMessage):
+                places.append(one.place)
+            elif one.asked_text is not None and one.asked_text.message is not None:
+                places.append(one.asked_text.message.place)
+        try:
+            async with asyncio.timeout_at(given.deadline):
+                return await self._places_owned(places)
+        except TimeoutError:
+            raise ModelTimeoutError(_AUTHORIZING_EXPIRED) from None
+
+    async def _places_owned(self, places: Iterable[str | None]) -> dict[str, str]:
+        """Each of ``places`` that is a person's own, with that person (ADR-0411 §2:2).
+
+        Read now, each once, through what the engine attached; none where nothing is
+        attached, so no place is a person's own and every text is checked as built.
+        """
+        whose = self._whose_own
+        if whose is None:
+            return {}
+        held: dict[str, str] = {}
+        for place in dict.fromkeys(one for one in places if one is not None):
+            person = await whose(place)
+            if person is not None:
+                held[place] = person
+        return held
 
     async def declared(self) -> tuple[ToolDefinition, ...]:
         """Every tool the running hub declares for its works to call (ADR-0376's Words).
@@ -6310,8 +6390,10 @@ class PhasePath:
         fallen level, say or fact. A message into a place
         an input came from, or in a task's work into a place on its place list (ADR-0407
         §8:5, :func:`_task_places`), is weighed under that place's reply line (§6:3,
-        §6:6), in place of ADR-0367 §4:7's exemption. And §7:4's count of the ceiling's
-        offer is no longer written (§7:4, which counts only while the check does).
+        §6:6), in place of ADR-0367 §4:7's exemption; so, in a person's work, is a message
+        into each connection it may write into that is that person's own, read now
+        (ADR-0411 §2:3, :func:`_a_persons`, :func:`_writable`). And §7:4's count of the
+        ceiling's offer is no longer written (§7:4, which counts only while the check does).
 
         Returns:
             At the first round, the capabilities it could use, by name; ``None`` on a
@@ -6339,11 +6421,24 @@ class PhasePath:
             if working.ceiling is None:
                 working.ceiling = (_ceiling(state, met=subject.met), person)
             subject, person = working.ceiling
+        persons_own: tuple[str, ...] = ()
+        whose_work = _a_persons(subject, person)
+        if decides and whose_work is not None:
+            # ADR-0411 §2:3, §10:2: in a person's work, each connection it may write into
+            # that is that person's own is weighed under its kind's line, as a reply is.
+            try:
+                async with asyncio.timeout_at(given.deadline):
+                    owned = await self._places_owned(_writable(working))
+            except TimeoutError:
+                raise ModelTimeoutError(_PLANNING_EXPIRED) from None
+            persons_own = tuple(place for place, one in owned.items() if one == whose_work)
         authority = WorkAuthority(
             lines=lines,
             subject=subject,
             person=person,
-            replies=reply_lines((*own, *asked, *_task_places(working))) if decides else None,
+            replies=reply_lines((*own, *asked, *_task_places(working), *persons_own))
+            if decides
+            else None,
         )
         # ADR-0381 §6:3: a record is read only where an outcome needs its thing's yes.
         needed = records_it_needs(
@@ -6815,6 +6910,9 @@ class PhasePath:
             # ADR-0396 §3:1: each message's audience, its place's, read as it is authorized.
             message = self._heard(message)
             call_messages = tuple(self._heard(one) for one in call_messages)
+        # ADR-0411 §2:2: whose own place each message's is, read as it is authorized, the
+        # text a request asks about included (ADR-0408 §3:2).
+        own_places = await self._messages_owned(given, message, (*call_messages, *calls))
         rounds = working.planning_rounds()
         given_round = RoundToAuthorize(
             activation_id=working.activation_id,
@@ -6870,6 +6968,7 @@ class PhasePath:
             # of every connection the hub holds, as the Connections section was built.
             card_places=card_places(one.place for one in working.connections),
             task_places=_task_places(working),
+            own_places=own_places,
         )
         try:
             async with asyncio.timeout_at(given.deadline):

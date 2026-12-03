@@ -151,8 +151,9 @@ class WorkAuthority:
             no person's, which asks no one (ADR-0368 §7:4, §9:5).
         replies: Where ADR-0397's check decides, each place a message is a reply into
             whose kind declares a reply line, with that line's bar (§6:1, §6:3, §6:6,
-            ADR-0407 §8:5, :func:`reply_lines`); and then ADR-0367 §4:7's exemption is
-            read nowhere.
+            ADR-0407 §8:5, :func:`reply_lines`), and, in a person's work, each place it may
+            write into that is that person's own, under the same line (ADR-0411 §2:3);
+            and then ADR-0367 §4:7's exemption is read nowhere.
             ``None``, the default, while the check counts, as built.
     """
 
@@ -174,7 +175,8 @@ def reply_lines(places: Iterable[str]) -> dict[str, Sureness]:
         places: The places a message is a reply into: each one a work's own inputs came
             from, in an approval's work each one an input of the asking activation came
             from (§6:3, §6:6), and in a task's work each one on its place list (ADR-0407
-            §8:5).
+            §8:5); and, in a person's work, each it may write into that is that person's
+            own, which the same line covers (ADR-0411 §2:3).
 
     Returns:
         Each such place, once, in order, with its kind's reply bar; a place whose kind
