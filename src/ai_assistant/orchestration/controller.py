@@ -135,9 +135,9 @@ class PassFacts(Protocol):
     def rerun_due(self) -> bool:
         """The work's re-run is due (ADR-0394 §4:3), where its mode decides.
 
-        Its cut is taken, it has not re-run, and its first pass was put in front of a block
-        below its cut; recall and understanding are both wired. Never while the mode counts
-        (§6:2).
+        Its cut is taken, it has not re-run, and a ground answers, the voices' or
+        understanding's ask (ADR-0412 §3:4, §4:3); recall and understanding are both wired.
+        Never while the mode counts (§6:2).
         """
 
     @property
@@ -370,11 +370,11 @@ def recall_digest_due(phases: PhaseFacts) -> bool:
 
 
 def _rerun_due(facts: PassFacts) -> bool:
-    """ADR-0394 §4:3: a work re-runs once without what is below its cut.
+    """ADR-0394 §4:3, ADR-0412 §3:4 and §4:3: a work re-runs once.
 
-    It answers where the work's cut is taken, it has not re-run, and its first pass was
-    put in front of a block below its cut (:attr:`PassFacts.rerun_due`). While ADR-0394
-    §6:1's mode counts it never answers (§6:2).
+    It answers where the work's cut is taken, it has not re-run, and a ground answers: the
+    voices', or understanding's ask (:attr:`PassFacts.rerun_due`). While ADR-0394 §6:1's
+    mode counts it never answers (§6:2).
     """
     return facts.rerun_due
 

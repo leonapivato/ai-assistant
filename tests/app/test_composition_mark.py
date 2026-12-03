@@ -125,9 +125,11 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§3:1: by the time understanding's model is asked, the mark has met what its rendering
-    shows; and a run that then fails has met it all the same. The second turn is shown a
-    memory scored for the owner: the earlier reply and episode are anyone's, as the first
-    work's privacy was (ADR-0412 §6:1), so nothing else it is shown is narrower."""
+    shows; and a run that then fails has met it all the same. In a chat set to anyone a
+    first pass is shown only what anyone may see (ADR-0412 §3:2), so the second turn's
+    understanding asks to look narrower (§4:3), and its second pass, shown a memory scored
+    for the owner, fails. The earlier reply and episode are anyone's, as the first work's
+    privacy was (§6:1), so nothing else it is shown is narrower."""
     states: list[ActivationState] = []
     marks: list[PeopleSet | None] = []
     understand = UnderstandingStage.understand
@@ -137,7 +139,10 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
         assert state is not None
         states.append(state)
         marks.append(state.mark)
-        if len(states) == 2:  # the second turn's run fails
+        if len(states) == 2:  # the second turn's first run asks to look narrower
+            sink = kwargs["asked"]
+            kwargs["asked"] = lambda _ask: sink(True)
+        if len(states) == 3:  # the second turn's second pass fails
             msg = "the reply did not parse"
             raise UnderstandingError(msg)
         return await understand(self, *args, **kwargs)
@@ -161,10 +166,11 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
     finally:
         await built.engine.aclose()
 
-    assert marks == [ANYONE, OWNER]
-    failed = states[1]
-    assert failed.understanding == ()
-    assert [(one.stage, one.run) for one in failed.run_blocks] == [("understanding", "1")]
+    assert marks == [ANYONE, ANYONE, OWNER]
+    failed = states[2]
+    assert failed is states[1]
+    assert [one.version for one in failed.understanding] == [1]
+    assert [(one.stage, one.run) for one in failed.counted_runs] == [("understanding", "2")]
     assert failed.mark == OWNER
 
 

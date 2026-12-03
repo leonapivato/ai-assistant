@@ -315,6 +315,8 @@ async def test_a_re_run_work_writes_no_mark_the_re_run_would_widen() -> None:
     """ADR-0393 §5:5, ADR-0394 §3:3, §4:4: the first pass's mark is never written; the mark
     written is the second pass's, met afresh from the floor, and agrees with the state's."""
     state = _work(ANYONE, recorded=True)
+    # ADR-0412 §4:3: owed on understanding's ask.
+    state.asked_narrower()
     await _first_pass(state, ANYONES_INPUT, OWNERS_MEMORY)
     assert state.rerun_owed
     assert state.mark == OWNER
@@ -334,6 +336,8 @@ async def test_a_re_run_work_writes_no_mark_the_re_run_would_widen() -> None:
 
 async def test_a_work_that_never_re_ran_freezes_with_its_first_pass_s_mark() -> None:
     state = _work(ANYONE, recorded=True)
+    # ADR-0412 §4:3: owed on understanding's ask.
+    state.asked_narrower()
     await _first_pass(state, ANYONES_INPUT, OWNERS_MEMORY)
     assert state.rerun_owed
 

@@ -48,14 +48,21 @@ FOUND_NOTHING: Final = ActivationRecall(
 # --- whether it is owed (§4:3) ------------------------------------------------------------
 
 
-async def test_a_re_run_is_owed_where_the_first_pass_was_shown_a_block_below_its_cut() -> None:
+async def test_a_re_run_is_owed_where_understanding_asked_and_never_for_a_block_below() -> None:
+    """ADR-0412 §3:4: a block below the cut is no ground; §4:3: understanding's ask is."""
     state = _work(ANYONE)
-    assert not state.rerun_owed, "no cut is taken before the first pass's version"
     state.understood(_version(1), limit=8)
     await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
-
     assert state.cut == ANYONE
-    assert state.rerun_owed
+    assert not state.rerun_owed
+
+    asking = _work(ANYONE)
+    assert not asking.rerun_owed, "no cut is taken before the first pass's version"
+    asking.asked_narrower()
+    asking.understood(_version(1), limit=8)
+    await _run(asking, _version(1), (ANYONES_INPUT,), counting=False)
+
+    assert asking.rerun_owed
 
 
 @pytest.mark.parametrize(
@@ -101,14 +108,13 @@ async def test_a_join_never_puts_a_block_of_the_first_pass_below_the_cut() -> No
     assert state.cut == NO_ONE
 
 
-async def test_a_join_that_narrows_the_cut_to_what_was_shown_leaves_nothing_below_it() -> None:
-    """Before the re-run is decided, which no join reaches in the engine (a join comes by a
-    takeover decision, after the story links, or a take, once the work has acted): §4:3
-    reads the cut as it stands, and a block that takes it in is not below it."""
+async def test_a_join_that_narrows_the_cut_makes_nothing_re_run() -> None:
+    """A block below the cut owed nothing before the join (ADR-0412 §3:4), and the join,
+    which only narrows the cut, owes nothing either."""
     state = _work(ANYONE)
     state.understood(_version(1), limit=8)
     await _run(state, _version(1), (ANYONES_INPUT, OWNERS_MEMORY), counting=False)
-    assert state.rerun_owed
+    assert not state.rerun_owed
 
     state.take_inputs((_joined(OWNER),), merged=())
 

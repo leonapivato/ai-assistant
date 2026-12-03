@@ -338,19 +338,20 @@ async def test_with_no_link_the_cut_is_the_floor() -> None:
     assert (taken.people, taken.links, taken.unread) == (OWNER, 0, 0)
 
 
-async def test_an_episode_link_meets_the_cut_with_that_episode_s_score() -> None:
+async def test_an_episode_link_leaves_the_cut_its_floor() -> None:
+    """ADR-0412 §3:3: no linked episode's score is read for the cut."""
     memory = await memory_of(episode("a-1", placement=OWNER_ONLY))
     taken = await _cut((activation("a-1"),), memory, _stories())
-    assert (taken.people, taken.links, taken.unread) == (OWNER, 1, 0)
+    assert (taken.people, taken.links, taken.unread) == (ANYONE, 1, 0)
 
 
-async def test_a_story_link_meets_the_cut_with_the_story_s_audience() -> None:
-    """§4:2: the meet of its activation members' episodes' scores."""
+async def test_a_story_link_leaves_the_cut_its_floor() -> None:
+    """ADR-0412 §3:3: no story's audience is read for the cut."""
     stories = _stories()
     trip = await _story(stories, activation("a-1"), activation("a-2"))
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
     taken = await _cut((story(trip),), memory, stories)
-    assert (taken.people, taken.links) == (OWNER, 1)
+    assert (taken.people, taken.links) == (ANYONE, 1)
 
 
 async def test_a_story_whose_members_are_anyone_s_leaves_the_floor() -> None:
@@ -360,23 +361,13 @@ async def test_a_story_whose_members_are_anyone_s_leaves_the_floor() -> None:
     assert (await _cut((story(trip),), memory, stories)).people == ANYONE
 
 
-async def test_a_story_member_s_audience_narrows_the_story_s() -> None:
-    """§4:2: and the audiences of its story members, each as it stands."""
+async def test_a_story_member_s_audience_narrows_nothing() -> None:
+    """ADR-0412 §3:3: nor any story member's, however narrow."""
     stories = _stories()
     inner = await _story(stories, activation("a-2"))
     outer = await _story(stories, activation("a-1"), story(inner))
     memory = await memory_of(episode("a-1"), episode("a-2", placement=NO_ONES))
-    assert (await _cut((story(outer),), memory, stories)).people == NO_ONE
-
-
-async def test_a_merged_story_is_read_as_the_story_it_was_merged_into() -> None:
-    stories = _stories()
-    absorbed = await _story(stories, activation("a-1"))
-    target = await _story(stories, activation("a-2"))
-    merged = await stories.merge(absorbed, target, actor=StoryActor.OWNER, placement=OWNERS_SCORE)
-    assert merged.refusal is None
-    memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
-    assert (await _cut((story(absorbed),), memory, stories)).people == OWNER
+    assert (await _cut((story(outer),), memory, stories)).people == ANYONE
 
 
 async def test_a_member_the_bound_store_does_not_give_back_narrows_nothing() -> None:
@@ -401,15 +392,17 @@ async def test_the_cut_is_never_wider_than_the_floor() -> None:
 
 
 @pytest.mark.parametrize("method", ["view"])
-async def test_a_story_store_that_cannot_be_read_narrows_the_cut_to_no_one(method: str) -> None:
+async def test_a_story_store_that_cannot_be_read_leaves_the_cut_its_floor(method: str) -> None:
+    """ADR-0412 §3:3: the links are read for no privacy, so a failed read narrows nothing;
+    it is counted unread."""
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
     memory = await memory_of(episode("a-1"))
     taken = await _cut((story(trip), activation("a-1")), memory, failing(stories, method))
-    assert (taken.people, taken.links, taken.unread) == (NO_ONE, 2, 2)
+    assert (taken.people, taken.links, taken.unread) == (ANYONE, 2, 2)
 
 
-async def test_a_memory_store_that_cannot_be_read_narrows_the_cut_to_no_one() -> None:
+async def test_a_memory_store_that_cannot_be_read_leaves_the_cut_its_floor() -> None:
     from ai_assistant.core.errors import MemoryStoreError  # noqa: PLC0415 — one case's error
 
     memory = FakeMemoryStore(now=lambda: AT)
@@ -422,16 +415,16 @@ async def test_a_memory_store_that_cannot_be_read_narrows_the_cut_to_no_one() ->
     bound.get_many = fail  # type: ignore[method-assign]  # an unreadable file, on this one store
 
     taken = await take_cut(ANYONE, (activation("a-1"),), first_pass=(), stories=None, memory=bound)
-    assert (taken.people, taken.unread) == (NO_ONE, 1)
+    assert (taken.people, taken.unread) == (ANYONE, 1)
 
 
-async def test_a_story_link_where_no_story_store_is_wired_narrows_the_cut_to_no_one() -> None:
+async def test_a_story_link_where_no_story_store_is_wired_leaves_the_cut_its_floor() -> None:
     memory = await memory_of(episode("a-1"))
     taken = await _cut((story("s-1"), activation("a-1")), memory, None)
-    assert (taken.people, taken.unread) == (NO_ONE, 1)
+    assert (taken.people, taken.unread) == (ANYONE, 1)
 
 
-async def test_a_story_walk_past_its_limit_narrows_the_cut_to_no_one(
+async def test_a_story_walk_past_its_limit_leaves_the_cut_its_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stories = _stories()
@@ -439,7 +432,8 @@ async def test_a_story_walk_past_its_limit_narrows_the_cut_to_no_one(
     outer = await _story(stories, activation("a-1"), story(inner))
     memory = await memory_of(episode("a-1"), episode("a-2"))
     monkeypatch.setattr(cut, "STORY_WALK_LIMIT", 1)
-    assert (await _cut((story(outer),), memory, stories)).people == NO_ONE
+    taken = await _cut((story(outer),), memory, stories)
+    assert (taken.people, taken.unread) == (ANYONE, 1)
 
 
 async def test_with_no_link_a_passed_deadline_leaves_the_cut_its_floor() -> None:
@@ -457,7 +451,7 @@ async def test_with_no_link_a_passed_deadline_leaves_the_cut_its_floor() -> None
     assert (taken.people, taken.links, taken.unread) == (OWNER, 0, 0)
 
 
-async def test_a_deadline_that_passes_narrows_the_cut_to_no_one() -> None:
+async def test_a_deadline_that_passes_leaves_the_cut_its_floor() -> None:
     import asyncio  # noqa: PLC0415 — one case's clock
 
     memory = await memory_of(episode("a-1"))
@@ -469,7 +463,7 @@ async def test_a_deadline_that_passes_narrows_the_cut_to_no_one() -> None:
         memory=memory.bound(_sight()),
         deadline=asyncio.get_running_loop().time() - 1,
     )
-    assert taken.people == NO_ONE
+    assert (taken.people, taken.unread) == (ANYONE, 1)
 
 
 def test_the_first_pass_was_below_its_cut_where_any_of_its_blocks_but_an_input_was() -> None:
@@ -600,7 +594,8 @@ async def test_a_wide_work_shown_a_narrower_record_would_have_re_run() -> None:
     assert event["below"] == _zeros(episode=1)
 
 
-async def test_a_story_link_narrows_the_cut_the_event_counts() -> None:
+async def test_a_story_link_narrows_no_cut_the_event_counts() -> None:
+    """ADR-0412 §3:3: the link is counted, and the cut stays the floor."""
     stories = _stories()
     trip = await _story(stories, activation("a-1"))
     memory = await memory_of(episode("a-1", placement=OWNER_ONLY))
@@ -612,13 +607,13 @@ async def test_a_story_link_narrows_the_cut_the_event_counts() -> None:
         memory=memory,
         stories=stories,
     )
-    assert state.cut == OWNER
+    assert state.cut == ANYONE
     (event,) = events
     assert (event["floor"], event["cut"], event["links"], event["would_rerun"]) == (
         "anyone",
-        "owner",
+        "anyone",
         1,
-        False,
+        True,
     )
 
 
@@ -761,11 +756,11 @@ async def test_a_stalled_read_takes_no_more_than_its_allowance(
         deadline=began + 60,
     )
     assert loop.time() - began < 5
-    assert (taken.people, taken.unread) == (NO_ONE, 1)
+    assert (taken.people, taken.unread) == (ANYONE, 1)
 
 
 async def test_with_too_little_of_the_pass_left_the_cut_reads_nothing() -> None:
-    """Under the floor no counting read begins: the cut is no one, in no time."""
+    """Under the floor no counting read begins, in no time."""
     import asyncio  # noqa: PLC0415 — one case's clock
 
     stories = _stories()

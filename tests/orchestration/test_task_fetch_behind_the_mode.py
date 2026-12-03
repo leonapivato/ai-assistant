@@ -2,8 +2,9 @@
 
 From the check decision's switch, in a build in which ADR-0394's mode decides too, a task's
 work whose author in advance is a person is no work with no sender for ADR-0394 §2:2 and
-§2:4: its first pass is unbounded by its floor and its fetches return what is below it,
-within its sight (§5:1). The assistant's task's work, an approval's outcome's and an event's
+§2:4: its fetches return what is below its floor, within its sight (§5:1); its first
+pass, as every work's, is bounded by its floor (ADR-0412 §3:2, §7:2). The assistant's
+task's work, an approval's outcome's and an event's
 stay bounded (§5:3). While either mode counts, every one of them is a work with no sender,
 as built (§6:2). Each case here sets the modes where they are read, as it was built before
 the composition root's switch.
@@ -219,17 +220,15 @@ def test_a_task_s_work_whose_facts_were_not_recorded_stays_bounded() -> None:
 
 
 @pytest.mark.parametrize(("work", "persons"), WORKS, ids=_IDS)
-def test_with_both_modes_deciding_only_the_persons_task_is_unbounded_on_its_first_pass(
+def test_with_both_modes_deciding_every_first_pass_is_bounded_by_its_floor(
     work: Callable[[], ActivationState], *, persons: bool
 ) -> None:
-    """§5:1: on its first pass it is shown what any work is (ADR-0394 §2:2); the others are
-    shown only what is not below their floor (§5:3, ADR-0394 §2:2's last limb)."""
+    """ADR-0412 §3:2, §7:2, superseding ADR-0394 §2:2: every first pass is shown only what
+    its floor admits, the person's task's as the others' (§5:3); the person's task's fetches
+    alone are not bounded by it (§5:1)."""
     cut, say_check = SWITCHED
     held = keeping(work(), cut, say_check=say_check)
-    if persons:
-        assert held is None
-    else:
-        assert held == Keeping(bound=ANYONE, against="floor", fetch_floor=ANYONE)
+    assert held == Keeping(bound=ANYONE, against="floor", fetch_floor=None if persons else ANYONE)
 
 
 @pytest.mark.parametrize(("work", "persons"), WORKS, ids=_IDS)
@@ -345,16 +344,17 @@ async def _engine_deciding(*records: Any, recall: bool = False) -> tuple[Any, An
     return harness, model
 
 
-async def test_the_engine_shows_a_persons_task_its_owners_episode_on_its_first_pass() -> None:
-    """§5:1: understanding's first run of the person's task's work is unbounded by its
-    floor of anyone, so it is shown the owner's episode, and nothing is kept back."""
+async def test_the_engine_bounds_a_persons_task_s_first_pass_by_its_floor() -> None:
+    """ADR-0412 §3:2, §7:2: understanding's first run of the person's task's work, its floor
+    anyone, is not shown the owner's episode; a model of the work may look narrower (§4)."""
     harness, model = await _engine_deciding(*_episodes())
     state = persons_task()
 
     events = await _understood(harness, state)
 
-    assert "Ada" in _shown(model).content
-    assert events == []
+    assert "Ada" not in _shown(model).content
+    (event,) = events
+    assert (event["against"], event["bound"]) == ("floor", "anyone")
 
 
 @pytest.mark.parametrize("work", [assistants_task, approvals_outcome, events_work])
@@ -386,10 +386,12 @@ async def test_the_engine_bounds_a_persons_task_by_its_floor_while_the_check_cou
 
 
 @pytest.mark.parametrize(("work", "persons"), WORKS, ids=_IDS)
-async def test_recall_s_first_run_keeps_the_owners_find_for_a_persons_task_alone(
+async def test_recall_s_first_run_keeps_no_find_below_any_work_s_floor(
     work: Callable[[], ActivationState], *, persons: bool
 ) -> None:
-    """§5:1 at ADR-0394 §4:5's keep: recall's first run is a first-pass stage."""
+    """ADR-0412 §3:2 at ADR-0394 §4:5's keep: recall's first run is a first-pass stage, and
+    the person's task's is bounded by its floor as every other's is."""
+    del persons
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
     plain = memory("m-2", "camping trip by the lake")
     harness, _ = await _engine_deciding(secret, plain, recall=True)
@@ -401,7 +403,7 @@ async def test_recall_s_first_run_keeps_the_owners_find_for_a_persons_task_alone
 
     assert working.recalled is not None
     kept = {item.id for item in working.recalled.result.items}
-    assert kept == ({"m-1", "m-2"} if persons else {"m-2"})
+    assert kept == {"m-2"}
 
 
 # --- the count ------------------------------------------------------------------------------

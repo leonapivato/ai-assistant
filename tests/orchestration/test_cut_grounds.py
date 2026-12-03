@@ -264,8 +264,9 @@ def test_a_block_is_below_the_cut_s_strength_where_it_names_a_person_at_a_lower_
 
 
 def test_the_ground_names_the_strength_limb_level() -> None:
-    """ADR-0409 §7:1: ``RerunGround.LEVEL`` is back, named ``level``."""
-    assert [one.value for one in cut.RerunGround] == ["audience", "say", "level"]
+    """ADR-0409 §7:1: ``RerunGround.LEVEL`` is back, named ``level``; ADR-0412 §12:3 adds
+    understanding's ask, ``ask``, and ``audience`` stays, retired, never renamed."""
+    assert [one.value for one in cut.RerunGround] == ["audience", "say", "level", "ask"]
 
 
 def test_neither_limb_keeps_back_the_work_s_own_input_or_what_a_fetch_returned() -> None:
@@ -529,14 +530,16 @@ async def test_a_story_walk_past_its_limit_adds_nothing_of_what_it_reached(
     taken = await _taken((story(outer), activation("a-3")), memory, stories)
 
     assert said_together(taken.linked) == Said(say=OWNERS, level=Sureness.WEAK)
-    assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 1, 1)
+    # ADR-0412 §3:3: the cut's audience is its floor, whatever could not be read.
+    assert (taken.people, taken.unread, taken.unread_said) == (OWNER, 1, 1)
 
 
 async def test_a_story_read_whole_keeps_its_say_and_level_beside_one_past_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each story link counts by itself: one read whole within the shared limit adds its
-    own, though another link's walk could not be read whole; the audience is no one."""
+    own, though another link's walk could not be read whole; the audience is the floor
+    (ADR-0412 §3:3)."""
     stories = _stories()
     read_whole = await _story(stories, activation("a-1"))
     inner = await _story(stories, activation("a-3"))
@@ -552,7 +555,7 @@ async def test_a_story_read_whole_keeps_its_say_and_level_beside_one_past_the_li
 
     # ADR-0407 §5:2: anyone's voice alone is at none, whatever level it was stored at.
     assert said_together(taken.linked) == Said(say=STRANGER, level=Sureness.NONE)
-    assert (taken.people, taken.unread, taken.unread_said) == (PeopleSet.no_one(), 2, 1)
+    assert (taken.people, taken.unread, taken.unread_said) == (OWNER, 2, 1)
 
 
 async def test_a_later_link_read_from_stories_already_read_is_read_whole(

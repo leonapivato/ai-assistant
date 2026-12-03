@@ -1,9 +1,9 @@
 """The engine hands understanding and recall only what a bounded run keeps (ADR-0394 §2).
 
 Driven where the mode decides, which no composed engine is built in until the switch, so
-each case sets it on a harness's engine: a work
-with no sender's first pass is bounded by its floor and a work with a sender's is not
-(§2:2); every understanding run after the cut is taken is bounded by the cut (§2:3); the
+each case sets it on a harness's engine: every work's first pass is bounded by its floor,
+a work with a sender's as a work with no sender's (ADR-0412 §3:2, superseding §2:2);
+every understanding run after the cut is taken is bounded by the cut (§2:3); the
 blocks kept for the mark are those the run is handed (§3:1); a pinned memory is recorded
 as given only where shown; recall's first run of a work with no sender keeps nothing below
 its floor (§4:5's keep, here at §2:2); and a second pass reads no relay mark its first
@@ -14,6 +14,7 @@ existing engine suite of understanding shows.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
@@ -86,9 +87,9 @@ def _work(*senders: InputSender) -> ActivationState:
 
 
 async def _deciding(
-    *records: MemoryRecord, recall: bool = False
+    *records: MemoryRecord, recall: bool = False, reply: str = STATED_PROPOSAL
 ) -> tuple[Harness, FakeModelProvider]:
-    model = FakeModelProvider(reply=STATED_PROPOSAL)
+    model = FakeModelProvider(reply=reply)
     memory_store = FakeMemoryStore(now=lambda: AT)
     for one in records:
         await memory_store.add(one)
@@ -182,17 +183,20 @@ async def test_a_work_with_no_sender_is_shown_on_its_first_pass_nothing_below_it
     assert ("episode", 1) in event["kept_back"]
 
 
-async def test_a_work_with_a_sender_is_unbounded_on_its_first_pass() -> None:
-    """§2:2: its first pass is shown what any work is, its floor no bound; nothing is
-    counted, since the run keeps nothing back."""
+async def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:
+    """ADR-0412 §3:2, superseding §2:2: in a chat set to anyone the owner's work is not
+    shown the owner's episode on its first pass, and the run counts what it kept back."""
     harness, model = await _deciding(*_episodes())
     state = _work(OWNER_SENDER)
 
     events = await _understood(harness, state)
 
-    assert "Ada" in _shown(model).content
-    assert events == []
-    assert state.mark == PeopleSet.owner()
+    assert "Ada" not in _shown(model).content
+    assert "Riverside" in _shown(model).content
+    assert state.mark == ANYONE
+    (event,) = events
+    assert (event["against"], event["bound"]) == ("floor", "anyone")
+    assert ("episode", 1) in event["kept_back"]
 
 
 async def test_after_the_first_pass_an_understanding_run_is_bounded_by_the_cut() -> None:
@@ -294,7 +298,8 @@ async def test_recall_s_first_run_for_a_work_with_no_sender_keeps_nothing_below_
     assert ("memory", 1) in event["kept_back"]
 
 
-async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_what_it_finds() -> None:
+async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_nothing_below_its_floor() -> None:
+    """ADR-0412 §3:2: recall's first run is bounded by the starting privacy too."""
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
     harness, _ = await _deciding(secret, recall=True)
     state = _work(OWNER_SENDER)
@@ -304,8 +309,8 @@ async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_what_it_finds()
         await harness.engine._recall_stage(working)
 
     assert working.recalled is not None
-    assert [item.id for item in working.recalled.result.items] == ["m-1"]
-    assert working.recalled.held_back == frozenset()
+    assert [item.id for item in working.recalled.result.items] == []
+    assert working.recalled.held_back == frozenset({BlockKind.MEMORY})
 
 
 async def _recalled_section(*records: MemoryRecord) -> str:
@@ -373,16 +378,17 @@ async def test_a_second_pass_is_shown_no_relay_mark_its_first_pass_recorded() ->
     assert marked != unmarked, "the mark changes what a run that reads it is shown"
 
 
-@pytest.mark.parametrize(("shown", "pending"), [(True, True), (False, False)])
+@pytest.mark.parametrize(("asks", "pending"), [(True, True), (False, False)])
 async def test_a_deciding_first_pass_leaves_the_work_unsettled_while_a_re_run_is_owed(
-    shown: bool, pending: bool
+    *, asks: bool, pending: bool
 ) -> None:
     """ADR-0394 §4:3, ADR-0349 §7:15: once the first pass's version is recorded and the cut
-    taken, a work owed a re-run is not settled for the waits on it; one owed none is."""
+    taken, a work owed a re-run, here on understanding's ask (ADR-0412 §4:3), is not
+    settled for the waits on it; one owed none is."""
     from ai_assistant.orchestration.matters import settled  # noqa: PLC0415 — one case's reader
 
-    records = _episodes() if shown else _episodes()[1:]
-    harness, _ = await _deciding(*records)
+    reply = json.dumps({"understanding": "A trip.", "look_narrower": asks})
+    harness, _ = await _deciding(*_episodes(), reply=reply)
     state = _work(OWNER_SENDER)
 
     await _understood(harness, state)

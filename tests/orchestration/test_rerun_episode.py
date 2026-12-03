@@ -148,10 +148,13 @@ class _Work:
         )
         await self.writer.append(self.state, payload_limit=1 << 16, drain=_drain)
 
-    async def first_pass(self, *shown: Block, cut: PeopleSet = OWNER) -> None:
-        """Recall's first run, then understanding's, which the cut finds owes a re-run."""
+    async def first_pass(self, *shown: Block, cut: PeopleSet = OWNER, asked: bool = False) -> None:
+        """Recall's first run, then understanding's, which the cut finds owes a re-run: on
+        the voices' ground, or, ``asked``, on understanding's ask (ADR-0412 §4:3)."""
         await self.admitted()
         await self.ended(ControllerStage.RECALL, ControllerRule.NOT_RECALLED)
+        if asked:
+            self.state.asked_narrower()
         handed_understanding(self.state, 1, shown)
         self.state.understood(_version(1, "the first pass's meaning"), limit=8)
         self.state.take_cut(
@@ -379,7 +382,7 @@ async def test_the_write_ending_the_window_meets_the_first_pass_s_mark_in() -> N
     is met into the write that ends the window and so into every later one, as the
     withheld writes would have; the second pass's own mark is anyone's."""
     work = _Work(label=ANYONE, records_mark=True)
-    await work.first_pass(NO_ONES_MEMORY, cut=ANYONE)
+    await work.first_pass(NO_ONES_MEMORY, cut=ANYONE, asked=True)
     assert work.state.first_pass_mark == NO_ONE
     await work.second_recall()
     await work.second_understanding(Block(kind=BlockKind.MESSAGE, people=ANYONE))
@@ -395,7 +398,7 @@ async def test_the_write_ending_the_window_meets_the_first_pass_s_mark_in() -> N
 async def test_no_mark_is_met_in_while_the_mark_is_not_recorded() -> None:
     """ADR-0393 §4:4: while it holds, every write is scored for the home's people, as built."""
     work = _Work(label=ANYONE)
-    await work.first_pass(NO_ONES_MEMORY, cut=ANYONE)
+    await work.first_pass(NO_ONES_MEMORY, cut=ANYONE, asked=True)
     await work.second_recall()
     await work.second_understanding(Block(kind=BlockKind.MESSAGE, people=ANYONE))
 

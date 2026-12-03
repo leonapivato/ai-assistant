@@ -213,6 +213,8 @@ async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> Non
     wiring = Wiring()
     state = await _state(wiring, recorded=True, labels=(ANYONE,))
     await wiring.admit(state)
+    # ADR-0412 §4:3: owed on understanding's ask.
+    state.asked_narrower()
     await _first_pass(wiring, state, ANYONES_INPUT, OWNERS_MEMORY)
     assert state.rerun_owed
     state.rerun_found()  # as the engine does where the mode decides

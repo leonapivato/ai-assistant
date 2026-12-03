@@ -278,6 +278,7 @@ from ai_assistant.orchestration.conversations import (
 from ai_assistant.orchestration.cut import (
     Block,
     CutMode,
+    ask_answers,
     counted_run,
     grounds_reran,
     handed_understanding,
@@ -1189,9 +1190,10 @@ class _ActivationPass:
     def rerun_due(self) -> bool:
         """The work's re-run is due (ADR-0394 §4:3), only where the mode decides (§6:2).
 
-        Its cut is taken, it has not re-run, and its first pass was put in front of a
-        block below its cut (:attr:`ActivationState.rerun_owed`); and recall, which the
-        rule makes due, and understanding, which runs once more after it, are wired.
+        Its cut is taken, it has not re-run, and a ground answers, the voices' or
+        understanding's ask (:attr:`ActivationState.rerun_owed`, ADR-0412 §3:4, §4:3); and
+        recall, which the rule makes due, and understanding, which runs once more after it,
+        are wired.
         """
         return (
             self.cut_mode is CutMode.DECIDE
@@ -8406,10 +8408,9 @@ class Engine:
                 if answer is not ApprovalOutcomePush.PUSHED:
                     return
             brings = await self._approval_context(request)
-            # ADR-0393 §5:2, ADR-0372 §3:1: an outcome no person sent records the
-            # approvals' start level when it arrived.
-            label = await place_acts.start_level_now(self._place_settings, place_of(THE_APPROVALS))
-            self._admit_approval(request, pushed_to, brings, label=label)
+            # ADR-0412 §7:3: an outcome arrives with its request's privacy, the mark the
+            # request records, not the approvals' start level.
+            self._admit_approval(request, pushed_to, brings, label=request.mark)
         except RuntimeError:
             # The engine began closing: left pushed, the next start pushes it again.
             if not self._closing:
@@ -8511,8 +8512,8 @@ class Engine:
 
         Its input is the outcome, stated by the hub, on the approvals, carrying no one's
         words (§6:1); it is meant for the asking activation by code's link (§6:3), and runs
-        side by side with every other activation. ``label`` is the approvals' start level
-        when it arrived, recorded on its trigger (ADR-0393 §5:2).
+        side by side with every other activation. ``label`` is its request's privacy, the
+        mark the request records, recorded on its trigger (ADR-0412 §7:3).
 
         **A tap's outcome** (ADR-0402 §2), approved or denied, is an input from its tapper
         at the level the tap came by: its say and level are its tapper's taken with its
@@ -9048,10 +9049,9 @@ class Engine:
         if self._closing:
             return
         push = await self._occurrence_push(due)
-        # ADR-0393 §5:2, ADR-0372 §3:1: an occurrence no person sent records the
-        # schedule's start level when it arrived, read before the stop check and the
-        # admission it guards, which nothing may be awaited between.
-        label = await place_acts.start_level_now(self._place_settings, place_of(SCHEDULE))
+        # ADR-0412 §7:2: an occurrence arrives with its task's privacy, the mark the task
+        # records, not the schedule's start level.
+        label = due.task.mark
         activation_id = self._chat_activation_id()
         self._pushed[activation_id] = False
         try:
@@ -9154,7 +9154,7 @@ class Engine:
             # ADR-0368 §6:1, §6:3: its work carries its author's authority in advance, at
             # the level the task records of the work that set it.
             task=task,
-            # ADR-0393 §5:2: the schedule's start level when the occurrence arrived.
+            # ADR-0412 §7:2: its task's privacy, the mark the task records.
             labels=(label,),
             # ADR-0395 §3:2: its instruction's say and level, as the task carries them
             # (§4:1, §4:4).
@@ -9910,6 +9910,8 @@ class Engine:
         held = working.inputs_held
         joined = state.joined if state is not None else ()
         blocks: tuple[Block, ...] = ()
+        # ADR-0412 §4:3: the reply's ask, read where the version is recorded.
+        asks: list[bool] = []
         # ADR-0394 §2:2, §2:3: where the mode decides, what the run keeps back, each
         # record decided before it renders; while it counts, nothing is.
         shown = Shown(keeping(state, self._cut_mode, say_check=self._say_check))
@@ -10007,6 +10009,7 @@ class Engine:
                     # and what recall's own keeping held back before the run was handed it.
                     kept_from=shown.kept_from
                     | recall_kept_from(() if recalled is None else recalled.held_back),
+                    asked=asks.append,
                 )
         except BaseException as exc:
             # A timer fires only when the loop gets control, so a stage can cross the
@@ -10034,10 +10037,10 @@ class Engine:
             # Outside the handler: the timer's own exception rides along as nothing.
             raise ModelTimeoutError(_UNDERSTANDING_EXPIRED) from None
         await self._recorded_and_cut(
-            state, working, understood, blocks, covers=held, deadline=deadline
+            state, working, understood, blocks, covers=held, deadline=deadline, asked=any(asks)
         )
 
-    async def _recorded_and_cut(  # noqa: PLR0913 — the work, its pass, its version, its run's blocks, what it covers and the deadline
+    async def _recorded_and_cut(  # noqa: PLR0913 — the work, its pass, its version, its run's blocks, what it covers, the deadline and the ask
         self,
         state: ActivationState | None,
         working: _ActivationPass,
@@ -10046,6 +10049,7 @@ class Engine:
         *,
         covers: int,
         deadline: float,
+        asked: bool = False,
     ) -> None:
         """Record a version the stage returned, and take the cut at the first pass's.
 
@@ -10058,6 +10062,11 @@ class Engine:
         owed here keeps what the first pass held (:meth:`ActivationState.rerun_found`), before
         the stage's end is appended: from here no open write of the episode is made until its
         second pass records a version (ADR-0404 §2:3).
+
+        Understanding's ask (ADR-0412 §4:3), ``asked``, is kept on the state before the cut
+        is taken, only on the first pass's first version and only where it answers
+        (:func:`~ai_assistant.orchestration.cut.ask_answers`), so the re-run is owed on it;
+        anywhere else it is read and nothing re-runs.
         """
         if state is not None and not understood.relayed and relayed_by(state.understanding):
             understood = understood.model_copy(update={"relayed": True})
@@ -10069,6 +10078,12 @@ class Engine:
         )
         if deciding and state is not None:
             state.rerun_pending = True
+            if (
+                asked
+                and understood.version == 1
+                and ask_answers(state, self._cut_mode, say_check=self._say_check)
+            ):
+                state.asked_narrower()
         try:
             recorded = self._recorded_understanding(state, working, understood, covers=covers)
             await self._counted_run(state, recorded, blocks, deadline=deadline)

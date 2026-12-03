@@ -216,16 +216,18 @@ async def test_after_a_search_a_request_linking_no_story_re_runs_once_without_it
         assert dict(counted["level_below"])["episode"] == 1
 
 
-# --- a block below on the audience's ground and another on the say's: one re-run -------------
+# --- understanding's ask and the say's ground at once: one re-run (ADR-0412 §4:5) -----------
+
+#: Understanding asking, on every run, to look narrower (ADR-0412 §4:3); code reads its first.
+ASKING: Final = json.dumps({"understanding": "A question about a trip.", "look_narrower": True})
 
 
-async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_say_s_re_run_once() -> (
-    None
-):
-    """§4:6: a work re-runs once whichever grounds apply. Under a cut of anyone, the
-    owner's memory is below on the audience's ground, and anyone's holding a stranger on the
-    say's: one re-run, its event naming both, and the second pass shown neither."""
-    chat = await _Chat(CutMode.DECIDE, decides=True, level=ANYONE).holding(
+async def test_the_ask_and_a_block_below_on_the_say_s_ground_re_run_once() -> None:
+    """§4:6, ADR-0412 §4:5: a work re-runs once whichever grounds apply. In a chat set to
+    anyone, the owner's memory is not put in front of the first pass (ADR-0412 §3:2), and
+    anyone's holding a stranger is below on the say's; understanding asks. One re-run, its
+    event naming both, the second pass shown the owner's memory and not the stranger's."""
+    chat = await _Chat(CutMode.DECIDE, decides=True, level=ANYONE, reply=ASKING).holding(
         "m-owners", "camping trip with Ada", **THE_OWNERS
     )
     await chat.holding(
@@ -239,28 +241,28 @@ async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_say_s_r
         episode = await chat.turn()
 
     record = processing(episode)
-    assert sorted(_found(record)) == ["m-owners", "m-stranger"]
+    assert _found(record) == ["m-stranger"]
     assert _reran(record) == 1
     assert record.rerun is not None
     assert record.rerun.replaced == 1
-    assert _found(record, rerun=True) == []
+    assert _found(record, rerun=True) == ["m-owners"]
     assert [one.version for one in record.understanding] == [1, 2]
     assert len(chat.model.calls) == 2
-    for words in ("Ada", "Riverside"):
-        assert words in chat.understood(0)
-        assert words not in chat.understood(1)
-        assert words not in chat.briefing
+    assert "Ada" not in chat.understood(0)
+    assert "Riverside" in chat.understood(0)
+    assert "Ada" in chat.understood(1)
+    assert "Ada" in chat.briefing
+    assert "Riverside" not in chat.understood(1)
+    assert "Riverside" not in chat.briefing
     (event,) = _events(logs, GROUNDS_RERAN)
-    assert event["grounds"] == ["audience", "say"]
+    assert event["grounds"] == ["say", "ask"]
 
 
-async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_level_s_re_run_once() -> (
-    None
-):
-    """§4:6, ADR-0409 §2:5: under a cut of anyone, the owner's memory is below on the
-    audience's ground, and anyone's naming the owner at weak on the strength limb: one
-    re-run, its event naming both, and the second pass shown neither."""
-    chat = await _Chat(CutMode.DECIDE, decides=True, level=ANYONE).holding(
+async def test_the_ask_and_a_block_below_on_the_level_s_ground_re_run_once() -> None:
+    """§4:6, ADR-0409 §2:5, ADR-0412 §4:5: in a chat set to anyone, anyone's memory naming
+    the owner at weak is below on the strength limb, and understanding asks: one re-run, its
+    event naming both, the second pass shown the owner's memory and not the weak one."""
+    chat = await _Chat(CutMode.DECIDE, decides=True, level=ANYONE, reply=ASKING).holding(
         "m-owners", "camping trip with Ada", **THE_OWNERS
     )
     await chat.holding(
@@ -271,16 +273,17 @@ async def test_a_block_below_on_the_audience_s_ground_and_another_on_the_level_s
         episode = await chat.turn()
 
     record = processing(episode)
-    assert sorted(_found(record)) == ["m-owners", "m-weak"]
+    assert _found(record) == ["m-weak"]
     assert _reran(record) == 1
-    assert _found(record, rerun=True) == []
+    assert _found(record, rerun=True) == ["m-owners"]
     assert len(chat.model.calls) == 2
-    for words in ("Ada", "Riverside"):
-        assert words in chat.understood(0)
-        assert words not in chat.understood(1)
-        assert words not in chat.briefing
+    assert "Ada" not in chat.understood(0)
+    assert "Riverside" in chat.understood(0)
+    assert "Ada" in chat.understood(1)
+    assert "Riverside" not in chat.understood(1)
+    assert "Riverside" not in chat.briefing
     (event,) = _events(logs, GROUNDS_RERAN)
-    assert event["grounds"] == ["audience", "level"]
+    assert event["grounds"] == ["level", "ask"]
 
 
 async def test_a_block_below_on_both_limbs_re_runs_once_naming_both() -> None:

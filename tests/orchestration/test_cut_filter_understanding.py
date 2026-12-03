@@ -222,9 +222,14 @@ def test_a_counting_engine_keeps_nothing_back() -> None:
     assert keeping(_work(ANYONE, senders=()), CutMode.COUNT, say_check=SayCheckMode.COUNT) is None
 
 
-def test_a_work_with_a_sender_is_unbounded_on_its_first_pass() -> None:
-    """§2:2: on its first pass a work is shown what any work is, unbounded by its floor."""
-    assert keeping(_work(ANYONE), CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
+def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:
+    """ADR-0412 §3:2, superseding §2:2: its first pass is bounded by its starting privacy,
+    and what a fetch returned is never kept back for it; in the person's own private chat
+    at its default privacy, which admits everything the person may see, nothing is."""
+    assert keeping(_work(ANYONE), CutMode.DECIDE, say_check=SayCheckMode.COUNT) == Keeping(
+        bound=ANYONE, against="floor"
+    )
+    assert keeping(_work(OWNER), CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
 
 
 def test_a_work_with_no_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:

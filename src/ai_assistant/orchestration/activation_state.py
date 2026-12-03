@@ -445,6 +445,16 @@ class ActivationState:
     #: re-ran, elided ones counted, each its first pass's; ``None`` until it re-runs. Set
     #: by :meth:`rerun_begins` alone, once.
     rerun_replaced: int | None = field(default=None, init=False)
+    #: ADR-0412 §4:3: understanding's first run asked to look narrower, in a work where the
+    #: ask answers (:func:`~ai_assistant.orchestration.cut.ask_answers`): one of the grounds
+    #: the re-run is owed on. Set by :meth:`asked_narrower` alone, once; never stored.
+    narrower_asked: bool = field(default=False, init=False)
+    #: ADR-0412 §4:3, §4:4: the work re-ran on understanding's ask, so from its re-run's
+    #: beginning its second pass and every later stage is put in front of what its sight
+    #: admits, with no bound from its starting privacy
+    #: (:func:`~ai_assistant.orchestration.cut.keeping`). Set by :meth:`rerun_begins`
+    #: alone, once; never stored (ADR-0398 §4:7).
+    looks_narrower: bool = field(default=False, init=False)
     #: ADR-0394 §4:3, ADR-0349 §7:15: where the mode decides, the work's first pass is
     #: recorded and it may yet re-run: from the record of its first version until code has
     #: taken its cut and found no re-run owed, or until its re-run begins. A work in this
@@ -1333,8 +1343,9 @@ class ActivationState:
     def rerun_owed(self) -> bool:
         """Whether the work's re-run is owed (ADR-0394 §4:3), whatever the mode.
 
-        Its cut is taken, it has not re-run, and its first pass was put in front of a block
-        below its cut as it stands on a ground that answers (:attr:`rerun_grounds`). A join
+        Its cut is taken, it has not re-run, and a ground answers (:attr:`rerun_grounds`):
+        its first pass was put in front of a block below its cut's say or level, or
+        understanding asked to look narrower (ADR-0412 §3:4, §4:3). A join
         only narrows the cut, and a block that takes in everyone in a cut takes in everyone
         in any narrower one, so a join never puts a block of the first pass below it: a
         later join makes nothing re-run (ADR-0372 §6:6), whether or not the work re-ran.
@@ -1345,19 +1356,20 @@ class ActivationState:
     def rerun_grounds(self) -> tuple[RerunGround, ...]:
         """Each ground on which the work's re-run is owed: none where it is not.
 
-        Its cut is taken and it has not re-run; then the audience's (ADR-0394 §4:3), and,
-        where the voices' ground decides for the work (:attr:`TakenCut.grounds_decide`),
-        its people limb's and its strength limb's (ADR-0398 §4:6, ADR-0409 §2:1), each
-        against the cut as it stands (:attr:`cut`, :attr:`cut_said`). A join only widens
-        the cut's say and lowers its level, so, as for its audience, it never puts a block
-        of the first pass below them and makes nothing re-run (§4:5). Where the ground does
-        not decide, the audience's alone answers, as built (§6:2).
+        Its cut is taken and it has not re-run; then, where the voices' ground decides for
+        the work (:attr:`TakenCut.grounds_decide`), its people limb's and its strength
+        limb's (ADR-0398 §4:6, ADR-0409 §2:1), each against the cut's say and level as they
+        stand (:attr:`cut_said`); and understanding's ask, where it asked and the ask
+        answers (:attr:`narrower_asked`, ADR-0412 §4:3). A join only widens the cut's say
+        and lowers its level, so it never puts a block of the first pass below them and
+        makes nothing re-run (§4:5). The audience's ground retires (ADR-0412 §3:4): where
+        the voices' ground does not decide and understanding did not ask, none answers.
         """
         taken = self.taken_cut
-        cut = self.cut
-        if taken is None or cut is None or self.rerun_replaced is not None:
+        if taken is None or self.cut is None or self.rerun_replaced is not None:
             return ()
-        return taken.below_on(cut, self.cut_said if taken.grounds_decide else None)
+        said = self.cut_said if taken.grounds_decide else None
+        return taken.below_on(said, asked=self.narrower_asked)
 
     def rerun_begins(self) -> int:
         """Begin the work's re-run, its second pass (ADR-0394 §4:3, §4:4): once.
@@ -1380,11 +1392,23 @@ class ActivationState:
         if self.rerun_replaced is not None or replaced < 1:
             msg = "a work re-runs once, after its first pass's understanding (ADR-0394 §4:3)"
             raise RuntimeError(msg)
+        self.looks_narrower = self.narrower_asked
         self.rerun_replaced = replaced
         self.rerun_pending = False
         self._arrivals_at_rerun = len(self._arrivals)
         self.rerun_mark()
         return replaced
+
+    def asked_narrower(self) -> None:
+        """Keep understanding's ask, its first run's, where the ask answers (ADR-0412 §4:3).
+
+        Called by the engine as the work's first pass's version is recorded and before its
+        cut is taken, only where :func:`~ai_assistant.orchestration.cut.ask_answers` says
+        the ask answers; the re-run is then owed on it (:attr:`rerun_grounds`). Once, and
+        never after the cut is taken: understanding asks on its first run alone (§4:4).
+        """
+        if self.taken_cut is None:
+            self.narrower_asked = True
 
     def rerun_recalled(self, recall: ActivationRecall) -> None:
         """Record the re-run once its run of recall ends (ADR-0394 §4:6): set once.

@@ -64,7 +64,12 @@ async def test_a_story_store_handed_in_the_holder_alone_is_read_for_the_cut() ->
     await engine._counted_run(state, version, (), deadline=asyncio.get_running_loop().time() + 30)
 
     assert state.taken_cut is not None
-    assert (state.cut, state.taken_cut.unread) == (PeopleSet.owner(), 0)
+    # ADR-0412 §3:3: the link is read for its say and level alone; the cut is the floor.
+    assert (state.cut, state.taken_cut.unread, len(state.taken_cut.linked)) == (
+        PeopleSet.anyone(),
+        0,
+        1,
+    )
 
 
 async def test_a_stalled_story_read_leaves_the_pass_its_time(
@@ -112,7 +117,7 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
 
     assert deadline - loop.time() > 25, "the pass keeps its time"
     assert state.taken_cut is not None
-    assert (state.cut, state.taken_cut.unread) == (PeopleSet.no_one(), 1)
+    assert (state.cut, state.taken_cut.unread) == (PeopleSet.anyone(), 1)
 
 
 async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
