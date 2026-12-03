@@ -15,7 +15,12 @@
   voice is the lowest, and that a stranger never needs a card are the owner's; how the check reads
   a work that holds anyone's voice is the coordinator's inference, put to the owner and answered by
   the owner's fourth quote. Everything else is **this decision's own, not an owner ruling** (§12).
-  The coordinator assigned 0406, reserved for #3911 by ADR-0407 §14.
+  The coordinator assigned 0406, reserved for #3911 by ADR-0407 §14. **Ratification:** the
+  coordinator ratifies this decision under the owner's standing delegation of 2026-10-21 and the
+  owner's answer of 2026-12-03 to "Shall I write ADR-0406 and build it before acceptance?": "Yes,
+  and I agree, anyone must be the lowest, because if someone specific is lower, they can just act
+  unidentified." The adversarial and the architecture review ran while it was `Proposed`, both
+  green on one tree (`CONTRIBUTING.md` → "Finishing an ADR PR").
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field, value, code,
   stored format, label or prompt. It decides what the re-run sheds (§2) and whom the check runs for
   (§4), so it takes the adversarial and the architecture review.
