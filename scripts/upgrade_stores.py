@@ -22,6 +22,21 @@ the head build must read back. A field *added* to a stored model needs no carry,
 the comparison lets the head read back more than the base did; anything else that
 differs fails until a carry says it should.
 
+**A step rewritten in place after its label moved and before any build reaching that
+label was deployed owes a label carry** (:attr:`Store.label_carries`). A shape carry
+fires on every base read back at an older shape, so it cannot say what such a step does
+when the step changes no shape: a base written before the step leaves the file below
+the step's label and the head's step runs over it, while a base written after it
+(``main``, CI's base for the very pull request that rewrote it) leaves the file at the
+label and the head does not step it. A label carry is applied only where the head's
+step runs: :attr:`Store.label` reads the label the base left in the store's file, from a
+copy of the data directory before the head opens it (the one thing read off a file
+rather than through its store, which would step it), and each :class:`LabelCarry`
+whose :attr:`LabelCarry.step` is above that label turns the base's read-back, carried
+to the head's shape, into what the step reads back. A label that cannot be read fails
+the check. Like a shape carry, it restates what the head's upgrade does to what this
+module's writers write, and refuses, as a finding, a record it does not restate.
+
 **Writes go through each store's public API, never hand-built SQLite** (the brief for
 #3136), with records shaped the way the package's own contract suites shape them. Every
 store is opened at the path :func:`ai_assistant.app.build_composition` (or, for the
@@ -35,9 +50,11 @@ sockets (§2:2).
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import enum
 import json
+import sqlite3
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -402,6 +419,13 @@ class Store:
         shape: What its read-back looks like. Raised by a pull request whose head reads
             back something other than its base did, with a carry from the old value.
         carries: For each shape below :attr:`shape`, the carry to the next one.
+        label: Reads the label the base left in the store's file, from a copy of the
+            data directory; ``None`` for a store with no :attr:`label_carries`.
+        label_carries: The steps rewritten in place before their label was deployed,
+            each applied where the base left the file below its label.
+
+    Raises:
+        ValueError: If it has label carries and no way to read its label.
     """
 
     name: str
@@ -410,6 +434,122 @@ class Store:
     read: Reader
     shape: int = 1
     carries: Mapping[int, Carry] = field(default_factory=dict)
+    label: LabelReader | None = None
+    label_carries: tuple[LabelCarry, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse label carries with no way to read the label they turn on."""
+        if self.label_carries and self.label is None:
+            msg = f"{self.name}: a label carry needs the store's label read"
+            raise ValueError(msg)
+
+
+#: Reads the label a store's file holds, from a copy of the data directory.
+type LabelReader = Callable[[Path], int]
+
+
+@dataclass(frozen=True, slots=True)
+class LabelCarry:
+    """A step rewritten in place after its label moved and before that label was deployed.
+
+    Attributes:
+        step: The label the step writes. A file the base left below it is one the
+            head's step runs over; one at it or above was written after the step, and
+            the head does not step it.
+        carry: What the step reads back, from the base's read-back carried to the head's
+            shape. It raises :class:`ValueError` on a record it does not restate.
+        restates: The decision it restates, for the check's output.
+    """
+
+    step: int
+    carry: Carry
+    restates: str
+
+
+def _one_label(path: Path, query: str) -> int:
+    """The one positive integer ``query`` reads from the SQLite file at ``path``.
+
+    Opened read-write without creating, so a missing file is refused rather than
+    created; the caller passes a throwaway copy, whose journal SQLite may recover.
+
+    Raises:
+        ValueError: If the file holds no such label.
+        sqlite3.Error: If it cannot be opened or queried.
+    """
+    if not path.is_file():
+        msg = f"{path.name} is not a file"
+        raise ValueError(msg)
+    with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True)) as conn:
+        rows = conn.execute(query).fetchall()
+    if len(rows) != 1 or len(rows[0]) != 1 or type(rows[0][0]) is not int or rows[0][0] < 1:
+        msg = f"{path.name} holds no label: {query} reads {rows!r}"
+        raise ValueError(msg)
+    return int(rows[0][0])
+
+
+def _record_format_label(file: str) -> LabelReader:
+    """The label the memory and conversation stores keep: ``episode_record_format``."""
+
+    def read(directory: Path) -> int:
+        return _one_label(directory / file, "SELECT version FROM episode_record_format")
+
+    return read
+
+
+def _user_version_label(file: str) -> LabelReader:
+    """The label a store keeps in ``PRAGMA user_version``, where 0 is none."""
+
+    def read(directory: Path) -> int:
+        return _one_label(directory / file, "PRAGMA user_version")
+
+    return read
+
+
+# --- ADR-0409 §5's step, as a label carry restates it ---------------------------------
+
+#: The owner's say, as a read-back holds it: every text this module's writers write.
+_OWNERS_SAY_READ: Final = to_json(Say(people=(OWNER_PERSON_ID,)))
+
+#: The levels ADR-0409 §5:1 gives a text naming a person normal from: below normal, at
+#: strong, or lowering nothing. A text at none is §5:2's, which no carry here restates.
+_GIVEN_NORMAL: Final = frozenset({"lowers_nothing", "weak", "normal", "strong"})
+
+#: The channel types whose message is read by its stored say and level alone, never by
+#: its party (ADR-0409 §5:2): the hub chat's, and an approval's outcome's.
+_READ_BY_SAY: Final = frozenset({"conversation", "approvals"})
+
+#: A source's report's channel type, an input ADR-0409 §5:3 gives anyone's voice.
+_A_SOURCES_REPORT: Final = "informational_event"
+
+
+def _not_restated(where: str, what: str) -> ValueError:
+    """The refusal of a record a label carry does not restate, as the check reports it."""
+    return ValueError(
+        f"{where}: {what}; the label carry restates ADR-0409 §5's step for the owner's "
+        "texts alone and does not say what the head's step makes of this one"
+    )
+
+
+def _owners_at_normal(text: Json, where: str) -> Json:
+    """``text``, the owner's, at normal, as ADR-0409 §5:1 gives a text naming a person.
+
+    A text the base read back with neither a say nor a level (one before ADR-0395) is
+    left so, as the head may read back more.
+
+    Raises:
+        ValueError: If it is not an object, holds a say other than the owner's, holds a
+            level of none or no level, or holds one of the two fields without the other.
+    """
+    if not isinstance(text, dict):
+        raise _not_restated(where, "it is not a record")
+    if "say" not in text and "level" not in text:
+        return text
+    if text.get("say") != _OWNERS_SAY_READ:
+        raise _not_restated(where, f"it holds the say {json.dumps(text.get('say'))}")
+    level = text.get("level")
+    if not isinstance(level, str) or level not in _GIVEN_NORMAL:
+        raise _not_restated(where, f"it holds the level {json.dumps(level)}")
+    return {**text, "level": "normal"}
 
 
 # --- traces.db ------------------------------------------------------------------------
@@ -1180,6 +1320,109 @@ def _memory_scored_carry(records: Records) -> Records:
             record["processing_record"] = carried_processing
         carried[key] = record
     return carried
+
+
+def _memory_voices_carry(records: Records) -> Records:
+    """ADR-0409 §5: what the head's step reads back from a memory store below label 33.
+
+    Every memory is its home's people's at normal (ADR-0407 §11:1), and every episode its
+    home's people at normal taken together with its trigger's and each joined input's
+    voices (§5:4). An input that records messages folds them (§5:3); one that records
+    none, the hub chat's trigger among them, names its people at normal. A message naming
+    a person is that person at normal (§5:1), read on the hub chat and on an approval's
+    outcome by its stored say and level alone, elsewhere by its party too (§5:2). This
+    module's writer writes every text as the owner's, so each becomes the owner's at
+    normal, and nothing but a level moves.
+
+    §5:2's words no person was established for, which the step gives anyone's voice alone
+    at none, are refused rather than restated, and the writer writes none: a forward, a
+    message whose party is not the owner's off the hub chat and an approval's outcome, a
+    message (or any text) at none, and a source's report; so are §5:4's relayed inputs,
+    which add anyone's voice to their episode, and a sender recorded at none. A record
+    with no voices, one before ADR-0395, is left as the base read it.
+
+    Raises:
+        ValueError: On a record that holds any of those, or a say other than the owner's.
+    """
+    carried: Records = {}
+    for key, value in records.items():
+        if not key.startswith("record/"):
+            carried[key] = value
+            continue
+        record = _owners_at_normal(value, key)
+        assert isinstance(record, dict)  # noqa: S101  # _owners_at_normal refuses all else
+        processing = record.get("processing_record")
+        if isinstance(processing, dict):
+            record = {**record, "processing_record": _memory_processing_voiced(key, processing)}
+        elif processing is not None:
+            raise _not_restated(key, "its processing record is not a record")
+        carried[key] = record
+    return carried
+
+
+def _memory_processing_voiced(key: str, processing: dict[str, Json]) -> Json:
+    """An episode's processing record with its inputs' voices as ADR-0409 §5:3 gives them."""
+    understanding = processing.get("understanding")
+    if isinstance(understanding, list) and any(
+        isinstance(one, dict) and one.get("relayed") is True for one in understanding
+    ):
+        raise _not_restated(key, "an understanding version marks its trigger relayed")
+    voiced: dict[str, Json] = {
+        **processing,
+        "trigger": _memory_input_voiced(f"{key} trigger", processing.get("trigger")),
+    }
+    joined = processing.get("joined")
+    if isinstance(joined, list):
+        voiced["joined"] = [
+            _memory_input_voiced(f"{key} joined[{index}]", one) for index, one in enumerate(joined)
+        ]
+    elif joined is not None:
+        raise _not_restated(key, "its joined inputs are not a list")
+    return voiced
+
+
+def _memory_input_voiced(where: str, stored: Json) -> Json:
+    """An input, the trigger or a joined one, with its messages' voices and its own."""
+    if not isinstance(stored, dict):
+        raise _not_restated(where, "it is not a record")
+    if stored.get("relayed") is True:
+        raise _not_restated(where, "it is marked relayed")
+    held = stored.get("channel") or stored.get("target")
+    channel = held.get("channel_type") if isinstance(held, dict) else None
+    if channel == _A_SOURCES_REPORT:
+        raise _not_restated(where, "it is a source's report")
+    senders = stored.get("senders")
+    if isinstance(senders, list) and any(
+        not isinstance(one, dict) or one.get("level") == "none" for one in senders
+    ):
+        raise _not_restated(where, "a sender of it is recorded at none")
+    voiced = _owners_at_normal(stored, where)
+    assert isinstance(voiced, dict)  # noqa: S101  # _owners_at_normal refuses all else
+    messages = voiced.get("messages")
+    if isinstance(messages, list):
+        voiced = {
+            **voiced,
+            "messages": [
+                _memory_message_voiced(f"{where} message[{index}]", one, channel)
+                for index, one in enumerate(messages)
+            ],
+        }
+    return voiced
+
+
+def _memory_message_voiced(where: str, message: Json, channel: Json) -> Json:
+    """A message an input holds, the owner's at normal, as ADR-0409 §5:1 and §5:2 give it."""
+    if not isinstance(message, dict):
+        raise _not_restated(where, "it is not a record")
+    if message.get("forwarded_from") is not None:
+        raise _not_restated(where, "it is a forward")
+    owners = {"kind": "person", "identifier": OWNER_PERSON_ID}
+    party = message.get("party")
+    if channel not in _READ_BY_SAY and not (
+        isinstance(party, dict) and all(party.get(name) == value for name, value in owners.items())
+    ):
+        raise _not_restated(where, f"its party is {json.dumps(party)}")
+    return _owners_at_normal(message, where)
 
 
 async def _read_memory(directory: Path) -> Records:
@@ -2306,6 +2549,59 @@ async def _read_conversations(directory: Path) -> Records:
         store.close()
 
 
+def _conversations_voices_carry(records: Records) -> Records:
+    """ADR-0409 §5: what the head's step reads back from a conversation store below label 19.
+
+    Every message the assistant sent is its home's people's at normal (ADR-0407 §11:1),
+    and every user's message the people its say names at normal (ADR-0409 §5:1), a hub
+    chat's being read by its stored say and level alone (§5:2). This module's writer
+    writes every message as the owner's, so each becomes the owner's at normal, wherever
+    the store reads it back: as a message, among a conversation's untaken ones, and inside
+    a change; nothing but a level moves.
+
+    §5:2's user's message recorded at none or naming no person, which the step gives
+    anyone's voice alone at none, is refused rather than restated, and the writer writes
+    none; so is an assistant's message at none. A message with no voices, one before
+    ADR-0395, is left as the base read it.
+
+    Raises:
+        ValueError: On a message that holds either, or a say other than the owner's.
+    """
+    carried: Records = {}
+    for key, value in records.items():
+        if key.startswith("message/"):
+            carried[key] = _owners_at_normal(value, key)
+        elif key.startswith("untaken/") and isinstance(value, list):
+            carried[key] = [
+                _owners_at_normal(one, f"{key}[{index}]") for index, one in enumerate(value)
+            ]
+        elif (key == "changes" or key.startswith("changes/")) and isinstance(value, dict):
+            changes = value.get("changes")
+            if not isinstance(changes, list):
+                raise _not_restated(key, "it holds no list of changes")
+            carried[key] = {
+                **value,
+                "changes": [
+                    _conversation_change_voiced(f"{key}[{index}]", one)
+                    for index, one in enumerate(changes)
+                ],
+            }
+        else:
+            carried[key] = value
+    return carried
+
+
+def _conversation_change_voiced(where: str, change: Json) -> Json:
+    """A change as read back, a device's wrapped in ``change``, with its message's voices."""
+    if isinstance(change, dict) and set(change) == {"change"}:
+        return {"change": _conversation_change_voiced(where, change["change"])}
+    if not isinstance(change, dict):
+        raise _not_restated(where, "it is not a record")
+    if change.get("message") is None:
+        return change
+    return {**change, "message": _owners_at_normal(change["message"], f"{where} message")}
+
+
 # --- grants.db ------------------------------------------------------------------------
 
 
@@ -2759,6 +3055,70 @@ async def _read_person_model(directory: Path) -> Records:
         store.close()
 
 
+#: What a profile read back holds beside its fields.
+_PROFILE_NOT_FIELDS: Final = frozenset({"say", "level", "placement"})
+
+
+def _person_model_voices_carry(records: Records) -> Records:
+    """ADR-0409 §5: what the head's step reads back from a person model below label 4.
+
+    Every change and suggestion is its home's people's at normal, its person's
+    (ADR-0407 §11:1), and the profile takes its fields' (ADR-0400 §2:2): its home's
+    people's at normal where a field holds a value (ADR-0409 §5's table). This module's
+    writer writes only the owner's, every change and suggestion with the owner's say, and
+    a profile with fields holding values, so each becomes the owner's at normal; nothing
+    but a level moves. No text here arrived from anyone, so §5:2 has nothing to give.
+
+    A record of another person's, one at none, and a profile with no field holding a
+    value, which the step gives no one's say, are refused rather than restated, and the
+    writer writes none. A record with no voices, one before ADR-0395, is left as the base
+    read it.
+
+    Raises:
+        ValueError: On a record that holds any of those, or a say other than the owner's.
+    """
+    carried = dict(records)
+    for key in ("export/changes", "export/suggestions"):
+        held = records.get(key)
+        if held is None:
+            continue
+        if not isinstance(held, list):
+            raise _not_restated(key, "it is not a list")
+        carried[key] = [
+            _person_model_record_voiced(f"{key}[{index}]", one) for index, one in enumerate(held)
+        ]
+    profiles = records.get("export/profiles")
+    if profiles is not None:
+        if not isinstance(profiles, list):
+            raise _not_restated("export/profiles", "it is not a list")
+        carried["export/profiles"] = [
+            _person_model_profile_voiced(f"export/profiles[{index}]", one)
+            for index, one in enumerate(profiles)
+        ]
+    return carried
+
+
+def _person_model_record_voiced(where: str, record: Json) -> Json:
+    """A change or a suggestion, the owner's at normal."""
+    if not isinstance(record, dict) or record.get("person_id") != OWNER_PERSON_ID:
+        raise _not_restated(where, "it is not the owner's")
+    return _owners_at_normal(record, where)
+
+
+def _person_model_profile_voiced(where: str, entry: Json) -> Json:
+    """A ``[person, profile]`` pair, the profile the owner's at normal."""
+    if not isinstance(entry, list) or len(entry) != 2 or entry[0] != OWNER_PERSON_ID:  # noqa: PLR2004  # a pair
+        raise _not_restated(where, "it is not the owner's profile")
+    profile = entry[1]
+    if not isinstance(profile, dict):
+        raise _not_restated(where, "it is not a record")
+    if "say" not in profile and "level" not in profile:
+        return entry
+    if all(value is None for name, value in profile.items() if name not in _PROFILE_NOT_FIELDS):
+        raise _not_restated(where, "no field of it holds a value")
+    return [entry[0], _owners_at_normal(profile, where)]
+
+
 # --- identities.db --------------------------------------------------------------------
 
 
@@ -3010,6 +3370,10 @@ STORES: Final[tuple[Store, ...]] = (
             7: _memory_seen_carry,
             8: _memory_scored_carry,
         },
+        label=_record_format_label("memory.db"),
+        label_carries=(
+            LabelCarry(33, _memory_voices_carry, "ADR-0409 §5 (memory 32 to 33, ADR-0409 §6:1)"),
+        ),
     ),
     Store(
         "stories",
@@ -3039,7 +3403,20 @@ STORES: Final[tuple[Store, ...]] = (
             10: _plans_sure_carry,
         },
     ),
-    Store("conversations", ("conversations.db",), _write_conversations, _read_conversations),
+    Store(
+        "conversations",
+        ("conversations.db",),
+        _write_conversations,
+        _read_conversations,
+        label=_record_format_label("conversations.db"),
+        label_carries=(
+            LabelCarry(
+                19,
+                _conversations_voices_carry,
+                "ADR-0409 §5 (conversations 18 to 19, ADR-0409 §6:1)",
+            ),
+        ),
+    ),
     Store("grants", ("grants.db",), _write_grants, _read_grants),
     Store("reads", ("reads.db",), _write_reads, _read_reads),
     Store("notifications", ("notifications.db",), _write_notifications, _read_notifications),
@@ -3054,7 +3431,20 @@ STORES: Final[tuple[Store, ...]] = (
         carries={1: _telegram_labels_carry},
     ),
     Store("bookings", ("bookings.db",), _write_bookings, _read_bookings),
-    Store("person_model", (PERSON_MODEL_FILENAME,), _write_person_model, _read_person_model),
+    Store(
+        "person_model",
+        (PERSON_MODEL_FILENAME,),
+        _write_person_model,
+        _read_person_model,
+        label=_user_version_label(PERSON_MODEL_FILENAME),
+        label_carries=(
+            LabelCarry(
+                4,
+                _person_model_voices_carry,
+                "ADR-0409 §5 (person model 3 to 4, ADR-0409 §6:1)",
+            ),
+        ),
+    ),
     Store("identities", (IDENTITIES_FILENAME,), _write_identities, _read_identities),
     Store(
         "permission_lines",
@@ -3099,6 +3489,8 @@ __all__ = [
     "NOT_STORES",
     "STORES",
     "Json",
+    "LabelCarry",
+    "LabelReader",
     "Moment",
     "Records",
     "Store",
