@@ -371,6 +371,11 @@ def _a_relayed_input(snapshot: dict[str, Json]) -> None:
     _memory_joined(_section(snapshot, "memory"))[0]["relayed"] = True
 
 
+def _a_relayed_understanding(snapshot: dict[str, Json]) -> None:
+    episode = _section(snapshot, "memory")["record/mem-episode-joined"]
+    episode["processing_record"]["understanding"][0]["relayed"] = True
+
+
 def _a_message_at_none(snapshot: dict[str, Json]) -> None:
     _memory_joined(_section(snapshot, "memory"))[0]["messages"][0]["level"] = "none"
 
@@ -407,6 +412,7 @@ def _a_profile_holding_no_field(snapshot: dict[str, Json]) -> None:
         (_a_sources_report, "memory", "it is a source's report"),
         (_a_sender_at_none, "memory", "a sender of it is recorded at none"),
         (_a_relayed_input, "memory", "it is marked relayed"),
+        (_a_relayed_understanding, "memory", "an understanding version marks its trigger"),
         (_a_message_at_none, "memory", 'it holds the level "none"'),
         (_a_strangers_say, "memory", "it holds the say"),
         (_a_users_message_at_none, "conversations", 'it holds the level "none"'),
@@ -448,6 +454,47 @@ def test_a_record_with_no_voices_is_left_as_the_base_read_it() -> None:
         "record/old": {"id": "old", "processing_record": None},
         "record/said": {"id": "said", "say": owners, "level": "normal"},
     }
+
+
+def _without_voices(value: Any) -> Any:
+    """``value`` as a base before ADR-0395 and ADR-0351 read it: no say, level or party."""
+    if isinstance(value, dict):
+        return {
+            key: _without_voices(one)
+            for key, one in value.items()
+            if key not in {"say", "level", "party"}
+        }
+    if isinstance(value, list):
+        return [_without_voices(one) for one in value]
+    return value
+
+
+def test_an_episode_from_before_voices_and_parties_is_left_as_the_base_read_it(
+    stepped: tuple[dict[str, Json], dict[str, Records]],
+) -> None:
+    """A joined Telegram message with no party and no voices, its input and its episode.
+
+    The head's upgrades give each a party, a say and a level, which it may read back
+    beyond what the base read; none is a mark the carry refuses, a relay mark included,
+    since a text with no voices has none for the step to give anyone's beside.
+    """
+    snapshot, _ = stepped
+    episode = _without_voices(_section(snapshot, "memory")["record/mem-episode-joined"])
+    episode["processing_record"]["understanding"] = [{"relayed": True}]
+    (channel,) = [
+        one["channel"]["channel_type"]
+        for one in episode["processing_record"]["joined"]
+        if one["channel"]["channel_type"] not in {"conversation", "approvals"}
+    ]
+    assert channel == "telegram"
+    records: Records = {"record/mem-episode-joined": episode}
+    (memory,) = [store for store in STORES if store.name == "memory"]
+    (carry,) = memory.label_carries
+    assert carry.carry(records) == records
+    profile = _without_voices(_section(snapshot, "person_model")["export/profiles"])
+    (person_model,) = [store for store in STORES if store.name == "person_model"]
+    (carry,) = person_model.label_carries
+    assert carry.carry({"export/profiles": profile}) == {"export/profiles": profile}
 
 
 def test_the_reads_of_labels_leave_the_directory_as_they_found_it(fresh: Path) -> None:

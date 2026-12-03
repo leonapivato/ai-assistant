@@ -1338,8 +1338,10 @@ def _memory_voices_carry(records: Records) -> Records:
     at none, are refused rather than restated, and the writer writes none: a forward, a
     message whose party is not the owner's off the hub chat and an approval's outcome, a
     message (or any text) at none, and a source's report; so are §5:4's relayed inputs,
-    which add anyone's voice to their episode, and a sender recorded at none. A record
-    with no voices, one before ADR-0395, is left as the base read it.
+    which add anyone's voice to their episode, and a sender recorded at none. A text with
+    no voices, one before ADR-0395, is left as the base read it before any of its marks is
+    read, since the head reads back more than it: an episode, an input or a message of a
+    base before ADR-0351 holds no party either.
 
     Raises:
         ValueError: On a record that holds any of those, or a say other than the owner's.
@@ -1353,49 +1355,62 @@ def _memory_voices_carry(records: Records) -> Records:
         assert isinstance(record, dict)  # noqa: S101  # _owners_at_normal refuses all else
         processing = record.get("processing_record")
         if isinstance(processing, dict):
-            record = {**record, "processing_record": _memory_processing_voiced(key, processing)}
+            voiced = _memory_processing_voiced(key, processing, voiced=not _voiceless(record))
+            record = {**record, "processing_record": voiced}
         elif processing is not None:
             raise _not_restated(key, "its processing record is not a record")
         carried[key] = record
     return carried
 
 
-def _memory_processing_voiced(key: str, processing: dict[str, Json]) -> Json:
-    """An episode's processing record with its inputs' voices as ADR-0409 §5:3 gives them."""
+def _memory_processing_voiced(key: str, processing: dict[str, Json], *, voiced: bool) -> Json:
+    """An episode's processing record with its inputs' voices as ADR-0409 §5:3 gives them.
+
+    ``voiced`` is whether the episode holds voices; a relayed understanding version is
+    refused only where it does, as the step's fold then adds anyone's voice to it.
+    """
     understanding = processing.get("understanding")
-    if isinstance(understanding, list) and any(
-        isinstance(one, dict) and one.get("relayed") is True for one in understanding
+    if (
+        voiced
+        and isinstance(understanding, list)
+        and any(isinstance(one, dict) and one.get("relayed") is True for one in understanding)
     ):
         raise _not_restated(key, "an understanding version marks its trigger relayed")
-    voiced: dict[str, Json] = {
+    carried: dict[str, Json] = {
         **processing,
         "trigger": _memory_input_voiced(f"{key} trigger", processing.get("trigger")),
     }
     joined = processing.get("joined")
     if isinstance(joined, list):
-        voiced["joined"] = [
+        carried["joined"] = [
             _memory_input_voiced(f"{key} joined[{index}]", one) for index, one in enumerate(joined)
         ]
     elif joined is not None:
         raise _not_restated(key, "its joined inputs are not a list")
-    return voiced
+    return carried
+
+
+def _voiceless(text: Json) -> bool:
+    """Whether ``text`` is a record holding neither a say nor a level (before ADR-0395)."""
+    return isinstance(text, dict) and "say" not in text and "level" not in text
 
 
 def _memory_input_voiced(where: str, stored: Json) -> Json:
     """An input, the trigger or a joined one, with its messages' voices and its own."""
     if not isinstance(stored, dict):
         raise _not_restated(where, "it is not a record")
-    if stored.get("relayed") is True:
-        raise _not_restated(where, "it is marked relayed")
     held = stored.get("channel") or stored.get("target")
     channel = held.get("channel_type") if isinstance(held, dict) else None
-    if channel == _A_SOURCES_REPORT:
-        raise _not_restated(where, "it is a source's report")
-    senders = stored.get("senders")
-    if isinstance(senders, list) and any(
-        not isinstance(one, dict) or one.get("level") == "none" for one in senders
-    ):
-        raise _not_restated(where, "a sender of it is recorded at none")
+    if not _voiceless(stored):
+        if stored.get("relayed") is True:
+            raise _not_restated(where, "it is marked relayed")
+        if channel == _A_SOURCES_REPORT:
+            raise _not_restated(where, "it is a source's report")
+        senders = stored.get("senders")
+        if isinstance(senders, list) and any(
+            not isinstance(one, dict) or one.get("level") == "none" for one in senders
+        ):
+            raise _not_restated(where, "a sender of it is recorded at none")
     voiced = _owners_at_normal(stored, where)
     assert isinstance(voiced, dict)  # noqa: S101  # _owners_at_normal refuses all else
     messages = voiced.get("messages")
@@ -1414,6 +1429,8 @@ def _memory_message_voiced(where: str, message: Json, channel: Json) -> Json:
     """A message an input holds, the owner's at normal, as ADR-0409 §5:1 and §5:2 give it."""
     if not isinstance(message, dict):
         raise _not_restated(where, "it is not a record")
+    if _voiceless(message):
+        return message
     if message.get("forwarded_from") is not None:
         raise _not_restated(where, "it is a forward")
     owners = {"kind": "person", "identifier": OWNER_PERSON_ID}
@@ -3100,6 +3117,8 @@ def _person_model_voices_carry(records: Records) -> Records:
 
 def _person_model_record_voiced(where: str, record: Json) -> Json:
     """A change or a suggestion, the owner's at normal."""
+    if _voiceless(record):
+        return record
     if not isinstance(record, dict) or record.get("person_id") != OWNER_PERSON_ID:
         raise _not_restated(where, "it is not the owner's")
     return _owners_at_normal(record, where)
@@ -3107,13 +3126,13 @@ def _person_model_record_voiced(where: str, record: Json) -> Json:
 
 def _person_model_profile_voiced(where: str, entry: Json) -> Json:
     """A ``[person, profile]`` pair, the profile the owner's at normal."""
-    if not isinstance(entry, list) or len(entry) != 2 or entry[0] != OWNER_PERSON_ID:  # noqa: PLR2004  # a pair
-        raise _not_restated(where, "it is not the owner's profile")
+    if not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[1], dict):  # noqa: PLR2004  # a pair
+        raise _not_restated(where, "it is not a person's profile")
     profile = entry[1]
-    if not isinstance(profile, dict):
-        raise _not_restated(where, "it is not a record")
-    if "say" not in profile and "level" not in profile:
+    if _voiceless(profile):
         return entry
+    if entry[0] != OWNER_PERSON_ID:
+        raise _not_restated(where, "it is not the owner's profile")
     if all(value is None for name, value in profile.items() if name not in _PROFILE_NOT_FIELDS):
         raise _not_restated(where, "no field of it holds a value")
     return [entry[0], _owners_at_normal(profile, where)]
