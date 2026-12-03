@@ -1,6 +1,6 @@
 # 412. Privacy is who may see a thing and audience who will see a place: a work starts at its place's privacy, only its own models make it more private, and it writes only where its privacy covers the audience
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Scope: an amending decision of milestone 23's audience half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
