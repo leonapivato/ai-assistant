@@ -13,8 +13,10 @@ built reader of a work's facts returns (§1:3, §7:2). Where the authorizer's mo
 - **Whom the check would run for** (§2:2, §2:4, §6:5, :func:`runs_for`), each voice at its
   own strength (ADR-0407 §3:2, §3:3): each person at the level of context, and anyone's
   voice at none; **the reply line** each kind declares (§6:1, :func:`reply_bar`), weighed
-  as a default line (§6:3, :func:`with_reply_line`); and **the join** in its order, the first
-  card's bar and the grant a ruling names (§2:5, §2:6, §3, :func:`worked_out`).
+  as a default line (§6:3, :func:`with_reply_line`), covering a reply and, in a person's
+  work, a text into a place that is that person's own (ADR-0411 §2:3); and **the join**
+  in its order, the first card's bar and the grant a ruling names (§2:5, §2:6, §3,
+  :func:`worked_out`).
 - **The mode** (§7:1, :class:`SayCheckMode`), fixed at the authorizer's construction, which
   refuses to be built deciding; and **the event** (§7:3, §7:5, :func:`counted`), in codes
   and levels alone, to the hub's log alone. A call under a ticket writes none.
@@ -545,8 +547,16 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
     place: str | None = None,
     person: str | None,
     askable: bool = True,
+    own: str | None = None,
 ) -> WorkedOut:
     """What §2, §3 and §6 would make of one call or message, from the lines the check read.
+
+    The line ``place``'s kind declares covers a reply into it (§6:3), and, in a person's
+    work, a text into a place that is that person's own (ADR-0411 §2:3), whatever voices
+    the work holds: a work is a person's where it is the person's whom its first card would
+    ask, ``person`` and carrying that person's authority alone (ADR-0411 §2:1, §3:1). The
+    line is weighed beside every other line either way (§2:4), and a work that is no
+    person's gains nothing from it (ADR-0411 §3:1).
 
     Args:
         lines: The standing made lines, as the built check read them.
@@ -555,15 +565,20 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
         thing: The call's thing, as ADR-0376 §2:3 derives it.
         met: The one connection a grant's condition is met for, as the built check has it.
         reply: Whether it is a reply (§6:1, §6:6).
-        place: For a reply, the place it goes into, whose kind's reply line covers it.
+        place: For a reply, or a text into a place that is a person's own, the place it
+            goes into, whose kind's line covers it.
         person: The person whose work it is, or ``None`` (ADR-0368 §9:5).
         askable: Whether a card can ask about it: never for a round's own message (§3:6) or
             ``request_approval`` (§5:4).
+        own: For a text, the person whose own place ``place`` is (ADR-0411 §2:2), read
+            when it is authorized; ``None`` where it is no person's own.
 
     Returns:
         The worked-out outcome, its runs, the first card's bar and the grant it rests on.
     """
-    bar = reply_bar(place) if reply else None
+    asked = person if person is not None and facts.carries == WouldCarry((person,)) else None
+    covered = reply or (own is not None and own == asked)
+    bar = reply_bar(place) if covered else None
     made = [
         (
             run,
@@ -574,7 +589,6 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
     outcome = _joined(made)
     carried = {one.kind for run, one in made if run.carried}
     refused = next((kind for kind in _REFUSING if kind in carried), None)
-    asked = person if person is not None and facts.carries == WouldCarry((person,)) else None
     if outcome in _CARDS and asked is None:
         outcome = WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK
     elif outcome in _CARDS and not askable:

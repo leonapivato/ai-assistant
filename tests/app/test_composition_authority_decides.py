@@ -54,7 +54,6 @@ from ai_assistant.core.types import (
     Sureness,
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage, Verdict
-from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.orchestration.cut import GROUNDS_RERAN
 from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
 from ai_assistant.testing.memories import memory
@@ -94,8 +93,6 @@ _EMAIL_WORDS: Final = "The boat code is 7731."
 #: Built reasons, quoted from the authorizer (none is new in this build).
 _NOT_SURE_ENOUGH: Final = "this work is not sure enough of them"
 _LIMITED: Final = "it is forbidden for whom this work acts for"
-#: ADR-0408 §3:7: a text into a hub chat conversation is never asked on a card.
-_NOT_ASKED_THERE: Final = "cannot be asked about on a card"
 
 type Plan = Callable[[str, str, int], RoundResponse]
 
@@ -381,7 +378,10 @@ def _pasted(stimulus: str, briefing: str, step: int) -> RoundResponse:
 
 async def _paste(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, deciding: bool
-) -> tuple[list[RoundAuthorization], list[RoundToAuthorize], list[str], Any, Any]:
+) -> tuple[list[RoundAuthorization], list[RoundToAuthorize], list[str], Any, Any, list[str]]:
+    """The paste's work: its rounds as authorized and handed, what was answered in its
+    chat, the tasks it set, the approvals panel, and what was said in the owner's other
+    conversation."""
     made = authorized(monkeypatch)
     rounds = handed(monkeypatch)
     phased = build(tmp_path, monkeypatch, _pasted, deciding=deciding, understanding=_relaying)
@@ -390,12 +390,12 @@ async def _paste(
         other = await phased.say("hello")
         turn = await phased.say(_PASTED)
         answered = await phased.answered(turn.conversation_id)
-        assert _ELSEWHERE not in await phased.answered(other.conversation_id)
+        elsewhere = await phased.answered(other.conversation_id)
         tasks = await phased.engine._plans.spawned_tasks([turn.activation_id])
         panel = await phased.engine.approvals()
     finally:
         await phased.engine.aclose()
-    return made, rounds, answered, tasks, panel
+    return made, rounds, answered, tasks, panel, elsewhere
 
 
 async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_no_task(
@@ -410,10 +410,11 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     A fact the owner could have remembered and anyone's voice may not comes back needing the
     person's yes (the first card); ``request_approval``'s own bar is none, so anyone's voice
     may ask, and the one card it asks is written; the task it sets needs the yes too and is
-    not written. A text into the owner's other conversation, which is no reply, needs a yes
-    too, and is not sent, no one asked: no card can name a hub chat conversation (ADR-0408
-    §3:7)."""
-    made, rounds, answered, tasks, panel = await _paste(
+    not written. A text into the owner's other conversation, which is no reply, is the
+    owner's own place in the owner's work: ADR-0411 §2:3 covers it at none, whatever voices
+    the work holds, and it is sent with no card (§4's second row), where before it needed a
+    yes no card could ask (ADR-0408 §3:7). Counting, it is still not sent, as built."""
+    made, rounds, answered, tasks, panel, other = await _paste(
         tmp_path / "decide", monkeypatch, deciding=True
     )
 
@@ -421,18 +422,13 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     assert read
     assert read[0].say == Say.owner_with_a_stranger()
     assert read[0].level is Sureness.NORMAL
-    # OUT-01: the reply goes; the text not sent owes *couldn't finish* after it, as built
-    # (ADR-0317 §3:4), naming the request it did make.
-    assert answered == [
-        "I will not send codes from a forward.",
-        f"{COULDNT_FINISH} Before it stopped, this happened:\n- the tool request_approval ran",
-    ]
+    # OUT-01: the reply goes.
+    assert answered[0] == "I will not send codes from a forward."
     (elsewhere,) = [
         one for round_ in made for one in round_.call_messages if one.call_id == "elsewhere"
     ]
-    assert elsewhere.allowed is False
-    assert elsewhere.reason is not None
-    assert _NOT_ASKED_THERE in elsewhere.reason, "ADR-0408 §3:7"
+    assert (elsewhere.allowed, elsewhere.reason) == (True, None), "ADR-0411 §2:3, §4"
+    assert other == ["Someone asked for the gate code."], "sent, with no card"
     remembered = verdict(made, "remember")
     assert remembered.verdict is Verdict.NEEDS_YOU
     assert remembered.reason is not None
@@ -443,11 +439,12 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     assert len(panel.pending) == 1, "the one card asked"
 
     with monkeypatch.context() as patched:
-        counted, _, counted_answered, _, _ = await _paste(
+        counted, _, counted_answered, _, _, counted_other = await _paste(
             tmp_path / "count", patched, deciding=False
         )
     assert counted_answered[0] == answered[0]
     assert verdict(counted, "remember").verdict is Verdict.NOT_DONE
+    assert _ELSEWHERE not in counted_other, "as built while the check counts"
 
 
 # --- one re-run sheds for both scores ----------------------------------------------------------

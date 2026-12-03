@@ -141,12 +141,15 @@ where it ran for one alone (§2:6). A card in a work that is no person's, or one
 §5:4); a ``send_text`` call that needs a yes needs the person (ADR-0408 §2:1). No
 message stays outside the check: each ``text`` call and the round's own message is checked
 as a ``send_text`` into its place, a reply under its kind's reply line (§6:3, §6:4, §6:6),
-then by its place and the check of a send as built. A ticket's call is checked for its
-tapper as built (§2:1). A round handed nothing it reads, or a stage handed no line store,
-fails closed: each call and message it checks is not done. The stand-in's hold is gone,
-and no rule here reads whether the activation read outside content for a call (ADR-0398
-§2:3, §2:4), every call that leaves the hub being checked at the level of its work's
-context or not done (§2:1, §2:2). Neither count is written (ADR-0397 §7:3, ADR-0398 §6:4).
+and so, in a person's work, is a text into a place that is that person's own, whatever
+voices the work holds (ADR-0411 §2:3), the phases handing in which places are whose own
+(``own_places``); then by its place and the check of a send as built. A ticket's call is
+checked for its tapper as built (§2:1). A round handed nothing it reads, or a stage handed
+no line store, fails closed: each call and message it checks is not done. The stand-in's
+hold is gone, and no rule here reads whether the activation read outside content for a
+call (ADR-0398 §2:3, §2:4), every call that leaves the hub being checked at the level of
+its work's context or not done (§2:1, §2:2). Neither count is written (ADR-0397 §7:3,
+ADR-0398 §6:4).
 
 **A ticket's text** (ADR-0408 §5). A ``run_approved`` whose ticket holds a ``send_text``
 reaches here as a ``text`` call naming its ticket, its words and place the request's, as
@@ -935,6 +938,13 @@ class RoundToAuthorize:
             every other work, an approval's included. It admits no place: ``places``
             still decides where a message may go (ADR-0350 §6:8), and a ticket's text
             gains nothing from it (ADR-0408 §5:5).
+        own_places: Each place a message of the round goes into that is a person's own,
+            with that person (ADR-0411 §2:2), read by the phases when the round is
+            authorized: where ADR-0397's check decides, and in what it works out while it
+            counts, a text into one in that person's work is covered by its kind's line at
+            none (§2:3). A place missing from it is no person's own, a place whose start
+            level could not be read among them. It admits no place: ``places`` and the
+            message place check still decide where a message may go (§2:5).
 
     Raises:
         ValueError: If two calls or message calls share a call id, a message call names
@@ -969,6 +979,7 @@ class RoundToAuthorize:
     ticket_places: tuple[str, ...] = ()
     card_places: frozenset[str] = frozenset()
     task_places: tuple[str, ...] = ()
+    own_places: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Each call is one the round proposed, once; only a ``text`` call runs a ticket."""
@@ -1467,6 +1478,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         ticket_places=tuple(str(one) for one in given.ticket_places),
         card_places=frozenset(str(one) for one in given.card_places),
         task_places=tuple(str(one) for one in given.task_places),
+        own_places={str(place): str(person) for place, person in given.own_places.items()},
     )
 
 
@@ -1510,7 +1522,12 @@ def _say_count(snapshot: RoundToAuthorize, sight: Sight) -> _SayCount | None:
     """The round's worked-out check, where it is handed what it reads (ADR-0397 §2:1)."""
     if snapshot.say_check is None:
         return None
-    return _SayCount(facts=snapshot.say_check, sight=sight, replies_into=_replies_into(snapshot))
+    return _SayCount(
+        facts=snapshot.say_check,
+        sight=sight,
+        replies_into=_replies_into(snapshot),
+        own=snapshot.own_places,
+    )
 
 
 def _ran(made: CallCheck | None) -> bool:
@@ -1604,12 +1621,14 @@ class _SayCount:
 
     ``facts`` are what it reads once for the round (§2:1); ``sight`` the work's, whose kind
     and bounds its events code (§7:3); ``replies_into`` every place a message is a reply into
-    (§6:3, §6:6). It reads nothing of its own from any store.
+    (§6:3, §6:6); ``own`` each place a message goes into that is a person's own, with that
+    person (ADR-0411 §2:2). It reads nothing of its own from any store.
     """
 
     facts: SayCheckFacts
     sight: Sight
     replies_into: frozenset[str]
+    own: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1618,11 +1637,13 @@ class _Deciding:
 
     ``facts`` are what it reads once for the round (§2:1), ``None`` where the round was
     handed none, and then every call and message it checks is not done, failing closed;
-    ``replies_into`` every place a message is a reply into (§6:3, §6:6).
+    ``replies_into`` every place a message is a reply into (§6:3, §6:6); ``own`` each place
+    a message goes into that is a person's own, with that person (ADR-0411 §2:2).
     """
 
     facts: SayCheckFacts | None
     replies_into: frozenset[str]
+    own: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -1965,7 +1986,11 @@ class AuthorizingStage:
         )
         # ADR-0397 §7:6: the mode, read once for the round; deciding, nothing is counted.
         deciding = (
-            _Deciding(facts=snapshot.say_check, replies_into=_replies_deciding(snapshot))
+            _Deciding(
+                facts=snapshot.say_check,
+                replies_into=_replies_deciding(snapshot),
+                own=snapshot.own_places,
+            )
             if self._say_check is SayCheckMode.DECIDE
             else None
         )
@@ -3418,6 +3443,7 @@ class AuthorizingStage:
         thing: str | None,
         place: str | None = None,
         reply: bool = False,
+        own: str | None = None,
         askable: bool = True,
         keep: bool = True,
     ) -> tuple[CallCheck, WorkedOut | None]:
@@ -3425,7 +3451,8 @@ class AuthorizingStage:
 
         Once for each one §2:2 names, each person at the level of the work's context the
         round read once (§2:1) and anyone's voice at none (ADR-0407 §3:3), a reply's kind's
-        reply line weighed beside the lines (§6:3); its runs are
+        reply line weighed beside the lines (§6:3), and so is the line of the kind of a
+        place that is ``own``'s own, in that person's work (ADR-0411 §2:3); its runs are
         the call's check, recorded whole (ADR-0379 §3:2). It fails closed as the built
         check does: where the round was handed nothing it reads, or the check raises, it is
         recorded as failed, and where the lines cannot be read, or no line store is wired,
@@ -3460,6 +3487,7 @@ class AuthorizingStage:
                         place=place,
                         person=state.person,
                         askable=askable,
+                        own=own,
                     )
                     made = CallCheck(kind=CallCheckKind.CHECKED, runs=worked.runs)
                 except Exception:  # a check that raises is recorded as such, and fails closed
@@ -3536,7 +3564,9 @@ class AuthorizingStage:
         A ``text`` call or the round's own message, checked as a ``send_text`` into its
         place, none kept outside the check: a reply where its place is one an input of the
         work, or in an approval's work of the asking activation, came from, under its
-        kind's reply line. A ``text`` call (``askable``) that needs a yes needs the person,
+        kind's reply line; and, in a person's work, a text into a place that is that
+        person's own under the same line, whatever voices the work holds (ADR-0411 §2:3).
+        A ``text`` call (``askable``) that needs a yes needs the person,
         as any call does (ADR-0408 §2:1); the round's own message is never asked about, so
         one that needs a yes is not sent, saying so (§3:6). ADR-0382 §4:4's reason stands
         where the asking activation could not be read.
@@ -3547,6 +3577,7 @@ class AuthorizingStage:
         deciding = state.deciding
         place = message.place
         reply = deciding is not None and place is not None and place in deciding.replies_into
+        own = None if deciding is None or place is None else deciding.own.get(place)
         thing = call_thing(TEXT_CAPABILITY, place=place)
         made, worked = await self._worked(
             message.call_id,
@@ -3555,6 +3586,7 @@ class AuthorizingStage:
             thing=thing,
             place=place,
             reply=reply,
+            own=own,
             askable=askable,
             keep=keep,
         )
@@ -3795,7 +3827,9 @@ class AuthorizingStage:
         """Work out what ADR-0397 §2 and §6 would make of a call, and count a difference.
 
         A message is a ``send_text`` into its place, a reply where its place is in
-        ``replies_into`` (§6:3, §6:6); the round's own message is never asked (§3:6). A
+        ``replies_into`` (§6:3, §6:6), and covered as one in a person's work where its place
+        is that person's own (ADR-0411 §2:3, §7:2), ``into_input_place`` still saying
+        whether it is a reply; the round's own message is never asked (§3:6). A
         fault is logged under a fixed event name and never reaches a verdict. Its lines are
         the built check's last read in the round, or else planning's for the round, so a
         line made between planning's read and authorizing is not seen by the count of a
@@ -3844,6 +3878,7 @@ class AuthorizingStage:
                 place=place,
                 person=state.person,
                 askable=askable,
+                own=None if message is None or place is None else count.own.get(place),
             )
             if worked.outcome is WorkedOutcome.SECOND_CARD:
                 # ADR-0381 §5:2, §6: a call with no thing asks the work's person; a thing's

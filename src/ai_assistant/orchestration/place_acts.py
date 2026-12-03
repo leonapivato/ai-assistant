@@ -30,6 +30,10 @@ records its place's start level when it arrived. A fault reading the store, or a
 wired, reads as the place having no record, its audience, which is the narrowest level a
 place can be set to (ADR-0372 §2:1): a label is never wider than the level could have been.
 
+**A person's own place** (ADR-0411 §2:2, :func:`whose_own`) is one whose audience names
+that person alone and whose start level is that audience, read when a text into it is
+authorized; unlike a label, a fault reading the level reads the place as no person's own.
+
 **A place the hub has** is one of those last two: a conversation the store holds, seen
 through the store bound to the owner's sight, or a held connection. A place listed only
 because the store holds a record of it is not one, so its level cannot be set.
@@ -78,6 +82,7 @@ __all__ = [
     "listing",
     "set_level",
     "start_level_now",
+    "whose_own",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -245,6 +250,47 @@ async def start_level_now(store: PlaceSettingsStore | None, place: str) -> Peopl
         _log.warning("start_level_unread", stage="intake", reason="store_failed")
         return audience_of(place)
     return _view(place, None if settings is None else settings.start_level).start_level
+
+
+def _the_one_person(people: PeopleSet) -> str | None:
+    """The one person ``people`` names, where it names one and no other person and no group."""
+    if people.is_anyone or people.groups or len(people.people) != 1:
+        return None
+    return people.people[0]
+
+
+async def whose_own(store: PlaceSettingsStore | None, place: str) -> str | None:
+    """The person whose own place ``place`` is, or ``None`` where it is no person's own.
+
+    ADR-0411 §2:2: a place is a person's own where its audience (ADR-0393 §3:2,
+    :func:`audience_of`) names that person and no other person and no group, and its start
+    level (ADR-0372 §2:1) is that audience, not set wider. The start level is read as
+    :func:`start_level_now` reads it, now, save that a fault reading it, or a place string
+    the store refuses, reads the place as no person's own, failing closed where
+    :func:`start_level_now` reads the narrowest level; a hub with no store of place
+    settings holds every place at its audience (ADR-0372 §2:2). Nothing is read for a place
+    whose audience names no one person.
+
+    Args:
+        store: The store of place settings, or ``None`` where none is wired.
+        place: The place, by its place string.
+
+    Returns:
+        The person's id, or ``None``.
+    """
+    audience = audience_of(place)
+    person = _the_one_person(audience)
+    if person is None:
+        return None
+    if store is None:
+        return person
+    try:
+        settings = await store.settings(place)
+    except PlaceSettingsStoreError, ValueError:
+        _log.warning("start_level_unread", stage="authorizing", reason="store_failed")
+        return None
+    level = _view(place, None if settings is None else settings.start_level).start_level
+    return person if level == audience else None
 
 
 async def listing(
