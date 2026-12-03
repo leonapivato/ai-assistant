@@ -2,8 +2,8 @@
 
 The root builds the cut and the check of a send deciding (ADR-0394 §6:5, ADR-0396 §9:4), so
 each run records its shown, the episode's processing record its mark, and the reply the
-work sends into the owner's chat takes the mark with that chat's audience, the owner's
-(ADR-0396 §8:3). Built with either mode counting, by hand, as the counting build before
+work sends, like the episode it freezes, takes the work's mark alone, anyone's in a chat set
+to anyone (ADR-0412 §6:1). Built with either mode counting, by hand, as the counting build before
 this one was, §4:4 holds: every record a work writes is scored for its home's people, and
 no shown and no mark is written, even in a chat set to anyone, where a work's mark is anyone.
 
@@ -111,8 +111,9 @@ async def test_as_composed_the_mark_is_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """§4:4 has ended: the runs record their shown and the episode its mark, anyone's; the
-    episode, open while the work ran, stays its home's people's (ADR-0286 §1:3); and the
-    reply takes the mark with the owner's chat's audience, the owner's."""
+    episode, held for its home's people while open (ADR-0286 §1:3), freezes at the work's
+    privacy, anyone; and the reply takes the mark alone, anyone, not met with the owner's
+    chat's audience (ADR-0412 §6:1)."""
     assert (composition.CUT_MODE, composition.SEND_CHECK_MODE) == (
         CutMode.DECIDE,
         SendCheckMode.DECIDE,
@@ -128,7 +129,7 @@ async def test_as_composed_the_mark_is_recorded(
     assert [one.shown for one in record.understanding] == [ANYONE]
     assert record.rounds
     assert all(one.shown == ANYONE for one in record.rounds)
-    assert _owners(episode.placement.reach, episode.placement.set_by)
+    assert episode.placement.reach == ANYONE
     replies = [one for one in messages if one.author is MessageAuthor.ASSISTANT]
     assert [one.text for one in replies] == [REPLY]
-    assert all(_owners(one.placement.reach, one.placement.set_by) for one in replies)
+    assert all(one.placement.reach == ANYONE for one in replies)
