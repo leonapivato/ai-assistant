@@ -20,7 +20,7 @@
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field, code,
   stored format or label. Building it adds one field to one `core/types.py` model that no store
   holds (§12), so it takes the adversarial and the architecture review.
-- **Partially supersedes** ADR-0369 (§5:3, §7:7), ADR-0372 (§2:3, §3:2, §6:1, §6:2, §6:4),
+- **Partially supersedes** ADR-0369 (§5:3, §7:7), ADR-0390 (§3:1, §3:2), ADR-0372 (§2:3, §3:2, §6:1, §6:2, §6:4),
   ADR-0393 (§4:3, §4:5), ADR-0394 (§2:2, §4:1, §4:3, §4:7), ADR-0396 (§4:8, §8:3), ADR-0397
   (§3:6), ADR-0398 (§4:6), ADR-0407 (§9:1), ADR-0408 (§2:4) and ADR-0410 (§2:7), each in the scope
   §14 gives.
@@ -136,7 +136,12 @@ place otherwise; and give everything it writes the privacy it had when it wrote 
 
 *More private* is a smaller people set: a work becomes more private as its privacy takes in fewer
 people, and may then be shown more of a person's private records. One rule decides every comparison
-below: a privacy **covers** an audience, or **admits** a block, where it takes in everyone in it.
+below, in two directions. A work's privacy **covers** a place's audience where the privacy takes
+in everyone in the audience: everyone who will see the message may see what the work read. A
+work's starting privacy **admits** a block where the block's privacy takes in everyone in the
+starting privacy: everyone the work starts for may see the block, ADR-0394 §2:3's test, which
+`below` in `orchestration/cut.py` reads. So a work starting at anyone is admitted only blocks
+anyone may see, and a work starting at the owner every block the owner may see.
 
 | Merged term | In the two words | Its rule here |
 | --- | --- | --- |
@@ -269,8 +274,9 @@ message says.
 
 > **Normative.** Every record a work writes takes the work's privacy when it writes it: a message it
 > sends, its privacy then, met with the score of each stored record the message names (ADR-0390
-> §5:5), and not met with the place's audience; its episode, its privacy at freezing, not met with
-> the placeholder its open writes carry (ADR-0286 §1:3); and a memory, a note, a task and an
+> §5:5), and not met with the place's audience; its episode, its privacy at freezing, which the
+> freezing write sets in place of the placeholder its open writes carry (ADR-0286 §1:3) rather than
+> meeting it (ADR-0390 §3:2); and a memory, a note, a task and an
 > approval request, as built (ADR-0393 §4:3, ADR-0394 §3:5). ADR-0394 §5:1's row on a supply the
 > channel's audience withheld stands.
 
@@ -447,13 +453,15 @@ a text into one of several conversations (#3918), and every rename §2 lists.
 ### 14. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its replacements on the status lines of ADR-0369,
-> ADR-0372, ADR-0393, ADR-0394, ADR-0396, ADR-0397, ADR-0398, ADR-0407, ADR-0408 and ADR-0410 and in
+> ADR-0390, ADR-0372, ADR-0393, ADR-0394, ADR-0396, ADR-0397, ADR-0398, ADR-0407, ADR-0408 and ADR-0410 and in
 > a dated header note on each, atomically with this ADR under ADR-0070 and ADR-0082, preserving their
 > ratified bodies. The replacements take effect on this ADR's ratification.
 
 | Clause | Becomes |
 | --- | --- |
 | ADR-0369 §5:3, and §7:7's last sentence, a widening made by a work's call at a bar of normal | Needs its person's yes on a card every time (§8:3) |
+| ADR-0390 §3:1, in a message a work sends, *its mark with that place's audience* | Its mark alone, met with the records it names (§6:1) |
+| ADR-0390 §3:2, for the write that freezes an episode | It sets the mark at freezing in place of the open placeholder, not meeting it; every other write stands (§6:1) |
 | ADR-0372 §2:3, a call that widens a start level checked at a bar of normal | The same (§8:3); the owner's own act stands |
 | ADR-0372 §3:2, a work's message carrying its mark with the place's audience | Its privacy alone, met with the records it names (§6:1) |
 | ADR-0372 §6:1, the first pass shown whatever the stages put in front | Only what its starting privacy admits (§3:2) |
@@ -474,7 +482,7 @@ a text into one of several conversations (#3918), and every rename §2 lists.
 | ADR-0410 §2:7, an item put in front of the first pass unbounded by the floor | Only where the starting privacy admits it too (§3:5) |
 
 Read through and standing: ADR-0370 §3:1, §4, §5; ADR-0372 §2:1, §2:2, §2:4, §3:1, §3:3, §3:8,
-§6:5 to §6:11; ADR-0383 §6; ADR-0390; ADR-0393 §3, §5, §6; ADR-0394 §2:3, §2:4, §3, §4:4 to
+§6:5 to §6:11; ADR-0383 §6; ADR-0390 §2, §3:3 to §3:5, §4, §5; ADR-0393 §3, §5, §6; ADR-0394 §2:3, §2:4, §3, §4:4 to
 §4:6; ADR-0396 §3, §4:3 to §4:7, §6; ADR-0398 §5; ADR-0404; ADR-0407 §3, §7, §8; ADR-0408 §3;
 ADR-0409; ADR-0410 §2:2; ADR-0411.
 
