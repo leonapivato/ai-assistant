@@ -8,7 +8,7 @@
   described on 2026-12-03 after checking the live design by scenario. It states its scope (§1),
   the two words (§2), where a work starts (§3), how it becomes more private (§4), where it may
   write (§5), what it writes (§6), a task's privacy (§7), what a model may and may not change
-  (§8), the authority half (§9), the cases a person meets (§10), old records and stored formats
+  (§8), every tool that shows content to people (§8a), the authority half (§9), the cases a person meets (§10), old records and stored formats
   (§11), the `core` changes and the switch (§12), a build cut (§13), its relationships (§14),
   what it leaves (§15) and whose each point is (§16).
 - Authorization: the owner's words of 2026-12-03, quoted verbatim in §16, and their "Yes" to the
@@ -272,7 +272,12 @@ message says.
 
 ### 6. Rule 4: what a work writes keeps the work's privacy
 
-> **Normative.** Every record a work writes takes the work's privacy when it writes it: a message it
+A message the assistant writes follows the same rule as a person's: it starts from the privacy its
+work started with, which its place gave it as a person's message there takes its place's, and gets
+more private by what the work read. That is the work's privacy when it writes (§4:1).
+
+> **Normative.** Every record a work writes takes the work's privacy when it writes it, its starting
+> privacy made more private as §4:1 has it: a message it
 > sends, its privacy then, met with the score of each stored record the message names (ADR-0390
 > §5:5), and not met with the place's audience; its episode, its privacy at freezing, which the
 > freezing write sets in place of the placeholder its open writes carry (ADR-0286 §1:3) rather than
@@ -308,14 +313,14 @@ since no work is shown an open episode's content.
 > **Normative.** An approval's outcome arrives with its request's privacy, the mark it records
 > (ADR-0370 §4:6), and its work, one with no sender, stays there (§4:2).
 
-> **Normative.** Whether a task's privacy is shown on the task, and whether a person may change it
-> afterwards, are left to the owner; until a decision rules them, nothing changes a task's privacy
-> once it is written (ADR-0393 §5:5 stands).
+> **Normative.** Changing a task's privacy after it is written is changing an earlier record's
+> privacy, and is deferred with it (§15); until then nothing changes a task's privacy once it is
+> written (ADR-0393 §5:5 stands).
 
 §7:2 needs no stored field: the occurrence's privacy is read from `ScheduledTask.mark`, which every
 task already holds (ADR-0393 §5:4), and only `_admit_task`'s label changes, from the schedule's
 start level to it. So the code comes to agree with ADR-0370 §3:1 and ADR-0394 §2:1, which already
-say so.
+say so. A task's listing may show its privacy; that is display, not a rule of this decision.
 
 ### 8. A model only makes things more private
 
@@ -352,6 +357,49 @@ Checked against the merged decisions and the code, one row each:
 No built path lets a model's call make anything less private. Two merged clauses would allow one
 once built, ADR-0369 §5:3 (and §7:7 with it) and ADR-0372 §2:3's widening limb, each at a bar of
 normal with no card; §8:3 closes them before anything builds them.
+
+### 8a. Every tool that shows content to people
+
+The owner: "all tools should have a privacy/audience check. Not just the ones that write to a chat."
+
+> **Normative.** The check of rule 3 is not special to a message into a place: every call that shows
+> content to people is checked the same way, the work's privacy covering the audience of whoever will
+> see what the call sends, or the call takes that person's yes, or is not done, as ADR-0396 §4:4 and
+> §4:5 have a send.
+
+> **Normative.** A provider a call's values travel to is not an audience (ADR-0393 §3:3, ADR-0396
+> §2:3), and a call that writes only the hub's own records shows nothing to anyone by writing it:
+> what it writes keeps the work's privacy (§6:1) and is shown later only as §3 and §4 allow.
+
+> **Normative.** This section builds nothing. A call that falls short of §8a:1 today is a gap a later
+> lane closes (§13), and nothing changes before.
+
+> **Normative.** A call in the world through a connection whose kind declares neither that it takes a
+> text nor that it reaches the addresses a call names is, as merged, no send (ADR-0396 §2:4), so its
+> audience is never read; whether such a call is checked as reaching anyone, failing closed, is left
+> to a later decision (§15).
+
+As built, read from the code (`orchestration/send_check.py`, `AuthorizingStage._call_send`,
+`_card_checked` and `_message_sent` in `orchestration/authorizer.py`, and each tool's declaration),
+one row per tool the hub declares:
+
+| Tool | Who sees what the call sends | Audience check today | Meets §8a:1 |
+| --- | --- | --- | --- |
+| `send_text`, and a round's own message | The place's audience | The check of a send (ADR-0396 §2:1, §3:1) | Yes |
+| `send_email` | Each named recipient, so anyone (ADR-0396 §3:2) | The check of a send, through `reaches_named_addresses` | Yes |
+| `request_approval` | Its card: the work's person on the panel, and the line's chat's audience where posted | The check of a send on the card (ADR-0396 §3:3, §5:3) | Yes |
+| `book_stay` | The booking provider, and the business booked through it | None: in the world through no connection, so no send (ADR-0396 §2:3); its grant is at normal | Yes, as merged: a provider is no audience (§8a:2) |
+| `search_web`, `read_forecast`, `booking_availability` | A search, forecast or booking provider, which gets the query | None: no effect on the world, no send | Yes, as merged (§8a:2) |
+| `spawn_task`, `cancel_task` | No one: the hub's own task record, at the work's privacy; a firing's later sends are checked when it sends | None needed | Yes |
+| `remember_fact`, `set_profile_field`, `pin_memory`, `unpin_memory` | No one: the hub's own records, at the work's privacy (`score_for`) | None needed | Yes |
+| `start_matter`, `note_matter`, `add_to_matter`, `remove_from_matter`, `tidy_matter`, `move_to_matter`, `merge_matters`, `split_matter`, `group_matters` | No one: the hub's own story records, at the work's privacy, a fold at the most private of both | None needed | Yes |
+| `stop_work`, `answer_offer` | No one: a running work of the same author; an offer taken joins this input to it, making it as private (§4:1) | None needed | Yes |
+| `keep_private` | No one: narrows a memory's privacy | None needed | Yes |
+| `note_reliance`, `report_current_time` | No one: no effect | None needed | Yes |
+| `search_memories`, `read_matter`, `reread_result`, `search_episodes`, `read_episode`, `read_origin_history`, `search_connections`, `list_tasks` | No one: reads, bounded by the work's sight (§4:2) | None needed | Yes |
+
+So every tool declared today meets §8a:1, given §8a:2; the one gap is §8a:4's, for a tool not yet
+built. The sent message's and the episode's privacy (§6:1) are rule 4's, not a tool's.
 
 ### 9. The authority half
 
@@ -446,9 +494,11 @@ shared with another person exists (milestone 24).
 3. **`orchestration/`, rule 3**: a round's own message held by the check of a send makes a further
    round due; the planner's line of §4:6.
 4. **`orchestration/`, rule 4**: `sent_score` takes the mark alone; `_scored` freezes at the mark.
+5. **`orchestration/`, later, §8a's gap**: a call in the world whose audience code cannot read is
+   checked as reaching anyone, failing closed, once a decision rules it (§8a:4).
 
-What may wait: a person changing a task's privacy (§7:4), the card for
-a text into one of several conversations (#3918), and every rename §2 lists.
+What may wait: lane 5, the card for a text into one of several conversations (#3918), and every
+rename §2 lists.
 
 ### 14. Relationship to earlier decisions
 
@@ -488,10 +538,10 @@ ADR-0409; ADR-0410 §2:2; ADR-0411.
 
 ### 15. What this decision leaves to others
 
-- **The owner:** whether a task's privacy is shown and changeable (§7:4), and the other questions
-  this decision's pull request puts.
 - **Forgetting, which the owner has deferred:** what may change the privacy of a record that existed
-  before the work, `keep_private` among it (§8:4).
+  before the work, a task's privacy after it is written (§7:4) and `keep_private` (§8:4) among it.
+- **A later decision:** checking a call in the world whose audience code cannot read as reaching
+  anyone (§8a:4).
 - **The owner's prompt review:** the words understanding is offered for the ask (§4:3) and the line
   that tells planning where it may no longer write (§4:6).
 - **Milestone 24:** a group's place and another person's, the bar of a place shared by several,
@@ -520,6 +570,11 @@ The owner's words, verbatim, from 2026-12-03, as the coordinator's record holds 
 | Never less private (about 05:35 UTC) | "Another think, the models should be able to make something more private, but never less private, right?", to which the coordinator answered yes |
 | Its own work only (about 05:40 UTC) | "Well the model would only be able to change the privacy of its own episode and things that come off the episode right? It wouldn't change the past, so it wouldn't ever take a thing away from the person that started it, as long that it can never get more private than the ceiling. Right?", to which the coordinator answered yes |
 | Earlier records (about 05:45 UTC) | "I think we shouldn't worry about changing past records here, it seems similar to a forgetting mechanism that I've defferws" |
+| A task's privacy afterwards (about 05:50 UTC) | "what do you mean a task, is that the same as a work, didn't we say changing past stuff is deferred, only changing the current ones we should worry about? Does this relate", answering "a task's privacy is shown on the task, and you can change it afterwards"; the coordinator answered that it relates, a task being a stored record |
+| What is shown without asking (about 05:50 UTC) | "good", answering "in a wider place, what the assistant knows of the owner without asking (profile, pinned and style memories) is not shown unless a model chooses to look narrower" |
+| After a private exchange (about 05:50 UTC) | "yes", answering "after a private exchange in a chat set wider, the next ordinary request there starts wide again and does not see the private reply" |
+| A message into the owner's private chat (about 05:50 UTC) | "it should follow the same rules as the user message, no? With the starting point then getting more private depending on what it reads, right?", answering "a message the assistant writes into the owner's private chat takes the work's privacy"; the coordinator read it as that and told the owner so |
+| Every tool (about 05:50 UTC) | "all tools should have a privacy/audience check. Not just the ones that write to a chat. Not sure if it's already built this way or not, doesn't have to be done now." |
 
 So the owner's are: the two words and what each measures (§2:1); a work starting at its place's
 privacy and trying the widest audience first (§3:1); a work becoming more private only by its models'
@@ -527,8 +582,12 @@ choice when they do the work, understanding's included, never beyond its person 
 only where the privacy covers the audience, a card or the person's own chat being the planner's
 choice (§5:1, §5:2); the group seeing nothing unless written to (§5:4); a message keeping the
 privacy its work had (§6:1's message limb); a task carrying a privacy, by default its setting work's
-at that moment (§7:1); and a model never making anything less private and changing only its own work
-(§8:1, §8:2); and changing an earlier record's privacy left with forgetting (§8:4).
+at that moment (§7:1), and changing it afterwards deferred with earlier records (§7:4); what is shown
+without asking left out of a wider place unless a model looks narrower (§3:5), and a request after a
+private exchange in a chat set wider starting wide again (§3:2); a model never making anything less
+private and changing only its own work (§8:1, §8:2); changing an earlier record's privacy left with
+forgetting (§8:4); and every tool whose call shows content to people being checked (§8a's
+principle).
 
 **Everything else is this decision's own, the coordinator's, not an owner ruling:** the mapping of
 every merged term and the decision to rename nothing (§2:2); bounding what is shown without asking by
@@ -536,7 +595,11 @@ the starting privacy (§3:5); a joined input making a work more private (§4:1);
 with no sender (§4:2); how understanding asks, in whose work, straight to the limit (§4:3, §4:4); the
 planner's line (§4:6); a held round's message coming back (§5:3); an episode taking its privacy at
 freezing (§6:1's episode limb); a task's occurrence and an approval's outcome starting at their
-recorded mark (§7:2, §7:3); a widening call needing a card every time (§8:3); adding no mode or count (§12); the build cut (§13); and every wording.
+recorded mark (§7:2, §7:3); reading the owner's "the same rules as the user message" as the work's
+starting privacy made more private by what it read (§6:1); showing a task's privacy in its listing
+(§7, display only); a widening call needing a card every time (§8:3); reading "all tools" as every
+tool whose call shows content to people, the tools table and its gap (§8a); adding no mode or count
+(§12); the build cut (§13); and every wording.
 
 ## Consequences
 
