@@ -867,27 +867,33 @@ def _scored(
     frozen: bool,
     withheld: bool,
 ) -> Placement:
-    """A work's episode's score at one of its writes (ADR-0393 §4:3 to §4:5).
+    """A work's episode's score at one of its writes (ADR-0393 §4:3 to §4:5, ADR-0412 §6:1).
 
     The episode lands in the work's home (ADR-0383 §5:2), and while ADR-0393 §4:4 holds,
     every record a work writes is scored for the home's people of the record written, set
     by a write's rule and so ``DERIVED`` (§4:1), at the write's own reading: exactly the
     score every write of it carried before.
 
-    Once §4:4 has ended, the episode takes the mark as it stands while open, and the mark at
-    freezing (§4:3, ADR-0372 §3:3), which ``withheld``, ADR-0204's stamp of a supply that
-    held what a channel of unbounded audience withholds, meets with the home's people
-    (ADR-0394 §5:1's row for it); and each write changes the one record the earlier ones
-    wrote, so it carries the meet of the score that record had and its own (ADR-0393
-    §4:5). An episode whose work re-ran is so placed by the meet of every write's, its first
-    pass's included (ADR-0394 §4:7), and no write widens it: the writes of its re-run's
-    window are withheld (ADR-0404 §2:3), so each write from its finding on meets in the mark
-    its first pass held then, as the withheld writes would have (§4:2).
+    Once §4:4 has ended, an **open** write is a placeholder, as built: the mark as it stands
+    (§4:3), met with the home's people, since the type holds an open episode narrower than
+    anyone, set by derivation (ADR-0286 §1:3, which stands); and each open write changes the
+    one record the earlier ones wrote, so it carries the meet of the score that record had
+    and its own (ADR-0393 §4:5, which stands for the open writes).
 
-    **An open write also meets the home's people** (ADR-0286 §1:3, which stands): the type
-    holds an open episode narrower than anyone, set by derivation, so a mark of anyone is
-    met with the home's people while the episode is open; and the freezing write meets
-    what the open writes had (§4:5), so no episode is scored wider than its home's people.
+    **The freezing write sets the work's privacy at freezing in place of that placeholder,
+    and does not meet it** (ADR-0412 §6:1, superseding ADR-0390 §3:2, ADR-0393 §4:5 and
+    ADR-0394 §4:7 for that one write; #3906): the mark at freezing (ADR-0372 §3:3), which
+    ``withheld``, ADR-0204's stamp of a supply that held what a channel of unbounded
+    audience withholds, meets with the home's people (ADR-0394 §5:1's row, which stands).
+    So the episode of a work that stayed at anyone is anyone at last, and one made private
+    to its person is that person's.
+
+    **A work that re-ran meets in the mark its first pass held at the finding** at every
+    write, the freezing one included (ADR-0404 §4:2): its re-run's window withholds every
+    open write (§2:3), so the freezing write may be the one that ends it, and the record
+    holds the first pass's versions whatever it is scored. Once ADR-0412 §3:2 bounds a first
+    pass by the work's starting privacy, that mark takes in the mark at freezing, and the
+    meet takes nothing out.
     """
     home = state.home
     score = state.score_at(home, now)
@@ -898,7 +904,10 @@ def _scored(
         sides.append(score_of(first, at=now))
     if withheld or not frozen:
         sides.append(home_score(home, at=now))
-    sides.extend(one.placement for one in (progress.written, progress.uncertain) if one is not None)
+    if not frozen:
+        sides.extend(
+            one.placement for one in (progress.written, progress.uncertain) if one is not None
+        )
     return Placement.narrowest_of(sides)
 
 

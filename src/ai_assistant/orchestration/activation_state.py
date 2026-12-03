@@ -604,18 +604,22 @@ class ActivationState:
     def sent_score(
         self, home: RecordHome, audience: PeopleSet, *, on_a_yes: bool = False
     ) -> Placement:
-        """The score a message this work sends into a place carries (ADR-0396 §8:3).
+        """The score a message this work sends into a place carries (ADR-0412 §6:1, §5:5).
 
         While §4:4 holds, and for a work with no mark, the home's people of the message, as
         every record a work writes (ADR-0393 §4:4). Once it has ended, the mark the work
-        carries when it sends it with the place's audience then (ADR-0372 §3:2); and a
-        message sent on a yes beyond its mark takes the place's audience so, the work's
-        mark staying as it was. The meet with each stored record the message names is the
-        store's, in the step that writes it (ADR-0390 §5:5).
+        carries when it sends it, its privacy then, not met with the place's audience
+        (ADR-0412 §6:1, superseding ADR-0396 §8:3 and ADR-0372 §3:2 there): a private
+        message keeps its privacy wherever it is said, and an ordinary one in a place set
+        wider keeps the work's. A message sent on a yes beyond its mark takes the place's
+        audience (ADR-0412 §5:5, ADR-0396 §8:3's last limb), the work's mark staying as it
+        was. The meet with each stored record the message names is the store's, in the step
+        that writes it (ADR-0390 §5:5).
 
         Args:
             home: The home of the message.
-            audience: The audience of the place it goes into, as its kind declares it.
+            audience: The audience of the place it goes into, as its kind declares it: read
+                for a message sent on a yes alone.
             on_a_yes: Whether it is sent on a yes, under its ticket (ADR-0396 §4:7).
 
         Returns:
@@ -625,7 +629,7 @@ class ActivationState:
         at = self._reading()
         if mark is None:
             return home_score(home, at=at)
-        return score_of(audience if on_a_yes else people_meet(mark, audience), at=at)
+        return score_of(audience if on_a_yes else mark, at=at)
 
     def mark_for(self, home: RecordHome) -> PeopleSet:
         """The mark a task or a request this work sets or asks records (ADR-0394 §3:5).
