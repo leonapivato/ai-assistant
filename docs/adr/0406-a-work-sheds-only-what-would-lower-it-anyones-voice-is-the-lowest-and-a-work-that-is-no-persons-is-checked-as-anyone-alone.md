@@ -1,6 +1,6 @@
 # 406. A work sheds only what would lower it: anyone's voice is the lowest, a cut that holds it sheds nothing on the voices' ground, and a work that is no person's is checked as anyone alone
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
