@@ -88,8 +88,7 @@ trusted so that its voice is skipped, and let a model lower its own requester.
 > confirmed. Strong is retired: no connection, no signal and no combination of signals gives it.
 
 > **Normative.** Unknown carries no sureness and is the lowest voice: whatever Unknown may do,
-> every speaker may do, save that a limit a person made on themselves (ADR-0367 §3:2) binds every
-> work holding their voice and Unknown is not under it.
+> every speaker may do.
 
 > **Normative.** A speaker at none names a speaker nothing establishes. It counts as Unknown in
 > every check, since no permission to a speaker applies below weak (ADR-0367 §5:2, ADR-0407 §2:4),
@@ -106,8 +105,16 @@ trusted so that its voice is skipped, and let a model lower its own requester.
 > **Normative.** Nothing raises a voice's sureness. A confirmation raises none: it lets one call be
 > checked at confirmed and changes no voice in the score.
 
-§2:3 was ADR-0407 §14's, there as that decision's own; it is now the owner's, and the limit
-exception is kept as merged. §2:4 reverses ADR-0407 §2:1's *no strength of none* (§13). Where a
+> **Normative.** A limit naming a speaker (ADR-0367 §3:2, ADR-0379 §2:2) is the one merged rule
+> under which a speaker may be refused what Unknown is allowed. Its removal is the permissions
+> decision's; until that is built, limits stand as built (§1:2), and where one binds §2:3 gives
+> way to it until then. Nothing here endorses them.
+
+§2:3 was ADR-0407 §14's, there as that decision's own and with an exception for a limit a person
+made on themselves; it is now the owner's, with no exception. The owner has ruled limits out
+(§13): a limit is the one merged way a speaker could be lower than Unknown, which §2:3 does not
+allow, as the owner had already said of anyone's voice (ADR-0406 §12); §2:9 keeps them only
+until the permissions decision removes them. §2:4 reverses ADR-0407 §2:1's *no strength of none* (§13). Where a
 merged clause reads a person at none as anyone (ADR-0407 §2:2), it still does in every check; what
 §2:4 changes is that the voice is kept as a trace rather than replaced by Unknown, and that a model
 has a rung below weak to lower to (§7:3).
@@ -116,7 +123,8 @@ has a rung below weak to lower to (§7:3).
 
 > **Normative.** A call's **requirement** is per speaker: the least sureness at which that speaker
 > may make the call, its tool and its values together. A speaker no permission covers for the call,
-> or that a limit covers, may not make it (ADR-0367 §4:2, ADR-0379 §2:2); for Unknown it is only may
+> or that a limit covers while limits stand (§2:9), may not make it (ADR-0367 §4:2, ADR-0379 §2:2);
+> for Unknown it is only may
 > or may not.
 
 > **Normative.** Every voice in a score is checked on its own against the requirement for its
@@ -298,6 +306,11 @@ and whom the work is for stands (§5:3).
 > **Normative.** An input no person sent, whose connection declares no voice, has Unknown as its
 > requester, never no one, save where a standing rule covers it (ADR-0368 §3:6 stands for that).
 
+> **Normative.** Whether anything acts on an input no person sent stays ADR-0368 §3:6's first
+> sentence: only a standing rule a person set acts on one. §6:5 and §6:17 say whose authority such
+> a work carries where it acts, and a work on such an input that no standing rule covers acts no
+> more than the merged decisions let it.
+
 So a weather service the owner marked trusted, whose connection declares it at normal, puts its
 voice in the score of every work that reads it, and that voice decides nothing in a work the owner
 requested; it is the owner's voice that is checked. The same service not marked trusted is checked
@@ -353,7 +366,8 @@ Lowering only takes power away, so an input that talks a model into lowering gai
 
 > **Normative.** What this decision does not name stays as merged: the relay mark (ADR-0407 §4:3);
 > what a forward adds (ADR-0407 §4:2); the re-run as ADR-0406 and ADR-0409 have it, save §6:9; a
-> person's work writing into that person's own place (ADR-0411 §2:3); limits (ADR-0379 §2:2); a
+> person's work writing into that person's own place (ADR-0411 §2:3); limits, as built, until the
+> permissions decision removes them (§2:9); a
 > work that carries no authority holding no grant (ADR-0368 §7:5); and everything about whom a work
 > is for and where records land (§5:3).
 
@@ -371,7 +385,7 @@ them, as they read on `main`; "after" is this decision built.
 | After a web search | The owner at normal and anyone; look-ups, search, forecast, time and the reply run; every write or send asks the first card | The same, the page being Unknown's: a write or send falls short by speaker and asks one confirmation request; what it writes carries (the owner, normal) alone |
 | A call that always asks, an email from the owner's account | Asks by the register and the policy's floor, two mechanisms | Requires confirmed; (the owner, normal) falls short by sureness and asks one confirmation request |
 | A trusted source read, then a write: the weather into a note | The forecast's findings carry anyone's voice; the note asks the first card | The weather service's voice at normal is skipped; the note is written unasked where the owner at normal may write it, and carries the owner's voice and the weather service's as a trace |
-| A trusted device started the activation: a doorbell marked trusted rings | Carries no authority, at none; only a standing rule acts on it, carrying its author's authority | The doorbell is the requester, checked on its own permissions; a call it could make only at confirmed is outside its ceiling, since no mechanism serves it; whom the work is for is unchanged |
+| A trusted device started the activation: a doorbell marked trusted rings | Carries no authority, at none; only a standing rule acts on it, carrying its author's authority | Where a standing rule covers the ring (ADR-0368 §3:6), the doorbell is the requester, checked on its own permissions; a call it could make only at confirmed is outside its ceiling, since no mechanism serves it; whom the work is for is unchanged |
 | The owner forwards a message and asks for a write | Under ADR-0392 §6:4 the owner's authority with Unknown's voice, and the write asks the first card, as `main` builds it while the check decides; a build whose check only counts reads the input as not the owner's own words (`_own_words`) and gives it no authority: a reply only, no one asked | The owner is the requester; the score holds the owner's voice and the forward's; the write falls short by speaker and asks one confirmation request to the owner for the exact call |
 | A model unsure it understood | No model lowers a level; the owner at normal throughout | Understanding adds (the owner, weak); the owner is checked at weak, so a call that needs normal asks one confirmation request; what that call writes carries (the owner, normal) |
 | Two requesters, the owner and a second person in one place, where only the owner may make the call | The ceiling needs every sender: the call is not offered | Inside the ceiling, since the owner could confirm it; the second person's voice falls short by speaker; one confirmation request goes to the owner alone, the call checked as (the owner, confirmed) |
@@ -429,10 +443,11 @@ Replaced or narrowed:
 | ADR-0409 §2:1, the voices' ground | A trusted voice is skipped on every limb, and a block of skipped voices alone is below no cut | §6:9, §6:14 |
 
 Read through and standing: ADR-0366 §5:2, §5:3, §5:5, §5:6; ADR-0367 §4:2, §5:1, §5:2 and §11;
-ADR-0351 §6:2, §6:3; ADR-0368 §2:1, §2:2's *or none*, §3:1, §3:3, §3:4, §7:5 and §7:4, the last until a mechanism serves a requester that is
+ADR-0351 §6:2, §6:3; ADR-0368 §2:1, §2:2's *or none*, §3:1, §3:3, §3:4, §3:6's first sentence (§6:18), §7:5 and §7:4, the last until a mechanism serves a requester that is
 not a person (§5:4); ADR-0370 §5:3; ADR-0379 §2:2, §2:3, §2:5; ADR-0392 §2:7, §3:1, §4:3, §4:5;
 ADR-0395 §2:1 to §2:3 as the stored form (§1:3); ADR-0397 §3:4, §3:7; ADR-0406; ADR-0407 §2:3,
-§2:4, §3:2, §3:3, §4:2, §4:3, §4:5, §5, §13 and §14, whose rule is now the owner's (§2:3);
+§2:4, §3:2, §3:3, §4:2, §4:3, §4:5, §5, §13 and §14, whose rule is now the owner's without its
+limit exception (§2:3, §2:9);
 ADR-0408; ADR-0410, which reads ADR-0409 §2:1; ADR-0411; ADR-0412.
 
 ### 11. What building it would need
@@ -489,6 +504,7 @@ decision. Golden rule 5 makes each `core` change breaking.
   stranger's records; the two audience asks (§3:7).
 - **Asking someone else:** a confirmation request to one who is not a requester, and a grant that
   asks whose yes is another's (§3); ADR-0367 §11 stands until it is decided.
+- **What replaces limits, and their removal** (§2:9): the permissions decision's.
 - **What a permission is,** an entity's among them, and each tool's default; and **which permissions
   the hub holds** as a requester (§6:16). The owner, in the permissions exchange of 2026-12-04:
   "Let's leave permissions to just tools."
@@ -513,6 +529,7 @@ reproduced.
 | A voice is a pair, a score a set (§2:1); one speaker, two voices (§2:5's first sentence); one exact call (§4:1); the first reply, checked as the confirmer at confirmed (§4:4); what the confirmed call writes (§4:6); a voice declared on its connection (§6:1); a trusted entity's voice stays and is skipped (§6:4); the hub (§6:10); the model has no voice (§6:12); a model lowers (§7:1) | The owner's design draft of 2026-12-03 states each |
 | Strong retired, none kept (§2:2, §2:4) | "Yes, although I'm not fully convinced we should get rid of None. Maybe speaker at none is equal to unknown, but it gives the model a chance to lower it there, and can act as a trace."; later "I thought none was settled" |
 | Whatever Unknown may do, every speaker may do (§2:3) | "Yes", to "Whatever Unknown may do, every speaker may do." |
+| Limits ruled out (§2:3, §2:9) | "Btw limits don't make sense because unknown has to be the bottom", in the permissions exchange of 2026-12-04 |
 | Two speakers, each at their own sureness (§2:5) | "yes they should each be checked at their own sureness" |
 | A connection never confirmed; the approve at normal (§2:6, §2:7, §4:5) | "Your pick is right for lines 13 and 43", to: a connection stands at weak or normal only; confirmed exists only for the check of the one call; the approve itself is recorded at normal |
 | Nothing raises a voice (§2:8) | "it might be the wrong framing because it only raises it for the call, and not anything else.", of "only a confirmation raises sureness" |
@@ -561,7 +578,8 @@ was needed for left to asking someone else (§3:6, §3); the outside-content sta
 activation's score (§6's notes); the re-run's cut unchanged by a lowering (§7:7); §6:16, the
 hub's work's calls exempt until its permissions are decided, and whom it is for untouched; §6:17,
 Unknown as the requester of an input whose connection declares no voice, a standing rule's author
-kept where one covers it; and every wording, §1, §3:7's citations, §5:5, §9 to §12.
+kept where one covers it; §6:18, ADR-0368 §3:6's first sentence standing; §2:9, limits standing as built until the
+permissions decision removes them; and every wording, §1, §3:7's citations, §5:5, §9 to §12.
 
 **What was first put to the owner, and corrected.** The owner's design draft held that a score
 with no other voice left after skipping counts as Unknown. On 2026-12-04 the owner agreed to drop
