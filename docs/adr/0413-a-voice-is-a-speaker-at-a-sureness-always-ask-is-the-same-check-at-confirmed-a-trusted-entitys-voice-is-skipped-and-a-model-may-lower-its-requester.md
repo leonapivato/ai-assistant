@@ -1,6 +1,6 @@
 # 413. A voice is a speaker at a sureness, "always ask" is the same check at confirmed, a trusted entity's voice is skipped, and a model may lower its requester
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 - Scope: the owner's authority rules of 2026-12-04, settled in a design exchange with the
   coordinator over the owner's design draft of 2026-12-03. It states what a voice is (§2), one
