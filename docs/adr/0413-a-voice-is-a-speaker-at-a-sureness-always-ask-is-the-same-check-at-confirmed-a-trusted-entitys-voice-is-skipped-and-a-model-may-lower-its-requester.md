@@ -19,7 +19,8 @@
   5, through the changes §11 names.
 - **Partially supersedes** ADR-0021 (§2's `CONFIRM`, §5's floors), ADR-0321 (§6:1, §6:2), ADR-0329
   (§5:2, §5:3), ADR-0364 (§7:5), ADR-0366 (§5:1, §5:4, §5:7), ADR-0367 (§3:1, §5:3 to §5:6),
-  ADR-0368 (§3:5, §3:6, §7:3), ADR-0379 (§2:4), ADR-0392 (§2:2 to §2:5, §2:8, §4:1, §4:2, §4:4),
+  ADR-0368 (§3:5, §3:6, §7:3), ADR-0377 (§3:1, §3:2), ADR-0379 (§2:4), ADR-0392 (§2:2 to §2:5,
+  §2:8, §4:1, §4:2, §4:4),
   ADR-0395 (§2:4), ADR-0397 (§3:1, §3:2), ADR-0402 (§2:1, §2:2, §3:1), ADR-0407 (§2:1, §2:2, §3:1,
   §3:4, §4:4, §8:4, §10:1, §10:2) and ADR-0409 (§2:1), each in the scope §10 gives.
 
@@ -183,7 +184,15 @@ it is decided such a call stays not done as ADR-0397 §3:7 has it.
 
 > **Normative.** A connection set to weak, or standing at none, shows no confirmation request.
 
-§4:1 to §4:7 are the owner's; §4:8 is not (§13). §4:5 records the approve at normal, which is the
+> **Normative.** A tap answers a confirmation request only where it arrives at normal, its level
+> read when it lands as ADR-0377 §2 and §4:1 read it: a tap at weak or at none answers nothing, as
+> ADR-0377 §3:3 has a tap that does not answer, whatever the connection stood at when the request
+> was shown. An answering tap's approve is what gives confirmed (§4:3).
+
+§4:1 to §4:7 are the owner's; §4:8 and §4:9 are not (§13). §4:9 keeps apart what admits a tap,
+the sureness it arrives at, from what its call is checked at, confirmed: under ADR-0377 §3:2 a tap
+had to arrive at the call's bar, which for a call that requires confirmed no connection reaches
+(§2:6). §4:5 records the approve at normal, which is the
 sureness of every connection §4:8 lets show a card, so no approve is recorded above the sureness
 its own connection gave and §2:8 holds. Where a merged clause says a card goes to the person
 whose authority a work carries, a call short on several grounds takes one card, or a ticket's call
@@ -248,7 +257,8 @@ person writing in one place, a call the owner could confirm is offered and asks 
 > **Normative.** A trusted voice is skipped wherever authority is read, the voices' ground of the
 > re-run included (ADR-0409 §2:1, ADR-0406 §2, ADR-0410 §2:2).
 
-> **Normative.** A score with no voice left after skipping counts as Unknown.
+> **Normative.** A score a call is checked against that has no voice left after skipping counts as
+> Unknown.
 
 > **Normative.** The hub is a built-in trusted entity: what its own code produces, with no model and
 > no outside text, carries (the hub, normal), which replaces *adds no one* and *lowers nothing*
@@ -261,15 +271,23 @@ person writing in one place, a call the owner could confirm is offered and asks 
 
 > **Normative.** Trust is about authority only: it changes nothing about who may see anything.
 
+> **Normative.** Where a block's voices are compared rather than a call checked, on the voices'
+> ground of the re-run (ADR-0409 §2:1) and in choosing what a work is shown without asking
+> (ADR-0410 §2:2), a skipped voice is no voice: a block whose every voice is skipped is below no
+> cut and left out of nothing on that ground.
+
 So a weather service the owner marked trusted, whose connection declares it at normal, puts its
 voice in the score of every work that reads it, and that voice decides nothing in a work the owner
 requested; it is the owner's voice that is checked. The same service not marked trusted is checked
 on its own permissions, which today are what a grant to anyone gives it (§2:3). A web page whose
 connection declares no voice is Unknown's, as it was anyone's (ADR-0407 §2:2).
 
-§6:11 changes no outcome a merged rule gives where a check reads a score and the hub is not the
-requester: the hub's voice at normal is skipped, every requester trusting it (§6:12), and a skipped
-voice adds no one, as *adds no one* did. The stored forms stay as §1:3 has it until the build.
+§6:11 changes no outcome a merged rule gives where the hub is not the requester: the hub's voice
+at normal is skipped, every requester trusting it (§6:12); in a check a skipped voice beside a
+requester's adds no one, and where blocks are compared §6:15 keeps a block of trusted voices alone
+from falling below anything, as *adds no one* did. §6:10 is for a score a call is checked
+against, the owner's "A score with no other voice counts as Unknown" being said of what a score
+may authorize (§13). The stored forms stay as §1:3 has it until the build.
 §6:13 reaches a typed value and fixed-shape findings a model wrote (ADR-0407 §4:4's last
 sentence): they carry the activation's score, which in that activation adds no voice it did not
 already hold.
@@ -329,7 +347,7 @@ The last row needs a second person admitted, which this decision does not do (§
 ### 10. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its replacements on the status lines of ADR-0021,
-> ADR-0321, ADR-0329, ADR-0364, ADR-0366, ADR-0367, ADR-0368, ADR-0379, ADR-0392, ADR-0395,
+> ADR-0321, ADR-0329, ADR-0364, ADR-0366, ADR-0367, ADR-0368, ADR-0377, ADR-0379, ADR-0392, ADR-0395,
 > ADR-0397, ADR-0402, ADR-0407 and ADR-0409 and in a dated header note on each, atomically with
 > this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies. The replacements take
 > effect on this ADR's ratification.
@@ -353,6 +371,7 @@ Replaced or narrowed:
 | ADR-0368 §3:5, *carries no authority*, for an input whose connection declares an entity's voice | Carries that entity's authority, at the sureness its connection gives | §5:2, §6:1, §6:5 |
 | ADR-0368 §3:6's second sentence, for such an input | The entity is its requester, not the rule's author | §5:2, §6:5 |
 | ADR-0368 §7:3, *at the work's level* | Each sender at its own sureness; the ceiling any one of them | §2:5, §5:1 |
+| ADR-0377 §3:1, §3:2, *at or above the level the request's call needs*, for a confirmation request | A tap answers at normal, read when it lands; its approve gives confirmed | §4:9 |
 | ADR-0379 §2:4, a grant that asks | Read as a grant at confirmed: the outcome is §2:5's shortfall, at confirmed | §3:6 |
 | ADR-0392 §2:2 to §2:5, the first card and the second | One confirmation request; a second card naming another person is asking someone else | §4:1, §4:2, §12 |
 | ADR-0392 §2:8, the ticket's call at the tap's level | At confirmed | §4:4 |
@@ -369,7 +388,7 @@ Replaced or narrowed:
 | ADR-0407 §4:4, *anyone's voice where that text is a source's*; its last sentence | The voice the source's connection declares; a value code alone sets carries (the hub, normal), a model's typed value the activation's score | §6:1, §6:11, §6:13 |
 | ADR-0407 §8:4's second limb, the floor's ask | A requirement of confirmed | §3:5 |
 | ADR-0407 §10:1, §10:2, the card and the tapper's strength | A confirmation request to the requesters; checked at confirmed; what it writes at (the confirmer, normal) | §4:2, §4:4, §4:6 |
-| ADR-0409 §2:1, the voices' ground | A trusted voice is skipped on every limb | §6:9 |
+| ADR-0409 §2:1, the voices' ground | A trusted voice is skipped on every limb, and a block of skipped voices alone is below no cut | §6:9, §6:15 |
 
 Read through and standing: ADR-0366 §5:2, §5:3, §5:5, §5:6; ADR-0367 §4:2, §5:1, §5:2 and §11;
 ADR-0368 §2:1, §3:1 to §3:4, §3:7 and §7:4, the last until a mechanism serves a requester that is
@@ -471,7 +490,12 @@ connection, in what case would I set a connection like that?" (ADR-0407 §21), a
 recorded *no strength of none* on it. On 2026-12-04 they kept none, in the words above.
 
 **This decision's own, not an owner ruling:** §4:8, a connection set to weak showing no
-confirmation request, which is the coordinator's and unruled, its *at none* this decision's; §6:2,
+confirmation request, which is the coordinator's and unruled, its *at none* this decision's; §4:9,
+a tap answering at normal, read from the owner's "A confirmation request cannot come from a
+weak"; §6:10's *a call is checked against* and §6:15, reading the owner's draft line "A score with
+no other voice counts as Unknown" as said of what a score may authorize, so that a block of trusted
+voices alone lowers nothing where blocks are compared, as the owner's "the trusted voice isn't
+lowering authority" has it; §6:2,
 an entity's identifier, the coordinator's and unruled; §6:14, trust changing nothing about who may
 see, the coordinator's and unruled; §7:5, understanding as the model that lowers, the
 coordinator's and unruled; and, as this decision's: "the highest sureness it can reach" and its
