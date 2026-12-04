@@ -1,6 +1,6 @@
 # 379. A limit that covers a call decides it, otherwise the grants that apply at its level decide it alike, and a ruling names the made grant it rests on
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0413 (§2:4: a grant that asks reads as a grant at confirmed, so its outcome is §2:5's shortfall at confirmed)
 - Date: 2026-11-24
 - Scope: decision D4 of milestone 21, "Every call checked" (acceptance
   [#3678](https://github.com/leonapivato/ai-assistant/issues/3678), lanes
@@ -21,6 +21,7 @@
 - **Contract-surface decision; a decision only.** This document changes no Protocol, type, field
   or code. It decides what `PermissionRuling.authorised_by` names, so it takes the adversarial and
   the architecture review. It supersedes nothing.
+- Partially superseded: 2026-12-04 by [ADR-0413](0413-a-voice-is-a-speaker-at-a-sureness-always-ask-is-the-same-check-at-confirmed-a-trusted-entitys-voice-is-skipped-and-a-model-may-lower-its-requester.md) — §2:4: a grant that allows with approval reads as a grant that allows at a bar of confirmed, so where no grant that allows applies at the level the outcome is §2:5's shortfall, at confirmed (ADR-0413 §3:6). Every other clause stands. This replacement takes effect on ratification of ADR-0413. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
