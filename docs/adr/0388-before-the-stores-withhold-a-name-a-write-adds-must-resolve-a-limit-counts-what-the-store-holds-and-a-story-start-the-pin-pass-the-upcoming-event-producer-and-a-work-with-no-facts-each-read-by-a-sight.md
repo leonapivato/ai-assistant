@@ -1,6 +1,6 @@
 # 388. Before the stores withhold: a name a write adds must resolve, a limit counts what the store holds, and a story's start, the pin pass, the upcoming-event producer and a work with no facts each read by a sight
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0414 (§4:3, whole, and what §2:3, §2:5, §3:2 and §7:1 rule by a home: a record's home retires)
 - Date: 2026-11-26
 - Scope: an amendment to decisions D1 and D2 of milestone 22, "Every record has a home"
   (acceptance [#3709](https://github.com/leonapivato/ai-assistant/issues/3709), batch
@@ -24,6 +24,7 @@
   (§2:1 and its table's upcoming-event producer row, each in the addition alone) and
   [ADR-0289](0289-a-story-store-holds-which-experiences-belong-to-the-same-matter.md) (§3:1, in
   the addition alone), as §8 records.
+- Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §4:3, whole, and §2:3, §2:5, §3:2 and §7:1 in what they rule by a home: a record's home retires, and records are read by their stamps; the rest of each stands (ADR-0414 §14). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 384. Upkeep of a person's records runs for that person: a run tends one domain, reads what its person may see through the filter, and writes only there
 
-- Status: Partially superseded by ADR-0388 (§2:1 and its table, in the addition alone: the observer's pin pass is a fourth job, run in the observer's run; the table's upcoming-event producer row, in the addition alone: its reads and writes are a run's, by the sight of its source's home's domain)
+- Status: Partially superseded by ADR-0388 (§2:1 and its table, in the addition alone: the observer's pin pass is a fourth job, run in the observer's run; the table's upcoming-event producer row, in the addition alone: its reads and writes are a run's, by the sight of its source's home's domain) and ADR-0414 (§3:2, §4:1, §4:2 and §6:2, whole, and what §1:2, §1:3 and §6:1 rule by a domain: a run reads and writes by stamps)
 - Date: 2026-11-26
 - Scope: decision D2 of milestone 22, "Every record has a home" (acceptance
   [#3709](https://github.com/leonapivato/ai-assistant/issues/3709)), its row "Upkeep still works".
@@ -25,6 +25,7 @@
   [ADR-0358](0358-planning-keeps-memory-only-on-purpose-a-matter-that-has-changed-is-tidied-in-the-background-and-planning-can-search-past-episodes-read-one-whole-and-read-its-origins-older-history.md)
   (§4:5, in the addition alone), as §9 records.
 - Partially superseded: 2026-11-26 by [ADR-0388](0388-before-the-stores-withhold-a-name-a-write-adds-must-resolve-a-limit-counts-what-the-store-holds-and-a-story-start-the-pin-pass-the-upcoming-event-producer-and-a-work-with-no-facts-each-read-by-a-sight.md) — §2:1 and its table, in the addition alone: the observer's pin pass (ADR-0338 §9:6) is a fourth job this decision covers, run once for each person domain in the observer's run before its episodes, by the sight of a run tending that domain (ADR-0388 §4). The table's upcoming-event producer row, in the addition alone: its reads of the person-model store and its writes through the notification store are a run's, by `Sight.of_run` for the domain its source's home is in, made once for each pass, under §3:3, §4, §5 and §7; it stays no upkeep job (ADR-0388 §7). Every other clause stands. These replacements take effect on ratification of ADR-0388. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §3:2, §4:1, §4:2 and §6:2, whole, and §1:2, §1:3 and §6:1 in what they rule by a domain: a run of upkeep reads and writes by stamps, what code writes carrying what it read (ADR-0414 §5:3, §14). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

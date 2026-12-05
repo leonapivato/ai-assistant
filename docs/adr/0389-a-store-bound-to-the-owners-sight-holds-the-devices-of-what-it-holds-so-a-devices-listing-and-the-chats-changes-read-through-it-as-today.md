@@ -1,6 +1,6 @@
 # 389. A store bound to the owner's sight holds the devices of what it holds, so a device's listing and the chat's changes read through it as today
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0414 (§3:1 and §3:3: a deletion's home retires)
 - Date: 2026-11-26
 - Scope: an amendment to decisions D1 and D3 of milestone 22, "Every record has a home"
   (acceptance [#3709](https://github.com/leonapivato/ai-assistant/issues/3709), batch
@@ -22,6 +22,7 @@
   [ADR-0383](0383-each-record-carries-its-home-and-every-read-a-work-a-producer-or-a-run-makes-is-of-a-store-bound-to-one-sight-which-answers-as-though-it-held-only-what-that-sight-sees.md)
   (§3's conversations row, in the addition alone; §3:3, in its reach; §7:2 and §9:3, each in the
   addition alone), as §6 records.
+- Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §3:1 and §3:3, whole: a record's home retires, a deletion's with it (ADR-0414 §14:3). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
