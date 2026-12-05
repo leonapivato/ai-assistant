@@ -384,8 +384,12 @@ the window.
 > is its own CUB.
 
 > **Normative.** A person can be asked only about what they may see, so a CUB can be widened by
-> asking only where every holder of it is among those who may see it; otherwise the requester first
-> lets the missing holder see it, or vouches (§11) and sends alone.
+> asking only where every holder whose ticket it needs (§10:3) is among those who may see it;
+> otherwise the requester first lets the missing holder see it, or vouches (§11) and sends alone.
+
+So a note holding the owner's stamp, viewers the owner, and a public source's stamp, viewers
+anyone, is widened to a contact on the owner's ticket alone: the source's stamp already includes
+the contact, so the source is never asked, and that it cannot see the note blocks nothing.
 
 > **Normative.** Confirming and widening differ: confirming a call is asked of the requesters who
 > could make it and the first reply settles it (ADR-0413 §4:2, §4:4); widening is asked of every
@@ -827,13 +831,27 @@ sessions' answer to the owner's question quoted beside them; §2:7 and the note 
 "fixed when the block arrives" beside widening in place; §5:1's list of the writes that do not take
 the whole score, and a stored CUB passed on unchanged read as no write; §5:2's reach into ADR-0413
 §5:6, its last limb's instruction alone, a task a confirmed call set keeping its confirmer as its
-requester; §5:5's reading that each requester's added stamp holds that requester; §16:3, which the scenario test found and no quote of the owner's states; §6:11's reading
-of "a normal card"; §8:4's "stays as built until it is"; §10:14, a widening bounded by no named record, and §14:5, the build that retires the home waiting
-on the decision about the hub's own work, both read from §10:3, §10:10 and §8:4 by this decision to
-settle the merged clauses that would otherwise bind; §14's note on a sight's bounds and on
+requester; §5:5's reading that each requester's added stamp holds that requester; §16:3, which
+the scenario test found and no quote of the owner's states; §6:11's reading of "a normal card";
+§8:4's "stays as built until it is"; §10:14, a widening bounded by no named record, and §14:5, the
+build that retires the home waiting on the decision about the hub's own work, both read from §10:3,
+§10:10 and §8:4 by this decision to settle the merged clauses that would otherwise bind; §14's note on a sight's bounds and on
 ADR-0368 §9:5; §17:2, a person's `guard` and `unguard` staying as built; the name "the common
 providers"; the cases (§18); every clause §19 names and what it reads as standing, the held round's
 message among them; §20; §22's list; and every wording.
+
+**Two rulings of the coordinator's of 2026-12-05, not the owner's,** made on this decision's review
+before the owner read it:
+
+- §10:6 reads "every holder" as every holder whose ticket the widening needs (§10:3). The owner's
+  sentence for it, "so whats the general rule for this, every holder for the CUB must be in the
+  intersection of all the viewers?", was about holders who are asked: its reason is that a person
+  asked must be able to see, and a holder whose stamp already includes the new viewer is not asked,
+  whoever the caller is. The owner's words stand wherever someone is actually asked.
+- §6:9 stands as written, and the reviewer's request to check a pass-on against the activation's
+  privacy is refused (Alternatives considered). The Consequences line on the unchecked choice of
+  which stored CUB to pass on is this decision's own, not an owner ruling; the owner sees it before
+  ratifying.
 
 **What the owner's draft states that is not repeated here as a rule:** its examples, which §2's and
 §3's notes and §18 restate without names; and its worked case, which §18's fourth row restates.
@@ -871,6 +889,10 @@ Seen by the owner in the scenario test, to be lived with unless found unwanted:
   it is widened with history.
 - A read can close the place a request was made in, for replies and for cards.
 
+Left open knowingly, for the owner to see before ratifying: what is passed on is checked on its own
+stamps and the model's choice of which stored CUB to pass on is not checked, so a choice made after
+a narrower read can carry something of that read (§6:9).
+
 Harder: every store, every reading of a home and every place that reads a level, a say or a score
 changes when this is built (§20), and asking several people for one call is new.
 
@@ -894,4 +916,10 @@ second person or an entity is admitted, when vouching is built, and if the owner
 - **A vouch that edits the original.** Set aside by the owner: a vouch always makes a new record
   (§11:2).
 - **A tool filter by authority.** Set aside by the owner (§15:6).
+- **Checking a pass-on against the activation's privacy**, so that the choice of which stored CUB
+  to send carries what the activation read. Refused by the coordinator on 2026-12-05 (§23): the
+  request to send a widened CUB ordinarily arrives in a place narrower than where it is going, as
+  when the owner asks in their own chat for a message to go to a contact, so the sending
+  activation's privacy never covers the contact and the check would stop every such send. The
+  design widens the CUB and checks the CUB (§6:9, §10:10).
 - **A home per record.** Replaced by one store with a slice per holder (§14:1).
