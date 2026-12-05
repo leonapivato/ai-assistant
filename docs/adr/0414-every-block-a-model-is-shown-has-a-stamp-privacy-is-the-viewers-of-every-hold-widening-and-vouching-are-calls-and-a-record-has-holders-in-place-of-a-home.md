@@ -31,7 +31,7 @@
   and §6:8 rule by a domain), ADR-0386 (§1:2, §2:1 to §2:3, §3:1, §3:2, §4:1, §4:2, §5:1, §5:2,
   §6:1, §6:2), ADR-0387 (§5:2, §6:5's *for no one*), ADR-0388 (§4:3, and what §2:3, §2:5, §3:2 and
   §7:1 rule by a home), ADR-0389 (§3:1, §3:3), ADR-0390 (§1:3, §2:1, §3:2, §4:1, §5:4's home limb,
-  §5:5's last limb, §5:6's *its home and*), ADR-0391 (§2:4's second sentence), ADR-0392 (§4:1 to §4:5, §7:3),
+  §5:5 for a widened CUB, §5:6's *its home and*), ADR-0391 (§2:4's second sentence), ADR-0392 (§4:1 to §4:5, §7:3),
   ADR-0393 (§2:1, §3:3, §3:6, §4:7, §5:5's last limb, §6:1's and §6:3's home limbs), ADR-0396 (§2:3, §4:4, §4:5, §5:3, §6:1),
   ADR-0397 (§5:1, §5:2), ADR-0399 (§2:1 to §2:3, in what they rule by a home), ADR-0408 (§2:1, for the privacy ground), ADR-0412 (§2:1, §3:4, §5:2,
   §5:4, §5:5, §6:1, §7:4, §8:3, §8:4, §8a:1, §8a:2, §8a:4) and ADR-0413 (§3:7, §4:6, §5:2, §5:3,
@@ -416,8 +416,17 @@ the contact, so the source is never asked, and that it cannot see the note block
 > privacy check with no ticket. This decision says nothing about which voices may send.
 
 > **Normative.** A widening is bounded by no record the widened CUB names: it widens that CUB on the
-> tickets of every holder of that CUB's stamps (§10:3), and ADR-0390 §5:5's bound on an act that
-> widens a record no further than the records it names does not apply to it.
+> tickets of every holder of that CUB's stamps (§10:3), and neither ADR-0390 §5:5's holding of a
+> record's score inside the score of each record it names nor its bound on an act that widens a
+> record applies to a CUB so widened.
+
+> **Normative.** A reader is shown a CUB's names, a member, link, pin, mark, lineage, reply or
+> evidence, only where it sees the record named; a name of a record it does not see is left out, as
+> ADR-0383 §8:2 has a record never written, so no name a reader is shown names a record withheld from
+> it and no view marks one withheld (ADR-0383 §8:3).
+
+So where the owner widens a stored reply to a contact while the message it replies to stays the
+owner's alone, the contact is shown the reply and not its link to that message.
 
 A call that waits on tickets from several people is new against the build, where one request has
 one person and a ticket is used at once by the activation its approve starts (§20). A kind of the
@@ -604,7 +613,7 @@ on. Replaced or narrowed:
 | ADR-0370 §5:9, *A card that asks for a yes under §5:3 passes the mark* | A card is a send, checked as any | §6:3 |
 | ADR-0372 §3:6's first sentence: a model narrows a block of its domain, or a record its work writes | Only as it writes a record, by the writing call's field; never an earlier record | §5:4, §5:7 |
 | ADR-0383 §2:1 to §2:3, §3:1, §3:2, §4:1 to §4:7, §5:1 to §5:4: the home value, its stores, its writes, records with none | Retired with the home; a record carries stamps | §14:1, §14:3 |
-| ADR-0383 §1:2, §6:2, §6:4, §6:5, §6:8, §7:5, §8:3, §10:3, in what each rules by a home | A sight sees by stamps; its bound for whom a work is for retires, its bounds by sender and by a task's requesters stand | §3:3, §8:1, §14 |
+| ADR-0383 §1:2, §6:2, §6:4, §6:5, §6:8, §7:5, §8:3, §10:3, in what each rules by a home | A sight sees by stamps; its bound for whom a work is for retires, its bounds by sender and by a task's requesters stand; §8:3's guarantee holds by leaving out a name of a record the reader does not see | §3:3, §8:1, §10:15, §14 |
 | ADR-0384 §3:2, §4:1, §4:2, §6:2; §1:2, §1:3, §3:1, §5:1 to §5:3, §6:1 in what they rule by a domain | A run reads and writes by stamps; what upkeep may read and tend is a later decision, and the build that retires the home waits on it | §5:3, §8:4, §14:5 |
 | ADR-0385 §2:1 to §2:3, §5:4, §6:1, §6:2; §1:2, §3:1, §3:3, §5:2, §6:3, §6:4, §6:8 in what they rule by a domain | Deleting and exporting are a holder's powers, left to the powers decision | §14:2 |
 | ADR-0386 §1:2, §2:1 to §2:3, §3:1, §3:2, §4:1, §4:2, §5:1, §5:2, §6:1, §6:2: a home on each record and minting member | Retired with the home | §14:3 |
@@ -616,7 +625,7 @@ on. Replaced or narrowed:
 | ADR-0390 §3:2: the meet of the score it had and the write's | The union of stamps | §2:4 |
 | ADR-0390 §4:1: a score changed only by its domain's data-rights holder or a model's narrowing | Changed only by widening in place; no narrowing afterwards | §2:7, §5:7, §10 |
 | ADR-0390 §5:4, the home limb; §5:6, *its home and* | By stamps alone | §3:3, §14:1 |
-| ADR-0390 §5:5's last limb, a widening no further than the records named | A widening widens the one CUB on its holders' tickets; the rest of §5:5 stands, its meet read as the union of stamps | §2:4, §10:14 |
+| ADR-0390 §5:5, for a widened CUB: its score inside each named record's, and a widening no further than them | A widening widens the one CUB on its holders' tickets, and a reader is shown a name only of a record it sees; for every other write §5:5 stands, its meet read as the union of stamps | §2:4, §10:14, §10:15 |
 | ADR-0391 §2:4's second sentence, *its home's people's* | Retired with the home; what a record stored before the build carries is asked when a build is planned | §1:4, §21 |
 | ADR-0392 §4:1 to §4:5: the ceiling's tool filter | Tools shown by their stamps; no filter by authority | §15 |
 | ADR-0392 §7:3: a reader sees a memory by its home | By stamps | §3:3, §14:1 |
@@ -655,7 +664,7 @@ on. Replaced or narrowed:
 Read through and standing: ADR-0361 §5:1, one ticket per person; ADR-0368 §2:2 to §2:6, §3:2,
 §3:4, §3:6's first sentence, §4:1 to §4:5, §5:1, §6, §7, §8:4, §8:5; the rest of ADR-0383 to
 ADR-0389, a store bound to a sight answering as though it held only what the sight sees, the sight
-read from stamps; ADR-0390 §5:5 save its last limb, the rule along names, as ADR-0392 §7:1 leaves it; ADR-0392
+read from stamps; ADR-0390 §5:5 save for a widened CUB (§10:14), the rule along names, as ADR-0392 §7:1 leaves it; ADR-0392
 §7:1, §7:2; ADR-0393 §2:3, its writers' refusals until a build lifts them; ADR-0397 §5:3; ADR-0408
 §2:2 to §2:4 for every other ground; ADR-0411; ADR-0412 §3:1 to §3:3, §3:5, §4, §5:1, §5:3, the
 held round's message read as §6:8's ordinary shortfall, §6:2 to §6:4, §7:1 to §7:3, §8:1, §8:2,
@@ -833,9 +842,9 @@ the whole score, and a stored CUB passed on unchanged read as no write; §5:2's 
 §5:6, its last limb's instruction alone, a task a confirmed call set keeping its confirmer as its
 requester; §5:5's reading that each requester's added stamp holds that requester; §16:3, which
 the scenario test found and no quote of the owner's states; §6:11's reading of "a normal card";
-§8:4's "stays as built until it is"; §10:14, a widening bounded by no named record, and §14:5, the
-build that retires the home waiting on the decision about the hub's own work, both read from §10:3,
-§10:10 and §8:4 by this decision to settle the merged clauses that would otherwise bind; §14's note on a sight's bounds and on
+§8:4's "stays as built until it is"; §10:14, a widening bounded by no named record, and §10:15, a name of a record the reader does not see left out, and §14:5, the
+build that retires the home waiting on the decision about the hub's own work, each read from §10:3,
+§10:10, §8:4 and ADR-0383 §8:2 by this decision to settle the merged clauses that would otherwise bind; §14's note on a sight's bounds and on
 ADR-0368 §9:5; §17:2, a person's `guard` and `unguard` staying as built; the name "the common
 providers"; the cases (§18); every clause §19 names and what it reads as standing, the held round's
 message among them; §20; §22's list; and every wording.
