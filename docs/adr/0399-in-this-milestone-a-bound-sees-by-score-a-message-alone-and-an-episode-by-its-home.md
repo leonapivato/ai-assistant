@@ -1,6 +1,6 @@
 # 399. In this milestone a bound sees by score a message alone, and an episode by its home
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0414 (§2:1 to §2:3, in what they rule by a home: every record is seen by its stamps)
 - Date: 2026-11-29
 - Scope: an amending decision of milestone 23, "Every place has an audience, and sends are
   checked" (acceptance [#3798](https://github.com/leonapivato/ai-assistant/issues/3798)), on
@@ -17,6 +17,7 @@
   narrows what ADR-0393 §11 has `bound` on `MemoryStore` and `MemoryWriter` owe, so it takes the
   adversarial and the architecture review.
 - **Partially supersedes** ADR-0393 (§6:2, in its reach alone), as §5 records.
+- Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §2:1 to §2:3, in what they rule by a home or by a record's kind: every record is seen by its stamps (ADR-0414 §3:3); they stand as built until the later decision on what the hub's own work may read (ADR-0414 §14:5). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
