@@ -1,6 +1,6 @@
 # 386. A record's home joins the fields, the reads and the minting members earlier decisions closed
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0414 (§1:2, §2:1 to §2:3, §3:1, §3:2, §4:1, §4:2, §5:1, §5:2, §6:1 and §6:2: a record's home retires)
 - Date: 2026-11-26
 - Scope: decision D4 of milestone 22, "Every record has a home" (acceptance
   [#3709](https://github.com/leonapivato/ai-assistant/issues/3709), batch
@@ -30,6 +30,7 @@
   (§6:1's `ActivationEffect` row); and
   [ADR-0383](0383-each-record-carries-its-home-and-every-read-a-work-a-producer-or-a-run-makes-is-of-a-store-bound-to-one-sight-which-answers-as-though-it-held-only-what-that-sight-sees.md)
   (§12:2, in its reach).
+- Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §1:2, §2:1 to §2:3, §3:1, §3:2, §4:1, §4:2, §5:1, §5:2, §6:1 and §6:2, whole: a record's home retires, with every field and argument that carries it (ADR-0414 §14:3). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
