@@ -11,8 +11,8 @@
   (§17); then the cases a person meets (§18), every clause it amends (§19), what building it would
   need (§20), stored data (§21), what it leaves (§22) and whose each point is (§23).
 - Authorization: the owner's words of 2026-12-04 and 2026-12-05 (UTC), quoted verbatim in §23,
-  the owner's privacy draft of 2026-12-05, cited there without being reproduced, and the owner's
-  word on the whole design to the coordinator on 2026-12-05, "im driving it, so the amendments
+  the walk's draft of 2026-12-05, written by the review session from the owner's rulings,
+  cited there only where no words of the owner's are found, and the owner's word on the whole design to the coordinator on 2026-12-05, "im driving it, so the amendments
   stand". §23 marks every point that is **this decision's own, not an owner ruling**. The
   coordinator assigned 0414. It stands `Proposed` until the owner has read it.
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field or code. It
@@ -460,8 +460,8 @@ alone; asking the other holders is for when that person chooses not to.
 
 So (the second person, {the owner, the second person}, normal) becomes (the owner, {the owner,
 the second person}, normal), and (the owner, anyone, weak) becomes (the owner, anyone, normal). The
-owner accepted §11:4: a person who can see the words could already paste them as their own, and
-vouching is the same act done openly.
+walk's draft gives §11:4's reason: a person who can see the words could already paste them as
+their own, and vouching is the same act done openly.
 
 ### 12. Stores outside the hub
 
@@ -559,15 +559,16 @@ sent, stands.
 ### 17. What stays as built
 
 > **Normative.** What this decision does not name stays as merged and built, and no removal is
-> inferred from an omission in the owner's draft.
+> inferred from an omission in the owner's words or in the walk's draft.
 
 > **Normative.** A person's own act on the wire that narrows or widens a record they hold, `guard`
-> and `unguard` (ADR-0217 §7), stays as built; whether §5:7 reaches it is left with forgetting
-> (§22).
+> and `unguard` (ADR-0217 §7), stays as built until the owner says whether it goes with §5:7 or
+> stays until forgetting is designed.
 
-§17:2 is this decision's own (§23): §5:7 speaks of a hold not being narrowed afterwards, and the
-owner's words for it answer a model's narrowing of an earlier record; a person's own act on the
-wire was not put to them.
+Whether a holder may narrow their own hold afterwards, even where others lose sight of it, was put
+to the owner, and they answered no, for now, in the words §23 quotes for §5:7. That the built `guard` and `unguard` do so today was not put to them; they are
+being asked. §17:2's leaving the two as built until they answer is this decision's own, pending the
+owner (§23).
 
 ### 18. The cases, as a person meets them
 
@@ -669,7 +670,8 @@ read from stamps; ADR-0390 §5:5 save for a widened CUB (§10:14), the rule alon
 §2:2 to §2:4 for every other ground; ADR-0411; ADR-0412 §3:1 to §3:3, §3:5, §4, §5:1, §5:3, the
 held round's message read as §6:8's ordinary shortfall, §6:2 to §6:4, §7:1 to §7:3, §8:1, §8:2,
 §9, §11; ADR-0413 §2, §3:1 to §3:6, §4:1 to §4:5, §4:7, §4:8, §5:1, §5:4, §5:5, §6:3 to §6:9,
-§6:11 to §6:18, §7:1, §7:2, §7:4, §7:6, §7:7, and §6:13, which §3:9 now has as the owner's.
+§6:11 to §6:18, §7:1, §7:2, §7:4, §7:6, §7:7, and §6:13, which §3:9 restates, still the review
+session's and the coordinator's, unruled.
 
 ### 20. What building it would need
 
@@ -731,8 +733,8 @@ build is planned.
 
 - **Powers:** deleting and exporting (§14:2), who holds a place and may change its starting
   viewers (§7:5), and how a power is given.
-- **Forgetting:** narrowing a stored hold and what happens to what was built on it (§5:7), a
-  person's own `guard` among it (§17:2).
+- **Forgetting:** narrowing a stored hold and what happens to what was built on it (§5:7), and,
+  once the owner has answered, a person's own `guard` (§17:2).
 - **What the hub's own work may read** (§8:4), upkeep's runs and what each tends once a record has
   no home among it (§14:5).
 - **Asking someone else:** tickets from several people, the way back to the asker, expiry and
@@ -756,30 +758,34 @@ build is planned.
 ### 23. Whose each point is
 
 The owner's words are verbatim, from the walk of 2026-12-04 and 2026-12-05 (UTC) and the scenario
-test of 2026-12-05, as the coordinator's record holds them. Points the owner's privacy draft of
-2026-12-05 states are cited to it without being reproduced; a sentence of the owner's that names a
-person is cited, never quoted.
+test of 2026-12-05, as the review session's and the coordinator's records hold them. A sentence of
+the owner's that names a person is cited, never quoted. The walk's draft of 2026-12-05, written by the review session from the owner's rulings is cited only for a
+point where no words of the owner's were found, and says so.
 
 | Point | The owner's words |
 | --- | --- |
 | Every CUB has a stamp (§2:1) | "So everything the model sees is a CUB and every CUB has a stamp" |
-| The stamp, its parts, a score, the voice and the hold, one score for both, union, one speaker's several stamps, fixed on arrival, the neutral values (§2:2 to §2:6, §2:8) | The owner's privacy draft of 2026-12-05 states each; the name: "stamp works" |
-| Viewers; a holder among their viewers; a thing's privacy (§3:1, §3:3) | The owner's privacy draft of 2026-12-05 |
+| The stamp, its parts, a score, the voice and the hold, one score for both, union, one speaker's several stamps (§2:2 to §2:5) | "Does this mean we can combine it into one set. (Speaker/holder, Privacy/who can see, sureness). For several speakers at different surenesssess, the surenesses can stake for trace, but is effectively the lowest."; "Is there a way to make the operation the same for combining"; the name: "stamp works" |
+| Fixed on arrival, viewers from the place or store, no sureness on viewers (§2:6) | "your pick is good", to each |
+| The neutral values (§2:8) | None: the review session's, shown to the owner in a table and not answered; unruled |
+| Viewers; a holder among their viewers; a thing's privacy (§3:1, §3:3) | "Yes it should be intersection not union."; "well he wouldnt really see anything because the cubs will combine, no?"; and §3:2's quotes for the holder rule |
 | Unknown is anyone, and a holder (§3:2) | "Is unknown equal to anyone, I think so since authority of anyone means authority of everyone means authority of only what everyone can do."; "why not have unknown be a holder, what if a stranger wants to leave a message to a specific person?"; "I think the rule is that the holder must be in the list of who can see it, unless its unknown, in which case who can see it holds it." |
 | Entities follow the same rule (§3:4) | "public source and the hub are just entities, they should all follow the same rule no? Can an entity not be a holder?" |
 | An entity's own identity (§3:5) | "yes", to "Do you agree that an entity gets its own identity, like a person?" |
 | The hub's stamp on top (§3:6) | "isnt this just a normal case of the hub being an entity? It just adds its own stamp ontop of the other stuff?" |
-| Trust is about authority only (§3:9) | The owner's privacy draft of 2026-12-05 |
+| Trust is about authority only (§3:9) | None: a row of the review session's table the owner never answered; the review session's and the coordinator's, unruled, as ADR-0413 §6:13 was |
 | A CUB's parts (§4:1) | "we could add some sort of CUB decomposition, a way of breaking a combined CUB into its smaller CUBs, so you could remove a single CUB that's causing the excesive stamp or something. Or atleast have the mechanism to eventually support this" |
-| A forward its own CUB; what a model wrote is one CUB (§4:2, §4:3) | The owner's privacy draft of 2026-12-05 |
-| What an activation writes (§5:1) | The owner's privacy draft of 2026-12-05 |
+| A forward its own CUB (§4:2) | The owner's words in the walk, not reproduced because they name people |
+| What a model wrote is one CUB (§4:3) | The review session's rule; the owner's words on its consequence: "This is fine for now" |
+| What an activation writes (§5:1) | The owner's own authority draft of 2026-12-03, as ADR-0413 cites it |
 | No exception for a confirmed call (§5:2) | "what if the after the confirmation, anything that it writes is just as if it did it normally, so it carries the exact authority score as if it didnt need the confirmation, does that work, where does it change behavior?"; "I the the new version is better because its safer, and it doesnt allow laundering through this mechanism, laundering should happen through very specific methods, like digest, what do you think?"; on the cost, "thats fine if the cost arrives before the cure, im designing for the end state" |
 | What went into a record (§5:3) | "ok yes this is good" |
 | A field on the writing call (§5:4 to §5:6) | "ok yes, it should be a field on the tool, as you said right?" |
 | No narrowing afterwards; `keep_private` retired (§5:7) | "I think for now and simplicity, we should say no, because what if others have stuff based off of it, it goes into forgetting and gets too complicated"; and "looks good", to the coordinator's plain statement of the built keep-private call retired |
 | Specific methods (§5:8) | As §5:2's second quote |
 | An approval's viewers (§5:9) | "Shouldnt it be the same viewers as it was before the approval?" |
-| The check on the way out, the calls checked (§6:1, §6:2) | The owner's privacy draft of 2026-12-05 |
+| The check on the way out (§6:1) | "I imagine that privacy mechanism is pretty similar to the authority score mechanism, and that it gets compared to the audience instead permissions, right?" |
+| The calls checked (§6:2) | The review session's list, not objected to |
 | A card is a send (§6:3) | "yeah, so its not an exception right." |
 | A provider and a carrier in the audience (§6:4) | "I think thats fine, right?", of carriers; and "looks good", to the coordinator's plain statement of a provider as audience reversing milestone 23 |
 | The brain (§6:5) | "I agree, not for the non-tool call things. But if theres a tool call thats like "ask gemini" or something, then maybe, its like another provider, but the line that it is a call seperate from the "brain" of the system" |
@@ -787,31 +793,33 @@ person is cited, never quoted.
 | A shortfall: no mechanism, no fixed line (§6:8) | "Your recommendation is right, and I think no to fixed line."; and "Im fine with the silence, I think thats correct behavior, and I dont htink that it would be able to say Ill check your private notes because it seeing you have private notes may be private. Anyway this seems not like a rules confusion, but a how the rules would carry out confusion, so no design change here right?" |
 | Short on both sides (§6:10) | "Sure, it doesnt really make a difference tho right?" |
 | A task short when it fires (§6:11) | "Why not just do a normal card? like a normal activation would?" |
-| Sureness and audience on a connection; a shared store (§7:1, §7:4) | The owner's privacy draft of 2026-12-05 |
+| Sureness and audience on a connection; a shared store (§7:1, §7:4) | "the others you said are good" |
 | Audience inside starting viewers (§7:2) | "the starting viewers is who can see it, the audience is who will see it, so audience is a subset of starting viewers, right?" |
 | Joining a place (§7:3) | "This is related to groups right, same idea when someone joins a group it can be the from now or with history" |
 | Who holds a place (§7:5) | "this is related to powers" |
 | The ceiling (§8:1) | "I thought it cant do this right? Similar to how the authority ceiling is the max sureness of the requestors togeather, the privacy ceiling can be that too right?"; of several requesters, "yes this was the ceiling" |
-| Where an activation starts (§8:2) | The owner's privacy draft of 2026-12-05 |
+| Where an activation starts (§8:2) | The review session's rule; then the owner's: "an activation can try to start at a place's privacy, but it isnt always guarenteed right." |
 | Looking narrower a separate step (§8:3) | "yes", to looking narrower as a separate step |
 | The hub's own work (§8:4) | "depends on the work, no?" |
-| Shedding both together (§9:1) | The owner's privacy draft of 2026-12-05 |
+| Shedding both together (§9:1) | "the others you said are good" |
 | The re-run on either side (§9:2) | "an activation can try to start at a place's privacy, but it isnt always guarenteed right. Maybe something in the short term memory narrows it, maybe something else. Even if it was guarenteed, then it could still follow the same rule and be fine, it just wouldnt have any effect, right?" |
 | Widening is a call (§10:1) | "I was thinking something along the lines of having a tool that changes the privacy, this why changing the privacy isnt a seperate mechanism, its just an authority call." |
 | One kind, at confirmed (§10:2) | "I guess it can be 1 kind, at confirmed, to a ticket says whether the request can even go, then if it needs to request to you, then it just assumes it. Does that work?" |
 | One CUB, only adds, every holder (§10:3) | "lets say the widen tool takes a single CUB and can only add viewers, and requires tickets from every holder." |
 | An Unknown hold widened; group membership (§10:4, §10:9) | "I agree with these 2" |
-| In place (§10:5); the requester first (§10:8); the approve path (§10:12) | The owner's privacy draft of 2026-12-05 |
+| Widening a CUB, in place (§10:5) | "lets say the widen tool takes a single CUB and can only add viewers"; "Ticket 2 and 3 should be used to widen the message M"; the words "in place" are the review session's, not objected to |
+| The requester first (§10:8) | "the tool could be designed in a way that that first card is only for that tool call (the request call)." |
+| The approve path (§10:12) | None: the two sessions' |
 | Asked only about what one may see (§10:6) | "so whats the general rule for this, every holder for the CUB must be in the intersection of all the viewers?" |
 | Confirming and widening differ (§10:7) | "your reading is right" |
 | Only the sent CUB; the model never widens (§10:10) | "Is the question here how to only widen the CUB that gets sent?", answered yes by both sessions; and "We said the model can only narrow, not widen, right?" |
 | An instruction's own hold (§10:11) | "sure. If that requires a new mechanism now we dont have to design it now tho, right" |
-| The send separate; the permissions decision's (§10:13, §22) | The owner's privacy draft of 2026-12-05; for the permissions decision only, "What if specific kinds of sends are open to unknown, so people in family, or I allow the assistant to text me when ever, not every contact I have being open to unknown. Does that work?"; and of an entity as a known speaker, "yes right, does that work?" |
-| Vouching (§11:1, §11:4, §11:5) | The owner's privacy draft of 2026-12-05 |
+| The send separate; the permissions decision's (§10:13, §22) | "then sending it should be no ticket since its wide and sending to another person usually doesnt require that authority, right?"; for the permissions decision only, "What if specific kinds of sends are open to unknown, so people in family, or I allow the assistant to text me when ever, not every contact I have being open to unknown. Does that work?"; and of an entity as a known speaker, "yes right, does that work?" |
+| Vouching (§11:1, §11:4, §11:5) | The owner's words in the walk, not reproduced because they name a person; and "nice", to the rules as the review session listed them |
 | Always a new record (§11:2) | "why not always a new one?" |
 | Every stamp the voucher's (§11:3) | "yes every" |
 | Not the vouching activation's score (§11:6) | "yes", to: a vouch's new record does not carry the vouching activation's score |
-| Outside stores (§12:1) | The owner's privacy draft of 2026-12-05 |
+| Outside stores (§12:1) | "An internal representation of them can, or some method of connecting them to a memory, right?" |
 | By the connection (§12:2) | "Based on the connection, right?" |
 | Strangers (§13:1) | "This is fine, we have the foundation, maybe a method can be introduced for temporary identities, which are just strangers on a specific connection within a short timeframe or something, but the important thing is the foundation is there" |
 | One store, slices (§14:1) | "What if there is a single store, and each holder has their own view/slice of it, does that work?" |
@@ -827,7 +835,11 @@ person is cited, never quoted.
 | Stored data (§21) | "a fresh wipe wouldnt be bad, design for the end state" |
 | The whole design | "im driving it, so the amendments stand" |
 
-**This decision's own, not an owner ruling:** §3:7, a fixed-shape value code checked from an
+**This decision's own, not an owner ruling:** §2:8, the neutral values, the review session's,
+unruled; §3:9, trust about authority only, the review session's and the coordinator's, unruled, as
+ADR-0413 §6:13 was; §4:3, what a model wrote being one CUB, the review session's rule; §6:2, the
+calls checked, and §10:5's "in place", the review session's, not objected to; §8:2, the review
+session's rule, with the owner's words beside it; §10:12, the two sessions'; §3:7, a fixed-shape value code checked from an
 outside reply carrying the hub's voice and its source's viewers, and §3:8, a hub's hold narrower
 than anyone held as an Unknown hold is, the coordinator's and the review session's, unruled; §6:6,
 the brain's reach, every model of an activation, the background passes after it and the embedder,
@@ -845,7 +857,7 @@ the scenario test found and no quote of the owner's states; §6:11's reading of 
 §8:4's "stays as built until it is"; §10:14, a widening bounded by no named record, and §10:15, a name of a record the reader does not see left out, and §14:5, the
 build that retires the home waiting on the decision about the hub's own work, each read from §10:3,
 §10:10, §8:4 and ADR-0383 §8:2 by this decision to settle the merged clauses that would otherwise bind; §14's note on a sight's bounds and on
-ADR-0368 §9:5; §17:2, a person's `guard` and `unguard` staying as built; the name "the common
+ADR-0368 §9:5; §17:2's leaving `guard` and `unguard` as built until the owner answers, pending the owner; the name "the common
 providers"; the cases (§18); every clause §19 names and what it reads as standing, the held round's
 message among them; §20; §22's list; and every wording.
 
@@ -862,7 +874,11 @@ before the owner read it:
   which stored CUB to pass on is this decision's own, not an owner ruling; the owner sees it before
   ratifying.
 
-**What the owner's draft states that is not repeated here as a rule:** its examples, which §2's and
+**Provenance corrected on 2026-12-05,** after the review session read this decision against its
+files: the walk's draft is the review session's text, not the owner's, and each point above now
+cites the owner's own words or says whose it is. No rule changed.
+
+**What the walk's draft states that is not repeated here as a rule:** its examples, which §2's and
 §3's notes and §18 restate without names; and its worked case, which §18's fourth row restates.
 
 ## Consequences
@@ -906,8 +922,8 @@ Harder: every store, every reading of a home and every place that reads a level,
 changes when this is built (§20), and asking several people for one call is new.
 
 **Revisit** when the powers, forgetting, permissions and asking-someone-else decisions land, when a
-second person or an entity is admitted, when vouching is built, and if the owner rules §3:7, §3:8,
-§6:6, §14:4 or §16:4 otherwise.
+second person or an entity is admitted, when vouching is built, and if the owner rules §2:8, §3:7,
+§3:8, §3:9, §6:6, §14:4, §16:4 or §17:2 otherwise.
 
 ## Alternatives considered
 
