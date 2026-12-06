@@ -65,8 +65,8 @@ comes back refused with "it needs approval: ask for it with request_approval"
 built `request_approval` call (`REQUEST_APPROVAL` in `orchestration/approvals.py`): two calls
 and one card. `core/types.py` holds ADR-0417's `Viewers`, `Stamp`, `Score`,
 `scores_together`, `viewers_meet`, `privacy_of`, `holders_of`, `HUB_ENTITY_ID`, `HUB_STAMP` and
-`stamp_may_be_stored`; ADR-0417's requesters value and `COMMON_PROVIDERS_GROUP_ID` are not yet
-built, nor anything of ADR-0418.
+`stamp_may_be_stored`, and since the identities lane `COMMON_PROVIDERS_GROUP_ID`; ADR-0417's
+requesters value is not yet built, nor anything of ADR-0418.
 
 **Words** are those of ADR-0413 to ADR-0418: a CUB, a stamp, a hold and its holder, viewers, a
 score, a thing's privacy, a place's starting viewers and audience, the common providers, a kind,
