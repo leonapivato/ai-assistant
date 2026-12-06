@@ -1,6 +1,6 @@
 # 424. Every tool is the hub's and shown in every chat for now, and every place starts with the common providers among its viewers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: an amending decision. On 2026-12-06 the owner read where ADR-0420 (privacy in use)
   differs from what they meant and changed two of its rules. It records the two changes (§2, §3),
