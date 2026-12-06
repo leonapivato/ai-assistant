@@ -34,7 +34,7 @@
   §7:1 rule by a home), ADR-0389 (§3:1, §3:3), ADR-0390 (§1:3, §2:1, §3:2, §4:1, §5:4's home limb,
   §5:5 for a widened CUB, §5:6's *its home and*), ADR-0391 (§2:4's second sentence), ADR-0392 (§4:1 to §4:5, §7:3),
   ADR-0393 (§2:1, §3:3, §3:6, §4:7, §5:5's last limb, §6:1's and §6:3's home limbs), ADR-0396 (§2:1, §2:3, §2:4, §4:4, §4:5, §4:7, §4:8's
-  *of whom its work is for*, §5:3, §6:1), ADR-0397 (§5:1, §5:2), ADR-0399 (§2:1 to §2:3, in what
+  *of whom its work is for*, §5:3, §6:1, §8:3's last limb), ADR-0397 (§5:1, §5:2), ADR-0399 (§2:1 to §2:3, in what
   they rule by a home), ADR-0412 (§2:1, §3:4, §5:2,
   §5:4, §5:5, §6:1, §7:4, §8:3, §8:4, §8a:1, §8a:2, §8a:4) and ADR-0413 (§3:7, §4:6, §5:2, §5:3,
   §5:6, §6:1, §6:2, §6:10, §7:3, §7:5, §8:1, §8:2, and §9's and §10's rows on a standing rule),
@@ -730,6 +730,7 @@ on. Replaced or narrowed:
 | ADR-0396 §4:4, §4:7, §6:1, and §4:8's *of whom its work is for*: a send beyond the mark needs its person's yes, a call under a ticket that person answered passes, and the yes sends it and widens no record | Not done, the model told why; it requires confirmed, and goes on one confirmation request on that exact call to the requesters who could make it at confirmed, the first reply settling it; when it runs the confirmer's own stamps on the CUB it sent hold the target, and no other holder is asked or told; a call under that ticket passes | §6:8, §10a |
 | ADR-0396 §4:5, *whom the work is for* | Retired; the rest stands | §14:3 |
 | ADR-0396 §5:3, *a card asking for the mark's yes passes* | Every card is checked as a send | §6:3 |
+| ADR-0396 §8:3's last limb, *a message sent on a yes beyond its mark takes the place's audience so* | The message sent keeps its stamps, the confirmer's own gaining the target and no other holder's changing, so it can stay narrower than the place; the work and every record it came from stay as they were | §10a:4 |
 | ADR-0397 §5:1, §5:2: the tool list at the ceiling | A tool shown at the start only where its stamp changes nothing, and otherwise looked for | §15:3, §15:9 |
 | ADR-0412 §2:1: privacy of a record, a message, a work and a place | Read from stamps: whoever is in the viewers of every hold; a place's privacy is its starting viewers | §3:3, §7:2 |
 | ADR-0412 §3:4: the audience's ground of the re-run retires | A privacy ground returns beside the voices' | §9:2 |
