@@ -33,7 +33,6 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     DataTier,
     DomainExport,
@@ -45,10 +44,10 @@ from ai_assistant.core.types import (
     RecordHomeKind,
     Sight,
     StoryActor,
+    rule_score,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import (
-    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAssistantEngine,
     FakeConversationStore,
@@ -59,6 +58,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -137,8 +137,7 @@ def _candidate(key: str) -> NotificationCandidate:
         expires_at=EXPORT_AT + timedelta(days=36500),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -161,7 +160,9 @@ async def seed(subject: DomainExportSubject) -> None:
     await subject.chat.start(home=_SHARED, placement=OWNERS_SCORE)
     for key, home in (("k-own", _OWNERS), ("k-shared", _SHARED)):
         ruled = await subject.notifications.admit(
-            _candidate(key), home=home, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+            _candidate(key).model_copy(update={"score": home_stamps(home)}),
+            policy=FakeNotificationPolicy(),
+            score=rule_score(OWNERS_SCORE),
         )
         assert ruled.notification_id is not None
 

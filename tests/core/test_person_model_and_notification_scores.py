@@ -3,11 +3,11 @@
 Each record type of ADR-0393 §4's person-model and notifications rows refuses to be built
 without its score, and has no default for it, so no write can leave it out; mypy's
 ``call-arg`` refuses the constructor call besides. From ADR-0417's format step a
-person-model record's score is a ``score`` (§6, §9:1), a notification's still its
-``placement`` until its store is stepped. Each ``PersonModelStore`` and
-``NotificationStore`` member that mints a record takes its score as a keyword with no
-default, and each member that changes one takes the score its rule gives, ``None`` where
-it gives none narrower: on the Protocols, the canonical fakes and the SQLite stores alike.
+person-model record's score is a ``score`` (§6, §9:1), and a notification's too. Each
+``PersonModelStore`` and ``NotificationStore`` member that mints a record takes its score
+as a keyword with no default, and each member that changes one takes the score its rule
+gives, ``None`` where it gives none narrower: on the Protocols, the canonical fakes and the
+SQLite stores alike.
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ from ai_assistant.core.types import (
     ProfileField,
     ProfilePart,
     ProposedSuggestion,
-    RecordHome,
     ScoredRecord,
     StyleMark,
     SuggestionKind,
@@ -97,7 +96,6 @@ _RECORDS: Final[dict[str, tuple[type[BaseModel], dict[str, Any]]]] = {
         HeldNotification,
         {
             "id": "ntf-1",
-            "home": RecordHome.owners(),
             "candidate": NotificationCandidate(
                 candidate_key="k1",
                 producer="a-producer",
@@ -106,8 +104,7 @@ _RECORDS: Final[dict[str, tuple[type[BaseModel], dict[str, Any]]]] = {
                 noticed_at=_AT,
                 confidence=0.5,
                 sensitivity=DataTier.PERSONAL,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
             "kind": NotificationDispositionKind.HOLD,
             "reason": NotificationCondition.PERISHABLE,
@@ -162,10 +159,8 @@ def test_each_record_is_refused_without_its_score(name: str) -> None:
 
 
 def _parameter(owner: type, member: str) -> inspect.Parameter:
-    # ADR-0417 §12: the person model's members take a ``score`` from the format step.
-    person_model = owner in _IMPLEMENTATIONS[PersonModelStore]
-    name = "score" if person_model else "placement"
-    return inspect.signature(getattr(owner, member)).parameters[name]
+    # ADR-0417 §12: each member takes a ``score`` from the format step.
+    return inspect.signature(getattr(owner, member)).parameters["score"]
 
 
 @pytest.mark.parametrize(

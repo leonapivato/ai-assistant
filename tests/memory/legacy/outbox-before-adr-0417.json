@@ -1,0 +1,43 @@
+{
+ "entries": {
+  "dentist": {
+   "candidate_key": "dentist",
+   "confidence": 0.8,
+   "detail": null,
+   "expires_at": "2027-01-05T09:01:00Z",
+   "level": "lowers_nothing",
+   "noticed_at": "2026-12-06T08:56:00Z",
+   "notification_class": "calendar",
+   "producer": "upcoming",
+   "references": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "sensitivity": "personal",
+   "summary": "About dentist."
+  },
+  "train": {
+   "candidate_key": "train",
+   "confidence": 0.8,
+   "detail": null,
+   "expires_at": "2027-01-05T09:01:00Z",
+   "level": "weak",
+   "noticed_at": "2026-12-06T08:56:00Z",
+   "notification_class": "calendar",
+   "producer": "upcoming",
+   "references": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": true
+   },
+   "sensitivity": "personal",
+   "summary": "About train."
+  }
+ },
+ "leased": "dentist"
+}

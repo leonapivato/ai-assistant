@@ -189,6 +189,7 @@ from ai_assistant.core.types import (
     person_model_lists,
     profile_field,
     profile_value,
+    rule_score,
     said_folded,
     said_taken_together,
     score_of,
@@ -964,9 +965,13 @@ async def _written_preferences(
     Returns:
         The settings in force.
     """
-    # The owner's act: each record it re-arms takes the meet with its home's people, the
-    # owner's for every record the owner's sight sees (ADR-0393 §4:3, §4:5, ADR-0369 §7:1).
-    await store.set_preferences(preferences, placement=home_score(RecordHome.owners(), at=at))
+    # The owner's act: each record it re-arms is taken together with the hub's stamp for its
+    # home's people, the owner's for every record the owner's sight sees (ADR-0393 §4:3,
+    # ADR-0369 §7:1; ADR-0417 §4:5, §9's conversion, ``rule_score``), which narrows as the
+    # built meet did and adds no speaker.
+    await store.set_preferences(
+        preferences, score=rule_score(home_score(RecordHome.owners(), at=at))
+    )
     return await store.preferences()
 
 
@@ -4487,12 +4492,13 @@ class Engine:
             await self._delivery_surface().withdraw(notification_id)
         ):
             return True
-        # The owner's act: the record dismissed takes the meet with its home's people, the
-        # owner's for every record the owner's sight sees (ADR-0393 §4:3, §4:5, ADR-0369
-        # §7:1). A dismissal the outbox's withdrawal makes hands none (its contract is not
-        # the store's), which changes nothing while every score lies inside its home's people.
+        # The owner's act: the record dismissed is taken together with the hub's stamp for
+        # its home's people, the owner's for every record the owner's sight sees (ADR-0393
+        # §4:3, ADR-0369 §7:1; ADR-0417 §4:5, ``rule_score``). A dismissal the outbox's
+        # withdrawal makes hands none (its contract is not the store's), which changes
+        # nothing while every score lies inside its home's people.
         return await store.dismiss(
-            notification_id, placement=home_score(RecordHome.owners(), at=self._now())
+            notification_id, score=rule_score(home_score(RecordHome.owners(), at=self._now()))
         )
 
     async def _withdrawable(self, store: Bound[NotificationStore], notification_id: str) -> bool:

@@ -18,7 +18,6 @@ from gateway_timing import Timers
 
 from ai_assistant.core.errors import NotificationBudgetError, NotificationOutboxError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationDelivery,
@@ -30,11 +29,11 @@ from ai_assistant.interfaces.gateway.delivery import (
     DeliveryStream,
 )
 from ai_assistant.testing import (
-    OWNERS_SAY,
     FakeAssistantEngine,
     FakeNotificationOutbox,
     FakeNotificationStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 from ai_assistant.wire.errors import HubUnavailableError
 
 if TYPE_CHECKING:
@@ -64,8 +63,7 @@ def _delivery(number: int) -> NotificationDelivery:
             noticed_at=_AT,
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         ),
     )
 
@@ -968,8 +966,7 @@ async def test_a_delivery_no_stream_took_is_re_offered_after_its_lease_expires()
             noticed_at=at,
             confidence=0.9,
             sensitivity=DataTier.PERSONAL,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
     )
     timers = Timers()

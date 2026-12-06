@@ -23,25 +23,24 @@ import pytest
 from test_gateway_streams import _harness
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
     NotificationPreferences,
     NotificationReach,
     QuietWindow,
-    RecordHome,
+    rule_score,
 )
 from ai_assistant.interfaces.gateway.http import Request
 from ai_assistant.interfaces.gateway.records import RequestClass
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS
 from ai_assistant.testing import (
-    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAssistantEngine,
     FakeNotificationOutbox,
     FakeNotificationStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 pytestmark = pytest.mark.integration
 
@@ -111,8 +110,7 @@ def _candidate(*, at: datetime = _INSTANT, **overrides: Any) -> NotificationCand
         "noticed_at": at - timedelta(minutes=1),
         "confidence": 0.9,
         "sensitivity": DataTier.PERSONAL,
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
+        "score": OWNERS_STAMPS,
     }
     return NotificationCandidate(**(fields | overrides))
 
@@ -121,9 +119,8 @@ async def _hold(engine: FakeAssistantEngine, *, at: datetime = _INSTANT, **overr
     """Admit one candidate and return the id of the record it wrote."""
     ruling = await engine.notification_store.admit(
         _candidate(at=at, **overrides),
-        home=RecordHome.owners(),
         policy=engine.notification_policy,
-        placement=OWNERS_SCORE,
+        score=rule_score(OWNERS_SCORE),
     )
     assert ruling.notification_id is not None
     return ruling.notification_id

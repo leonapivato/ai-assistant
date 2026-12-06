@@ -133,6 +133,7 @@ from ai_assistant.core.types import (
     MessageAuthor,
     NewMessage,
     NotificationCandidate,
+    NotificationPreferences,
     ObservationAttempt,
     ObservationAttemptEnd,
     ObservationFinding,
@@ -216,6 +217,7 @@ from ai_assistant.core.types import (
     WorkFor,
     converted_score,
     rests_on_recorded_external_content,
+    rule_score,
     stamped_support,
 )
 from ai_assistant.evaluation import SqliteTraceStore
@@ -2731,10 +2733,10 @@ def _candidate(key: str, moment: Moment) -> NotificationCandidate:
         noticed_at=moment.ago(minutes=3),
         confidence=0.8,
         sensitivity=DataTier.PERSONAL,
-        # ADR-0395 §4:1: a candidate carries its say and level, so a later build reads them
-        # back; a calendar entry's, a stranger's at none (§3's producer row).
-        say=Say.a_stranger(),
-        level=Sureness.NONE,
+        # ADR-0417 §6: a candidate carries its score, what its producer read, so a later
+        # build reads it back; a calendar entry's, a stranger's at none (ADR-0395 §3's
+        # producer row, by §9's conversion placed for the owner).
+        score=converted_score(Say.a_stranger(), Sureness.NONE, _scored(moment)),
     )
 
 
@@ -2743,12 +2745,10 @@ async def _write_notifications(directory: Path, moment: Moment) -> None:
     store = _notifications(directory, traces)
     try:
         policy = DefaultNotificationPolicy(timezone=check_settings(directory).timezone)
-        # ADR-0393 §4:2: the record carries its score, so a later build reads one back.
+        # ADR-0417 §6: the record carries its candidate's score with the rule's, the hub's
+        # stamp for the owner's domain's people, so a later build reads it back.
         await store.admit(
-            _candidate("upgrade-held", moment),
-            home=RecordHome.owners(),
-            placement=_scored(moment),
-            policy=policy,
+            _candidate("upgrade-held", moment), score=rule_score(_scored(moment)), policy=policy
         )
     finally:
         store.close()
@@ -2814,6 +2814,31 @@ async def _read_outbox(directory: Path) -> Records:
         store.close()
         records.close()
         traces.close()
+
+
+#: The notification store's settings as a store first created reads them back.
+_DEFAULT_NOTIFICATION_PREFERENCES_READ: Final = to_json(NotificationPreferences())
+
+
+def _notifications_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-1 notification store reads back.
+
+    Under the owner's ruling recorded on issue #3998 (§8:6), every table is dropped and the
+    store left as first created: no held record, and the settings' shipped defaults.
+    """
+    carried = {key: value for key, value in records.items() if not key.startswith("held/")}
+    if "preferences" in carried:
+        carried["preferences"] = _DEFAULT_NOTIFICATION_PREFERENCES_READ
+    return carried
+
+
+def _outbox_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-1 outbox reads back: no entry.
+
+    Under the owner's ruling recorded on issue #3998 (§8:6), the queue and its counters are
+    dropped and the outbox left as first created.
+    """
+    return {key: value for key, value in records.items() if not key.startswith("entry/")}
 
 
 # --- connections.db -------------------------------------------------------------------
@@ -3596,8 +3621,22 @@ STORES: Final[tuple[Store, ...]] = (
     ),
     Store("grants", ("grants.db",), _write_grants, _read_grants),
     Store("reads", ("reads.db",), _write_reads, _read_reads),
-    Store("notifications", ("notifications.db",), _write_notifications, _read_notifications),
-    Store("outbox", ("outbox.db",), _write_outbox, _read_outbox),
+    Store(
+        "notifications",
+        ("notifications.db",),
+        _write_notifications,
+        _read_notifications,
+        shape=2,
+        carries={1: _notifications_dropped_carry},
+    ),
+    Store(
+        "outbox",
+        ("outbox.db",),
+        _write_outbox,
+        _read_outbox,
+        shape=2,
+        carries={1: _outbox_dropped_carry},
+    ),
     Store("connections", ("connections.db",), _write_connections, _read_connections),
     Store(
         "telegram",

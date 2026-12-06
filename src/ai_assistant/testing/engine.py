@@ -145,6 +145,7 @@ from ai_assistant.core.types import (
     person_model_lists,
     profile_field,
     profile_value,
+    rule_score,
     score_of,
     secret_value,
     stamped_support,
@@ -1654,7 +1655,7 @@ class FakeAssistantEngine:
         # canonical fake may not do.
         dismissed = await self.notification_outbox.withdraw(named) or (
             await self.notification_store.dismiss(
-                named, placement=home_score(RecordHome.owners(), at=_AT)
+                named, score=rule_score(home_score(RecordHome.owners(), at=_AT))
             )
         )
         return self._checked(dismissed, "dismiss_notification")
@@ -1883,7 +1884,7 @@ class FakeAssistantEngine:
         )
         self.calls.append(("set_notification_preferences", {"preferences": preferences}))
         await self.notification_store.set_preferences(
-            preferences, placement=home_score(RecordHome.owners(), at=_AT)
+            preferences, score=rule_score(home_score(RecordHome.owners(), at=_AT))
         )
         held = await self.notification_store.preferences()
         return self._checked(held, "set_notification_preferences")

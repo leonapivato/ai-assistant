@@ -25,19 +25,18 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationCondition,
     NotificationDispositionKind,
-    RecordHome,
+    rule_score,
 )
 from ai_assistant.testing import (
-    OWNERS_SAY,
     OWNERS_SCORE,
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 #: The clock's first reading. Local rather than imported from
 #: ``tests/core/notification_contract.py``: this module asserts one clause and needs
@@ -80,8 +79,7 @@ def _candidate(*, expires_at: datetime, noticed_at: datetime) -> NotificationCan
         expires_at=expires_at,
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -127,10 +125,7 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
     # The older record, admitted and dismissed the way ADR-0130 §8 left the key free.
     early = _NOW + timedelta(hours=1)
     older = await store.admit(
-        _candidate(expires_at=early, noticed_at=_NOW),
-        home=RecordHome.owners(),
-        policy=policy,
-        placement=OWNERS_SCORE,
+        _candidate(expires_at=early, noticed_at=_NOW), policy=policy, score=rule_score(OWNERS_SCORE)
     )
     assert older.notification_id is not None
     assert await store.dismiss(older.notification_id) is True
@@ -139,9 +134,8 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
     clock.at = early
     younger = await store.admit(
         _candidate(expires_at=early + timedelta(hours=1), noticed_at=early),
-        home=RecordHome.owners(),
         policy=policy,
-        placement=OWNERS_SCORE,
+        score=rule_score(OWNERS_SCORE),
     )
     assert younger.notification_id is not None
     assert younger.kind is not NotificationDispositionKind.DROP
@@ -164,9 +158,8 @@ async def test_a_legacy_overlap_suppresses_through_the_more_recently_admitted_re
 
     offered = await store.admit(
         _candidate(expires_at=late + timedelta(hours=1), noticed_at=clock.at),
-        home=RecordHome.owners(),
         policy=policy,
-        placement=OWNERS_SCORE,
+        score=rule_score(OWNERS_SCORE),
     )
 
     # A lookup narrowed to the most recently admitted record would admit this.

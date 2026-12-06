@@ -26,7 +26,6 @@ import pytest
 import structlog.testing
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -37,17 +36,18 @@ from ai_assistant.core.types import (
     RecordHome,
     Sight,
     SightMode,
+    rule_score,
 )
 from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.testing import (
-    OWNERS_SAY,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeNotificationPolicy,
     FakeNotificationStore,
     FakePersonModelStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -84,8 +84,7 @@ def _candidate(key: str = "k-1") -> NotificationCandidate:
         expires_at=AT + timedelta(hours=1),
         confidence=0.9,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -102,10 +101,9 @@ async def _notifications(mode: SightMode, *, cap: int = 10) -> FakeNotificationS
 async def _of_the_shared_things(store: FakeNotificationStore, key: str) -> None:
     """A held notification of another home than the owner's, written as a store holds one."""
     ruled = await store.admit(
-        _candidate(key),
-        home=RecordHome.shared(),
+        _candidate(key).model_copy(update={"score": home_stamps(RecordHome.shared())}),
         policy=FakeNotificationPolicy(),
-        placement=OWNERS_SCORE,
+        score=rule_score(OWNERS_SCORE),
     )
     assert ruled.kind is NotificationDispositionKind.INTERRUPT
 

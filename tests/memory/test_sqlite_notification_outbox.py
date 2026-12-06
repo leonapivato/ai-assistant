@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from notification_contract import CLASS, candidate
+from notification_contract import A_STRANGERS_STAMPS, CLASS, candidate
 from outbox_contract import NOW, NotificationOutboxContract
 
 from ai_assistant.core.errors import NotificationOutboxError, NotificationStoreError
@@ -28,10 +28,10 @@ from ai_assistant.core.types import (
     NotificationEnqueue,
     NotificationPreferences,
     NotificationReach,
-    Placement,
-    RecordHome,
     Say,
+    Score,
     Sureness,
+    rule_score,
 )
 from ai_assistant.memory import SqliteNotificationOutbox
 from ai_assistant.memory.notification_outbox import _run_to_completion
@@ -117,7 +117,7 @@ async def interrupting(
     )
     subject = candidate(key=key, expires_at=NOW + timedelta(hours=2))
     ruled = await records.admit(
-        subject, home=RecordHome.owners(), policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+        subject, policy=FakeNotificationPolicy(), score=rule_score(OWNERS_SCORE)
     )
     assert ruled.notification_id is not None
     return ruled.notification_id, subject
@@ -146,12 +146,12 @@ class TestTheDurableTransitions:
         assert delivery is not None
         assert delivery.notification.candidate_key == "k1"
 
-    async def test_an_entry_holds_its_candidate_s_say_and_level_across_a_restart(
+    async def test_an_entry_holds_its_candidate_s_score_across_a_restart(
         self, tmp_path: Path
     ) -> None:
-        """ADR-0395 §4:1: the candidate a claim hands back is the one offered, its say and
-        level among it, from a file this build made and labelled."""
-        offered = candidate(key="k1", say=Say.a_stranger(), level=Sureness.NONE)
+        """ADR-0417 §6: the candidate a claim hands back is the one offered, its score
+        among it, its say and level derived from that, from a file this build made."""
+        offered = candidate(key="k1", score=A_STRANGERS_STAMPS)
         first = build(tmp_path / "outbox.db")
         await first.offer(offered)
         first.close()
@@ -161,6 +161,7 @@ class TestTheDurableTransitions:
 
         assert delivery is not None
         assert delivery.notification == offered
+        assert delivery.notification.score == A_STRANGERS_STAMPS
         assert (delivery.notification.say, delivery.notification.level) == (
             Say.a_stranger(),
             Sureness.NONE,
@@ -873,12 +874,12 @@ class _RefusingStore(FakeNotificationStore):
         super().__init__(now=lambda: NOW)
         self.refuse = False
 
-    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
+    async def dismiss(self, notification_id: str, *, score: Score | None = None) -> bool:
         """Refuse when armed, so a caller's post-commit path can be exercised."""
         if self.refuse:
             msg = "the notification store is unavailable"
             raise NotificationStoreError(msg)
-        return await super().dismiss(notification_id, placement=placement)
+        return await super().dismiss(notification_id, score=score)
 
 
 class TestCleanupNeverTakesAReplacement:

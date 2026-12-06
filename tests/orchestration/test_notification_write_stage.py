@@ -21,7 +21,6 @@ import pytest
 
 from ai_assistant.core.errors import NotificationOutboxError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -32,16 +31,18 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     RecordHome,
+    rule_score,
+    scores_together,
 )
 from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.testing import (
-    OWNERS_SAY,
     FakeMemoryStore,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import NotificationOutbox, NotificationPolicy
@@ -78,8 +79,7 @@ def _candidate(*, key: str = "k-1", expires_at: datetime | None = None) -> Notif
         expires_at=expires_at if expires_at is not None else _NOW.replace(hour=10),
         confidence=0.9,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -312,6 +312,10 @@ async def test_the_record_is_scored_for_its_home_s_people_when_it_was_noticed() 
     await stage.offer(_candidate())
 
     (record,) = await store.held(limit=10)
-    assert record.placement == Placement(
-        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NOW
+    # ADR-0417 §9: the hub's stamp for the home's people taken with the candidate's; the
+    # derived placement is the owner's, its setter and instant not converted (§9's note).
+    assert record.score == scores_together(
+        _candidate().score,
+        rule_score(Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)),
     )
+    assert record.placement.reach == PeopleSet.owner()

@@ -75,6 +75,8 @@ from ai_assistant.core.types import (
     Validity,
     belief_view,
     episode_view,
+    rule_score,
+    scores_together,
 )
 from ai_assistant.interfaces import cli
 from ai_assistant.orchestration import (
@@ -109,7 +111,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from ai_assistant.wire import GRANTABLE_SCOPES, TransportError
 from ai_assistant.wire.address import sun_path_limit
 
@@ -3104,8 +3106,7 @@ def _candidate(**overrides: object) -> NotificationCandidate:
         "noticed_at": AT,
         "confidence": 0.9,
         "sensitivity": DataTier.PERSONAL,
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
+        "score": OWNERS_STAMPS,
     }
     return NotificationCandidate(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -3126,8 +3127,7 @@ def _held(**overrides: object) -> HeldNotification:
     """
     fields: dict[str, object] = {
         "id": "ntf-1",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
+        "score": scores_together(OWNERS_STAMPS, rule_score(OWNERS_SCORE)),
         "candidate": _candidate(expires_at=AT + timedelta(hours=1)),
         "kind": NotificationDispositionKind.HOLD,
         "reason": NotificationCondition.REACH_INTERRUPT,
@@ -3135,8 +3135,6 @@ def _held(**overrides: object) -> HeldNotification:
         "ruled_at": AT,
         "admitted_at": AT,
         "retention": timedelta(days=7),
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
     }
     return HeldNotification(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -3878,10 +3876,7 @@ def test_notification_settings_renders_all_three_from_an_empty_store(
 async def _admit(engine: FakeAssistantEngine) -> str:
     """Put one held record in the fake's store and return the id it minted."""
     ruling = await engine.notification_store.admit(
-        _candidate(),
-        home=RecordHome.owners(),
-        policy=engine.notification_policy,
-        placement=OWNERS_SCORE,
+        _candidate(), policy=engine.notification_policy, score=rule_score(OWNERS_SCORE)
     )
     assert ruling.notification_id is not None
     engine.calls.clear()

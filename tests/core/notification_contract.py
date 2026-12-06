@@ -59,10 +59,13 @@ import structlog
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
     DROP_CONDITIONS,
+    HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    UNKNOWN,
     ClassReach,
     DataTier,
-    LevelField,
     NotificationCandidate,
     NotificationCondition,
     NotificationDisposition,
@@ -75,12 +78,18 @@ from ai_assistant.core.types import (
     QuietWindow,
     RecordHome,
     Say,
-    SayField,
+    Score,
     Sight,
     SightMode,
+    Stamp,
     Sureness,
+    Viewers,
+    converted_score,
+    rule_score,
+    scores_together,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_STAMPS
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -117,21 +126,6 @@ WRITABLE_SCORES: Final[dict[str, Placement]] = {
     "no-one": NO_ONES_SCORE,
 }
 
-#: Scores no write may carry (ADR-0393 §2:3), and one that is no score at all.
-REFUSED_SCORES: Final[dict[str, Placement]] = {
-    "another-person": Placement(
-        reach=PeopleSet.named(people=("person:sam",)),
-        set_by=PlacementSetter.DERIVED,
-        set_at=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
-    ),
-    "a-group": Placement(
-        reach=PeopleSet.named(groups=("group:house",)),
-        set_by=PlacementSetter.DERIVED,
-        set_at=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
-    ),
-    "not-a-score": cast("Placement", "owner"),
-}
-
 
 def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each defaulted
     *,
@@ -141,8 +135,7 @@ def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each 
     noticed_at: datetime = NOW,
     confidence: float = 0.5,
     sensitivity: DataTier = DataTier.PERSONAL,
-    say: SayField = OWNERS_SAY,
-    level: LevelField = LOWERS_NOTHING,
+    score: Score = OWNERS_STAMPS,
 ) -> NotificationCandidate:
     """One candidate, with everything a case is not about held constant.
 
@@ -153,8 +146,8 @@ def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each 
         noticed_at: When the producer noticed it.
         confidence: How strongly the producer proposes it.
         sensitivity: The producer's chosen tier.
-        say: Its say (ADR-0395 §4:1).
-        level: Its level (ADR-0395 §4:1).
+        score: What its producer read (ADR-0417 §6): the owner's, the owner its viewers,
+            unless a case is about another.
 
     Returns:
         The candidate.
@@ -168,34 +161,57 @@ def candidate(  # noqa: PLR0913 — one keyword per field a case may vary, each 
         expires_at=expires_at,
         confidence=confidence,
         sensitivity=sensitivity,
-        say=say,
-        level=level,
+        score=score,
     )
 
 
-#: Each say and level a write may carry (ADR-0395 §2:4, §2:5), the calendar producer's
-#: among them.
-WRITABLE_SAIDS: Final[dict[str, tuple[SayField, LevelField]]] = {
-    "the-owner-s": (OWNERS_SAY, LOWERS_NOTHING),
-    "a-stranger-s-at-none": (Say.a_stranger(), Sureness.NONE),
-    "both-at-weak": (Say.owner_with_a_stranger(), Sureness.WEAK),
-    "adds-no-one": (ADDS_NO_ONE, Sureness.NORMAL),
+#: A candidate's score of the owner's voice at anyone, so the record's derived reach is the
+#: rule's (ADR-0417 §9's derivations).
+OWNERS_AT_ANYONE: Final = converted_score(OWNERS_SAY, LOWERS_NOTHING, ANYONE_SCORE)
+
+#: A candidate's score of Unknown's voice, the owner its viewers: a calendar entry's, a
+#: stranger's at none (ADR-0395 §3's producer row, converted). The owner does not speak in
+#: it, so a record holding it derives the shared things as its home (§9's note).
+A_STRANGERS_STAMPS: Final = converted_score(Say.a_stranger(), Sureness.NONE, OWNERS_SCORE)
+
+#: Each candidate score a case reads, by name: the owner's, a stranger's, both at weak, and
+#: the hub's alone (ADR-0395 §2:4's writable says, converted).
+CANDIDATE_SCORES: Final[dict[str, Score]] = {
+    "the-owner-s": OWNERS_STAMPS,
+    "a-stranger-s-at-none": A_STRANGERS_STAMPS,
+    "both-at-weak": converted_score(Say.owner_with_a_stranger(), Sureness.WEAK, OWNERS_SCORE),
+    "the-hub-s": converted_score(ADDS_NO_ONE, LOWERS_NOTHING, OWNERS_SCORE),
 }
 
-#: Each say no write may carry, as a candidate holds it: another person's (§2:5), and one
-#: built round validation, a people set in a say's place among them (§2:6).
-REFUSED_SAYS: Final[dict[str, object]] = {
-    "another-person-s": Say(people=("person:someone-else",)),
-    "a-people-set": PeopleSet.owner(),
-    "text": "owner",
+#: The candidate score that makes a record of each home (ADR-0417 §9's derivations).
+HOME_STAMPS: Final[dict[RecordHome, Score]] = {
+    RecordHome.owners(): OWNERS_STAMPS,
+    RecordHome.shared(): A_STRANGERS_STAMPS,
+}
+
+_SAM: Final = "person:sam"
+
+#: Scores no write may carry (ADR-0417 §10:2), and one that is no score at all.
+REFUSED_SCORES: Final[dict[str, Score]] = {
+    "another-person-speaks": Score.of(
+        Stamp(speaker=_SAM, viewers=Viewers.named((_SAM,)), sureness=Sureness.NORMAL)
+    ),
+    "another-person-views": Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
+            sureness=Sureness.NORMAL,
+        )
+    ),
+    "a-stamp-twice": Score.model_construct(stamps=(HUB_STAMP, HUB_STAMP)),
+    "not-a-score": cast("Score", OWNERS_SCORE),
 }
 
 
-def said_round_validation(say: object, level: object = LOWERS_NOTHING) -> NotificationCandidate:
-    """A candidate built round its validation, holding ``say`` and ``level`` as given."""
+def candidate_round_validation(score: Score) -> NotificationCandidate:
+    """A candidate built round its validation, holding ``score`` as given."""
     built = candidate(key="k-refused")
-    fields = {**built.__dict__, "say": say, "level": level}
-    return NotificationCandidate.model_construct(**fields)
+    return NotificationCandidate.model_construct(**{**built.__dict__, "score": score})
 
 
 def reaching(notification_class: str, reach: NotificationReach) -> NotificationPreferences:
@@ -909,119 +925,17 @@ class NotificationStoreContract(ABC):
         assert isinstance(store.cap, int)
         assert 0 < store.cap < 2**63
 
-    # --- a record's home (ADR-0386 §3, ADR-0383 §§3-4) ----------------------
-
-    @pytest.mark.parametrize(
-        "home", [RecordHome.owners(), RecordHome.shared()], ids=["owners", "shared"]
-    )
-    async def test_an_admission_writes_the_home_it_is_handed_and_every_read_gives_it(
-        self, factory: StoreFactory, policy: NotificationPolicy, home: RecordHome
-    ) -> None:
-        """ADR-0386 §3:1, §3:2: the record carries it; the candidate carries none."""
-        clock = MutableClock()
-        store = factory(now=clock)
-        await store.set_preferences(
-            NotificationPreferences(
-                quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
-                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
-            )
-        )
-        ruling = await store.admit(
-            candidate(expires_at=NOW + timedelta(days=1)),
-            home=home,
-            policy=policy,
-            placement=OWNERS_SCORE,
-        )
-        assert ruling.notification_id is not None
-        clock.advance(timedelta(hours=1))
-
-        record = await store.get(ruling.notification_id)
-        assert record is not None
-        assert record.home == home
-        assert await store.held() == [record]
-        assert await store.export() == [record]
-        assert await store.due() == [record]
-
-    async def test_no_later_write_changes_a_records_home(
-        self, factory: StoreFactory, policy: NotificationPolicy
-    ) -> None:
-        """ADR-0383 §4:6: a reconsideration and a dismissal leave it as it was."""
-        clock = MutableClock()
-        store = factory(now=clock)
-        await store.set_preferences(
-            NotificationPreferences(
-                quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
-                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
-            )
-        )
-        held = await store.admit(
-            candidate(expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.shared(),
-            policy=policy,
-            placement=OWNERS_SCORE,
-        )
-        assert held.notification_id is not None
-        clock.advance(timedelta(hours=1))
-        again = await store.reconsider(held.notification_id, policy=policy)
-        assert again is not None
-        assert again.kind is NotificationDispositionKind.INTERRUPT
-        reconsidered = await store.get(held.notification_id)
-        assert reconsidered is not None
-        assert reconsidered.home == RecordHome.shared()
-
-        assert await store.dismiss(held.notification_id)
-        dismissed = await store.get(held.notification_id)
-        assert dismissed is not None
-        assert dismissed.dismissed_at is not None
-        assert dismissed.home == RecordHome.shared()
-
-    @pytest.mark.parametrize(
-        "home",
-        [RecordHome.person("person:sam"), RecordHome.group("group:house")],
-        ids=["another-person", "a-group"],
-    )
-    async def test_a_home_no_write_may_carry_is_refused_before_the_atomic_act(
-        self, factory: StoreFactory, policy: NotificationPolicy, home: RecordHome
-    ) -> None:
-        """ADR-0383 §2:3, §4:7, ADR-0386 §6:2: no record, and no unit of budget.
-
-        Not a ``DROP``, which names a §5 condition, and not a store fault: the policy
-        is never asked. A budget of one interruption shows no unit was spent, since the
-        next admission the store may write still interrupts.
-        """
-        store = factory(now=MutableClock())
-        await store.set_preferences(
-            NotificationPreferences(
-                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
-                interruption_budget=1,
-            )
-        )
-        asked: list[NotificationCandidate] = []
-
-        class _Asked:
-            async def rule(self, offered: NotificationCandidate, **facts: object) -> object:
-                asked.append(offered)
-                # A spy forwarding whatever the store hands it; the facts' types are §4's.
-                return await policy.rule(offered, **facts)  # type: ignore[arg-type]
-
-        perishing = candidate(key="k1", expires_at=NOW + timedelta(days=1))
-        with pytest.raises(ValueError, match="home"):
-            # The spy takes the facts as keywords, not the Protocol's exact signature.
-            await store.admit(perishing, home=home, policy=_Asked(), placement=OWNERS_SCORE)  # type: ignore[arg-type]
-
-        assert asked == []
-        assert await store.export() == []
-        spent = await store.admit(
-            perishing, home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
-        assert spent.kind is NotificationDispositionKind.INTERRUPT
-
-    # --- a record's score (ADR-0393 §4) -------------------------------------------
+    # --- a record's score (ADR-0417 §6, §9; ADR-0393 §4:5) ------------------------
 
     async def _held_for_the_quiet_window(
         self, store: NotificationStore, policy: NotificationPolicy, score: Placement
     ) -> str:
-        """A record held only for a quiet window ending at 13:00, scored ``score``."""
+        """A record held only for a quiet window ending at 13:00, its derived reach ``score``'s.
+
+        Its candidate is the owner's, anyone its viewers, and the admission's rule gives
+        ``score`` (:func:`~ai_assistant.core.types.rule_score`), so the record's derived
+        placement is ``score``'s reach, as the built admission's was.
+        """
         await store.set_preferences(
             NotificationPreferences(
                 quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
@@ -1029,78 +943,148 @@ class NotificationStoreContract(ABC):
             )
         )
         ruling = await store.admit(
-            candidate(expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
-            placement=score,
+            candidate(expires_at=NOW + timedelta(days=1), score=OWNERS_AT_ANYONE),
             policy=policy,
+            score=rule_score(score),
         )
         assert ruling.kind is NotificationDispositionKind.HOLD
         assert ruling.notification_id is not None
         return ruling.notification_id
 
-    @pytest.mark.parametrize("score", list(WRITABLE_SCORES), ids=list(WRITABLE_SCORES))
-    async def test_an_admission_writes_the_score_it_is_handed_and_every_read_gives_it(
-        self, factory: StoreFactory, policy: NotificationPolicy, score: str
+    @pytest.mark.parametrize("given", list(CANDIDATE_SCORES), ids=list(CANDIDATE_SCORES))
+    @pytest.mark.parametrize("rule", list(WRITABLE_SCORES), ids=list(WRITABLE_SCORES))
+    async def test_an_admission_writes_its_candidate_s_score_with_the_rule_s_and_reads_give_it(
+        self, factory: StoreFactory, policy: NotificationPolicy, given: str, rule: str
     ) -> None:
-        """ADR-0393 §4:2, §11: the record carries it, from every read and the export."""
+        """ADR-0417 §6: what its producer read, taken together with the rule's, from every read."""
         clock = MutableClock()
         store = factory(now=clock)
-        held = await self._held_for_the_quiet_window(store, policy, WRITABLE_SCORES[score])
+        await store.set_preferences(
+            NotificationPreferences(
+                quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+            )
+        )
+        offered = candidate(expires_at=NOW + timedelta(days=1), score=CANDIDATE_SCORES[given])
+        written = rule_score(WRITABLE_SCORES[rule])
+        ruling = await store.admit(offered, policy=policy, score=written)
+        assert ruling.notification_id is not None
         clock.advance(timedelta(hours=1))
 
-        record = await store.get(held)
+        record = await store.get(ruling.notification_id)
         assert record is not None
-        assert record.placement == WRITABLE_SCORES[score]
+        assert record.score == scores_together(CANDIDATE_SCORES[given], written)
+        assert record.candidate == offered
         assert await store.held() == [record]
         assert await store.export() == [record]
         assert await store.due() == [record]
 
-    @pytest.mark.parametrize("handed", ["narrower", "wider", "none"])
-    async def test_a_reconsideration_meets_its_score_into_the_record_s(
-        self, factory: StoreFactory, policy: NotificationPolicy, handed: str
+    @pytest.mark.parametrize("given", list(CANDIDATE_SCORES), ids=list(CANDIDATE_SCORES))
+    async def test_a_record_s_built_fields_are_derived_from_its_score(
+        self, store: NotificationStore, policy: NotificationPolicy, given: str
     ) -> None:
-        """ADR-0393 §4:5: the record re-ruled takes the meet; ``None`` keeps it."""
+        """ADR-0417 §9:2: the home, the placement, the say and the level the built record held.
+
+        The rule's hub stamp adds no speaker, so the say and the level are the candidate's
+        (ADR-0395 §4:1), the placement the meet of the two (ADR-0393 §4:5), and the home
+        the owner's where the owner speaks and the shared things otherwise (§9's note).
+        """
+        offered = candidate(score=CANDIDATE_SCORES[given])
+        ruling = await store.admit(offered, policy=policy, score=rule_score(OWNERS_SCORE))
+        assert ruling.notification_id is not None
+
+        record = await store.get(ruling.notification_id)
+        assert record is not None
+        assert (record.say, record.level) == (offered.say, offered.level)
+        assert record.placement.reach == PeopleSet.owner()
+        owner_speaks = OWNER_PERSON_ID in {one.speaker for one in offered.score.stamps}
+        assert record.home == (RecordHome.owners() if owner_speaks else RecordHome.shared())
+
+    async def test_no_later_write_changes_a_records_home_say_or_level(
+        self, factory: StoreFactory, policy: NotificationPolicy
+    ) -> None:
+        """ADR-0383 §4:6, ADR-0395 §3:5: a ruling, a re-arming and a dismissal add no speaker."""
         clock = MutableClock()
         store = factory(now=clock)
-        held = await self._held_for_the_quiet_window(store, policy, ANYONE_SCORE)
+        held = await self._held_for_the_quiet_window(store, policy, OWNERS_SCORE)
+        before = await store.get(held)
+        assert before is not None
         clock.advance(timedelta(hours=1))
-        given = {"narrower": OWNERS_SCORE, "wider": ANYONE_SCORE, "none": None}[handed]
 
-        assert await store.reconsider(held, policy=policy, placement=given) is not None
+        await store.set_preferences(
+            NotificationPreferences(
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+            ),
+            score=rule_score(OWNERS_SCORE),
+        )
+        await store.reconsider(held, policy=policy, score=rule_score(OWNERS_SCORE))
+        await store.dismiss(held, score=rule_score(OWNERS_SCORE))
 
         record = await store.get(held)
         assert record is not None
-        assert record.placement == (OWNERS_SCORE if handed == "narrower" else ANYONE_SCORE)
+        assert record.dismissed_at is not None
+        assert (record.home, record.say, record.level) == (before.home, before.say, before.level)
+
+    @pytest.mark.parametrize("handed", ["narrower", "wider", "none"])
+    async def test_a_reconsideration_takes_its_score_with_the_record_s(
+        self, factory: StoreFactory, policy: NotificationPolicy, handed: str
+    ) -> None:
+        """ADR-0417 §4:5: the record re-ruled takes both; ``None`` keeps it; it only narrows."""
+        clock = MutableClock()
+        store = factory(now=clock)
+        held = await self._held_for_the_quiet_window(store, policy, ANYONE_SCORE)
+        before = await store.get(held)
+        assert before is not None
+        clock.advance(timedelta(hours=1))
+        given = {"narrower": OWNERS_SCORE, "wider": ANYONE_SCORE, "none": None}[handed]
+        written = None if given is None else rule_score(given)
+
+        assert await store.reconsider(held, policy=policy, score=written) is not None
+
+        record = await store.get(held)
+        assert record is not None
+        assert record.score == (
+            before.score if written is None else scores_together(before.score, written)
+        )
+        expected = PeopleSet.owner() if handed == "narrower" else PeopleSet.anyone()
+        assert record.placement.reach == expected
 
     async def test_a_reconsideration_never_widens_a_score(
         self, factory: StoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0393 §4:5: anyone handed to a no-one record leaves it no one's."""
+        """ADR-0417 §4:5: anyone handed to a no-one record leaves it no one's."""
         clock = MutableClock()
         store = factory(now=clock)
         held = await self._held_for_the_quiet_window(store, policy, NO_ONES_SCORE)
         clock.advance(timedelta(hours=1))
 
-        await store.reconsider(held, policy=policy, placement=ANYONE_SCORE)
+        await store.reconsider(held, policy=policy, score=rule_score(ANYONE_SCORE))
 
         record = await store.get(held)
         assert record is not None
-        assert record.placement == NO_ONES_SCORE
+        assert record.placement.reach == PeopleSet.no_one()
 
     @pytest.mark.parametrize("handed", ["narrower", "wider", "none"])
-    async def test_a_dismissal_meets_its_score_into_the_record_s(
+    async def test_a_dismissal_takes_its_score_with_the_record_s(
         self, factory: StoreFactory, policy: NotificationPolicy, handed: str
     ) -> None:
-        """ADR-0393 §4:5: the record dismissed takes the meet; ``None`` keeps it."""
+        """ADR-0417 §4:5: the record dismissed takes both; ``None`` keeps it."""
         store = factory(now=MutableClock())
         held = await self._held_for_the_quiet_window(store, policy, OWNERS_SCORE)
+        before = await store.get(held)
+        assert before is not None
         given = {"narrower": NO_ONES_SCORE, "wider": ANYONE_SCORE, "none": None}[handed]
+        written = None if given is None else rule_score(given)
 
-        assert await store.dismiss(held, placement=given)
+        assert await store.dismiss(held, score=written)
 
         record = await store.get(held)
         assert record is not None
-        assert record.placement == (NO_ONES_SCORE if handed == "narrower" else OWNERS_SCORE)
+        assert record.score == (
+            before.score if written is None else scores_together(before.score, written)
+        )
+        expected = PeopleSet.no_one() if handed == "narrower" else PeopleSet.owner()
+        assert record.placement.reach == expected
 
     async def test_a_dismissal_that_dismisses_nothing_moves_no_score(
         self, factory: StoreFactory, policy: NotificationPolicy
@@ -1109,26 +1093,24 @@ class NotificationStoreContract(ABC):
         store = factory(now=MutableClock())
         held = await self._held_for_the_quiet_window(store, policy, OWNERS_SCORE)
         assert await store.dismiss(held)
+        before = await store.get(held)
 
-        assert not await store.dismiss(held, placement=NO_ONES_SCORE)
+        assert not await store.dismiss(held, score=rule_score(NO_ONES_SCORE))
 
-        record = await store.get(held)
-        assert record is not None
-        assert record.placement == OWNERS_SCORE
+        assert await store.get(held) == before
 
-    async def test_a_settings_write_meets_its_score_into_each_record_it_re_arms(
+    async def test_a_settings_write_takes_its_score_with_each_record_it_re_arms(
         self, factory: StoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0393 §4:5: a re-armed record takes the meet; one it does not reach does not."""
+        """ADR-0417 §4:5: a re-armed record takes both; one it does not reach does not."""
         clock = MutableClock()
         store = factory(now=clock)
         held = await self._held_for_the_quiet_window(store, policy, ANYONE_SCORE)
         clock.advance(timedelta(hours=2))
         interrupting = await store.admit(
-            candidate(key="k2", expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
-            placement=ANYONE_SCORE,
+            candidate(key="k2", expires_at=NOW + timedelta(days=1), score=OWNERS_AT_ANYONE),
             policy=policy,
+            score=rule_score(ANYONE_SCORE),
         )
         assert interrupting.kind is NotificationDispositionKind.INTERRUPT
         assert interrupting.notification_id is not None
@@ -1137,7 +1119,7 @@ class NotificationStoreContract(ABC):
             NotificationPreferences(
                 reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
             ),
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert touched == 1
@@ -1145,14 +1127,19 @@ class NotificationStoreContract(ABC):
         untouched = await store.get(interrupting.notification_id)
         assert rearmed is not None
         assert untouched is not None
-        assert rearmed.placement == OWNERS_SCORE
-        assert untouched.placement == ANYONE_SCORE
+        assert rearmed.placement.reach == PeopleSet.owner()
+        assert untouched.placement.reach == PeopleSet.anyone()
 
     @pytest.mark.parametrize("score", list(REFUSED_SCORES), ids=list(REFUSED_SCORES))
     async def test_a_score_no_write_may_carry_is_refused_before_anything_is_written(
         self, factory: StoreFactory, policy: NotificationPolicy, score: str
     ) -> None:
-        """ADR-0393 §2:3: a group, or any person but the owner: no record, no change."""
+        """ADR-0417 §10:1: a stamp naming any person but the owner, or no score: no change.
+
+        Refused before the atomic act, as the rule's score, as a candidate's and on every
+        changing write, so the policy is not asked and no record and no unit of budget is
+        written (ADR-0386 §6:2).
+        """
         clock = MutableClock()
         store = factory(now=clock)
         held = await self._held_for_the_quiet_window(store, policy, OWNERS_SCORE)
@@ -1160,117 +1147,22 @@ class NotificationStoreContract(ABC):
         refused = REFUSED_SCORES[score]
         before = (await store.export(), await store.preferences())
         writes: list[Callable[[], Awaitable[object]]] = [
+            lambda: store.admit(candidate(key="k2"), policy=policy, score=refused),
             lambda: store.admit(
-                candidate(key="k2"), home=RecordHome.owners(), placement=refused, policy=policy
+                candidate_round_validation(refused),
+                policy=policy,
+                score=rule_score(OWNERS_SCORE),
             ),
-            lambda: store.reconsider(held, policy=policy, placement=refused),
-            lambda: store.dismiss(held, placement=refused),
-            lambda: store.set_preferences(NotificationPreferences(), placement=refused),
+            lambda: store.reconsider(held, policy=policy, score=refused),
+            lambda: store.dismiss(held, score=refused),
+            lambda: store.set_preferences(NotificationPreferences(), score=refused),
         ]
 
         for write in writes:
-            with pytest.raises(ValueError, match=r"score|Placement|people"):
+            with pytest.raises((ValueError, TypeError), match=r"score|stamp|viewers|stored"):
                 await write()
 
         assert (await store.export(), await store.preferences()) == before
-
-    # --- ADR-0395 §4:1: the say and the level ------------------------------
-
-    @pytest.mark.parametrize("said", list(WRITABLE_SAIDS), ids=list(WRITABLE_SAIDS))
-    async def test_an_admission_writes_its_candidate_s_say_and_level_and_every_read_gives_them(
-        self, factory: StoreFactory, policy: NotificationPolicy, said: str
-    ) -> None:
-        """ADR-0395 §4's notifications row: a held record carries its candidate's."""
-        say, level = WRITABLE_SAIDS[said]
-        clock = MutableClock()
-        store = factory(now=clock)
-        ruling = await store.admit(
-            candidate(say=say, level=level),
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            policy=policy,
-        )
-        assert ruling.notification_id is not None
-
-        record = await store.get(ruling.notification_id)
-        assert record is not None
-        assert (record.say, record.level) == (say, level)
-        assert (record.candidate.say, record.candidate.level) == (say, level)
-        assert await store.held() == [record]
-        assert await store.export() == [record]
-
-    async def test_no_later_write_moves_a_record_s_say_or_level(
-        self, factory: StoreFactory, policy: NotificationPolicy
-    ) -> None:
-        """ADR-0395 §3:5: a ruling, a re-arming and a dismissal add no one, lower nothing."""
-        clock = MutableClock()
-        store = factory(now=clock)
-        await store.set_preferences(
-            NotificationPreferences(
-                quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
-                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
-            )
-        )
-        stranger = (Say.a_stranger(), Sureness.NONE)
-        ruling = await store.admit(
-            candidate(expires_at=NOW + timedelta(days=1), say=stranger[0], level=stranger[1]),
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            policy=policy,
-        )
-        assert ruling.notification_id is not None
-        held = ruling.notification_id
-        clock.advance(timedelta(hours=1))
-
-        await store.set_preferences(
-            NotificationPreferences(
-                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
-            ),
-            placement=OWNERS_SCORE,
-        )
-        await store.reconsider(held, policy=policy, placement=OWNERS_SCORE)
-        await store.dismiss(held, placement=OWNERS_SCORE)
-
-        record = await store.get(held)
-        assert record is not None
-        assert record.dismissed_at is not None
-        assert (record.say, record.level) == stranger
-        assert (record.candidate.say, record.candidate.level) == stranger
-
-    @pytest.mark.parametrize("say", list(REFUSED_SAYS), ids=list(REFUSED_SAYS))
-    async def test_a_candidate_s_say_no_write_may_carry_is_refused_before_anything_is_written(
-        self, factory: StoreFactory, policy: NotificationPolicy, say: str
-    ) -> None:
-        """ADR-0395 §2:5, §2:6: another person's say, or none at all: no record, no unit."""
-        store = factory(now=MutableClock())
-        before = (await store.export(), await store.preferences())
-
-        with pytest.raises(ValueError, match="say"):
-            await store.admit(
-                said_round_validation(REFUSED_SAYS[say]),
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                policy=policy,
-            )
-
-        assert (await store.export(), await store.preferences()) == before
-
-    @pytest.mark.parametrize("level", ["weak", None])
-    async def test_a_candidate_s_level_no_write_may_carry_is_refused(
-        self, factory: StoreFactory, policy: NotificationPolicy, level: object
-    ) -> None:
-        """ADR-0395 §2:4: text spelling a level, or none, is no level."""
-        store = factory(now=MutableClock())
-
-        with pytest.raises(ValueError, match="level"):
-            await store.admit(
-                said_round_validation(OWNERS_SAY, level),
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                policy=policy,
-            )
-
-        assert await store.export() == []
 
     # --- §8: what writes a record, and what does not ----------------------
 
@@ -1278,9 +1170,7 @@ class NotificationStoreContract(ABC):
         self, store: NotificationStore, policy: NotificationPolicy
     ) -> None:
         """§8: ``HOLD`` and ``INTERRUPT`` write durable records."""
-        ruling = await store.admit(
-            candidate(), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        ruling = await store.admit(candidate(), policy=policy, score=rule_score(OWNERS_SCORE))
 
         assert ruling.kind is NotificationDispositionKind.HOLD
         assert ruling.notification_id is not None
@@ -1299,11 +1189,11 @@ class NotificationStoreContract(ABC):
         exists to absorb.
         """
         first = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         second = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         assert second.kind is NotificationDispositionKind.DROP
@@ -1332,10 +1222,7 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock)
         expiry = NOW + timedelta(hours=1)
         first = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert first.notification_id is not None
         assert await store.dismiss(first.notification_id) is True
@@ -1343,9 +1230,8 @@ class NotificationStoreContract(ABC):
         clock.advance(timedelta(minutes=30))
         second = await store.admit(
             candidate(key="k1", expires_at=expiry, noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert second.kind is NotificationDispositionKind.DROP
@@ -1368,25 +1254,20 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock)
         expiry = NOW + timedelta(hours=1)
         perishing = candidate(key="k1", expires_at=expiry)
-        first = await store.admit(
-            perishing, home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        first = await store.admit(perishing, policy=policy, score=rule_score(OWNERS_SCORE))
         assert first.notification_id is not None
         assert await store.dismiss(first.notification_id) is True
 
         clock.at = expiry
-        stale = await store.admit(
-            perishing, home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        stale = await store.admit(perishing, policy=policy, score=rule_score(OWNERS_SCORE))
 
         assert stale.kind is NotificationDispositionKind.DROP
         assert stale.reason is NotificationCondition.EXPIRED
 
         afresh = await store.admit(
             candidate(key="k1", expires_at=clock.at + timedelta(hours=1), noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert afresh.kind is not NotificationDispositionKind.DROP
@@ -1409,13 +1290,13 @@ class NotificationStoreContract(ABC):
         so it cannot produce #1372's failure either.
         """
         first = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert first.notification_id is not None
         await store.dismiss(first.notification_id)
 
         second = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         assert second.kind is not NotificationDispositionKind.DROP
@@ -1438,10 +1319,7 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock)
         expiry = NOW + timedelta(days=1)
         first = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert first.notification_id is not None
         await store.set_preferences(reaching(CLASS, NotificationReach.OFF))
@@ -1454,9 +1332,8 @@ class NotificationStoreContract(ABC):
         await store.set_preferences(reaching(CLASS, NotificationReach.INTERRUPT))
         again = await store.admit(
             candidate(key="k1", expires_at=expiry, noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert again.kind is not NotificationDispositionKind.DROP
@@ -1487,10 +1364,7 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock)
         expiry = NOW + timedelta(days=1)
         first = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert first.notification_id is not None
         clock.advance(timedelta(hours=1))
@@ -1503,9 +1377,8 @@ class NotificationStoreContract(ABC):
         await store.set_preferences(reaching(CLASS, NotificationReach.HOLD))
         again = await store.admit(
             candidate(key="k1", expires_at=expiry, noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert again.kind is NotificationDispositionKind.DROP
@@ -1527,10 +1400,7 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock, retention=None)
         expiry = NOW + timedelta(hours=1)
         first = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert first.notification_id is not None
 
@@ -1539,9 +1409,8 @@ class NotificationStoreContract(ABC):
 
         afresh = await store.admit(
             candidate(key="k1", expires_at=clock.at + timedelta(hours=1), noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert afresh.kind is not NotificationDispositionKind.DROP
         assert afresh.notification_id is not None
@@ -1550,9 +1419,8 @@ class NotificationStoreContract(ABC):
         clock.advance(timedelta(days=3650))
         later = await store.admit(
             candidate(key="k1", expires_at=clock.at + timedelta(hours=1), noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert later.kind is not NotificationDispositionKind.DROP
@@ -1579,9 +1447,8 @@ class NotificationStoreContract(ABC):
         first_expiry = NOW + timedelta(hours=1)
         first = await store.admit(
             candidate(key="k1", expires_at=first_expiry),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert first.notification_id is not None
 
@@ -1589,9 +1456,8 @@ class NotificationStoreContract(ABC):
         second_expiry = clock.at + timedelta(hours=1)
         second = await store.admit(
             candidate(key="k1", expires_at=second_expiry, noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert second.kind is not NotificationDispositionKind.DROP
         assert second.notification_id is not None
@@ -1600,9 +1466,8 @@ class NotificationStoreContract(ABC):
         clock.advance(timedelta(minutes=30))
         suppressed = await store.admit(
             candidate(key="k1", expires_at=second_expiry, noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert suppressed.kind is NotificationDispositionKind.DROP
         assert suppressed.reason is NotificationCondition.DUPLICATE
@@ -1610,9 +1475,8 @@ class NotificationStoreContract(ABC):
         clock.at = second_expiry
         third = await store.admit(
             candidate(key="k1", expires_at=clock.at + timedelta(hours=1), noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert third.kind is not NotificationDispositionKind.DROP
@@ -1631,18 +1495,14 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock)
         expiry = NOW + timedelta(hours=1)
         first = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         clock.advance(timedelta(hours=2))
 
         second = await store.admit(
             candidate(key="k1", expires_at=clock.at + timedelta(hours=1), noticed_at=clock.at),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert second.kind is not NotificationDispositionKind.DROP
@@ -1665,11 +1525,11 @@ class NotificationStoreContract(ABC):
         """
         store = factory(now=MutableClock(), cap=1)
         admitted = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         refused = await store.admit(
-            candidate(key="k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k2"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         assert refused.kind is NotificationDispositionKind.DROP
@@ -1695,28 +1555,19 @@ class NotificationStoreContract(ABC):
         store = factory(now=MutableClock(), cap=1)
         expiry = NOW + timedelta(hours=1)
         first = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert first.notification_id is not None
         assert await store.dismiss(first.notification_id) is True
 
         admitted = await store.admit(
-            candidate(key="k2", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k2", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         assert admitted.kind is not NotificationDispositionKind.DROP
 
         still_shut = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         assert still_shut.kind is NotificationDispositionKind.DROP
@@ -1744,9 +1595,8 @@ class NotificationStoreContract(ABC):
         )
         held = await store.admit(
             candidate(expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert held.kind is NotificationDispositionKind.HOLD
         assert held.reason is NotificationCondition.QUIET_WINDOW
@@ -1783,17 +1633,15 @@ class NotificationStoreContract(ABC):
         )
         spent = await store.admit(
             candidate(key="k1", expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert spent.kind is NotificationDispositionKind.INTERRUPT
 
         held = await store.admit(
             candidate(key="k2", expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert held.kind is NotificationDispositionKind.HOLD
         assert held.reason is NotificationCondition.BUDGET
@@ -1825,9 +1673,8 @@ class NotificationStoreContract(ABC):
         )
         held = await store.admit(
             candidate(expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert held.notification_id is not None
 
@@ -1850,9 +1697,8 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock)
         held = await store.admit(
             candidate(expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert held.reason is NotificationCondition.REACH_INTERRUPT
         assert held.reconsider_at is None
@@ -1890,18 +1736,16 @@ class NotificationStoreContract(ABC):
         await store.set_preferences(settings)
         spent = await store.admit(
             candidate(key="k0", noticed_at=opened, expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert spent.kind is NotificationDispositionKind.INTERRUPT
 
         clock.advance(timedelta(minutes=75))  # 12:15, inside the window
         held = await store.admit(
             candidate(key="k1", noticed_at=clock.at, expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert held.failed == (
             NotificationCondition.QUIET_WINDOW,
@@ -1941,16 +1785,15 @@ class NotificationStoreContract(ABC):
         clock = MutableClock()
         store = factory(now=clock)
         no_expiry = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert no_expiry.reason is NotificationCondition.PERISHABLE
         assert no_expiry.reconsider_at is None
         assert no_expiry.notification_id is not None
         elsewhere = await store.admit(
             candidate(key="k2", notification_class=OTHER_CLASS),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert elsewhere.notification_id is not None
 
@@ -1982,9 +1825,8 @@ class NotificationStoreContract(ABC):
         await store.set_preferences(reaching(CLASS, NotificationReach.INTERRUPT))
         interrupted = await store.admit(
             candidate(expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert interrupted.kind is NotificationDispositionKind.INTERRUPT
         assert interrupted.notification_id is not None
@@ -2011,12 +1853,8 @@ class NotificationStoreContract(ABC):
         store = factory(now=MutableClock(), cap=1)
 
         rulings = await asyncio.gather(
-            store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-            ),
-            store.admit(
-                candidate(key="k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-            ),
+            store.admit(candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)),
+            store.admit(candidate(key="k2"), policy=policy, score=rule_score(OWNERS_SCORE)),
         )
 
         kinds = [ruling.kind for ruling in rulings]
@@ -2045,15 +1883,13 @@ class NotificationStoreContract(ABC):
         rulings = await asyncio.gather(
             store.admit(
                 candidate(key="k1", expires_at=expires),
-                home=RecordHome.owners(),
                 policy=policy,
-                placement=OWNERS_SCORE,
+                score=rule_score(OWNERS_SCORE),
             ),
             store.admit(
                 candidate(key="k2", expires_at=expires),
-                home=RecordHome.owners(),
                 policy=policy,
-                placement=OWNERS_SCORE,
+                score=rule_score(OWNERS_SCORE),
             ),
         )
 
@@ -2073,12 +1909,8 @@ class NotificationStoreContract(ABC):
         store = factory(now=MutableClock())
 
         rulings = await asyncio.gather(
-            store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-            ),
-            store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-            ),
+            store.admit(candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)),
+            store.admit(candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)),
         )
 
         kinds = [ruling.kind for ruling in rulings]
@@ -2114,9 +1946,8 @@ class NotificationStoreContract(ABC):
         )
         spent = await store.admit(
             candidate(key="k1", expires_at=NOW + timedelta(minutes=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert spent.kind is NotificationDispositionKind.INTERRUPT
         assert spent.notification_id is not None
@@ -2136,9 +1967,8 @@ class NotificationStoreContract(ABC):
 
         held = await store.admit(
             candidate(key="k2", noticed_at=clock.at, expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
 
         assert held.kind is NotificationDispositionKind.HOLD
@@ -2159,9 +1989,7 @@ class NotificationStoreContract(ABC):
         """
         clock = MutableClock()
         store = factory(now=clock, retention=timedelta(days=1))
-        await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        await store.admit(candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE))
 
         clock.advance(timedelta(days=3650))
 
@@ -2213,10 +2041,7 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock, retention=retention)
         expiry = NOW + timedelta(hours=3)
         ruling = await store.admit(
-            candidate(key="k1", expires_at=expiry),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k1", expires_at=expiry), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert ruling.notification_id is not None
         assert await store.dismiss(ruling.notification_id) is True
@@ -2248,9 +2073,8 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock, retention=retention)
         ruling = await store.admit(
             candidate(key="k1", expires_at=NOW + timedelta(hours=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert ruling.notification_id is not None
         assert await store.dismiss(ruling.notification_id) is True
@@ -2285,9 +2109,8 @@ class NotificationStoreContract(ABC):
         store = factory(now=clock, retention=retention)
         ruling = await store.admit(
             candidate(key="k1", expires_at=NOW + timedelta(days=3650)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert ruling.notification_id is not None
         await store.set_preferences(reaching(CLASS, NotificationReach.OFF))
@@ -2380,22 +2203,21 @@ class NotificationStoreContract(ABC):
             expiry = clock.at + timedelta(hours=1)
             await store.admit(
                 candidate(key="k1", expires_at=expiry),
-                home=RecordHome.owners(),
                 policy=policy,
-                placement=OWNERS_SCORE,
+                score=rule_score(OWNERS_SCORE),
             )
             clock.at = expiry
             return expiry
         if how == "dismissed":
             ruling = await store.admit(
-                candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+                candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
             )
             assert ruling.notification_id is not None
             clock.advance(timedelta(hours=1))
             assert await store.dismiss(ruling.notification_id) is True
             return clock.at
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert ruling.notification_id is not None
         clock.advance(timedelta(hours=1))
@@ -2418,7 +2240,7 @@ class NotificationStoreContract(ABC):
         user back, in a file they asked for, the thing they asked to destroy.
         """
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert ruling.notification_id is not None
 
@@ -2438,7 +2260,7 @@ class NotificationStoreContract(ABC):
         one, and what §7 means by "expiry deletes nothing".
         """
         ruling = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert ruling.notification_id is not None
 
@@ -2452,12 +2274,8 @@ class NotificationStoreContract(ABC):
         self, store: NotificationStore, policy: NotificationPolicy
     ) -> None:
         """§9: the sweep half of the data right, unconditional as ``delete`` is."""
-        await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
-        await store.admit(
-            candidate(key="k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        await store.admit(candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE))
+        await store.admit(candidate(key="k2"), policy=policy, score=rule_score(OWNERS_SCORE))
 
         assert await store.clear() == 2
 
@@ -2473,9 +2291,7 @@ class NotificationStoreContract(ABC):
         §6 says costs the user rather than the machine.
         """
         await store.set_preferences(reaching(CLASS, NotificationReach.OFF))
-        await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        await store.admit(candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE))
 
         await store.clear()
 
@@ -2495,14 +2311,11 @@ class NotificationStoreContract(ABC):
         clock = MutableClock()
         store = factory(now=clock)
         first = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         clock.advance(timedelta(minutes=5))
         second = await store.admit(
-            candidate(key="k2", noticed_at=clock.at),
-            home=RecordHome.owners(),
-            policy=policy,
-            placement=OWNERS_SCORE,
+            candidate(key="k2", noticed_at=clock.at), policy=policy, score=rule_score(OWNERS_SCORE)
         )
 
         assert [record.id for record in await store.held()] == [
@@ -2630,10 +2443,9 @@ class NotificationStoreContract(ABC):
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
         ruling = await store.admit(
-            candidate(key="own-anyone"),
-            home=RecordHome.owners(),
+            candidate(key="own-anyone", score=OWNERS_AT_ANYONE),
             policy=policy,
-            placement=Placement(),
+            score=rule_score(Placement()),
         )
         assert ruling.notification_id is not None, ruling
         [record] = await store.export()
@@ -2676,10 +2488,13 @@ class NotificationStoreContract(ABC):
         gone: dict[RecordHome, str] = {}
         for home in (RecordHome.owners(), RecordHome.shared()):
             ruling = await store.admit(
-                candidate(key=f"k-{home.kind}", expires_at=NOW + timedelta(hours=1)),
-                home=home,
+                candidate(
+                    key=f"k-{home.kind}",
+                    expires_at=NOW + timedelta(hours=1),
+                    score=HOME_STAMPS[home],
+                ),
                 policy=policy,
-                placement=OWNERS_SCORE,
+                score=rule_score(OWNERS_SCORE),
             )
             assert ruling.notification_id is not None
             assert await store.dismiss(ruling.notification_id) is True
@@ -2703,21 +2518,23 @@ class NotificationStoreContract(ABC):
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock, cap=1)
         shared = await store.admit(
-            candidate(key="k1"), home=RecordHome.shared(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1", score=A_STRANGERS_STAMPS),
+            policy=policy,
+            score=rule_score(OWNERS_SCORE),
         )
         assert shared.notification_id is not None
         before = await store.get(shared.notification_id)
         bound = store.bound(SIGHTS["run-over-the-owners-domain"])
         duplicate = await store.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert duplicate.reason is NotificationCondition.DUPLICATE
         at_cap = await store.admit(
-            candidate(key="k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k2"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert at_cap.reason is NotificationCondition.AT_CAP
         admitted = await bound.admit(
-            candidate(key="k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
         assert admitted.kind is NotificationDispositionKind.HOLD
         assert admitted.notification_id is not None
@@ -2743,18 +2560,16 @@ class NotificationStoreContract(ABC):
             )
         )
         spent = await store.admit(
-            candidate(key="k1", expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.shared(),
+            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert spent.kind is NotificationDispositionKind.INTERRUPT
         bound = store.bound(SIGHTS["run-over-the-owners-domain"])
         held = await bound.admit(
             candidate(key="k2", expires_at=NOW + timedelta(days=1)),
-            home=RecordHome.owners(),
             policy=policy,
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert held.kind is NotificationDispositionKind.HOLD
         assert held.reason is NotificationCondition.BUDGET
@@ -2778,10 +2593,13 @@ class NotificationStoreContract(ABC):
         held: dict[RecordHome, str] = {}
         for home in (RecordHome.owners(), RecordHome.shared()):
             ruling = await store.admit(
-                candidate(key=f"k-{home.kind}", expires_at=NOW + timedelta(days=1)),
-                home=home,
+                candidate(
+                    key=f"k-{home.kind}",
+                    expires_at=NOW + timedelta(days=1),
+                    score=HOME_STAMPS[home],
+                ),
                 policy=policy,
-                placement=OWNERS_SCORE,
+                score=rule_score(OWNERS_SCORE),
             )
             assert ruling.notification_id is not None
             held[home] = ruling.notification_id
@@ -2862,12 +2680,7 @@ class NotificationStoreContract(ABC):
             ] == [(member, given, other_home)], member
             assert counted[0]["bounds"] == ["domain", "person_owner"]
         with structlog.testing.capture_logs() as events:
-            await bound.admit(
-                candidate(key="later"),
-                home=RecordHome.owners(),
-                policy=policy,
-                placement=OWNERS_SCORE,
-            )
+            await bound.admit(candidate(key="later"), policy=policy, score=rule_score(OWNERS_SCORE))
             await bound.dismiss(ids["shared-held"])
             await bound.set_preferences(NotificationPreferences())
         assert not [event for event in events if event["event"] == "sight_counted"]
@@ -2891,7 +2704,9 @@ class NotificationStoreContract(ABC):
         store = sight_factory(mode=SightMode.WITHHOLD, now=MutableClock())
         bound = store.bound(SIGHTS["run-over-the-shared-things"])
         later = await store.admit(
-            candidate(key="later"), home=RecordHome.shared(), policy=policy, placement=OWNERS_SCORE
+            candidate(key="later", score=A_STRANGERS_STAMPS),
+            policy=policy,
+            score=rule_score(OWNERS_SCORE),
         )
         assert later.notification_id is not None
         assert await bound.get(later.notification_id) is not None
@@ -3034,22 +2849,20 @@ async def _sight_history(
     ]
     ids: dict[str, str] = {}
     for name, offered, home in offers:
-        ruling = await store.admit(offered, home=home, policy=policy, placement=OWNERS_SCORE)
+        homed = offered.model_copy(update={"score": HOME_STAMPS[home]})
+        ruling = await store.admit(homed, policy=policy, score=rule_score(OWNERS_SCORE))
         assert ruling.notification_id is not None, ruling
         ids[name] = ruling.notification_id
         clock.advance(timedelta(minutes=1))
     assert await store.dismiss(ids["shared-kept"]) is True
     dropped = await store.admit(
-        candidate(key="own-1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        candidate(key="own-1"), policy=policy, score=rule_score(OWNERS_SCORE)
     )
     assert dropped.notification_id is None
     clock.advance(timedelta(hours=1))
     assert await store.reconsider(ids["shared-due"], policy=policy) is not None
     late = await store.admit(
-        candidate(key="own-3", expires_at=perishes),
-        home=RecordHome.owners(),
-        policy=policy,
-        placement=OWNERS_SCORE,
+        candidate(key="own-3", expires_at=perishes), policy=policy, score=rule_score(OWNERS_SCORE)
     )
     assert late.notification_id is not None
     ids["owners-late"] = late.notification_id
@@ -3166,27 +2979,30 @@ class NotificationWriterContract(ABC):
         assert stored is not None
         assert stored.home == RecordHome.owners()
 
-    async def test_a_producers_record_carries_its_candidate_s_say_and_level(
+    async def test_a_producers_record_carries_its_candidate_s_stamps(
         self, writer: NotificationWriter
     ) -> None:
-        """ADR-0395 §4's notifications row: the record carries what its candidate gives.
+        """ADR-0417 §6's notifications row: what its producer read, and the hub's stamp.
 
-        A calendar entry's candidate is a stranger's at none (§3's producer row), and the
-        seam takes no say or level of its own.
+        A calendar entry's candidate is a stranger's at none (ADR-0395 §3's producer row):
+        the record's derived say and level are the candidate's, the seam adding no speaker
+        but the hub.
         """
-        ruling = await writer.offer(candidate(key="k1", say=Say.a_stranger(), level=Sureness.NONE))
+        ruling = await writer.offer(candidate(key="k1", score=A_STRANGERS_STAMPS))
 
         assert ruling.notification_id is not None
         stored = await self.store_of(writer).get(ruling.notification_id)
         assert stored is not None
+        assert set(A_STRANGERS_STAMPS.stamps) <= set(stored.score.stamps)
+        assert {one.speaker for one in stored.score.stamps} == {UNKNOWN, HUB_ENTITY_ID}
         assert (stored.say, stored.level) == (Say.a_stranger(), Sureness.NONE)
 
-    async def test_a_candidate_whose_say_no_write_may_carry_is_refused(
+    async def test_a_candidate_whose_score_no_write_may_carry_is_refused(
         self, writer: NotificationWriter
     ) -> None:
-        """ADR-0395 §2:5: another person's say is refused, and nothing is recorded."""
-        with pytest.raises(ValueError, match="say"):
-            await writer.offer(said_round_validation(Say(people=("person:someone-else",))))
+        """ADR-0417 §10:2: another person's stamp is refused, and nothing is recorded."""
+        with pytest.raises(ValueError, match=r"stamp|stored"):
+            await writer.offer(candidate_round_validation(REFUSED_SCORES["another-person-speaks"]))
 
         assert await self.store_of(writer).held() == []
 

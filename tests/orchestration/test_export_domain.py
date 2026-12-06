@@ -68,6 +68,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     ToolOutcome,
     UserMessage,
+    rule_score,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.notification_store import SqliteNotificationStore
@@ -93,7 +94,7 @@ from ai_assistant.testing import (
     FakeTraceSink,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, stored_home_stamps
 
 if TYPE_CHECKING:
     import sqlite3
@@ -169,10 +170,17 @@ class _World:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
-        conn.execute(
-            f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {where}",  # noqa: S608 — the case's own names
-            (kind, home_id, *args),
-        )
+        if table == "notifications":
+            # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
+            conn.execute(
+                f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
+                (stored_home_stamps(kind, home_id), *args),
+            )
+        else:
+            conn.execute(
+                f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {where}",  # noqa: S608 — the case's own names
+                (kind, home_id, *args),
+            )
         conn.commit()
 
     def close(self) -> None:
@@ -267,8 +275,7 @@ def _candidate(key: str) -> NotificationCandidate:
         expires_at=NOW + timedelta(hours=2),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -327,7 +334,9 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
         expected_revision=0,
     )
     ruled = await world.notifications.admit(
-        _candidate(f"k-{name}"), home=home, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+        _candidate(f"k-{name}").model_copy(update={"score": home_stamps(home)}),
+        policy=FakeNotificationPolicy(),
+        score=rule_score(OWNERS_SCORE),
     )
     assert ruled.notification_id is not None
     return {
@@ -381,6 +390,7 @@ async def _seed_the_others(world: _World) -> None:
     In each store with home columns, a record of each, altered in place; Sam in the
     person-model store, with a field set; and an approval request of Sam's.
     """
+    notifications: list[tuple[str, Any]] = []
     for name, home in (("sam", _SAMS), ("nobody", _NOBODYS)):
         made = await _seed(world, name, _OWNERS)
         world.alter("memory", "records", "id = ?", [f"m-{name}"], home)
@@ -389,7 +399,12 @@ async def _seed_the_others(world: _World) -> None:
         world.alter("chat", "messages", "conversation_id = ?", [made["conversation"]], home)
         world.alter("plans", "activation_effects", "id = ?", [f"effect:{name}"], home)
         world.alter("plans", "observations", "episode_id = ?", [f"activation:act-{name}"], home)
-        world.alter("notifications", "notifications", "id = ?", [made["notification"]], home)
+        notifications.append((made["notification"], home))
+    # A notification of another person's domain is one no write stores from the format step
+    # on, so its row reads as no one's (ADR-0417 §9:2, §10:2): altered once every admission
+    # has read the records it is ruled against.
+    for notification, home in notifications:
+        world.alter("notifications", "notifications", "id = ?", [notification], home)
     conn = world.people._conn
     # Sam's profile sets no field and carries the hub's stamp alone, as a new profile does
     # (ADR-0417 §8:3, ADR-0419 §2:4).
