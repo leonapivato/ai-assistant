@@ -586,6 +586,27 @@ class SqlitePermissionTableStore:
         raise PermissionTableStoreError(msg)
 
     @staticmethod
+    def _intact(conn: sqlite3.Connection) -> sqlite3.Connection:
+        """``conn``, once no row is held under a kind the store does not hold.
+
+        Run first in every member that reads by kind, inside its own step: a row whose
+        kind's text is damaged, or whose kind's record is gone, falls outside every query
+        by kind, so it would be a row hidden, from a table, a history or a listing, rather
+        than a row refused.
+
+        Raises:
+            PermissionTableStoreError: If such a row is held.
+        """
+        orphaned = conn.execute(
+            "SELECT 1 FROM rows WHERE NOT EXISTS (SELECT 1 FROM kinds "
+            "WHERE kinds.capability = rows.capability AND kinds.name = rows.name) LIMIT 1"
+        ).fetchone()
+        if orphaned is not None:
+            msg = "a stored row is corrupt: it is of no kind the store holds"
+            raise PermissionTableStoreError(msg)
+        return conn
+
+    @staticmethod
     def _held(conn: sqlite3.Connection, kind: CallKind) -> bool:
         found = conn.execute(
             "SELECT 1 FROM kinds WHERE capability = ? AND name = ?", (kind.capability, kind.name)
@@ -601,21 +622,10 @@ class SqlitePermissionTableStore:
         the file holds corrupt must fail the read, not hide a row that may be stricter
         than the default it would leave a speaker reading.
 
-        A row the file holds under no held kind, its kind's text damaged or its kind's
-        record gone, is a fault too: no query by kind would ever read it, so it would be
-        a row hidden rather than a row refused.
-
         Raises:
             PermissionTableStoreError: If a stored row is corrupt, or the rows standing do
                 not make a table.
         """
-        orphaned = conn.execute(
-            "SELECT 1 FROM rows WHERE NOT EXISTS (SELECT 1 FROM kinds "
-            "WHERE kinds.capability = rows.capability AND kinds.name = rows.name) LIMIT 1"
-        ).fetchone()
-        if orphaned is not None:
-            msg = "a stored row is corrupt: it is of no kind the store holds"
-            raise PermissionTableStoreError(msg)
         stored = conn.execute(
             f"SELECT {_COLUMNS} FROM rows WHERE capability = ? AND name = ? "  # noqa: S608 — only constants are interpolated
             "ORDER BY seq",
@@ -715,6 +725,7 @@ class SqlitePermissionTableStore:
 
     def _tables_sync(self) -> tuple[KindTable, ...]:
         with self._transaction("list the tables", immediate=False) as conn:
+            self._intact(conn)
             kinds = conn.execute("SELECT capability, name FROM kinds").fetchall()
             held: list[CallKind] = []
             for capability, name in kinds:
@@ -738,6 +749,7 @@ class SqlitePermissionTableStore:
 
     def _table_sync(self, kind: CallKind) -> KindTable | None:
         with self._transaction("read a table", immediate=False) as conn:
+            self._intact(conn)
             return self._table_of(conn, kind) if self._held(conn, kind) else None
 
     async def row(self, row_id: str) -> Row | None:
@@ -770,6 +782,7 @@ class SqlitePermissionTableStore:
 
     def _history_sync(self, kind: CallKind) -> tuple[Row, ...]:
         with self._transaction("read a kind's history", immediate=False) as conn:
+            self._intact(conn)
             stored = conn.execute(
                 f"SELECT {_COLUMNS} FROM rows WHERE capability = ? AND name = ? "  # noqa: S608 — only constants are interpolated
                 "ORDER BY seq",
@@ -791,6 +804,7 @@ class SqlitePermissionTableStore:
 
     def _starting_sync(self, given: tuple[StartingTable, ...]) -> tuple[CallKind, ...]:
         with self._transaction("write the starting tables") as conn:
+            self._intact(conn)
             fresh = [one for one in given if not self._held(conn, one.kind)]
             if not fresh:
                 return ()
@@ -855,6 +869,7 @@ class SqlitePermissionTableStore:
         plan: Callable[[KindTable, str], _Plan],
     ) -> RowChange:
         with self._transaction(what) as conn:
+            self._intact(conn)
             return self._apply(conn, kind, self._speakers_write(conn, kind, speaker, plan), by)
 
     async def set_default_rows(
@@ -887,6 +902,7 @@ class SqlitePermissionTableStore:
         self, kind: CallKind, default: Sureness | None, unknown_may: bool, by: str
     ) -> RowChange:
         with self._transaction("set a kind's default rows") as conn:
+            self._intact(conn)
             if not self._held(conn, kind):
                 plan = _Plan(refusal=RowRefusal.KIND_NOT_HELD)
             else:
