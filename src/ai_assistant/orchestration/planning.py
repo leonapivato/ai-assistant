@@ -117,15 +117,10 @@ grants a ticket, shown under an A label with its call's exact line, written by
 alone. The judge fills in the values recorded with the request and names the request in
 :attr:`PlannedCall.ticket`, so nothing planning sends beside the label changes them.
 
-**Candidates** (ADR-0329 §6). Where ``remember`` is offered, it records a candidate,
-and the instruction says what a candidate is for, how eager to be, when to name a
-memory, when to ask, and how to reply (§6:1-§6:5), and how to note reliance where that
-capability is offered (§6:8). A candidate's result
-says it is recorded and pending, with the memories similar to its fact each under its
-own M label, or that they could not be read (§4:1, §4:4, §6:5). An episode of the
-episode window the observer has not processed is shown with its pending candidates,
-each by its fact (§6:9), which the phases' glue reads and hands over. A memory's label
-carries each unresolved open question on it, in words, wherever it is shown (§6:6).
+**No candidates** (ADR-0416 §6:1-§6:2). While the observer does not run, neither
+``remember`` nor ``note_reliance`` is offered, so planning is shown no candidate's result
+and no episode's pending candidates. A memory's label carries each unresolved open
+question on it, in words, wherever it is shown (ADR-0329 §6:6).
 
 **The instruction is a template** (ADR-0334): the system message is rendered from
 :data:`PLANNING_PROMPT`'s template, which the composition root reads at start and hands
@@ -376,7 +371,6 @@ __all__ = [
     "PlanningStories",
     "PlanningStory",
     "PlanningWork",
-    "RecordedCandidate",
     "RefusedCall",
     "RoundRecorder",
     "RunningShown",
@@ -565,22 +559,6 @@ class PlaceWindow:
 
 
 @dataclass(frozen=True, slots=True)
-class RecordedCandidate:
-    """What a ``remember`` that recorded a candidate came back with (ADR-0329 §4, §6:5).
-
-    Planning's own shape, filled by the phases' glue from the call's result and the
-    memories it fetched by id (ADR-0282 §2:4).
-
-    Attributes:
-        similar: The memories similar to the candidate's fact, as planning fetched them,
-            each shown under its own M label; ``None`` where the lookup failed, and the
-            candidate is still recorded (§4:4).
-    """
-
-    similar: tuple[Memory, ...] | None
-
-
-@dataclass(frozen=True, slots=True)
 class CallOutcome:
     """What came of one call of an earlier round, from acting's record.
 
@@ -607,8 +585,6 @@ class CallOutcome:
             digest, and ``digested`` says so.
         story: For a story read planning made (§6:6), the story's full view as it was
             read; ``None`` for any other call.
-        candidate: For a ``remember`` that recorded a candidate (ADR-0329 §4, §6:5),
-            what its lookup found; ``None`` for any other call.
         tasks: For a call on the Task Scheduler, a spawn, a cancel or a list pull, what
             it came back with, its tasks shown under ``T`` labels, its activations under
             their episodes' ``E`` labels and its places under ``L`` labels (ADR-0350
@@ -643,7 +619,6 @@ class CallOutcome:
     digested: bool = False
     records: tuple[Memory, ...] | None = None
     story: PlanningStory | None = None
-    candidate: RecordedCandidate | None = None
     tasks: TaskListing | None = None
     peer: PeerShown | None = None
     delivered: RecordedDelivery | None = None
@@ -659,7 +634,6 @@ class CallOutcome:
         looked_up = (
             self.records is not None
             or self.story is not None
-            or self.candidate is not None
             or self.tasks is not None
             or self.episodes is not None
             or self.history is not None
@@ -1116,7 +1090,6 @@ def call_showed(
     looked = (
         outcome.records,
         outcome.story,
-        outcome.candidate,
         outcome.tasks,
         outcome.peer,
         outcome.episodes,
@@ -1439,9 +1412,6 @@ class PlanningInputs:
             outside content (ADR-0306 §4:5), before this round's inputs.
         stories: The story views (§6:1), or ``None`` where no story store is wired,
             which shows no stories section.
-        pending: For an episode of the episode window the observer has not processed,
-            by its id, the facts of the candidates its own rounds recorded, in order
-            (ADR-0329 §6:9); none where nothing is pending.
         overtaken: The ids of earlier rounds that new input overtook before they acted
             (ADR-0332 §3:7, §3:12-§3:13): planned from an earlier understanding version,
             so their message was never written and nothing they asked about was shown.
@@ -1567,7 +1537,6 @@ class PlanningInputs:
     evidence: tuple[DigestedEvidence, ...] = ()
     outside_content_read: bool = False
     stories: PlanningStories | None = None
-    pending: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     overtaken: frozenset[str] = frozenset()
     not_taken: frozenset[str] = frozenset()
     person: PersonBlock | None = None
@@ -2592,16 +2561,6 @@ def _holder_text(holder: SupportHolder, naming: _Naming) -> str:
         case _:
             return "an unknown source"
 
-
-#: ADR-0329 §6:5, read with ADR-0358 §2:3: what a candidate's result tells planning. Nothing
-#: tells it not to say a fact is saved, since the observer reads every episode.
-_CANDIDATE_PENDING: Final = (
-    "recorded as a candidate for long-term memory: the observer decides whether and how it "
-    "is kept once this episode leaves the window"
-)
-
-#: ADR-0329 §4:4: a lookup that failed leaves the candidate recorded, and says so.
-_SIMILAR_UNREAD: Final = "could not be read; the candidate is still recorded"
 
 #: An instant nothing dates (ADR-0328 §7:3-§7:4): unknown, neither fresh nor stale.
 _UNKNOWN_INSTANT: Final = "unknown"
@@ -4785,21 +4744,17 @@ class _Request:
     ) -> list[str]:
         """Another episode, shown through its short view, under its ``E`` label (§9:1).
 
-        Rendered from its projection alone, under the reader's audience (§9:5), with the
-        episode window's pending candidates beside it (ADR-0329 §6:9).
+        Rendered from its projection alone, under the reader's audience (§9:5).
         """
         if not self._hold(record.id, BlockKind.EPISODE, record):
             # ADR-0394 §2:3: an episode is one record with one score, kept or left out whole.
             return []
         label = self._book.label(LabelKind.EPISODE, record.id)
         self._rendered.add(record.id)
-        window = {one.id for one in self._inputs.episodes}
         projection = project_episode(
             record,
             excerpt_chars=self._excerpt_chars,
             owner_records=self._inputs.owner_records,
-            # ADR-0329 §6:9: an unprocessed episode's pending candidates, the window's alone.
-            candidates=self._inputs.pending.get(record.id, ()) if record.id in window else (),
         )
         lines, marked = short_view(
             projection,
@@ -5972,15 +5927,15 @@ class _Request:
         """A done call's fields, as its description writes its result (ADR-0364 §5:1, §6:1).
 
         A look-up's, an answer's and a stop's under ``result``, with its R label; a call on
-        the Task Scheduler's and a request's fields as they are; a candidate's and the
-        person model's under ``result``, with no label.
+        the Task Scheduler's and a request's fields as they are; the person model's under
+        ``result``, with no label.
         """
         # ADR-0394 §2:4: what the result shows of a listing or a peer, decided first.
         outcome = self._kept_outcome(outcome)
         value = self._result_value(outcome, name)
         if (name in _FIELDS_AS_THEY_ARE or outcome.tasks is not None) and isinstance(value, dict):
             return value
-        if outcome.candidate is not None or name in PERSON_MODEL_CAPABILITIES:
+        if name in PERSON_MODEL_CAPABILITIES:
             return {"result": value}
         result: dict[str, object] = {"label": self._book.label(LabelKind.RESULT, result_id)}
         # A value with a label of its own, such as an episode's full view, keeps it beside
@@ -5997,15 +5952,14 @@ class _Request:
         """What a done call's result shows: what it looked up, or what it returned.
 
         A story read's view, its marks with it, a marked line outside content read,
-        which rendering it counts (ADR-0300 §10:6); a memory search's records; a
-        candidate's lookup; a call on the Task Scheduler or on running work; an episode
+        which rendering it counts (ADR-0300 §10:6); a memory search's records; a call
+        on the Task Scheduler or on running work; an episode
         look-up's (ADR-0358 §7-§10); or the result itself, a digested one as read for
         planning by its digest.
         """
         looked: tuple[tuple[object, Callable[[Any], object]], ...] = (
             (outcome.story, lambda story: "\n".join(self._story(story)) or _NOTHING_SHOWN),
             (outcome.records, lambda _: self._searched(outcome)),
-            (outcome.candidate, self._candidate),
             (outcome.tasks, self._listing),
             (outcome.peer, lambda peer: "\n".join(self._peer(peer))),
             (outcome.episodes, self._found_episodes),
@@ -6527,20 +6481,6 @@ class _Request:
             shown["resting_on_outside_content"] = _DIGESTED_RESULT
         return shown
 
-    def _candidate(self, candidate: RecordedCandidate) -> dict[str, object]:
-        """A candidate's result: recorded, with the memories like it (ADR-0329 §4, §6:5)."""
-        shown: dict[str, object] = {"candidate": _CANDIDATE_PENDING}
-        if candidate.similar is None:
-            shown["similar_memories"] = _SIMILAR_UNREAD
-            return shown
-        similar = [
-            tag
-            for record in candidate.similar
-            if not record.rests_on_outside_content and (tag := self._memory(record)) is not None
-        ]
-        shown["similar_memories"] = similar or _NONE_FOUND
-        return shown
-
 
 def _built(built: BuiltFrom | None) -> BuiltFrom:
     """What a shape is built from, or no one's and unread where the phases did not read it."""
@@ -6621,11 +6561,6 @@ def short_view(  # noqa: PLR0913 — the projection, its label, and how its part
         projection, naming, place=place, notes_bound=notes_bound, in_place=in_place
     )
     tags.extend(parts)
-    # ADR-0329 §6:9: an unprocessed episode's candidates, each by its fact, marked pending.
-    tags.extend(
-        _projected_tag("candidate", _SYSTEM, one, [("from", _SYSTEM), ("pending", "yes")])
-        for one in projection.candidates
-    )
     if cut:
         notes = "round's notes" if cut == 1 else "rounds' notes"
         attributes.append(

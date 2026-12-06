@@ -2,7 +2,8 @@
 
 Each stage that writes a returned entry for a structured call, driven over the canonical
 structured fake with a summary scripted on its exchange: understanding's first completion
-and its repair, a digest part, and the observer's scout, framing and placement. Each case
+and its repair, and a digest part; the observer's scout, framing and placement are removed
+with the observer while ADR-0416 stands (§3:1, §5:1), their cases with them. Each case
 runs the same script with the summary and without it, so a returned entry that differs by
 anything but ``thinking``, or a given entry that differs at all, fails it. The repair, the
 log lines and a follow-up asked of the call carry nothing of the summary.
@@ -15,20 +16,6 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from observer_support import (
-    AT as OBSERVER_AT,
-)
-from observer_support import (
-    SINCE,
-    Harness,
-    address,
-    episode,
-    found,
-    framed,
-    framing,
-    placing,
-    scouted,
-)
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from structlog.testing import capture_logs
@@ -42,7 +29,6 @@ from ai_assistant.core.types import (
     DiagnosticEntry,
     DiagnosticKind,
     DiagnosticSource,
-    Memory,
     PlanningLabel,
     Role,
 )
@@ -60,7 +46,6 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
 )
 from ai_assistant.testing import FakeDiagnosticSink, default_prompt
-from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
 
 if TYPE_CHECKING:
@@ -80,8 +65,6 @@ _WINDOW: Final = SuppliedWindow(ChannelContext(history=(ChannelContextItem(text=
 _FIRST_THOUGHT: Final = "Weighing whether the closure is about the trip zq-first-7731."
 _SECOND_THOUGHT: Final = "On the repair the label H1 fits zq-second-4402."
 _THOUGHTS: Final = (_FIRST_THOUGHT, _SECOND_THOUGHT)
-
-_CLAIM: Final = "The user prefers window seats."
 
 
 def _body(entry: DiagnosticEntry) -> dict[str, Any]:
@@ -249,87 +232,6 @@ async def test_a_digest_part_keeps_its_summary_and_its_entries_differ_by_that_ke
     assert _bodies(kept, *given) == _bodies(plain, *given)
     assert not _leaks(_bodies(kept, *given))
     assert not _leaks(model.last_call.messages)
-    assert not _leaks(logs)
-
-
-# --- the observer ----------------------------------------------------------------------------
-
-
-async def _observe(
-    *, scout: str | None, framing_thought: str | None, placement: str | None
-) -> tuple[FakeDiagnosticSink, FakeStructuredCompleter, FakeStructuredCompleter, list[Any]]:
-    """One processed episode whose finding is framed and placed against a stored memory."""
-    harness = Harness()
-    await harness.hold(
-        episode("past", at=SINCE - timedelta(days=1), text="Window seats."),
-        Memory.model_validate(memory("m-seat", _CLAIM, said_support(address("past"))).model_dump()),
-    )
-    await harness.hold(
-        episode("one", at=OBSERVER_AT - timedelta(minutes=3), text="I prefer window seats."),
-        episode("two", at=OBSERVER_AT - timedelta(minutes=2), text="What time is it?"),
-        episode("three", at=OBSERVER_AT - timedelta(minutes=1), text="Thanks."),
-    )
-    sink = FakeDiagnosticSink()
-    scouting = FakeStructuredCompleter.scripted(_thinking(scouted(found(_CLAIM, "P1")), scout))
-    committing = FakeStructuredCompleter.scripted(
-        _thinking(framing(framed(_CLAIM, "P1")), framing_thought),
-        _thinking(placing(("M1", "unclear", "Which trip is not shown.")), placement),
-    )
-    observer = harness.observer(scout=scouting, commit=committing, diagnostics=sink)
-    with capture_logs() as logs:
-        await observer.run()
-    return sink, scouting, committing, logs
-
-
-def _by_stage(sink: FakeDiagnosticSink, kind: DiagnosticKind) -> dict[str, dict[str, Any]]:
-    held = [_body(one) for one in sink.of(DiagnosticSource.OBSERVER, kind)]
-    called = [one for one in held if one["stage"] in {"scout", "framing", "placement"}]
-    assert [one["stage"] for one in called] == ["scout", "framing", "placement"]
-    return {one["stage"]: one for one in called}
-
-
-async def test_the_observers_three_calls_each_keep_their_own_summary() -> None:
-    """§5:1, §6:1: the scout's, framing's and placement's returned entries, each its own."""
-    sink, _, _, _ = await _observe(
-        scout="Scouting zq-first-7731.", framing_thought=_FIRST_THOUGHT, placement=_SECOND_THOUGHT
-    )
-
-    returned = _by_stage(sink, DiagnosticKind.RETURNED)
-    assert {stage: one["thinking"] for stage, one in returned.items()} == {
-        "scout": "Scouting zq-first-7731.",
-        "framing": _FIRST_THOUGHT,
-        "placement": _SECOND_THOUGHT,
-    }
-
-
-async def test_an_observer_call_with_no_summary_writes_no_thinking_key() -> None:
-    """§5:1: each call's entry on its own exchange: no key where it holds ``None``."""
-    sink, _, _, _ = await _observe(scout=None, framing_thought=_FIRST_THOUGHT, placement=None)
-
-    returned = _by_stage(sink, DiagnosticKind.RETURNED)
-    assert "thinking" not in returned["scout"]
-    assert returned["framing"]["thinking"] == _FIRST_THOUGHT
-    assert "thinking" not in returned["placement"]
-
-
-async def test_the_observers_entries_differ_by_the_thinking_key_alone_and_nothing_else_leaks() -> (
-    None
-):
-    """§5:2, §5:3, §5:5: given entries unchanged; no later call, step entry or log holds it."""
-    kept, scouting, committing, logs = await _observe(
-        scout=_FIRST_THOUGHT, framing_thought=_SECOND_THOUGHT, placement=_FIRST_THOUGHT
-    )
-    plain, _, _, _ = await _observe(scout=None, framing_thought=None, placement=None)
-
-    assert _by_stage(kept, DiagnosticKind.GIVEN) == _by_stage(plain, DiagnosticKind.GIVEN)
-    returned_kept = _by_stage(kept, DiagnosticKind.RETURNED)
-    returned_plain = _by_stage(plain, DiagnosticKind.RETURNED)
-    assert _without_thinking(list(returned_kept.values())) == list(returned_plain.values())
-    # Every other entry the observer writes (findings, outcome, end) is unchanged too.
-    steps = [_body(one) for one in kept.of(DiagnosticSource.OBSERVER, DiagnosticKind.STEP)]
-    assert steps == [_body(one) for one in plain.of(DiagnosticSource.OBSERVER, DiagnosticKind.STEP)]
-    assert not _leaks(steps)
-    assert not _leaks([call.messages for call in (*scouting.calls, *committing.calls)])
     assert not _leaks(logs)
 
 

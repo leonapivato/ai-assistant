@@ -410,12 +410,10 @@ def test_an_uninstalled_consolidation_vendor_stops_the_build(tmp_path: Path) -> 
 def _reconciler_of(engine: Engine) -> ModelBackedReconciler:
     """The reconciler the composed engine's writer holds.
 
-    Reached through the holder the observer writes by, the one writer's holder since the
-    observer is memory's one writer (ADR-0329 §2:1, §12:1).
+    Reached through the engine's holder, which holds the one writer (ADR-0383 §7:6); its
+    one producer, the observer, is removed while ADR-0416 stands (§3:1, §5:1).
     """
-    observer = engine._observer
-    assert observer is not None
-    writer = observer._stores._writer
+    writer = engine._stores._writer
     assert isinstance(writer, MemoryIngestor)
     reconciler = writer._reconciler
     assert isinstance(reconciler, ModelBackedReconciler)
@@ -510,15 +508,15 @@ async def test_each_moved_consumer_is_handed_its_route_as_a_structured_completer
     """ADR-0354 §6:2, §12:3: the object each held as its ``ModelProvider``, as its completer.
 
     The digest rides the routed provider understanding rides; the matters pass and the
-    tidy-up the one consolidation route, which cannot fall back; the observer its two
-    routes. Each is the same composed object as before the move, and each implements
-    ``StructuredCompleter`` beside ``complete``.
+    tidy-up the one consolidation route, which cannot fall back. Each is the same
+    composed object as before the move, and each implements ``StructuredCompleter``
+    beside ``complete``. The observer's two routes are built for no stage while ADR-0416
+    stands (§3:1, §5:1).
     """
     settings = Settings(
         embedder=EmbedderKind.HASHING,
         default_model="anthropic:claude-x",
         fallback_models=("openai:gpt-5",),
-        observer_scout_model="openai:gpt-5",
     )
     engine = build_engine(settings, data_dir=tmp_path)
     try:
@@ -534,14 +532,8 @@ async def test_each_moved_consumer_is_handed_its_route_as_a_structured_completer
         assert tidy_up._tidy_up._model is consolidation
         assert isinstance(consolidation, RetryingProvider)
 
-        observer = engine._observer
-        assert observer is not None
-        assert observer._scout is not observer._commit
-        for route in (digest, consolidation, observer._scout, observer._commit):
+        for route in (digest, consolidation):
             assert isinstance(route, StructuredCompleter)
-        for route in (observer._scout, observer._commit):
-            assert isinstance(route, RetryingProvider)
-            assert not isinstance(route, RoutingProvider)
     finally:
         await engine.aclose()
 

@@ -234,8 +234,8 @@ async def test_build_engine_wires_one_memory_store_into_both_the_engine_and_the_
 def _memory_writer(engine: Engine) -> MemoryIngestor:
     """The one :class:`MemoryIngestor` the root builds, as the engine holds it.
 
-    Reached through the holder the observer writes by, since ``remember``
-    records candidates and the observer is memory's one writer (ADR-0329 §2:1, §12:1).
+    Reached through the engine's holder, which holds the one writer (ADR-0383 §7:6); its
+    one producer, the observer, is removed while ADR-0416 stands (§3:1, §5:1).
 
     Args:
         engine: The engine the root built.
@@ -243,9 +243,7 @@ def _memory_writer(engine: Engine) -> MemoryIngestor:
     Returns:
         The writer, narrowed from the Protocol-typed seams it sits behind.
     """
-    observer = engine._observer
-    assert observer is not None
-    writer = observer._stores._writer
+    writer = engine._stores._writer
     assert isinstance(writer, MemoryIngestor)  # narrows the Protocol-typed seam
     return writer
 
@@ -1842,16 +1840,15 @@ async def test_only_the_maintenance_operation_is_handed_the_trace_store(
     engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
     try:
         holders = _holders_of(engine, built[0])
-        # The memory store is the engine's own, reached first through the observer that
-        # holds it beside the engine (ADR-0329 §15:1); the writer's sink is reached
-        # through the holder the observer writes by, bound to each episode's sight
-        # (ADR-0383 §7:6), since `remember` records candidates (§2:1, §12:1); and the
-        # notification store's, the engine's own, through the same holder, which the
-        # reconsideration reads and re-rules through (ADR-0384 §7:1).
+        # The memory store is the engine's own; the writer's sink and the notification
+        # store's are reached through the one holder (ADR-0383 §7:6), first through the
+        # activation writer that holds it, which the reconsideration reads and re-rules
+        # through too (ADR-0384 §7:1). The observer, which reached them first before, is
+        # removed while ADR-0416 stands (§3:1, §5:1).
         assert sorted(holders) == [
-            "engine._observer._memory._traces._sink",
-            "engine._observer._stores._notifications._traces._sink",
-            "engine._observer._stores._writer._traces._sink",
+            "engine._conversations.activation_writer._stores._notifications._traces._sink",
+            "engine._conversations.activation_writer._stores._writer._traces._sink",
+            "engine._memory._traces._sink",
             "engine._operation_traces._sink",
             "engine._traces",
         ], f"the trace store is reachable from {holders}"

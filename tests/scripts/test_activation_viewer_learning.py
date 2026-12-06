@@ -1,12 +1,12 @@
-"""The activation viewer's learning lane and learning overview (ADR-0333 §5).
+"""The activation viewer's learning lane (ADR-0333 §5).
 
-The observer files are written by the observer itself over the canonical fakes, through
-ADR-0314's own store (``_learning_record``, §5:8), beside the activation files the
-viewer's other tests read. These cases hold what the server serves: an observer file
-joined to its activation by name and never listed as one, the lane drawn over the
-observer's own instants, the overview newest first with each finding's claim and
-outcome in short, an activation shown with its learning alone, and the observer's
-calls readable as any other.
+The observer files are the ones the observer itself wrote over the canonical fakes,
+through ADR-0314's own store, kept since the observer was removed (``_learning_record``,
+§5:8; ADR-0416 §3:1, §5:1), beside the activation files the viewer's other tests read.
+These cases hold what the server serves: an observer file joined to its activation by
+name and never listed as one, the lane drawn over the observer's own instants, an
+activation shown with its learning alone, and the observer's calls readable as any
+other. The Learning view that listed every observer file is removed with the observer.
 """
 
 from __future__ import annotations
@@ -23,11 +23,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from _activation_record import serving, viewer, write_record
 from _learning_record import (
     ALONE_CLAIM,
-    EVIDENCE_CLAIM,
-    KEPT_CLAIM,
     NOT_KEPT_CLAIM,
     NOT_KEPT_NOTE,
-    SAID,
     write_learning,
 )
 
@@ -66,10 +63,6 @@ def _json(port: int, path: str) -> Any:
     return body
 
 
-def _overview(port: int) -> dict[str, Any]:
-    return {one["id"]: one for one in _json(port, "/api/learning")["activations"]}
-
-
 def test_an_observer_file_is_never_listed_as_an_activation(server: Any, record: Path) -> None:
     """§5:6: ``X.observer.jsonl`` names no activation ``X.observer``; the list is unchanged."""
     assert (record / "a-alone.observer.jsonl").is_file()
@@ -80,70 +73,16 @@ def test_an_observer_file_is_never_listed_as_an_activation(server: Any, record: 
     assert not any(one.endswith(".observer") for one in listed)
 
 
-def test_the_overview_lists_each_activation_with_an_observer_file_newest_first(
-    server: Any,
-) -> None:
-    """§5:4: every activation the record holds an observer file for, by its latest entry."""
-    listed = _json(server.port, "/api/learning")["activations"]
-
-    assert [one["id"] for one in listed] == ["a-retried", "a-alone", "a-kept", "a-skipped"]
-    latest = [one["latest"] for one in listed]
-    assert latest == sorted(latest, reverse=True)
+def _lane(port: int, activation_id: str) -> dict[str, Any]:
+    """An activation's learning lane, as its page is served it."""
+    lane: dict[str, Any] = _json(port, f"/api/activation?id={activation_id}")["learning"]
+    return lane
 
 
-def test_the_overview_shows_input_state_failure_and_each_findings_outcome(server: Any) -> None:
-    """§5:5: the input in short, the episode's state, any failure, each claim and outcome."""
-    shown = _overview(server.port)
-
-    kept = shown["a-kept"]
-    assert kept["input"] == SAID["a-kept"]
-    assert (kept["state"], kept["own"], kept["dropped"]) == ("processed", True, 1)
-    first, second = kept["findings"]
-    assert (first["claim"], first["outcome"]["short"]) == (KEPT_CLAIM, "memory created")
-    assert first["outcome"]["kept"] is True
-    assert first["outcome"]["wording"] == KEPT_CLAIM
-    assert second["claim"] == NOT_KEPT_CLAIM
-    assert second["outcome"]["short"] == "nothing kept"
-    assert second["outcome"]["why"] == "nothing in it was kept"
-    assert second["outcome"]["note"] == NOT_KEPT_NOTE
-
-    retried = shown["a-retried"]
-    assert (retried["attempts"], retried["failed"], retried["state"]) == (2, 1, "processed")
-    (evidence,) = retried["findings"]
-    assert evidence["claim"] == EVIDENCE_CLAIM
-    assert (evidence["outcome"]["short"], evidence["outcome"]["wording"]) == (
-        "memory created",
-        EVIDENCE_CLAIM,
-    )
-    assert evidence["outcome"]["unclear"] == 0
-
-    skipped = shown["a-skipped"]
-    assert (skipped["state"], skipped["findings"]) == ("skipped", [])
-
-
-def test_each_finding_names_the_lines_of_the_prompts_and_replies_behind_it(
-    server: Any, record: Path
-) -> None:
-    """The owner jumps from a finding to its scout's, framing's and placements' calls."""
-    (second,) = [one for one in _overview(server.port)["a-kept"]["findings"] if one["id"] == "f2"]
-    lines = (record / "a-kept.observer.jsonl").read_text(encoding="utf-8").splitlines()
-
-    def body(line: int) -> Any:
-        return json.loads(lines[line])["body"]
-
-    assert body(second["scout"]["given"])["stage"] == "scout"
-    assert "reply" in body(second["scout"]["returned"])
-    assert second["commit"] is None
-    assert body(second["framing"]["given"])["finding"]["claim"] == NOT_KEPT_CLAIM
-    assert body(second["framing"]["returned"])["finding"] == "f2"
-    assert second["placements"] == []
-    (evidence,) = _overview(server.port)["a-retried"]["findings"]
-    (placed,) = evidence["placements"]
-    retried = (record / "a-retried.observer.jsonl").read_text(encoding="utf-8").splitlines()
-    assert json.loads(retried[placed["given"]])["body"]["stage"] == "placement"
-    assert json.loads(retried[placed["returned"]])["body"]["finding"] == evidence["id"]
-    assert body(second["outcome"]["line"])["stage"] == "outcome"
-    assert body(second["findings_line"])["stage"] == "findings"
+def test_the_learning_view_is_gone(server: Any) -> None:
+    """ADR-0416 §3:1, §5:1: no overview is served and the page offers none."""
+    assert _get(server.port, "/api/learning")[0] == 404
+    assert 'id="view-learning"' not in viewer.PAGE
 
 
 def test_the_learning_lane_groups_by_attempt_and_leaves_the_timeline_alone(
@@ -182,7 +121,6 @@ def test_an_activation_with_only_its_observer_file_shows_its_learning_alone(
     assert shown["items"] == []
     (finding,) = shown["learning"]["findings"]
     assert (finding["claim"], finding["outcome"]["short"]) == (ALONE_CLAIM, "memory created")
-    assert _overview(server.port)["a-alone"]["own"] is False
     assert _get(server.port, "/api/activation?id=nobody")[0] == 404
 
 
@@ -195,7 +133,7 @@ def test_an_activation_with_no_observer_file_has_no_lane(server: Any) -> None:
 
 def test_an_observer_call_reads_as_told_given_and_done(server: Any, record: Path) -> None:
     """§5:2: a call's body readable as well as raw, as every model call is."""
-    (second,) = [one for one in _overview(server.port)["a-kept"]["findings"] if one["id"] == "f2"]
+    (second,) = [one for one in _lane(server.port, "a-kept")["findings"] if one["id"] == "f2"]
     line = second["framing"]["given"]
 
     view = _json(server.port, f"/api/call?id=a-kept&file=observer&line={line}")
@@ -220,28 +158,11 @@ def test_an_observer_call_reads_as_told_given_and_done(server: Any, record: Path
 
 
 def test_a_step_entry_or_a_line_of_another_file_is_no_observer_call(server: Any) -> None:
-    (first,) = [one for one in _overview(server.port)["a-kept"]["findings"] if one["id"] == "f1"]
+    (first,) = [one for one in _lane(server.port, "a-kept")["findings"] if one["id"] == "f1"]
 
     for line in (first["findings_line"], first["outcome"]["line"], 999):
         assert _get(server.port, f"/api/call?id=a-kept&file=observer&line={line}")[0] == 404
     assert _get(server.port, "/api/call?id=act-1&file=observer&line=0")[0] == 404
-
-
-def test_the_overview_follows_a_file_as_it_grows_and_goes(server: Any, record: Path) -> None:
-    """§5:7, ADR-0316 §4: followed as an activation's file is, and dropped when swept."""
-    before = _json(server.port, "/api/learning")
-    path = record / "a-skipped.observer.jsonl"
-    line = json.loads(path.read_text(encoding="utf-8"))
-    line["recorded_at"] = "2030-01-01T00:00:00+00:00"
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line) + "\n")
-
-    grown = _json(server.port, f"/api/learning?v={before['version']}")
-    assert grown["activations"][0]["id"] == "a-skipped"
-    assert grown["activations"][0]["entries"] == 2
-
-    path.unlink()
-    assert "a-skipped" not in _overview(server.port)
 
 
 @pytest.mark.parametrize(
@@ -303,10 +224,9 @@ def test_odd_observer_lines_lose_their_summary_and_nothing_else() -> None:
     learned.feed(None)
 
     lane = learned.lane()
-    summary = learned.summary()
 
-    assert summary["entries"] == len(odd)
-    assert summary["unreadable"] == 1
+    assert len(lane["entries"]) == len(odd)
+    assert lane["unreadable"] == 1
     clickable = [
         line for one in lane["attempts"] for item in one["items"] for line in item["lines"]
     ]
@@ -335,22 +255,6 @@ def test_an_observer_call_failed_only_where_its_failure_holds_one(
     learned.feed(None)
     (attempt,) = learned.lane()["attempts"]
     assert [(one["kind"], one["tone"]) for one in attempt["items"]] == [("call", tone)]
-
-
-def test_a_framing_whose_findings_entry_is_absent_keeps_its_link(server: Any, record: Path) -> None:
-    """A finding recorded only from its framing on (the record turned on between attempts)."""
-    kept = (record / "a-kept.observer.jsonl").read_text(encoding="utf-8").splitlines()
-    later = [one for one in kept if json.loads(one)["body"]["stage"] not in {"scout", "findings"}]
-    (record / "later.observer.jsonl").write_text("\n".join(later) + "\n", encoding="utf-8")
-
-    first, second = _overview(server.port)["later"]["findings"]
-
-    assert (first["claim"], second["claim"]) == (KEPT_CLAIM, NOT_KEPT_CLAIM)
-    assert second["findings_line"] is None
-    framed = second["framing"]
-    assert json.loads(later[framed["given"]])["body"]["finding"]["id"] == "f2"
-    assert json.loads(later[framed["returned"]])["body"]["finding"] == "f2"
-    assert second["outcome"]["short"] == "nothing kept"
 
 
 @pytest.mark.parametrize("stage", [["scout"], {"step": "commit"}, 3, None])

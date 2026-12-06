@@ -400,7 +400,7 @@ class OwnRecordsByCapability:
 
     ADR-0306 §3:3. Structurally :class:`OwnRecordsCalls`. The composition root hands
     it one runner per capability whose effect is the assistant's own records, such as
-    :class:`~ai_assistant.orchestration.remembering.CandidateCalls`, and acting hands
+    :class:`~ai_assistant.orchestration.story_calls.StoryCalls`, and acting hands
     every such call to it. A call to a capability it holds no runner for is not done,
     and nothing runs.
     """

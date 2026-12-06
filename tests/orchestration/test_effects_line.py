@@ -40,8 +40,6 @@ from ai_assistant.orchestration.planning import (
     effects_line,
     offered_tools,
 )
-from ai_assistant.orchestration.reliance import NOTE_RELIANCE
-from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.story_calls import STORY_CALLS
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
 from ai_assistant.testing import FakeToolCallingCompleter, default_prompt
@@ -62,8 +60,6 @@ _OFFERED: Final[tuple[ToolDefinition, ...]] = (
     WEB_SEARCH,
     FORECAST_READ,
     REQUEST_APPROVAL,
-    REMEMBER_CANDIDATE,
-    NOTE_RELIANCE,
     *PERSON_MODEL_CALLS,
     *LOOK_UPS,
     *STORY_CALLS,
@@ -82,8 +78,6 @@ _AGREED: Final[dict[str, str]] = {
     "search_web": "It changes nothing, but what it sends leaves the system.",
     "read_forecast": "It changes nothing, but what it sends leaves the system.",
     "request_approval": f"{_OWN} Not safe to repeat.",
-    "remember_fact": f"{_OWN} Not safe to repeat.",
-    "note_reliance": _NOTHING,
     "set_profile_field": f"{_OWN} Safe to repeat. {_ASK}",
     "pin_memory": f"{_OWN} Safe to repeat. {_ASK}",
     "unpin_memory": f"{_OWN} Safe to repeat. {_ASK}",
@@ -116,7 +110,7 @@ _AGREED: Final[dict[str, str]] = {
 def test_every_tool_offered_has_an_agreed_line() -> None:
     """The 31 declarations and ``run_approved`` are the 32 the owner walked (§5);
     ``keep_private``, declared since, retired with ADR-0414 §5:7."""
-    assert len(_OFFERED) == len(_AGREED) == 31
+    assert len(_OFFERED) == len(_AGREED) == 29
     assert {str(one.capability) for one in _OFFERED} == set(_AGREED)
     assert RUN_APPROVED_TOOL not in _AGREED
 

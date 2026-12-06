@@ -23,7 +23,7 @@ import hashlib
 import os
 import stat
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from typing import TYPE_CHECKING, Final, assert_never
@@ -88,7 +88,6 @@ from ai_assistant.orchestration import (
     Engine,
     GrantOperations,
     HeldSource,
-    MemoryWriteStage,
     NotificationWriteStage,
     UpcomingEventStage,
 )
@@ -117,12 +116,6 @@ from ai_assistant.orchestration.lookups import (
 )
 from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT, MattersPass
 from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS
-from ai_assistant.orchestration.observer import Observer, ObserverLimits
-from ai_assistant.orchestration.observer.prompts import (
-    OBSERVER_FRAMING_PROMPT,
-    OBSERVER_PLACEMENT_PROMPT,
-    OBSERVER_SCOUT_PROMPT,
-)
 from ai_assistant.orchestration.payloads import ENVELOPE_RESERVE_BYTES
 from ai_assistant.orchestration.person_block import (
     KEPT_IN_MIND_CHARS,
@@ -132,13 +125,6 @@ from ai_assistant.orchestration.person_block import (
 from ai_assistant.orchestration.phase_path import PhasePath, PhaseTools, StoryReads
 from ai_assistant.orchestration.planning import PLANNING_PROMPT
 from ai_assistant.orchestration.recall import RecallStage
-from ai_assistant.orchestration.reliance import NOTE_RELIANCE, RELIANCE_LABEL_ARGUMENTS
-from ai_assistant.orchestration.remembering import (
-    CANDIDATE_LABEL_ARGUMENTS,
-    REMEMBER_CANDIDATE,
-    REMEMBER_CAPABILITY,
-    CandidateCalls,
-)
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.selection import Preference
 from ai_assistant.orchestration.send_check import SendCheckMode
@@ -256,9 +242,6 @@ PROMPTS: Final[tuple[PromptDeclaration, ...]] = (
     DIGESTING_PROMPT,
     STORY_TIDY_UP_PROMPT,
     MATTERS_PASS_PROMPT,
-    OBSERVER_SCOUT_PROMPT,
-    OBSERVER_FRAMING_PROMPT,
-    OBSERVER_PLACEMENT_PROMPT,
     MEMORY_RECONCILER_PROMPT,
     FOLLOW_UP_PROMPT,
 )
@@ -282,9 +265,7 @@ CONFLICT_LIMIT: Final = 100
 #: setting and no running act. This build **withholds**: a bound store answers as though
 #: it held only what its sight sees (§7:2) and writes no count event, which a counting
 #: store alone writes (§11:1). The first deploy's build counted, and starting it again is
-#: this switch's undo (#3709). The observer is handed the same value: in a build whose
-#: stores withhold, its finding of what is due sets aside an episode its sight does not
-#: see (§7:13).
+#: this switch's undo (#3709).
 SIGHT_MODE: Final = SightMode.WITHHOLD
 
 #: **Whether a store bound to a sight and withholding also sees by score, or only counts
@@ -624,65 +605,6 @@ PLANNING_FULL_VIEW_PAGE: Final = 20
 #: fits many times over, and a tool's own result is kept to about what planning reads of
 #: another episode's texts.
 CALL_SHOWED_CHARS: Final = 2 * PHASES_EXCERPT_CHARS
-
-#: How many similar memories a candidate's lookup returns at most (ADR-0329 §4:1).
-#: **Provisional (#2589).** A handful: enough to show planning a conflict that matters,
-#: few enough that a result stays short.
-CANDIDATE_LOOKUP_LIMIT: Final = 5
-
-# --- The observer's bounds (ADR-0329 §7:5, §8:1, §9:3, §16) ------------------------
-#
-# Every bound the observer works within but its daily budget, which is the setting
-# ``observer_daily_calls`` (§16:9). None is measured yet; each is chosen for a hub
-# learning from a person's ordinary use, and the catch-up (§17) is the first evidence.
-
-#: §7:5's instant: an episode that occurred before it is never due. The decision's own
-#: value, the day the memory record of ADR-0328 went live.
-OBSERVER_SINCE: Final = datetime(2026, 10, 16, tzinfo=UTC)
-
-#: The most stored memories retrieved for one framed memory (ADR-0346 §6:1): those
-#: relevant enough to its wording, then those naming a person it names. **Provisional.**
-#: Twice the lookup's count, since the owner ruled retrieval need not be capped at
-#: planning's five, and every retrieved memory costs only its compact form in the one
-#: placement call.
-OBSERVER_RETRIEVED: Final = 2 * CANDIDATE_LOOKUP_LIMIT
-
-#: The most recent supports a retrieved memory is shown with in full (ADR-0346 §6:2).
-#: **Provisional.** Enough to show how a memory came to stand as it does and who said it
-#: last, few enough that ten memories keep the placement call a page.
-OBSERVER_RECENT_SUPPORTS: Final = 3
-
-#: How many times a placement the writer refuses as stale is retrieved and placed again
-#: within one attempt (ADR-0346 §6:7). The observer is the one writer and runs one run at
-#: a time (ADR-0345 §11:1), so a stale placement means only a pin confirmed between its
-#: retrieval and its write; twice is ample, and past it the attempt fails and is retried
-#: with its backoff.
-OBSERVER_STALE_RETRIES: Final = 2
-
-#: The first backoff after a failed attempt, doubled each further failure (§16:4).
-#: Long enough that a passing outage of a provider is over before the retry, short
-#: enough that an episode a reply failed to parse is tried again within the hour.
-OBSERVER_RETRY_BASE: Final = timedelta(minutes=15)
-
-#: The longest backoff (§16:4). Half a day, so an episode failing through a long outage
-#: is still tried twice a day.
-OBSERVER_RETRY_CAP: Final = timedelta(hours=12)
-
-#: The failed attempts after which an episode is stuck and set aside (§16:5). A stuck
-#: episode is processed again only by an explicit re-run, and no surface makes one yet,
-#: so the count must outlast an outage: with the backoff above the tenth failure comes
-#: about 52 hours after the first, which rides out a weekend's outage of a provider
-#: while still setting aside, within days, an episode no attempt can finish. A held
-#: attempt — the budget, or the run's bound — is not a failure and does not count.
-OBSERVER_STUCK_AFTER: Final = 10
-
-#: The most episodes one run takes (§16:8), so a run stays bounded on the scheduler's
-#: serial loop (ADR-0083 §7). Each episode costs a scout call, a framing call per finding
-#: and a placement call per memory framed (ADR-0346 §10:2), so five is about twenty-five
-#: calls: a few minutes at most behind the loop's other jobs. With a run on every freeze
-#: and the timer every fifteen minutes, that drains a catch-up faster than the daily
-#: budget lets it spend.
-OBSERVER_PER_RUN: Final = 5
 
 #: The person-model store's file under the data directory (ADR-0338 §10:1), opened only
 #: where ``Settings.person_model`` is on (§11:2).
@@ -1287,12 +1209,6 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
     # rather than the first ingest that would have used it.
     reconciler_route = _reconciler_spec(settings)
     reconciler_model = _build_reconciler_provider(settings, reconciler_route)
-    # The observer's two routes, on consolidation's shape and for its reasons (ADR-0329
-    # §9:9, ADR-0285 §5:3): each named by its own setting or else ``default_model``, and
-    # neither falls back. Up here so a spec naming an uninstalled vendor fails the build
-    # rather than the first run.
-    observer_scout = _build_observer_provider(settings, _observer_scout_spec(settings))
-    observer_commit = _build_observer_provider(settings, _observer_commit_spec(settings))
     # The read-only sources, if this deployment configured one (ADR-0093 §7).
     # **One reader instance per consumer**, and ADR-0096 §5 decides it here rather
     # than leaving the composition lane to pick by accident: ADR-0093 §7 bounds a
@@ -2159,67 +2075,11 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # ADR-0334 §3:5: its instruction, as read at start, default or override.
             prompt=prompts[STORY_TIDY_UP_PROMPT.name],
         )
-        # ADR-0276 §4's episode selector, **one object** handed to the windows stage that
-        # shows understanding the episode window and to the observer that tests which
-        # episodes have left it (ADR-0329 §15:3), so the window the observer tests is the
-        # window understanding is shown, by one method. Swapping the method is a change on
-        # this line. The windows stage walks it over the store bound to its pass's sight
-        # (ADR-0383 §7:7); the observer's finding of what is due walks it over the store it
-        # holds, unbound (§7:12).
+        # ADR-0276 §4's episode selector, handed to the windows stage that shows
+        # understanding the episode window. Swapping the method is a change on this line.
+        # The windows stage walks it over the store bound to its pass's sight
+        # (ADR-0383 §7:7).
         episode_selector = RecentEpisodes(memory=memory, limit=UNDERSTANDING_EPISODE_LIMIT)
-        # ADR-0329's observer, memory's one writer (§2:1): a background stage over its two
-        # routes, the commit step's carrying framing and placement (ADR-0346 §10:2), the
-        # one memory store, the write stage over the writer persisting to that store
-        # (§12:1, ADR-0028 §4), the one plan store its observation records live in
-        # (§16:1), the story store and the selector above (§15:1, §15:3). The engine
-        # starts a run on every frozen episode and the scheduler's row runs it on a timer
-        # (§7:6). It reads and writes for each episode through the holder above, bound to
-        # the sight it makes from that episode's facts and senders (ADR-0383 §6:7, §7:7);
-        # what it holds unbound is the finding of what is due's (§7:12) and the budget's
-        # (§8:5). Its pin pass reads and writes through the same holder, by the run's
-        # sight for each person domain, and before a retiring write by the episode's
-        # (ADR-0388 §4).
-        observer = Observer(
-            # ADR-0354 §6:2: each route handed as its `StructuredCompleter`, its retry
-            # policy and its absence of a fallback unchanged.
-            scout=observer_scout,
-            commit=observer_commit,
-            memory=memory,
-            writes=MemoryWriteStage(writer=writer),
-            plans=plans,
-            stores=pass_stores,
-            episodes=episode_selector,
-            limits=ObserverLimits(
-                since=OBSERVER_SINCE,
-                # ADR-0346 §6:1: recall's threshold for the embedder wired, the
-                # measured line between a memory relevant to a wording and one not.
-                relevance=RECALL_THRESHOLDS[settings.embedder],
-                retrieved=OBSERVER_RETRIEVED,
-                recent_supports=OBSERVER_RECENT_SUPPORTS,
-                stale_retries=OBSERVER_STALE_RETRIES,
-                labels=LABEL_BOUNDS,
-                retry_base=OBSERVER_RETRY_BASE,
-                retry_cap=OBSERVER_RETRY_CAP,
-                stuck_after=OBSERVER_STUCK_AFTER,
-                per_run=OBSERVER_PER_RUN,
-                daily_calls=settings.observer_daily_calls,
-            ),
-            # ADR-0334 §3:5: the three steps' instructions, as read at start.
-            scout_prompt=prompts[OBSERVER_SCOUT_PROMPT.name],
-            framing_prompt=prompts[OBSERVER_FRAMING_PROMPT.name],
-            placement_prompt=prompts[OBSERVER_PLACEMENT_PROMPT.name],
-            now=_utcnow,
-            # ADR-0333 §2:7: the record's write seam where it is on, ``None`` where off.
-            diagnostics=diagnostics,
-            # ADR-0338 §9:8: the same person-model store the person block reads, where
-            # the switch is on; ``None`` where it is off, and then the observer reads and
-            # writes nothing of the person model and runs no pin pass (§11:2).
-            person_model=person_model,
-            # ADR-0383 §7:13: the mode the stores were built in, so that where they
-            # withhold its finding of what is due sets aside an episode its sight does
-            # not see rather than handing a run one it cannot read.
-            sight_mode=SIGHT_MODE,
-        )
         # ADR-0309 §2:6: the phases, which plan every activation, over the objects this
         # root already built (:class:`_PhaseSeams`).
         phases = _build_phase_path(
@@ -2546,9 +2406,6 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # line's read a work's window through once its sight is made (§7:9), bound to
             # the work's sight.
             stores=pass_stores,
-            # ADR-0329 §7:6, §15:1: the observer, run on each frozen episode and by the
-            # scheduler's `observer` row.
-            observer=observer,
             # ADR-0338 §7:1: the person block's assembly over the person-model store and
             # the same `memory`, with lane 1's two bounds, where the switch is on; none
             # where it is off, so no activation is given a block (§11:2).
@@ -3102,16 +2959,15 @@ def _build_phase_path(
     beside the registry's capabilities as it offers the search, fills every argument it
     takes from the forecaster's own proposal and sends its call to ``Forecaster.read``.
 
-    **Candidates** (ADR-0329 §§3-6): ``remember`` is offered recording a candidate, run
-    by a :class:`CandidateCalls` whose lookup is the look-ups' (§4:1), and noting
-    reliance is offered beside it (§6:7). ADR-0328 §13's interim, under which
-    ``remember`` wrote a memory, is retired with the switch that kept it.
+    **No candidates** (ADR-0416 §6:1-§6:2): while the observer does not run, neither
+    ``remember`` nor ``note_reliance`` is offered, registered or run. ADR-0328 §13's
+    interim, under which ``remember`` wrote a memory, is retired with the switch that
+    kept it.
 
     **The policy is the deployment's thresholds and configured providers, with no
     goal authorizations, no goal quotes and no grant seam** (ADR-0306 §4:11, §6;
     ADR-0321 §7:1): a ``ThresholdActionPolicy`` built from the settings, so no ruling
-    a phase asks for reads the goal model or a standing grant. A candidate passes no
-    ``MemoryPolicy`` (ADR-0329 §5:6).
+    a phase asks for reads the goal model or a standing grant.
 
     **Planning** asks through pydantic-ai's native tool calling, on the deployment's
     default model (ADR-0307 §10); **a digest** is one structured call on the routed
@@ -3192,9 +3048,7 @@ def _build_phase_path(
     tools = PhaseTools(
         registry=seams.registry,
         invoker=seams.registry,
-        own_records=(REMEMBER_CANDIDATE, *STORY_CALLS, *LOOK_UPS),
-        # ADR-0329 §6:7: noting reliance, beside the candidate.
-        reliance=NOTE_RELIANCE,
+        own_records=(*STORY_CALLS, *LOOK_UPS),
         searcher=seams.searcher,
         # ADR-0324 §5:4: the weather pull, where a forecaster is configured.
         forecaster=seams.forecaster,
@@ -3253,10 +3107,6 @@ def _build_phase_path(
             invoker=tools,
             own_records=OwnRecordsByCapability(
                 {
-                    # ADR-0329 §4:1: a candidate's lookup, under the look-ups' scope.
-                    REMEMBER_CAPABILITY: CandidateCalls(
-                        similar=look_ups, limit=CANDIDATE_LOOKUP_LIMIT
-                    ),
                     **dict.fromkeys(STORY_CALL_CAPABILITIES, story_calls),
                     **dict.fromkeys(LOOK_UP_CAPABILITIES, look_ups),
                 }
@@ -3281,8 +3131,6 @@ def _build_phase_path(
         label_arguments={
             **STORY_LABEL_ARGUMENTS,
             **LOOK_UP_LABEL_ARGUMENTS,
-            **CANDIDATE_LABEL_ARGUMENTS,
-            **RELIANCE_LABEL_ARGUMENTS,
             # ADR-0364 §9:11: an email's account, by its connection's L label.
             **EMAIL_LABEL_ARGUMENTS,
         },
@@ -3840,43 +3688,6 @@ def _observer_commit_spec(settings: Settings) -> str:
     """
     named = settings.observer_commit_model
     return named if named is not None else settings.default_model
-
-
-def _build_observer_provider(settings: Settings, spec: str) -> RetryingProvider:
-    """Build one of the observer's model seams: **one attempt, and no routing** (§9:9).
-
-    No routing, by ADR-0285 §5:3's rule, which ADR-0329 §9:9 applies: the observer's work
-    is deferrable — an episode that fails waits and is retried (§16:4) — so fallback
-    would buy nothing and widen the set of providers shown the user's episodes and
-    memories.
-
-    **And no retry inside the call**, which is where it parts from consolidation's
-    shape. The observer counts every model call against its daily budget, recording it
-    before it is made (§16:9); a retrying wrapper would send several requests under
-    that one record, so the budget would bound records rather than calls. The
-    observer's own retry is the recorded backoff of a failed attempt (§16:4), each of
-    whose calls is counted. The wrapper stays for its per-attempt deadline
-    (``model_timeout_seconds``), so a hung call ends and frees the one run (§16:6).
-
-    Args:
-        settings: Loaded application settings — the deadline every route gets.
-        spec: The route's ``"provider:model"`` spec.
-
-    Returns:
-        The provider the step reads through.
-
-    Raises:
-        ConfigurationError: If ``spec`` names a vendor unknown to pydantic-ai or whose
-            optional package is not installed, so the build fails rather than the first
-            run (ADR-0062 §2).
-    """
-    ensure_vendor_available(spec)
-    policy = replace(RetryPolicy.from_settings(settings), max_attempts=1)
-    # ADR-0355 §2:3: the scout's, framing's and placement's returned entries keep a
-    # structured call's thinking summary wherever the record is on.
-    return RetryingProvider(
-        PydanticAIProvider(spec, thinking_summaries=settings.diagnostic_record), policy=policy
-    )
 
 
 def _reconciler_spec(settings: Settings) -> str:

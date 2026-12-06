@@ -107,16 +107,6 @@ NAMED_BY_THE_DECISION: Final[dict[str, str]] = {
     # §7:8: the restart's close of the episodes a dead process left open, the engine's
     # start's (ADR-0286 §7), which ADR-0387 §7 leaves as it is.
     "activation_writer.py:OpenEpisodes": "§7:8",
-    # §7:12: the observer's finding of what is due, the window it tests, the episodes it
-    # pages and their records, and the facts and senders it reads only to make an
-    # episode's sight; and §8:5's budget, a store-wide figure. Its runs read and write
-    # through the holder, by each episode's sight (B9a), and its pin pass by the run's
-    # sight for each person domain and, before a retiring write, the episode's (ADR-0388
-    # §4, B11e). §7:13: in a build whose stores withhold, the finding of what is due
-    # writes, through the same unbound plan store, an episode its sight does not see as
-    # set aside (B11c). The stores a holder is built over where the caller hands none
-    # are handed to that holder and read by nothing else.
-    "observer/stage.py:Observer": "§7:12, §7:13",
     # §7:8: the person-model store handed to the zone picker the Task Scheduler sensor's
     # push reads. A work's block, pins and reads go through the holder (B8e), and the
     # owner's panel through `bound` blocks, the owner's sight's (ADR-0385 §3:1, B10f);
@@ -538,24 +528,11 @@ def test_the_story_stages_hold_no_store() -> None:
         assert converted not in NOT_YET_CONVERTED
 
 
-def test_the_observer_s_reads_for_an_ended_work_hold_no_store() -> None:
-    """The observer's reading, placement, writing and person reads, and the write stage
-    (milestone 22's B9a), take the stores the holder binds to an episode's sight alone;
-    the observer itself keeps the due-finding's and the budget's (§7:12, §8:5)."""
+def test_the_write_stage_holds_no_store() -> None:
+    """The write stage takes the holder's bound stores alone (milestone 22's B9a); its one
+    producer, the observer, is removed while ADR-0416 stands (§3:1, §5:1)."""
     held = unbound_holders()
-    for converted in (
-        "authorizer.py:read_outside_content",
-        "observer/person.py:person_of",
-        "observer/placement.py:compacted",
-        "observer/placement.py:retrieved",
-        "observer/reading.py:EpisodeReader",
-        "observer/reading.py:_shown_notes",
-        "observer/reading.py:_stories_to_search",
-        "observer/reading.py:_story_notes",
-        "observer/stage.py:_Seen",
-        "observer/writing.py:FindingWriter",
-        "writes.py:MemoryWriteStage",
-    ):
+    for converted in ("authorizer.py:read_outside_content", "writes.py:MemoryWriteStage"):
         assert converted not in held
         assert converted not in NOT_YET_CONVERTED
 
@@ -593,18 +570,15 @@ def test_the_upkeep_runs_and_a_works_tidy_up_hold_no_store() -> None:
 def test_the_pin_pass_and_the_upcoming_event_producer_hold_no_store() -> None:
     """The pin pass and the upcoming-event producer's reads and writes are a run's
     (ADR-0388 §4, §7, milestone 22's B11e): each takes the holder or a store it bound to
-    a run's or an episode's sight alone, so neither is listed, and the observer keeps only
-    what §7:12, §7:13 and §8:5 name. No holder is left to B9."""
+    a run's or an episode's sight alone, so neither is listed. No holder is left to B9."""
     held = unbound_holders()
     for converted in (
         "notifications.py:NotificationWriteStage",
         "notifications.py:RulingPolicy",
-        "observer/person.py:PinConfirmations",
     ):
         assert converted not in held
         assert converted not in NOT_YET_CONVERTED
-    assert NAMED_BY_THE_DECISION["observer/stage.py:Observer"] == "§7:12, §7:13"
-    assert "observer/stage.py:Observer" not in NOT_YET_CONVERTED
+    assert not [one for one in NAMED_BY_THE_DECISION if one.startswith("observer/")]
     assert "B9" not in NOT_YET_CONVERTED.values()
 
 

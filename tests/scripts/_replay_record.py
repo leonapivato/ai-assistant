@@ -5,7 +5,8 @@ change to the line the tool reads fails here. Its bodies are shaped as the sourc
 them: understanding's and digesting's requests as a system message and a user message,
 planning's with its tools and its returned entry with the provider's whole response, and
 the observer's scout call written under two activations with the same request (ADR-0333
-§2:9). One understanding entry predates ADR-0334's ``prompt`` key. Every body carries
+§2:9), which the tool passes over now the observer is removed (ADR-0416 §3:1, §5:1).
+One understanding entry predates ADR-0334's ``prompt`` key. Every body carries
 :data:`PRIVATE`, which nothing the tool prints may hold (§5:3).
 """
 

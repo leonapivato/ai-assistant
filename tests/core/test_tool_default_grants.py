@@ -4,8 +4,9 @@ Two ways of finding the declarations, so that neither passes vacuously:
 
 - **The sweep** imports every module under ``ai_assistant`` and collects each declaration
   held at module level, alone or in a tuple, which is how every tool is declared: the
-  registry's integrations, the assistant's own records' calls, ``send_text``,
-  ``note_reliance``, and the canonical fakes' search and forecast.
+  registry's integrations, the assistant's own records' calls, ``send_text``, and the
+  canonical fakes' search and forecast. ``remember``'s declaration is swept though not
+  offered, since it stays as the shape recorded calls are read by (ADR-0416 §6:1).
 - **The composed hub** is built over an empty data directory and asked for every tool its
   phases offer, the registry's and the own records' alike, so a declaration made other
   than at module level is still found.
@@ -65,8 +66,6 @@ _ANYONES_IN_THE_HUB: Final = frozenset(
         "search_memory",
         "list_tasks",
         "request_approval",
-        # ADR-0410 §4: joins ADR-0407 §8:2's list.
-        "note_reliance",
     }
 )
 
@@ -102,8 +101,6 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     "pin": ("pin_memory", _WEAK),
     "unpin": ("unpin_memory", _WEAK),
     "set_profile": ("set_profile_field", _WEAK),
-    # ADR-0410 §4: anyone's voice may note what planning relied on, with no card.
-    "note_reliance": ("note_reliance", _NONE),
     # The person's own matters: weak.
     "start_story": ("start_matter", _WEAK),
     "note_story": ("note_matter", _WEAK),
@@ -239,7 +236,9 @@ async def test_every_tool_the_composed_hub_offers_carries_a_default_grant(
         await engine.aclose()
 
     ids = {str(tool.id) for tool in offered}
-    assert {"current_time", "remember", "spawn", "stop_activation", "request_approval"} <= ids
+    assert {"current_time", "spawn", "stop_activation", "request_approval"} <= ids
+    # ADR-0416 §6:1-§6:2: neither is offered while the observer is out.
+    assert ids.isdisjoint({"remember", "note_reliance"})
     missing = sorted(str(tool.id) for tool in offered if tool.default_grant is None)
     assert not missing, f"offered with no default grant (ADR-0380 §4:1): {missing}"
     assert ids <= set(DEFAULT_GRANTS), "the table pins every tool the hub offers"

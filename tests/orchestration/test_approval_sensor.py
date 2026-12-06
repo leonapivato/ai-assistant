@@ -276,7 +276,7 @@ async def test_after_a_restart_an_outcome_never_admitted_is_pushed_again_under_i
         await plans.answer_approval_request(one, ApprovalRequestState.APPROVED, _TAP)
     await plans.mark_approval_outcome_pushed("approval:a", "act-never")
     await plans.mark_approval_outcome_pushed("approval:b", "act-admitted")
-    from observer_support import episode  # noqa: PLC0415 — a sibling helper
+    from story_support import episode  # noqa: PLC0415 — a sibling helper
 
     await memory.add(episode("act-admitted"))
 

@@ -209,15 +209,6 @@ def jobs_for(engine: Engine, settings: Settings) -> tuple[Job, ...]:
       deployment is a lead comfortably larger than its interval. That is this
       producer's coverage argument and it is a bounded one.
 
-    * **The observer** — ADR-0329 §7:6's row, beside the run each frozen episode
-      starts, so an episode waiting for a retry or for the daily budget is not held for
-      the next activation. A bound public engine method holding no store (ADR-0083
-      §8), like the rows above it. **Armed by default** at ``observer_interval``, which
-      §7:6 decides. A run takes at most a composition-root number of episodes
-      (§16:8), so it stays bounded on this serial loop whatever the queue, and one
-      asked for while the frozen episode's run is going answers busy and starts
-      nothing (§16:6).
-
     * **The scheduled tidy-up** — ADR-0358 §4's row, tidying each story whose pending
       notes and episodes have reached a count or gone quiet, so the flags the matters
       pass decides are raised whether or not planning tidies. **Immediately before the
@@ -241,6 +232,9 @@ def jobs_for(engine: Engine, settings: Settings) -> tuple[Job, ...]:
       ``scheduler_run_budget`` rather than by their backlog, so putting them last lets
       each sibling have its turn at boot and a sibling waits behind them at most that
       long each.
+
+    **The observer has no row** (ADR-0416 §3:1, §5:1): it is removed, not disabled,
+    and returns only under the decision that rules what it may read (§5:2).
 
     **No reader ingests on this table** (ADR-0294 §1). The calendar's and the email
     source's scheduled ingestion rows are retired and nothing replaces them here: a
@@ -272,7 +266,6 @@ def jobs_for(engine: Engine, settings: Settings) -> tuple[Job, ...]:
             settings.calendar_upcoming_interval,
             engine.notice_upcoming_events,
         ),
-        ("observer", settings.observer_interval, engine.observe_episodes),
         ("scheduled_tidy_up", settings.consolidation_interval, engine.tidy_stories),
         ("matters_pass", settings.consolidation_interval, engine.decide_story_flags),
     )

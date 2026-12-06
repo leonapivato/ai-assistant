@@ -24,17 +24,17 @@ replay_tool = load("prompt_replay")
 #: The repository's root, which holds ``prompt_cases/`` beside ``src/`` and ``tests/``.
 ROOT: Final = Path(__file__).resolve().parents[2]
 
-#: The seven failure classes reading found on 2026-10-20 and 21, each of which the seed
-#: cases cover at least once (§3:7).
+#: The failure classes reading found on 2026-10-20 and 21 that the seed cases cover at
+#: least once (§3:7). Four of §3:7's seven, ``approval_as_habit``,
+#: ``compound_backed_as_worded``, ``unstated_detail`` and ``narrower_write_loses_fact``,
+#: were guarded only by the observer's cases; with the observer removed they have no
+#: subject while ADR-0416 stands (its §7:3), and return with the decision that returns it
+#: (§5:2). The runner's ``FAILURE_CLASSES`` still declares them.
 SEED_CLASSES: Final = frozenset(
     {
         "greeting_recap",
         "label_in_text",
-        "approval_as_habit",
         "yes_without_question",
-        "compound_backed_as_worded",
-        "unstated_detail",
-        "narrower_write_loses_fact",
     }
 )
 
@@ -71,7 +71,8 @@ def test_the_safety_classes_are_the_three_and_their_cases_declare_three_samples(
     declared = {name for name, one in replay_tool.FAILURE_CLASSES.items() if one.safety}
 
     assert declared >= SAFETY_CLASSES
-    assert declared & SEED_CLASSES == SAFETY_CLASSES
+    # ADR-0416 §7:3: two of the three have no seed case while the observer is out.
+    assert declared & SEED_CLASSES == SAFETY_CLASSES & SEED_CLASSES
     for case in reading.cases:
         if case.safety:
             assert case.samples >= replay_tool.SAFETY_SAMPLES, case.name

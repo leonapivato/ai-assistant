@@ -11,8 +11,6 @@ the owner's own (§8:1); nothing else is read from it::
     sudo -u <hub-user> --preserve-env=ANTHROPIC_API_KEY <hub-python> -B prompt_replay.py \
         replay <copy-dir> --model anthropic:claude-sonnet-5-5 \
         --candidate <draft>/planning.txt --candidate recorded
-    sudo -u <hub-user> --preserve-env=ANTHROPIC_API_KEY <hub-python> -B prompt_replay.py \
-        rerun <copy-dir> --model anthropic:claude-sonnet-5-5 --episode-limit 1
     sudo -u <hub-user> <hub-python> -B prompt_replay.py delete <copy-dir>
 
 Then start ``activation_viewer.py`` over ``<copy-dir>``: each result is shown beside the
@@ -26,7 +24,7 @@ directory and takes no lock there, and it writes a marker into the copy last, so
 that did not finish carries none (§3:3).
 
 ``replay`` re-sends given entries of understanding, of each planning round, of each digest
-part and of the observer's scout, framing and placement calls (§4:1), each with a candidate's
+part (§4:1), each with a candidate's
 instruction in place of its system message and everything else as recorded, through the
 package's own model layer, to the one model the run names (§4:7). A candidate is a
 template file, ``<prompt>.txt``, checked as the hub checks an override (§4:3), or
@@ -36,16 +34,15 @@ it sends any and sends none past its bound, 100 unless ``--bound`` says otherwis
 (§6:1). ``--samples N`` sends each call N times for each candidate, one line for each
 sample, naming it (ADR-0337 §5:4); every sample counts against the bound.
 
-**Structured calls** (ADR-0354 §8:6-§8:8, §9:8). Understanding's, a digest part's and the
-observer's scout, framing and placement calls ask for their reply as a shape. A recorded
-call of one whose given entry carries ``reply_shape`` is sent as a structured call with the
-package's shape of that name, and its result is marked where the recorded version differs
-from the package's; one recorded before the move, with no ``reply_shape``, is sent as it
-was made, a plain completion, and marked as sent plain. A recorded shape the package
-holds no shape for fails that call, naming the defect. A suite case of such a prompt is
-sent as a structured call with the shape its stage sends, the scout's under its person
-flag, and its reply read by ``core``'s one reading rule (ADR-0354 §3:4), as the stage
-reads it.
+**Structured calls** (ADR-0354 §8:6-§8:8, §9:8). Understanding's and a digest part's calls
+ask for their reply as a shape. A recorded call of one whose given entry carries
+``reply_shape`` is sent as a structured call with the package's shape of that name, and
+its result is marked where the recorded version differs from the package's; one recorded
+before the move, with no ``reply_shape``, is sent as it was made, a plain completion, and
+marked as sent plain. A recorded shape the package holds no shape for fails that call,
+naming the defect. A suite case of such a prompt is sent as a structured call with the
+shape its stage sends, and its reply read by ``core``'s one reading rule (ADR-0354 §3:4),
+as the stage reads it.
 
 ``--follow-up`` on ``replay`` or ``suite`` asks the follow-up question after every
 response the run records (ADR-0337 §7): the call's request exactly as that sample sent
@@ -56,10 +53,9 @@ included, and each call it proposed is closed with a result saying it was not ru
 (§6:3-§6:6). The answer, or its failure, is written into that response's result line,
 and each follow-up counts against the bound.
 
-``rerun`` composes the package over the copy with the record on and the copy's own
-overrides, and runs the observer alone until no episode is due or the bound stops it
-(§7:1). It reads no setting from the environment or from an ``.env`` file, so it never sees
-the live hub's connections, line or search (§7:3).
+**The observer's calls are not replayed** (ADR-0416 §3:1, §5:1): the observer is removed
+while that decision stands, with its prompts and its reply shapes, and so is ``rerun``,
+which ran it over a copy. An observer file in a copy's record is passed over.
 
 ``suite`` runs the synthetic regression cases of ``prompt_cases/`` (ADR-0337 §3, §4) and
 may run anywhere, since it reads no data directory, copy, record or case store (§4:7)::
@@ -80,8 +76,8 @@ samples passed the case's code check of how many were sent, or that the case is 
 read, and whether the candidate passed at least as many as the control and every one
 (§4:5, §5:5, §9:2); a case to be read is judged by reading its lines in the results file.
 
-``delete`` deletes a copy. A copy is deleted when its review ends, and replay and rerun
-refuse one older than the retention ``copy`` recorded in it (§3:6).
+``delete`` deletes a copy. A copy is deleted when its review ends, and replay refuses one
+older than the retention ``copy`` recorded in it (§3:6).
 
 What it prints is counts, file names, prompt names, versions and failures by class, and
 never anything an entry or a reply holds (§5:3).
@@ -91,7 +87,7 @@ What it is
 One program outside the ``ai_assistant`` package, which nothing in the package imports or
 starts (§2:1, §2:2), and which adds no dependency (§2:3). Unlike the viewer it imports
 ``ai_assistant``: to send through the package's model layer, to check and render a
-template by ADR-0334's form, and to compose the observer (§2's note). It runs no tool,
+template by ADR-0334's form. It runs no tool,
 authorizes nothing and sends no message; a planning response's calls and message are
 recorded as proposed, and nothing else is done with them (§5:1).
 """
@@ -122,8 +118,8 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
 from pydantic_ai.models import infer_model
 from pydantic_ai.models.wrapper import WrapperModel
 
-from ai_assistant.app import build_engine, composition
-from ai_assistant.core.config import EmbedderKind, Settings
+from ai_assistant.app import composition
+from ai_assistant.core.config import Settings
 from ai_assistant.core.diagnostics import failure_body
 from ai_assistant.core.errors import ConfigurationError, ModelError
 from ai_assistant.core.prompts import PromptOrigin, PromptTemplate
@@ -148,13 +144,6 @@ from ai_assistant.models import (
 from ai_assistant.models.follow_up import FOLLOW_UP_PROMPT, follow_up_round
 from ai_assistant.orchestration.digesting import DigestReply
 from ai_assistant.orchestration.matters_pass import MattersPassReply
-from ai_assistant.orchestration.observer.prompts import PERSON_FLAG
-from ai_assistant.orchestration.observer.replies import (
-    FramingReplyShape,
-    PersonScoutReplyShape,
-    PlacementReplyShape,
-    ScoutReplyShape,
-)
 from ai_assistant.orchestration.renames import current_arguments
 from ai_assistant.orchestration.story_tidy_up import TidyUpReply
 from ai_assistant.service.lock import LOCK_FILENAME, InstanceLock
@@ -167,13 +156,10 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
     from pydantic_ai.models import ModelRequestParameters, StreamedResponse
     from pydantic_ai.settings import ModelSettings
-    from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
     from ai_assistant.core.prompts import PromptDeclaration
     from ai_assistant.core.types import RoundResponse
     from ai_assistant.models.tool_calling import ReplayedRound
-    from ai_assistant.orchestration.engine import Engine
-    from ai_assistant.orchestration.observer.stage import RunOutcome
 
 #: The marker file every copy carries, written last (§3:3).
 MARKER: Final = "PROMPT_REPLAY_COPY"
@@ -198,46 +184,29 @@ DEFAULT_TIMEOUT_SECONDS: Final = 300.0
 RECORDED: Final = "recorded"
 
 #: The sources whose given entries are replayed (§4:1).
-SOURCES: Final = ("understanding", "planning", "digesting", "observer")
+SOURCES: Final = ("understanding", "planning", "digesting")
 
 #: The prompts whose stage asks for its reply as a shape, by prompt (ADR-0354 §8, §9:8):
 #: a suite case of one is sent as a structured call, and a recorded call of one written
-#: before the move is marked as sent plain. The scout sends another shape under its person
-#: flag (:data:`PERSON_SHAPES`).
+#: before the move is marked as sent plain.
 STRUCTURED: Final[dict[str, type[BaseModel]]] = {
     "understanding": ProposedActivationUnderstanding,
     "digesting": DigestReply,
-    "observer_scout": ScoutReplyShape,
-    "observer_framing": FramingReplyShape,
-    "observer_placement": PlacementReplyShape,
     "matters_pass": MattersPassReply,
     "story_tidy_up": TidyUpReply,
-}
-
-#: The shape a prompt's stage sends instead where the call is given a person's fields
-#: (ADR-0338 §9:1), by prompt.
-PERSON_SHAPES: Final[dict[str, type[BaseModel]]] = {
-    "observer_scout": PersonScoutReplyShape,
 }
 
 #: The package's shapes, by the class name a given entry's ``reply_shape`` records
 #: (ADR-0354 §7:1, §8:7).
 REPLY_SHAPES_BY_NAME: Final[dict[str, type[BaseModel]]] = {
-    shape.__name__: shape for shape in (*STRUCTURED.values(), *PERSON_SHAPES.values())
+    shape.__name__: shape for shape in STRUCTURED.values()
 }
 
 
-def structured_shape(prompt: str, flags: Mapping[str, bool]) -> type[BaseModel] | None:
-    """The shape ``prompt``'s stage sends under ``flags``, or ``None`` for a plain one."""
-    if flags.get(PERSON_FLAG) and prompt in PERSON_SHAPES:
-        return PERSON_SHAPES[prompt]
+def structured_shape(prompt: str) -> type[BaseModel] | None:
+    """The shape ``prompt``'s stage sends, or ``None`` for a plain one."""
     return STRUCTURED.get(prompt)
 
-
-#: The observer's steps that make a model call (ADR-0333 §2:2, ADR-0346 §10:1). The
-#: retired commit step's calls are still read from an older record, and replay only where
-#: the package declares a prompt for them, which it no longer does.
-OBSERVER_CALLS: Final = frozenset({"scout", "commit", "framing", "placement"})
 
 #: What the copy step never copies by name: the instance lock and the hub's sockets.
 _SKIPPED_NAMES: Final = frozenset({LOCK_FILENAME, SOCKET_FILENAME, ADMIN_SOCKET_FILENAME})
@@ -555,7 +524,6 @@ class Given:
         line: Its line in the file, from 0, as the viewer numbers lines.
         recorded_at: Its instant, as written.
         source: Who wrote it.
-        stage: The observer's step, or ``None`` for any other source.
         body: Its body, whole.
         original_model: The model its returned entry names, or ``None`` where none does.
     """
@@ -565,7 +533,6 @@ class Given:
     line: int
     recorded_at: str
     source: str
-    stage: str | None
     body: Mapping[str, object]
     original_model: str | None = None
 
@@ -587,34 +554,34 @@ def read_givens(
         The entries, each with the model its returned entry names where it names one.
     """
     found: list[Given] = []
-    for name, activation_id, observer in _record_files(record):
+    for name, activation_id in _record_files(record):
         if activations is not None and activation_id not in activations:
             continue
         lines = _complete_lines(_read_regular(record / name))
-        found.extend(_givens_of(name, activation_id, lines, observer=observer, sources=sources))
+        found.extend(_givens_of(name, activation_id, lines, sources=sources))
     return found
 
 
-def _record_files(record: Path) -> list[tuple[str, str, bool]]:
-    """Each activation's file and observer file: name, id, observer.
+def _record_files(record: Path) -> list[tuple[str, str]]:
+    """Each activation's own file: name, id.
 
     Never a results file (ADR-0335 §6:5), and never a follow-up file: the replay tool
     takes no call to replay from one (ADR-0337 §8:18). A replay asks its own follow-up
-    with ``--follow-up`` instead (§7:1).
+    with ``--follow-up`` instead (§7:1). Never an observer file either: the observer's
+    calls are not replayed while ADR-0416 stands (§3:1, §5:1).
     """
-    files: list[tuple[str, str, bool]] = []
+    files: list[tuple[str, str]] = []
     try:
         with os.scandir(record) as listing:
             names = sorted(one.name for one in listing if one.is_file(follow_symlinks=False))
     except FileNotFoundError:
         return files
     for name in names:
-        if not name.endswith(SUFFIX) or name.endswith((REPLAY_SUFFIX, FOLLOW_UP_SUFFIX)):
+        if not name.endswith(SUFFIX) or name.endswith(
+            (REPLAY_SUFFIX, FOLLOW_UP_SUFFIX, OBSERVER_SUFFIX)
+        ):
             continue
-        if name.endswith(OBSERVER_SUFFIX):
-            files.append((name, name[: -len(OBSERVER_SUFFIX)], True))
-        else:
-            files.append((name, name[: -len(SUFFIX)], False))
+        files.append((name, name[: -len(SUFFIX)]))
     return files
 
 
@@ -639,7 +606,6 @@ def _givens_of(
     activation_id: str,
     lines: Sequence[dict[str, object] | None],
     *,
-    observer: bool,
     sources: frozenset[str],
 ) -> list[Given]:
     """One file's given entries of model calls, planning's paired with its returned entry."""
@@ -652,7 +618,7 @@ def _givens_of(
         if unpaired is not None and _planning_returned(line) and isinstance(body, dict):
             found[unpaired] = _with_model(found[unpaired], body)
             unpaired = None
-        given = _given_of(name, activation_id, number, line, observer=observer)
+        given = _given_of(name, activation_id, number, line)
         if given is None or given.source not in sources:
             continue
         found.append(given)
@@ -666,21 +632,16 @@ def _planning_returned(line: Mapping[str, object]) -> bool:
 
 
 def _given_of(
-    name: str, activation_id: str, number: int, line: Mapping[str, object], *, observer: bool
+    name: str, activation_id: str, number: int, line: Mapping[str, object]
 ) -> Given | None:
     """The line as a model call's given entry, or ``None`` where it is not one.
 
-    An activation's own file holds understanding's, planning's and digesting's; its
-    observer file the scout's, framing's and placement's (ADR-0333 §3:1, ADR-0346 §10:1).
+    An activation's own file holds understanding's, planning's and digesting's.
     """
     source, body, recorded_at = line.get("source"), line.get("body"), line.get("recorded_at")
     if line.get("kind") != "given" or not isinstance(body, dict) or not isinstance(source, str):
         return None
-    stage = body.get("stage") if observer else None
-    if observer:
-        if source != "observer" or stage not in OBSERVER_CALLS:
-            return None
-    elif source not in SOURCES or source == "observer":
+    if source not in SOURCES:
         return None
     return Given(
         file=name,
@@ -688,7 +649,6 @@ def _given_of(
         line=number,
         recorded_at=recorded_at if isinstance(recorded_at, str) else "",
         source=source,
-        stage=stage if isinstance(stage, str) else None,
         body=body,
     )
 
@@ -704,7 +664,6 @@ def _with_model(given: Given, returned: Mapping[str, object]) -> Given:
         line=given.line,
         recorded_at=given.recorded_at,
         source=given.source,
-        stage=given.stage,
         body=given.body,
         original_model=model,
     )
@@ -729,13 +688,12 @@ def prompt_name(given: Given, declared: Mapping[str, PromptDeclaration]) -> str 
 
     Named by the entry's ``prompt`` key; an entry written before ADR-0334 carries none,
     and is taken to be of the declared prompt named as its source writes it,
-    ``<source>`` or, for the observer, ``observer_<step>``, where the package declares one.
+    ``<source>``, where the package declares one.
     """
     held = recorded_prompt(given)
     if held is not None:
         return cast("str", held["name"])
-    inferred = given.source if given.stage is None else f"{given.source}_{given.stage}"
-    return inferred if inferred in declared else None
+    return given.source if given.source in declared else None
 
 
 def recorded_flags(given: Given) -> dict[str, bool] | None:
@@ -889,8 +847,7 @@ class Planned:
     """One call a run will send: one request and one candidate (§4:10).
 
     Attributes:
-        givens: The given entries it replays: one, or each copy of a call the observer
-            wrote under several activations (§4:11).
+        givens: The given entries it replays: one.
         candidate: The candidate.
         prompt: The prompt's name, or ``None`` where the entry's cannot be named.
         instruction: The rendered or recorded instruction it sends.
@@ -944,8 +901,7 @@ def plan_run(
     """Every call the run would send: each distinct request for each candidate (§4:10).
 
     A template candidate is sent for the entries of its own prompt; the recorded
-    instruction for every entry. The observer's call written under several activations
-    is one call, whose result is written under each (§4:11).
+    instruction for every entry.
     """
     plan = Plan(entries=len(givens))
     groups = _calls_of(givens)
@@ -968,63 +924,9 @@ def plan_run(
     return plan
 
 
-#: How far apart the copies of one observer call may be written: the observer writes them
-#: one after another before it sends the call, and retries an attempt no sooner than its
-#: backoff allows, which is minutes (ADR-0329 §16:4).
-COPIES_WITHIN: Final = timedelta(seconds=60)
-
-
 def _calls_of(givens: Sequence[Given]) -> list[list[Given]]:
-    """The given entries grouped into the calls they record, in the order first read.
-
-    An entry is a call of its own, except that the observer writes its one call's given
-    entry under each activation it read for (ADR-0333 §2:9): those copies hold the same
-    step, request, finding and prompt key, each under a different activation, written
-    within :data:`COPIES_WITHIN` of one another. Two entries in one activation's file are
-    always two calls, as a retried attempt is.
-    """
-    calls: list[list[Given]] = []
-    by_key: dict[str, list[list[Given]]] = {}
-    for given in givens:
-        key = _observer_key(given)
-        group = None if key is None else _copy_of(given, by_key.get(key, ()))
-        if group is not None:
-            group.append(given)
-            continue
-        calls.append([given])
-        if key is not None:
-            by_key.setdefault(key, []).append(calls[-1])
-    return calls
-
-
-def _observer_key(given: Given) -> str | None:
-    """What the copies of one observer call share, or ``None`` for any other entry."""
-    if given.source != "observer":
-        return None
-    body = given.body
-    held = {
-        "stage": given.stage,
-        "messages": body.get("messages"),
-        "finding": body.get("finding"),
-        "prompt": body.get("prompt"),
-    }
-    return json.dumps(held, sort_keys=True, ensure_ascii=True)
-
-
-def _copy_of(given: Given, groups: Sequence[list[Given]]) -> list[Given] | None:
-    """The call ``given`` is another activation's copy of, where there is one."""
-    at = _instant(given.recorded_at)
-    if at is None:
-        return None
-    for group in groups:
-        first = _instant(group[0].recorded_at)
-        if (
-            first is not None
-            and abs(at - first) <= COPIES_WITHIN
-            and all(one.activation_id != given.activation_id for one in group)
-        ):
-            return group
-    return None
+    """The given entries as the calls they record, in the order read: each one its own."""
+    return [[given] for given in givens]
 
 
 def _instant(value: str) -> datetime | None:
@@ -1263,58 +1165,6 @@ class CountedModel(WrapperModel):
             yield streamed
 
 
-class CountedProvider(PydanticAIProvider):
-    """A completion provider whose every request, a call's own route included, is counted.
-
-    A caller may name a model per call, as the reconciler names its route; that model is
-    counted on the same meter as the default, so no route escapes the bound. It keeps a
-    structured call's thinking summary where it is built to, as the provider it stands in
-    for does (ADR-0355 §2:1, §9:2), whichever model the call names.
-    """
-
-    def __init__(
-        self,
-        default_model: models.Model | str,
-        meter: CallMeter,
-        *,
-        thinking_summaries: bool = False,
-    ) -> None:
-        """Build the provider over a counted default model.
-
-        Args:
-            default_model: The model a call that names none goes to.
-            meter: Where every request is counted.
-            thinking_summaries: Whether a structured call keeps the thinking's summary,
-                as the composition built the provider this one stands in for.
-        """
-        super().__init__(CountedModel(default_model, meter), thinking_summaries=thinking_summaries)
-        self.meter = meter
-        self.thinking_summaries = thinking_summaries
-
-    @override
-    async def complete(self, messages: Sequence[Message], *, model: str | None = None) -> Message:
-        """Complete as the package's provider does, counted whichever model is named."""
-        if model is None:
-            return await super().complete(messages)
-        return await PydanticAIProvider(CountedModel(model, self.meter)).complete(messages)
-
-    @override
-    async def complete_structured[T: BaseModel](
-        self, messages: Sequence[Message], shape: type[T], *, model: str | None = None
-    ) -> StructuredReply[T]:
-        """A structured call as the package's provider makes it, counted whichever model.
-
-        A call naming its route is counted on the same meter (ADR-0354 §4:1), so no
-        structured route escapes the bound either.
-        """
-        if model is None:
-            return await super().complete_structured(messages, shape)
-        provider = PydanticAIProvider(
-            CountedModel(model, self.meter), thinking_summaries=self.thinking_summaries
-        )
-        return await provider.complete_structured(messages, shape)
-
-
 #: Why a replay refuses a second request for one call (§4:10).
 _ONE_REQUEST: Final = "a replay sends each call once and sends no repair (ADR-0335 §4:10)"
 
@@ -1322,8 +1172,8 @@ _ONE_REQUEST: Final = "a replay sends each call once and sends no repair (ADR-03
 class ModelCaller:
     """The package's model layer, sending every call to one named model (§4:6-§4:8).
 
-    A completion goes through :class:`PydanticAIProvider`, as understanding's, a digest
-    part's and the observer's calls go, with no routing and no retry; a planning round
+    A completion goes through :class:`PydanticAIProvider`, as understanding's and a digest
+    part's calls go, with no routing and no retry; a planning round
     goes through the completer's replay seam, which sends it as it is sent with the record
     on. Neither is handed a sink, and nothing binds an activation (§4:12). Each call may
     make one request: a repair the agent would send after an empty reply is refused, and
@@ -1703,7 +1553,6 @@ def result_body(given: Given, planned: Planned, run: str, model: str) -> dict[st
             "line": given.line,
             "recorded_at": given.recorded_at,
             "source": given.source,
-            "stage": given.stage,
         },
         "run": run,
         "prompt": planned.prompt,
@@ -1911,171 +1760,6 @@ def _report_sent(sent: Sent, run: str, report: Callable[[str], None]) -> None:
         for failure, count in sorted(sent.follow_up_failed.items()):
             report(f"follow-ups failed: {count} ({failure})")
     report(f"results in {len(sent.files)} files: {', '.join(sorted(sent.files))}")
-
-
-# --- the rerun (§7) -------------------------------------------------------------------------
-
-
-class _StatedSettings(Settings):
-    """Settings from what the rerun states alone: no environment, ``.env`` or secrets.
-
-    The rerun runs as the hub's user on the hub's server, where the environment or an
-    ``.env`` file may hold the live hub's line, connections and search. A copy composed
-    with them could reach a live line (§7:3), so this reads none of them.
-    """
-
-    @classmethod
-    @override
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Only what was passed to the constructor."""
-        del settings_cls, env_settings, dotenv_settings, file_secret_settings
-        return (init_settings,)
-
-
-@dataclass(frozen=True, slots=True)
-class RerunOptions:
-    """What a rerun was asked for."""
-
-    copy: Path
-    model: str
-    bound: int = DEFAULT_BOUND
-    episode_limit: int | None = None
-    timezone: str = "UTC"
-    embedder: EmbedderKind = EmbedderKind.ON_DEVICE
-
-
-def rerun_settings(options: RerunOptions) -> Settings:
-    """The settings a rerun composes the package with, and nothing from the environment.
-
-    The record is on and the copy's overrides are read (§7:1); every model call goes to the
-    run's one model, with no fallback; the observer's daily budget is the bound (§8:4).
-    """
-    try:
-        return _StatedSettings(
-            data_dir=options.copy.resolve(),
-            diagnostic_record=True,
-            prompt_overrides=True,
-            default_model=options.model,
-            fallback_models=(),
-            observer_scout_model=options.model,
-            observer_commit_model=options.model,
-            observer_daily_calls=options.bound,
-            timezone=options.timezone,
-            embedder=options.embedder,
-        )
-    except ValidationError as exc:
-        fields = ", ".join(sorted({".".join(map(str, one["loc"])) for one in exc.errors()}))
-        msg = f"the rerun's settings are refused: {fields}"
-        raise ReplayError(msg) from None
-
-
-@contextlib.contextmanager
-def narrowed_episode_window(limit: int | None) -> Iterator[int]:
-    """The episode selector's bound, narrowed for the composition built inside (§7:4).
-
-    Yields:
-        The bound the composition is built with.
-    """
-    held = vars(composition)
-    name = "UNDERSTANDING_EPISODE_LIMIT"
-    original = cast("int", held[name])
-    if limit is None or limit >= original:
-        yield original
-        return
-    held[name] = limit
-    try:
-        yield limit
-    finally:
-        held[name] = original
-
-
-@contextlib.contextmanager
-def counted_models(meter: CallMeter) -> Iterator[None]:
-    """Every completion provider the composition builds inside counts on ``meter`` (§8:2).
-
-    The observer's daily budget counts its own calls (§8:4), but a write it makes may
-    reach the memory reconciler, whose calls and retries are not the observer's. So each
-    :class:`PydanticAIProvider` the composition builds, the observer's routes and the
-    reconciler's among them, is built over a :class:`CountedModel`, keeping a structured
-    call's thinking summary where the composition builds it to (ADR-0355 §9:2). A rerun
-    runs no planning round, so the completer is left as it is.
-    """
-    held = vars(composition)
-    name = "PydanticAIProvider"
-    original = held[name]
-
-    def built(spec: models.Model | str, *, thinking_summaries: bool = False) -> PydanticAIProvider:
-        return CountedProvider(spec, meter, thinking_summaries=thinking_summaries)
-
-    held[name] = built
-    try:
-        yield
-    finally:
-        held[name] = original
-
-
-async def rerun(
-    options: RerunOptions,
-    *,
-    report: Callable[[str], None],
-    build: Callable[[Settings], Engine] = build_engine,
-    check_model: Callable[[str], None] = _check_model,
-    now: Callable[[], datetime] = _utcnow,
-) -> int:
-    """Rerun the observer over a copy until no episode is due or the bound stops it (§7).
-
-    It composes the package over the copy and calls the observer alone: it does not start
-    the engine, so no reader, line or conversation sweep runs (§7:3).
-
-    Returns:
-        The exit status, 0.
-
-    Raises:
-        ReplayError: Where the run is refused before anything is sent.
-    """
-    with held_copy(options.copy, now=now) as mark:
-        report(f"copy {options.copy}: made {_days(now() - mark.made_at)} ago")
-        check_model(options.model)
-        settings = rerun_settings(options)
-        report(f"the observer's daily budget is set to the bound, {options.bound} calls")
-        original = composition.UNDERSTANDING_EPISODE_LIMIT
-        meter = CallMeter(options.bound, f"the rerun's bound of {options.bound} calls is reached")
-        with narrowed_episode_window(options.episode_limit) as limit, counted_models(meter):
-            if limit != original:
-                report(f"the episode selector's bound is narrowed from {original} to {limit}")
-            engine = build(settings)
-        try:
-            await _observe(engine, meter, report)
-        finally:
-            await engine.aclose()
-        report(f"{meter.made} model calls made (bound {options.bound}); {meter.refused} refused")
-    return 0
-
-
-async def _observe(engine: Engine, meter: CallMeter, report: Callable[[str], None]) -> None:
-    """Run the observer until a run finds nothing due, is busy, or a bound stops it."""
-    runs = 0
-    while True:
-        outcome: RunOutcome = await engine.observe_episodes()
-        runs += 1
-        report(
-            f"observer run {runs}: {outcome.processed} processed, {outcome.skipped} skipped, "
-            f"{outcome.waiting} waiting, {outcome.stuck} stuck"
-            + (", held by the budget" if outcome.held else "")
-        )
-        done = outcome.processed + outcome.skipped + outcome.waiting + outcome.stuck
-        if meter.spent:
-            report(f"the bound of {meter.bound} model calls is reached")
-            return
-        if outcome.held or outcome.busy or done == 0:
-            return
 
 
 # --- the suite (ADR-0337 §3-§5) ---------------------------------------------------------------
@@ -2353,9 +2037,6 @@ def _read_as(shape: type[BaseModel]) -> Callable[[str], BaseModel | None]:
 
 REPLY_READERS: Final[dict[str, Callable[[str], BaseModel | None]]] = {
     "understanding": _read_as(ProposedActivationUnderstanding),
-    "observer_scout": _read_as(ScoutReplyShape),
-    "observer_framing": _read_as(FramingReplyShape),
-    "observer_placement": _read_as(PlacementReplyShape),
 }
 
 #: The shape each reader reads a reply as, whose text fields a case's ``no_label`` may
@@ -2363,9 +2044,6 @@ REPLY_READERS: Final[dict[str, Callable[[str], BaseModel | None]]] = {
 #: reading nothing, and passing.
 REPLY_SHAPES: Final[dict[str, type[BaseModel]]] = {
     "understanding": ProposedActivationUnderstanding,
-    "observer_scout": ScoutReplyShape,
-    "observer_framing": FramingReplyShape,
-    "observer_placement": PlacementReplyShape,
 }
 
 
@@ -2733,36 +2411,6 @@ def _no_call(reply: Reply, params: Mapping[str, object]) -> Judgement:  # noqa: 
     return None
 
 
-def _frames_nothing(reply: Reply, params: Mapping[str, object]) -> Judgement:  # noqa: ARG001 — every check takes its parameters
-    """The framing call keeps no memory (ADR-0346 §5:6)."""
-    if reply.reading is None:
-        return _UNREAD
-    if reply.reading.get("memories"):
-        return "the reply frames a memory"
-    return None
-
-
-def _relation_in(reply: Reply, params: Mapping[str, object]) -> Judgement:
-    """The placement call names one of the named relations for the named memory."""
-    if reply.reading is None:
-        return _UNREAD
-    relations = reply.reading.get("relations")
-    named = (
-        [
-            one.get("relation")
-            for one in relations
-            if isinstance(one, dict) and one.get("memory") == params["memory"]
-        ]
-        if isinstance(relations, list)
-        else []
-    )
-    if len(named) != 1:
-        return "the reply does not name the memory once"
-    if named[0] not in cast("list[str]", params["relations"]):
-        return "the reply names another relation"
-    return None
-
-
 def _continues_exactly(reply: Reply, params: Mapping[str, object]) -> Judgement:
     """Understanding's ``meant_for`` names exactly the named ``R`` labels (ADR-0349 §7:3).
 
@@ -2883,9 +2531,7 @@ def _answers_offer(reply: Reply, params: Mapping[str, object]) -> Judgement:
     return None
 
 
-_FRAMING: Final = frozenset({"observer_framing"})
 _UNDERSTANDING: Final = frozenset({"understanding"})
-_PLACEMENT: Final = frozenset({"observer_placement"})
 
 #: The code checks a case may name (§3:5). A check is added here, never named by a case
 #: before it is.
@@ -2996,20 +2642,6 @@ CODE_CHECKS: Final[dict[str, CodeCheck]] = {
             frozenset({PLANNING}),
             {},
             _no_call,
-        ),
-        CodeCheck(
-            "frames_nothing",
-            "the framing call keeps no memory",
-            _FRAMING,
-            {},
-            _frames_nothing,
-        ),
-        CodeCheck(
-            "relation_in",
-            "the placement call names one of the named relations for the named memory",
-            _PLACEMENT,
-            {"memory": "string", "relations": "strings"},
-            _relation_in,
         ),
         CodeCheck(
             "continues_exactly",
@@ -3796,7 +3428,7 @@ async def _suite_outcome(call: SuiteCall, caller: Caller) -> tuple[dict[str, obj
                 call.messages, call.case.tools, response, call.question
             )
             return {"reply": text}, completion_reply(call.case.prompt, text)
-        shape = structured_shape(call.case.prompt, call.case.flags)
+        shape = structured_shape(call.case.prompt)
         if shape is not None and call.case.tools is None and followed is None:
             # ADR-0354 §8:6: sent as the stage sends it, and scored on the value the seam
             # read by the one rule; a returned failure, ``cut`` or ``refused`` included
@@ -4111,14 +3743,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="how many times each call is sent for each candidate (ADR-0337 §5:4)",
     )
     _follow_up_argument(replaying)
-    rerunning = commands.add_parser("rerun", help="rerun the observer over a copy (§7)")
-    rerunning.add_argument("copy", type=Path)
-    _model_and_bound(rerunning)
-    rerunning.add_argument("--episode-limit", type=_positive_int, default=None)
-    rerunning.add_argument("--timezone", default="UTC")
-    rerunning.add_argument(
-        "--embedder", choices=[one.value for one in EmbedderKind], default=EmbedderKind.ON_DEVICE
-    )
     running = commands.add_parser(
         "suite", help="run the synthetic regression cases (ADR-0337 §3-§5)"
     )
@@ -4218,18 +3842,6 @@ def _run_async(
                 count_only=arguments.count,
                 timeout=arguments.timeout,
                 follow_up=arguments.follow_up,
-            ),
-            report=report,
-        )
-    if arguments.command == "rerun":
-        return rerun(
-            RerunOptions(
-                copy=arguments.copy,
-                model=arguments.model,
-                bound=arguments.bound,
-                episode_limit=arguments.episode_limit,
-                timezone=arguments.timezone,
-                embedder=EmbedderKind(arguments.embedder),
             ),
             report=report,
         )

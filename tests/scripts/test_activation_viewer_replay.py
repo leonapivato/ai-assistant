@@ -26,7 +26,6 @@ from _replay_record import (
     ACT_A,
     ACT_B,
     PLANNING_TOLD,
-    SCOUT_TOLD,
     UNDERSTANDING_TOLD,
     Model,
     make_copy,
@@ -109,8 +108,9 @@ def test_a_results_file_is_never_listed_and_its_activation_is_marked(
     assert set(listed) == {ACT_A, ACT_B}
     assert listed[ACT_A]["replayed"] is True
     assert "replayed" in listed[ACT_A]["badges"]
-    # B's own file has no result, but the scout's call it read for does.
-    assert listed[ACT_B]["replayed"] is True
+    # B's own file has no result; the scout's call it read for is no longer replayed, the
+    # observer being removed (ADR-0416 §3:1, §5:1).
+    assert listed[ACT_B]["replayed"] is False
 
 
 def test_an_activation_without_results_is_not_marked(tmp_path: Path) -> None:
@@ -163,17 +163,6 @@ def test_a_call_with_no_result_shows_none(server: Any) -> None:
     assert view["replays"] == []
 
 
-def test_the_observers_call_shows_the_result_written_under_each_activation(
-    server: Any,
-) -> None:
-    for activation_id in (ACT_A, ACT_B):
-        view = _json(server.port, f"/api/call?id={activation_id}&line=0&file=observer")
-
-        (result,) = view["replays"]
-        assert result["instruction"]["text"] == SCOUT_TOLD
-        assert result["did"]["parts"][0]["text"].startswith("a replayed reply")
-
-
 def test_a_result_naming_another_file_or_line_is_not_shown(copy: Path) -> None:
     results = copy / "diagnostics" / f"{ACT_A}.replay.jsonl"
     rewritten = results.read_text().replace(f'"file":"{ACT_A}.jsonl"', '"file":"elsewhere.jsonl"')
@@ -181,10 +170,8 @@ def test_a_result_naming_another_file_or_line_is_not_shown(copy: Path) -> None:
 
     with serving(copy / "diagnostics") as bound:
         view = _json(bound.port, f"/api/call?id={ACT_A}&line={PLANNING_GIVEN}")
-        observed = _json(bound.port, f"/api/call?id={ACT_A}&line=0&file=observer")
 
     assert view["replays"] == []
-    assert len(observed["replays"]) == 1
 
 
 # --- ADR-0337 §5:4: a call's samples shown together -----------------------------------------

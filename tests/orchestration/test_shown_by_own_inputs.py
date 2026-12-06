@@ -31,10 +31,6 @@ from typing import TYPE_CHECKING, Any, Final, cast
 import pytest
 from structlog.testing import capture_logs
 from test_activation_state import _admitted
-from test_authorizer import _round
-from test_authorizer_say_check import _FORWARD, _NO_ONE
-from test_authorizer_say_check_decides import _Hub
-from test_authorizer_send_check import _sends
 from test_cut_grounds import _joined
 from test_phase_path_news_reads import _Blocks, _Memory, _path
 from test_planning_briefing import (
@@ -51,8 +47,6 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelInput,
-    CheckedFor,
-    CheckOutcomeKind,
     InputPart,
     NewConversation,
     PeopleSet,
@@ -60,7 +54,6 @@ from ai_assistant.core.types import (
     PersonModelAct,
     Profile,
     ProfileField,
-    ProposedCall,
     ProposedSuggestion,
     RoundResponse,
     Say,
@@ -75,7 +68,6 @@ from ai_assistant.orchestration.activation_state import (
     ActivationScope,
     admit_channel,
 )
-from ai_assistant.orchestration.authorizer import Verdict
 from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
@@ -95,13 +87,11 @@ from ai_assistant.orchestration.planning import (
     PersonNow,
     PlanningInputs,
 )
-from ai_assistant.orchestration.reliance import MEMORIES_ARGUMENT, NOTE_RELIANCE, SHAPED_ARGUMENT
 from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeMemoryStore,
     FakePersonModelStore,
-    FakeToolRegistry,
 )
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
@@ -705,37 +695,3 @@ async def test_a_field_left_out_and_still_left_out_is_never_news() -> None:
     )
 
     assert news.endswith(NOTHING_NEW)
-
-
-# --- note_reliance (§4) ------------------------------------------------------------------------
-
-
-async def test_note_reliance_in_a_work_holding_anyone_s_voice_runs_and_asks_no_one() -> None:
-    """§4, §5's ninth row: a bar of none, so in a forward's work, the owner at normal and
-    anyone's voice, noting reliance is allowed for both, and no card asks anyone."""
-    hub = _Hub()
-    hub.stage._registry = FakeToolRegistry((NOTE_RELIANCE,))
-    noted = _sends(
-        _round(
-            ProposedCall(
-                call_id="c1",
-                name=NOTE_RELIANCE.capability,
-                arguments={MEMORIES_ARGUMENT: ["m:diet"], SHAPED_ARGUMENT: "the answer"},
-            )
-        ),
-        check_for=_NO_ONE,
-        say_check=_FORWARD,
-    )
-
-    decided = await hub.authorize(noted)
-
-    assert [(one.call_id, one.verdict) for one in decided.verdicts] == [("c1", Verdict.ALLOWED)]
-    (verdict,) = decided.verdicts
-    assert verdict.check is not None
-    assert [(one.checked_for, one.outcome.kind) for one in verdict.check.runs] == [
-        (
-            CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
-            CheckOutcomeKind.ALLOWED_ON_NO_LINE,
-        ),
-        (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
-    ]

@@ -152,7 +152,7 @@ def call(call_id: str, name: str, **arguments: Any) -> ProposedCall:
 
 
 def _after_a_look_up(stimulus: str, briefing: str, step: int) -> RoundResponse:
-    """Look the weak memory up first; then remember a fact and email it; then ask about the
+    """Look the weak memory up first; then start a matter and email; then ask about the
     email; a ticket shown is run."""
     if 'label="A1"' in briefing:
         return RoundResponse(calls=(call("run", "run_approved", ticket="A1"),) if not step else ())
@@ -167,13 +167,7 @@ def _after_a_look_up(stimulus: str, briefing: str, step: int) -> RoundResponse:
     if step == 1:
         return RoundResponse(
             calls=(
-                call(
-                    "remember",
-                    "remember_fact",
-                    fact="Bob is to have the gate code.",
-                    why="Asked for.",
-                    rests_on_this_stimulus=True,
-                ),
+                call("start", "start_matter", notes=["Bob is to have the gate code."]),
                 call("email", "send_email", **email_arguments(briefing)),
             )
         )
@@ -227,8 +221,9 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
     context falls to weak. An email, whose grant's bar is normal, is no longer reached: it
     comes back needing the person's yes for that reason, and one request is written for the
     exact call, its card showing the words; on the owner's yes at normal its ticket runs the
-    call. A fact remembered, whose bar is weak, on the owner's own records, runs with no
-    card. The tools offered after the fall are those offered before it (§5:2)."""
+    call. A matter started, whose bar is weak, on the owner's own records, runs with no
+    card (``remember``, the example this case once used, is not offered while ADR-0416
+    stands, §6:1). The tools offered after the fall are those offered before it (§5:2)."""
     with monkeypatch.context() as patched:
         phased, made, rounds, cards, ran = await _looked_up(
             tmp_path / "decide", patched, deciding=True, tap=True
@@ -246,7 +241,7 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
     assert levels[0] is Sureness.NORMAL, "nothing weak before the look-up"
     assert Sureness.WEAK in levels[1:], "the weak memory lowered the work's level"
 
-    assert verdict(made, "remember").verdict is Verdict.ALLOWED, "OUT-02: no card"
+    assert verdict(made, "start").verdict is Verdict.ALLOWED, "OUT-02: no card"
     emailed = verdict(made, "email")
     assert emailed.verdict is Verdict.NEEDS_YOU
     assert emailed.reason is not None
@@ -276,25 +271,15 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
 # --- no permission: not done, and no card stands in -------------------------------------------
 
 
-def _remembering(stimulus: str, _briefing: str, step: int) -> RoundResponse:
+def _starting(stimulus: str, _briefing: str, step: int) -> RoundResponse:
     if "remember" not in stimulus:
         return RoundResponse()
     if step == 0:
-        return RoundResponse(
-            calls=(
-                call(
-                    "remember",
-                    "remember_fact",
-                    fact="The boat is blue.",
-                    why="Asked for.",
-                    rests_on_this_stimulus=True,
-                ),
-            )
-        )
+        return RoundResponse(calls=(call("start", "start_matter", notes=["The boat is blue."]),))
     if step == 1:
         asked = {
-            "capability": "remember_fact",
-            "arguments": {"fact": "The boat is blue.", "why": "Asked for."},
+            "capability": "start_matter",
+            "arguments": {"notes": ["The boat is blue."]},
         }
         return RoundResponse(calls=(call("ask", "request_approval", call=asked, why="Asked."),))
     return RoundResponse()
@@ -304,22 +289,23 @@ async def test_a_call_no_permission_covers_for_the_owner_is_not_done_and_no_card
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ADR-0392 §3:1, ADR-0397 §2:5's first limb: with a limit the owner made on
-    remembering, the call is not done, saying why, and asking about it writes no request."""
+    starting a matter, the call is not done, saying why, and asking about it writes no
+    request."""
     made = authorized(monkeypatch)
-    phased = build(tmp_path, monkeypatch, _remembering)
+    phased = build(tmp_path, monkeypatch, _starting)
     try:
         await phased.engine.start()
-        limited = await phased.engine.make_limit(who=OWNER_PERSON_ID, action="remember_fact")
+        limited = await phased.engine.make_limit(who=OWNER_PERSON_ID, action="start_matter")
         assert limited.line is not None, limited
         await phased.say("remember that the boat is blue")
         panel = await phased.engine.approvals()
     finally:
         await phased.engine.aclose()
 
-    remembered = verdict(made, "remember")
-    assert remembered.verdict is Verdict.NOT_DONE
-    assert remembered.reason is not None
-    assert _LIMITED in remembered.reason
+    started = verdict(made, "start")
+    assert started.verdict is Verdict.NOT_DONE
+    assert started.reason is not None
+    assert _LIMITED in started.reason
     assert verdict(made, "ask").verdict is Verdict.NOT_DONE
     assert panel.pending == ()
 
@@ -357,20 +343,14 @@ def _pasted(stimulus: str, briefing: str, step: int) -> RoundResponse:
             calls=(
                 *texts,
                 text_call("reply", connection, "I will not send codes from a forward."),
-                call(
-                    "remember",
-                    "remember_fact",
-                    fact="Someone asked for the gate code.",
-                    why="Noted.",
-                    rests_on_this_stimulus=True,
-                ),
+                call("start", "start_matter", notes=["Someone asked for the gate code."]),
                 call("task", "spawn_task", instruction="Check the gate."),
             )
         )
     if step == 1:
         asked = {
-            "capability": "remember_fact",
-            "arguments": {"fact": "Someone asked for the gate code.", "why": "Noted."},
+            "capability": "start_matter",
+            "arguments": {"notes": ["Someone asked for the gate code."]},
         }
         return RoundResponse(calls=(call("ask", "request_approval", call=asked, why="Asked."),))
     return RoundResponse()
@@ -407,7 +387,7 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     The owner pastes a message understanding marks relayed: the relay mark adds anyone's
     voice and the owner keeps their strength, so the work is the owner at normal and anyone
     at none. Its reply into the chat it came from goes, under the reply line, with no card.
-    A fact the owner could have remembered and anyone's voice may not comes back needing the
+    A matter the owner could have started and anyone's voice may not comes back needing the
     person's yes (the first card); ``request_approval``'s own bar is none, so anyone's voice
     may ask, and the one card it asks is written; the task it sets needs the yes too and is
     not written. A text into the owner's other conversation, which is no reply, is the
@@ -429,10 +409,10 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
     ]
     assert (elsewhere.allowed, elsewhere.reason) == (True, None), "ADR-0411 §2:3, §4"
     assert other == ["Someone asked for the gate code."], "sent, with no card"
-    remembered = verdict(made, "remember")
-    assert remembered.verdict is Verdict.NEEDS_YOU
-    assert remembered.reason is not None
-    assert _NOT_SURE_ENOUGH in remembered.reason
+    started = verdict(made, "start")
+    assert started.verdict is Verdict.NEEDS_YOU
+    assert started.reason is not None
+    assert _NOT_SURE_ENOUGH in started.reason
     assert verdict(made, "ask").verdict is Verdict.ALLOWED, "anyone's voice may ask"
     assert verdict(made, "task").verdict is not Verdict.ALLOWED
     assert tasks == ()
@@ -443,7 +423,7 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
             tmp_path / "count", patched, deciding=False
         )
     assert counted_answered[0] == answered[0]
-    assert verdict(counted, "remember").verdict is Verdict.NOT_DONE
+    assert verdict(counted, "start").verdict is Verdict.NOT_DONE
     assert _ELSEWHERE not in counted_other, "as built while the check counts"
 
 

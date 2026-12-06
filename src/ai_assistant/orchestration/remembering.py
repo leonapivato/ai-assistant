@@ -1,45 +1,35 @@
-"""The remember capability: a candidate recorded for the observer (ADR-0329 §§3-5).
+"""The remember declaration, kept as the shape recorded calls are read by (ADR-0416 §6:1).
 
-Planning remembers by calling this capability. It is an **inside action** (ADR-0292
-§12:1): its effect is the assistant's own records, it never leaves the hub, its outcome
-is never unknown, and it is **not safe to repeat**, so acting's duplicate backstop
-refuses the same call twice in one matter (ADR-0306 §5:9).
+**It is not offered.** While the observer does not run, ``remember`` is not registered,
+offered to planning or run (ADR-0416 §6:1, §10), and its runner is removed. What stays is
+what reads the calls earlier rounds recorded: :data:`REMEMBER_CANDIDATE`, the declaration
+a recorded call is rebuilt and digested against, which
+``AssistantEngine.pending_candidates`` and its conformance suite read through
+:mod:`~ai_assistant.orchestration.candidates` (ADR-0329 §3:3, §18:2); the arguments'
+names and :func:`candidate_of`, which reads a recorded call's arguments; and
+:func:`is_remember`, which recognises one under either name.
 
-**A call records a candidate and writes no memory** (ADR-0329 §2, §3). The observer is
-memory's one writer, and a candidate is what planning hands it: the call as its round
-records it, joined to its effect record (§3:3). :data:`REMEMBER_CANDIDATE` is the
-declaration, :func:`candidate_of` reads a call's arguments, and :class:`CandidateCalls`
-is the runner acting reaches through its own-records seam and never through
-``ToolInvoker`` (ADR-0306 §3:3). The runner writes no memory, builds no
-:class:`~ai_assistant.core.types.UserConfirmation` and passes no ``MemoryPolicy``
-(§5:6-§5:7): it looks up the memories similar to the fact and returns their ids for
-planning (§4).
+**A recorded call wrote no memory** (ADR-0329 §2, §3): it recorded a candidate, joined
+to its effect record (§3:3), for the observer, memory's one writer, to decide on.
 
 **ADR-0328 §13's interim is retired**, with the composition root's switch that kept it.
-Under it a call wrote one memory resting on the call itself; ADR-0329 §2:3 has the writer
-``remember`` write nothing once the observer runs, and ADR-0345 §2:4 refuses any memory a
-remember call backs that is not a record of the saying. What such calls wrote stays as
-written (ADR-0345 §13:4), and :data:`STATEMENT_ARGUMENT` stays so the supports pointing at
-them still read the statement their round recorded.
+Under it a call wrote one memory resting on the call itself. What such calls wrote stays
+as written (ADR-0345 §13:4), and :data:`STATEMENT_ARGUMENT` stays so the supports
+pointing at them still read the statement their round recorded.
 
-**What a call takes.** Planning writes the candidate's arguments (§3:1, §5:1). The hub
-fills two more, which the declaration names in ``system_supplied`` (ADR-0254 §3), so
-planning is never offered them and the duplicate backstop never compares them (ADR-0306
-§2:10): ``episode``, the address of the activation's episode, and
-``rests_on_outside_content``, whether that activation's record says it has read outside
-content (ADR-0306 §4:5). Authorizing fills both before the candidate fit test, and the
-decision's parameters digest binds them.
+**What a call took.** Planning wrote the candidate's arguments (§3:1, §5:1). The hub
+filled two more, which the declaration names in ``system_supplied`` (ADR-0254 §3):
+``episode``, the address of the activation's episode, and ``rests_on_outside_content``,
+whether that activation's record says it has read outside content (ADR-0306 §4:5).
 
-**It logs stage and code-owned reason only**, never the fact (ADR-0275 §8).
+:class:`NeedsYou` is acting's own-records answer, declared here for the reason its
+docstring gives.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Protocol
-
-import structlog
+from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
     CapabilityEffect,
@@ -56,15 +46,13 @@ from ai_assistant.core.types import (
     Sureness,
     ToolCost,
     ToolDefinition,
-    ToolFailure,
-    ToolFailureKind,
-    ToolOutcome,
-    ToolResult,
 )
 from ai_assistant.orchestration.renames import current_arguments, current_name
 
 if TYPE_CHECKING:
-    from ai_assistant.core.types import FrozenJson, ToolCall
+    from collections.abc import Mapping
+
+    from ai_assistant.core.types import FrozenJson
 
 __all__ = [
     "ASSISTANT_MESSAGES_ARGUMENT",
@@ -79,22 +67,15 @@ __all__ = [
     "REMEMBER_CANDIDATE",
     "REMEMBER_CAPABILITY",
     "RESULTS_ARGUMENT",
-    "SIMILAR_KEY",
     "STATEMENT_ARGUMENT",
     "STATEMENT_MAX_CHARS",
     "USER_MESSAGES_ARGUMENT",
     "WHY_ARGUMENT",
     "Candidate",
-    "CandidateCalls",
     "NeedsYou",
-    "SimilarMemories",
     "candidate_of",
-    "candidate_similar",
-    "is_candidate_result",
     "is_remember",
 ]
-
-_log = structlog.get_logger(__name__)
 
 #: The capability planning is offered, ``remember_fact`` since ADR-0364 §8:1. The
 #: declaration keeps its id, ``remember``.
@@ -142,10 +123,6 @@ CONFIRM_ARGUMENT: Final = "confirm"
 
 #: The longest why or note a candidate carries.
 _REASON_MAX_CHARS: Final = 500
-
-#: The key a candidate's result lists the similar memories' ids under (ADR-0329 §4:1),
-#: ``null`` where the lookup failed (§4:4).
-SIMILAR_KEY: Final = "similar"
 
 _LABELS_SCHEMA_ITEMS: Final[dict[str, FrozenJson]] = {"type": "string", "minLength": 1}
 
@@ -256,6 +233,9 @@ REMEMBER_CANDIDATE: Final = ToolDefinition(
     parameters_schema=_CANDIDATE_SCHEMA,
 )
 """The remember capability's declaration (ADR-0306 §2, §3:2; ADR-0329 §3, §4:3, §5:1).
+
+Not offered while ADR-0416 stands (§6:1): kept, its description byte-unchanged, as the
+shape a recorded call is rebuilt and digested against.
 
 - ``effect=OWN_RECORDS``, ``leaves_hub=False``, ``outcome_can_be_unknown=False`` and
   ``safe_to_repeat=False``: ADR-0306 §3:2 and ADR-0329 §3:7, each as ruled.
@@ -401,36 +381,6 @@ def _optional_text(parameters: Mapping[str, FrozenJson], name: str) -> str | Non
     return value
 
 
-def is_candidate_result(output: object, /) -> bool:
-    """Whether ``output`` is what a ``remember`` that recorded a candidate returned.
-
-    Args:
-        output: What a done call returned.
-
-    Returns:
-        Whether it carries :data:`SIMILAR_KEY`, as a candidate's result always does.
-    """
-    return isinstance(output, Mapping) and SIMILAR_KEY in output
-
-
-def candidate_similar(output: object, /) -> tuple[str, ...] | None:
-    """The similar memories' ids a candidate's result lists, or ``None`` where it lists none.
-
-    Args:
-        output: What a ``remember`` call that recorded a candidate returned.
-
-    Returns:
-        The ids, in the order the lookup ranked them; ``None`` where the lookup failed
-        (ADR-0329 §4:4) or ``output`` is not a candidate's result.
-    """
-    if not isinstance(output, Mapping):
-        return None
-    ids = output.get(SIMILAR_KEY)
-    if not isinstance(ids, list | tuple):
-        return None
-    return tuple(one for one in ids if isinstance(one, str))
-
-
 @dataclass(frozen=True, slots=True)
 class NeedsYou:
     """A call on the assistant's own records that needs the user's yes (ADR-0321 §5:5).
@@ -456,86 +406,3 @@ class NeedsYou:
     """
 
     replaces: tuple[Memory, ...] = ()
-
-
-def _not_done(kind: ToolFailureKind, message: str) -> ToolResult:
-    return ToolResult(outcome=ToolOutcome.FAILED, failure=ToolFailure(kind=kind, message=message))
-
-
-class SimilarMemories(Protocol):
-    """The lookup a candidate's runner reads (ADR-0329 §4:1-§4:2).
-
-    Structurally :class:`~ai_assistant.orchestration.lookups.LookUps`, which searches
-    under the round's audience: this module may not import it, because the authorizing
-    phase imports this module and the look-ups import acting and planning (ADR-0309
-    §2:3).
-    """
-
-    async def similar(self, fact: str, *, limit: int) -> tuple[Memory, ...] | None:
-        """The memories most similar to ``fact``, by relevance alone, or ``None``.
-
-        Only memories that do not rest on outside content, and only those the round's
-        audience admits, at most ``limit`` of them, best first; ``None`` where they could
-        not be read.
-        """
-        ...
-
-
-class CandidateCalls:
-    """Record a candidate, and look up the memories similar to it (ADR-0329 §3-§4).
-
-    Structurally acting's ``OwnRecordsCalls``. A
-    candidate is the call as its round records it, joined to the effect record acting
-    claimed it under (§3:3), so recording it is that record finished done: this runner
-    writes nothing, passes no ``MemoryPolicy`` and builds no
-    :class:`~ai_assistant.core.types.UserConfirmation` (§5:6-§5:7). It answers
-    ``succeeded`` with the similar memories' ids under :data:`SIMILAR_KEY`, ``null``
-    where the lookup failed, which leaves the candidate recorded (§4:4); ``failed``
-    with a code-owned kind where the call is not a claimed ``remember`` or is malformed;
-    never ``indeterminate``.
-    """
-
-    def __init__(self, *, similar: SimilarMemories, limit: int) -> None:
-        """Wire the runner to the lookup.
-
-        Args:
-            similar: The lookup, searching under the round's audience.
-            limit: How many similar memories a lookup returns at most: the composition
-                root's constant (§4:1).
-
-        Raises:
-            ValueError: If ``limit`` is below 1.
-        """
-        if limit < 1:
-            msg = "a candidate's lookup returns at least one memory"
-            raise ValueError(msg)
-        self._similar = similar
-        self._limit = limit
-
-    async def run(self, call: ToolCall) -> ToolResult:
-        """Record the candidate ``call`` carries, and return the similar memories' ids.
-
-        Args:
-            call: The authorized remember call.
-
-        Returns:
-            ``succeeded``, its output the similar memories' ids or ``null``; ``failed``
-            where the call is not a claimed remember call or is malformed.
-        """
-        if call.request.tool.capability != REMEMBER_CAPABILITY or call.decision.effect is None:
-            _log.info("candidate_not_done", stage="acting", reason="not_a_remember_call")
-            return _not_done(ToolFailureKind.INVALID_REQUEST, "not a claimed remember call")
-        try:
-            candidate = candidate_of(call.request.parameters)
-        except ValueError:
-            _log.info("candidate_not_done", stage="acting", reason="malformed")
-            return _not_done(ToolFailureKind.INVALID_REQUEST, "the call's arguments are malformed")
-        found = await self._similar.similar(candidate.fact, limit=self._limit)
-        if found is None:
-            _log.info("candidate_recorded", stage="acting", reason="lookup_failed")
-            return ToolResult(outcome=ToolOutcome.SUCCEEDED, output={SIMILAR_KEY: None})
-        _log.info("candidate_recorded", stage="acting", similar=len(found))
-        return ToolResult(
-            outcome=ToolOutcome.SUCCEEDED,
-            output={SIMILAR_KEY: [record.id for record in found]},
-        )
