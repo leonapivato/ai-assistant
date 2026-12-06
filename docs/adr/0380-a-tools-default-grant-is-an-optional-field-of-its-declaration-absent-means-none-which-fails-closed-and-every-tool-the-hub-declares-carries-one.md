@@ -1,6 +1,6 @@
 # 380. A tool's default grant is an optional field of its declaration: absent means none, which fails closed, and every tool the hub declares carries one
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0415 (§4:1 and §4:2: every declaration names its kinds, a catch-all among them, in place of a default grant, and the test holds that)
 - Date: 2026-11-24
 - Scope: decision D5 of milestone 21, "Every call checked" (acceptance
   [#3678](https://github.com/leonapivato/ai-assistant/issues/3678), lanes
@@ -21,6 +21,7 @@
 - **Partially supersedes** [ADR-0016](0016-tool-definition-and-registry.md) (§1's `ToolDefinition`
   field list, in the addition of the default grant alone, and its required-field clause, in the
   application to that one field alone; §5:1).
+- Partially superseded: 2026-12-06 by [ADR-0415](0415-a-permission-is-a-row-a-tool-sorts-each-call-into-a-kind-whose-table-holds-each-speakers-least-sureness-and-its-audience-and-every-tool-is-the-hubs-for-now.md) — §4:1 and §4:2: every declaration of a tool names the kinds its code sorts its calls into, a catch-all among them, in place of a default grant, and the test holds that; a kind's first values ship in its table, not in the declaration (ADR-0415 §3:1, §3:4, §6:12). Every other clause stands. This replacement takes effect on ratification of ADR-0415. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

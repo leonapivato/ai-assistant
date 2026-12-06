@@ -1,6 +1,6 @@
 # 379. A limit that covers a call decides it, otherwise the grants that apply at its level decide it alike, and a ruling names the made grant it rests on
 
-- Status: Partially superseded by ADR-0413 (§2:4: a grant that asks reads as a grant at confirmed, so its outcome is §2:5's shortfall at confirmed)
+- Status: Partially superseded by ADR-0413 (§2:4: a grant that asks reads as a grant at confirmed, so its outcome is §2:5's shortfall at confirmed) and ADR-0415 (§2, which line decides, and §3:1's outcome for a limit: the row the hub reads for each voice decides, and limits retire)
 - Date: 2026-11-24
 - Scope: decision D4 of milestone 21, "Every call checked" (acceptance
   [#3678](https://github.com/leonapivato/ai-assistant/issues/3678), lanes
@@ -22,6 +22,7 @@
   or code. It decides what `PermissionRuling.authorised_by` names, so it takes the adversarial and
   the architecture review. It supersedes nothing.
 - Partially superseded: 2026-12-04 by [ADR-0413](0413-a-voice-is-a-speaker-at-a-sureness-always-ask-is-the-same-check-at-confirmed-a-trusted-entitys-voice-is-skipped-and-a-model-may-lower-its-requester.md) — §2:4: a grant that allows with approval reads as a grant that allows at a bar of confirmed, so where no grant that allows applies at the level the outcome is §2:5's shortfall, at confirmed (ADR-0413 §3:6). Every other clause stands. This replacement takes effect on ratification of ADR-0413. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-06 by [ADR-0415](0415-a-permission-is-a-row-a-tool-sorts-each-call-into-a-kind-whose-table-holds-each-speakers-least-sureness-and-its-audience-and-every-tool-is-the-hubs-for-now.md) — §2, which line decides, and §3:1's *not done: a limit covers it*: the row the hub reads for each voice, the speaker's own, else the default row, else Unknown's, decides, and there are no limits (ADR-0415 §4:3, §4:10). Every other clause stands. This replacement takes effect on ratification of ADR-0415. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
