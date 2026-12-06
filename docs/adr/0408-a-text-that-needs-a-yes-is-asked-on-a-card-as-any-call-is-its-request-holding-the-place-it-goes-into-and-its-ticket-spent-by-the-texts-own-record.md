@@ -1,6 +1,6 @@
 # 408. A text that needs a yes is asked on a card as any call is, its request holding the place it goes into and its ticket spent by the text's own record
 
-- Status: Partially superseded by ADR-0412 (§2:4's first limb, for a round's own message the check of a send holds: it comes back to planning) and ADR-0414 (§2:1, for a text short on privacy: not done, the model told why)
+- Status: Partially superseded by ADR-0412 (§2:4's first limb, for a round's own message the check of a send holds: it comes back to planning)
 - Date: 2026-12-02
 - Scope: the decision ADR-0405 §2 names, inside the redo of milestone 23's authority half
   (acceptance #3798, batch #3800): how a `send_text` call that needs a yes is asked on a card, what
@@ -22,7 +22,6 @@
   §2:11, §6:7, §8:1, §8:2), ADR-0364 (§9:4) and ADR-0402 (§5:1); and it ends, at its build, the
   replacements ADR-0405 made in ADR-0391 and ADR-0397 (§10).
 - Partially superseded: 2026-12-03 by [ADR-0412](0412-privacy-is-who-may-see-a-thing-and-audience-who-will-see-a-place-a-work-starts-at-its-places-privacy-only-its-own-models-make-it-more-private-and-it-writes-only-where-its-privacy-covers-the-audience.md) — §2:4's first limb, for a round's own message the check of a send holds alone: it comes back to planning as not sent, a further round being due (ADR-0412 §5:3). Every other clause stands. This replacement takes effect on ratification of ADR-0412. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
-- Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §2:1, for a `send_text` that falls short on privacy: it is not done and the model is told why, and it is not asked through `request_approval`; widening is a call of its own (ADR-0414 §6:8, §10). For every other ground it stands. Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

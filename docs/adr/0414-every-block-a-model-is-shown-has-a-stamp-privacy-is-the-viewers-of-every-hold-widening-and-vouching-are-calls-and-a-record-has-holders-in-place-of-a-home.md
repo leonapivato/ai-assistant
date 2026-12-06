@@ -33,8 +33,9 @@
   §6:1, §6:2), ADR-0387 (§5:2, §6:5's *for no one*), ADR-0388 (§4:3, and what §2:3, §2:5, §3:2 and
   §7:1 rule by a home), ADR-0389 (§3:1, §3:3), ADR-0390 (§1:3, §2:1, §3:2, §4:1, §5:4's home limb,
   §5:5 for a widened CUB, §5:6's *its home and*), ADR-0391 (§2:4's second sentence), ADR-0392 (§4:1 to §4:5, §7:3),
-  ADR-0393 (§2:1, §3:3, §3:6, §4:7, §5:5's last limb, §6:1's and §6:3's home limbs), ADR-0396 (§2:1, §2:3, §2:4, §4:4, §4:5, §5:3, §6:1),
-  ADR-0397 (§5:1, §5:2), ADR-0399 (§2:1 to §2:3, in what they rule by a home), ADR-0408 (§2:1, for the privacy ground), ADR-0412 (§2:1, §3:4, §5:2,
+  ADR-0393 (§2:1, §3:3, §3:6, §4:7, §5:5's last limb, §6:1's and §6:3's home limbs), ADR-0396 (§2:1, §2:3, §2:4, §4:4, §4:5, §4:7, §4:8's
+  *of whom its work is for*, §5:3, §6:1), ADR-0397 (§5:1, §5:2), ADR-0399 (§2:1 to §2:3, in what
+  they rule by a home), ADR-0412 (§2:1, §3:4, §5:2,
   §5:4, §5:5, §6:1, §7:4, §8:3, §8:4, §8a:1, §8a:2, §8a:4) and ADR-0413 (§3:7, §4:6, §5:2, §5:3,
   §5:6, §6:1, §6:2, §6:10, §7:3, §7:5, §8:1, §8:2, and §9's and §10's rows on a standing rule),
   each in the scope §19 gives.
@@ -288,8 +289,8 @@ at normal, with the viewers the request had.
 
 > **Normative.** Where a reply or a send falls short on privacy, there is no mechanism of its own:
 > the call is not done and the model is told why, as for any call that falls short. The model then
-> writes it somewhere its privacy covers or calls the widening tool (§10, §10a), which of the two
-> being the model's choice; the hub posts no fixed line in the wider place.
+> writes it somewhere its privacy covers or asks, on a call that sends it, for the yes §10a names,
+> which of the two being the model's choice; the hub posts no fixed line in the wider place.
 
 > **Normative.** The privacy check at every call reads the activation's whole score: a stored CUB
 > passed on unchanged is checked exactly as text a model writes is, on everything the activation
@@ -299,8 +300,8 @@ at normal, with the viewers the request had.
 > two: nothing goes out without every yes it needs.
 
 > **Normative.** A task that falls short when it fires, with nobody present, has no rule of its
-> own: it goes as §6:8 has any activation go, and a card it needs, a widening's among them, is an
-> ordinary confirmation request to its requester (ADR-0413 §4:2).
+> own: it goes as §6:8 has any activation go, and a card it needs, the yes §10a names among them, is
+> an ordinary request to its requester (ADR-0413 §4:2).
 
 > **Normative.** A kind reached over a connection has at least its provider in its audience,
 > whatever it states.
@@ -420,22 +421,25 @@ the contact, so the source is never asked, and that it cannot see the note block
 > **Normative.** Adding someone to a group counts from then on: a changed membership is a new set
 > under the same name, and old records keep the old set. Removing someone works the same way.
 
-> **Normative.** Only the CUB that gets sent is widened: a holder's yes adds the target to that
-> holder's stamps on that CUB (§10a:2), and the records it was built from keep their own holds. A
-> model never widens: it asks by calling the tool, and a holder's yes is what widens.
+> **Normative.** Only the CUB that gets sent is widened: when a call approved under §10a runs, each
+> holder whose yes it carries has the target added to their own stamps on the CUB it sent
+> (§10a:2), and nothing that CUB was built from is widened. A model never widens: it asks by a
+> call, and a holder's yes is what widens.
 
 > **Normative.** A task or a standing rule set in a private chat carries that chat's viewers, so what
 > it later reports into a wider place falls short each time; the cure is what exists, widening the
 > instruction itself once, and nothing new is decided for it.
 
-> **Normative.** Widening one's own CUBs works on the approve path as built (ADR-0361 §5:1); widening
-> that needs another holder's ticket, and any call whose shortfall needs the yes of a holder who is
-> not a requester (§10a:5), waits on asking someone else (§22), so this decision does not complete a
-> send that needs more than one person's yes.
+> **Normative.** Widening one's own CUBs, and a call whose shortfall on privacy needs the yes of one
+> requester alone, work on the approve path as built (ADR-0361 §5:1); widening that needs another
+> holder's ticket, and any call whose shortfall needs the yes of more than one person or of a holder
+> who is not a requester (§10a:5), waits on asking someone else (§22), so this decision does not
+> complete a send that needs more than one person's yes.
 
-> **Normative.** The send is a separate, ordinary call, checked as §6:9 has every call: it passes the
-> privacy check with no ticket where the activation's whole score covers its audience, and otherwise
-> goes only as §10a has it. This decision says nothing about which voices may send.
+> **Normative.** A send is an ordinary call, checked as §6:9 has every call: it passes the privacy
+> check with no ticket where the activation's whole score covers its audience, and otherwise it is
+> itself the call the yes of §10a is asked on. A widening done earlier does not by itself make a
+> later send pass. This decision says nothing about which voices may send.
 
 > **Normative.** A widening is bounded by no record the widened CUB names: it widens that CUB on the
 > tickets of every holder of that CUB's stamps (§10:3), and neither ADR-0390 §5:5's holding of a
@@ -459,31 +463,40 @@ first, then them.
 
 ### 10a. How a shortfall on privacy is closed
 
-> **Normative.** A call that falls short on privacy goes only with a yes, for that exact call, its
-> CUB and its target, from every holder whose stamp in the activation's score lacks the target, and
-> each yes is used once.
+> **Normative.** A call that falls short on privacy goes only with a ticket from every holder whose
+> stamp in the activation's score lacks its target. The yes is asked on the exact call that fell
+> short, the send with its CUB and its target, and each holder's ticket is for that one call and is
+> spent by it, as ADR-0361 §5:1 to §5:5 and ADR-0413 §4:7 have a ticket.
 
-> **Normative.** A holder's yes also adds the target to that holder's own stamps on the CUB, which
-> is the widening; a holder of the CUB whose stamp already includes the target is not asked for the
-> widening (§10:3).
+> **Normative.** When a call so approved runs, each holder whose ticket it carries has the target
+> added to their own stamps on the CUB it sent: that is the widening, an effect of the one approved
+> call. A holder of the CUB whose stamp already includes the target is not asked (§10:3), and a
+> holder in the score with no stamp on the CUB is asked for the call and widens nothing.
 
-> **Normative.** One ticket serves both: the yes that widens a CUB for a target is that holder's yes
-> for sending that CUB to that target in the activation the ticket starts, and a holder's
-> confirmation of the exact call (ADR-0413 §4) is that holder's yes for it.
+> **Normative.** There is one approved operation, not a widening followed by a send: no ticket serves
+> two calls, and the ticket contract is unchanged. Where the call also requires confirmed of the same
+> person (ADR-0413 §3), it is one call and one ticket, and so one card, which shows the exact text
+> and the target.
 
-> **Normative.** A yes to a request is a ticket: it leaves no block of the answerer's in the score of
-> the call it was given for.
+> **Normative.** A holder's ticket for a call answers every stamp of that holder's in that call's
+> score, the stamp of their own approval among them (ADR-0402 §2:3, §3:1): the approval's input
+> stays in the score as ADR-0402 has it, and cannot be what makes the approved call fall short.
 
 > **Normative.** Where a holder whose yes is needed is not a requester of the activation making the
 > call, how that yes is asked for and carried to the call waits on asking someone else (§10:12,
-> §22).
+> §22): an answer given in another activation is a block of the answerer's whose viewers are the
+> request's, so it can itself lack the target.
 
-So a text to a contact stays one card: the owner's yes on the widening's card, or their
-confirmation of the send where the call requires one, is both the widening and the yes for that
-send. Whether a tool that needs confirmed also widens under its own card stays a tool decision
-(§22). §5:9 stands beside §10a:4: an approval changes nothing about who may see. A holder in the
-score who has no stamp on the CUB is asked for the send and widens nothing. Every clause of §10a is
-the two sessions' wording (§23).
+So a text to a contact is one card: the owner's yes on that send, its text and the contact, which
+is also their confirmation where the call requires one, and when it runs the owner's stamps on the
+text sent hold the contact. An email that always asks is one card too. That a tool that needs
+confirmed does its own widening under its own card, which the owner called a tool decision and
+leaned yes on, follows from the one-call shape and is this decision's. The widening tool of §10
+stays a call of its own, with its own ticket, for widening a stored CUB when no send is in sight: a
+task's instruction widened once (§10:11), old messages joined "with history" (§7:3), and letting a
+missing holder see a blended CUB before they can be asked (§10:6). §5:9 stands: an approval changes
+nothing about who may see. Every clause of §10a is the two sessions' wording, §10a:1 to §10a:5 as the
+coordinator ruled them on 2026-12-06 (§23).
 
 ### 11. Vouching
 
@@ -541,8 +554,9 @@ Temporary identities, a stranger on one connection for a short time, are a later
 > (ADR-0383 to ADR-0389), in the clauses §19 names.
 
 > **Normative.** What whom a work is for decided is now decided by: where a record lands and what may
-> be seen, the stamps; whom a card asks, the requesters who could (ADR-0413 §4:2); which tools are
-> shown, the tools' stamps (§15); whose profile a model is shown, the profile's own stamp and the
+> be seen, the stamps; whom a card asks, the requesters who could (ADR-0413 §4:2), and for a call
+> short on privacy the holders §10a:1 names; which tools are shown, the tools' stamps (§15); whose
+> profile a model is shown, the profile's own stamp and the
 > place's starting viewers.
 
 > **Normative.** What upkeep and the hub's other own work may read and tend once a record has no home
@@ -562,22 +576,43 @@ and by a task's requesters, read from stamps (§19).
 > **Normative.** A general tool is (the hub, anyone, normal); a tool tied to one person's account is
 > that person's, with the viewers they chose.
 
-> **Normative.** A tool is shown where its viewers would not narrow the activation as it starts; an
-> activation that wants a narrower tool can look for it, and narrows by doing so.
+> **Normative.** A tool is shown at the start only where its stamp would change nothing about the
+> activation as it starts: it would neither narrow its privacy nor add a voice to it. Any other tool
+> is not shown; an activation that wants one looks for it, and the tool's stamp comes into the score
+> then.
 
-> **Normative.** A listed tool counts as seen: its stamp goes onto what the activation writes,
-> whether it is used or not.
+> **Normative.** A listed tool counts as seen, and so does a tool looked for and found: its stamp
+> goes onto what the activation writes, whether it is used or not.
 
 > **Normative.** The cure for a description an outside provider wrote is at install: whoever adds the
-> tool marks its provider trusted, or vouches for its description.
+> tool marks its provider trusted, or vouches for its description, and either is what lets the tool
+> be shown at the start (§15:3).
 
 > **Normative.** There is no filter on the authority side: an activation can see a tool and be unable
 > to call it, and the call then falls short like any other. This replaces what ADR-0413 §8:2 left
 > standing until the owner's audience decision.
 
-So a description an outside provider wrote, not trusted and not vouched for, lowers every
-activation it is listed in. A tool's existence or description can say something about the person
-whose account it is tied to, which is why it carries their viewers.
+> **Normative.** The activation as it starts is, on the voices side, the voices of the input that
+> started it: its requesters' and whatever that input itself carries, not the voices of what recall
+> then brings.
+
+> **Normative.** A tool's stamp adds a voice only where its speaker is one the start does not hold. A
+> voice that authority skips adds none: the hub's, and a trusted entity's at normal where every
+> requester trusts it (ADR-0413 §6:4 to §6:7). A further stamp of a speaker the start already holds,
+> at a sureness no lower than theirs there, adds none either, the speaker being read at the lowest
+> (§2:5).
+
+> **Normative.** Looking for a tool is the same deliberate step as looking narrower (§8:3): what it
+> brings in is not shed by the re-run (§9), so an activation that has found a person's tool holds
+> that person's voice and hold for the rest of its work.
+
+So a general tool, written by the hub with viewers anyone, is shown everywhere. A person's tool is
+shown where that person's voice is already in the start and its viewers do not narrow the place; in
+a shared place it is not shown to an activation another member started alone, and is found only
+within that activation's ceiling (§8:1). A description an outside provider wrote, neither trusted by
+every requester nor vouched for, is not shown at the start: it lowers only an activation that looks
+for the tool, and the cure at install is what gets it shown. A tool's existence or description can
+say something about the person whose account it is tied to, which is why it carries their viewers.
 
 ### 16. The requesters of a standing rule
 
@@ -629,8 +664,8 @@ is this decision built. The owner trusts the weather service in the last row.
 | --- | --- | --- |
 | The owner in their own chat: "Note: buy milk" | The note at the work's privacy, the owner; no card | The message is (the owner, {the owner, the common providers}, normal); the note is written unasked and carries that stamp and the hub's (§2:1, §5:1) |
 | After a web search, a note | The page is Unknown's: the note falls short by speaker and asks one confirmation request, and carries (the owner, normal) alone (ADR-0413 §4:6) | The same request; the note carries the owner's stamp and (Unknown, anyone), and stays lowered until the owner vouches for it (§5:2, §11) |
-| The owner in a shared chat asks about their own calendar | Starts at the shared chat's privacy; understanding or planning looks narrower; a reply into the shared chat is held, and the planner may ask the owner's yes on a card (ADR-0412 §5:2) | Starts at the shared chat's privacy; a look-up returns only what that covers, so the model looks narrower as its own step (§8:3); the reply there falls short and is not done; the model answers in the owner's own chat, or calls the widening tool, and the shared chat sees nothing (§6:8) |
-| A message holding a second person's forward, sent on to a contact | The send is beyond the work's privacy and asks the owner's yes on a card (ADR-0396 §4:4); the second person is not asked | The send falls short: the whole score's privacy, the owner's chat with the forward in it, lacks the contact. The model calls the widening tool; one card to the owner, whose yes widens the owner's CUB and is the owner's yes for the send (§10a:3); the second person's yes is needed too, for the forward, and asking for it and carrying it to the send wait on asking someone else, so this decision does not complete the send (§10:12, §10a:5) |
+| The owner in a shared chat asks about their own calendar | Starts at the shared chat's privacy; understanding or planning looks narrower; a reply into the shared chat is held, and the planner may ask the owner's yes on a card (ADR-0412 §5:2) | Starts at the shared chat's privacy; a look-up returns only what that covers, so the model looks narrower as its own step (§8:3); the reply there falls short and is not done; the model answers in the owner's own chat, or asks the owner's yes on a send of it into the shared chat, and otherwise the shared chat sees nothing (§6:8, §10a) |
+| A message holding a second person's forward, sent on to a contact | The send is beyond the work's privacy and asks the owner's yes on a card (ADR-0396 §4:4); the second person is not asked | The send falls short: the whole score's privacy, the owner's chat with the forward in it, lacks the contact. The model asks the yes on that send; one card to the owner, for that exact send, its text and the contact, whose stamps on what it sends hold the contact once it runs (§10a:1, §10a:2); the second person's yes is needed too, for the forward, and asking for it and carrying it to the send wait on asking someone else, so this decision does not complete the send (§10:12, §10a:5) |
 | A confirmed write after a web search, then a vouch | The write carries (the owner, normal) alone, so a later order resting on it is not lowered (ADR-0413 §4:6) | The record carries the page's (Unknown, anyone); an order resting on it asks every time. The owner vouches, one card: a new record (the owner, viewers unchanged, normal). A fresh activation's order runs unasked; in the same activation the page's stamp is still in the score and the order still asks (§5:2, §11:6) |
 | A stranger's message | Unknown's; the work's sight is anyone's | (Unknown, anyone): the reply goes; another stranger can be told of it (§13:1); a note "tell the owner their parcel is at the depot" may be written as (Unknown, {the owner}) (§5:5) |
 | A trusted public source read into a note | The weather service's voice at normal is skipped; the note is written unasked (ADR-0413 §6:4) | The same on authority; on privacy the stamp (the weather service, anyone, normal) narrows nothing, so the note keeps the owner's chat's privacy (§3:9) |
@@ -643,7 +678,7 @@ person, the send completing only once asking someone else carries both yeses to 
 > **Normative.** This numbered draft records its replacements on the status lines of ADR-0217,
 > ADR-0368, ADR-0369, ADR-0370, ADR-0372, ADR-0383, ADR-0384, ADR-0385, ADR-0386, ADR-0387,
 > ADR-0388, ADR-0389, ADR-0390, ADR-0391, ADR-0392, ADR-0393, ADR-0396, ADR-0397, ADR-0399,
-> ADR-0408, ADR-0412 and ADR-0413 and in a dated header note on each, atomically with this ADR
+> ADR-0412 and ADR-0413 and in a dated header note on each, atomically with this ADR
 > under ADR-0070 and ADR-0082, preserving their ratified bodies. The replacements take effect on this ADR's
 > ratification.
 
@@ -655,11 +690,11 @@ on. Replaced or narrowed:
 | ADR-0368 §2:1, §3:1, §3:3, §4:6: whom a work is for | Retired; what it decided is decided as §14:4 lists | §14:3, §14:4 |
 | ADR-0368 §1:3, §2:7, §3:5, §3:7, §9:5, §9:7, in the limb naming whom a work is for | That limb retires; the rest stands, §9:5 reading a work's requesters | §14:3 |
 | ADR-0368 §3:6's second sentence, as ADR-0413 left it | The rule's requesters are whoever it is set up with | §16:1 |
-| ADR-0368 §8:1 to §8:3 and §8:6: offered and shown as the work's authority could use | Shown by their stamps, and an activation may look for a narrower tool; no filter by authority | §15:3, §15:6 |
+| ADR-0368 §8:1 to §8:3 and §8:6: offered and shown as the work's authority could use | A tool shown at the start only where its stamp changes nothing about the activation as it starts, and otherwise looked for; a person by their profile's stamp; no filter by authority | §14:4, §15:3, §15:6 |
 | ADR-0369 §2:1, §2:2, §2:6 to §2:8, §7:1, §9:1 to §9:3, §14:3: where a record lands, a domain and its sharing | The record's stamps; one store, a slice per holder | §2, §3:3, §14:1 |
 | ADR-0369 §12:1 to §12:3, §12:5 to §12:8: a domain's data rights, deleting and exporting it | Powers only a holder can have, left to the powers decision | §14:2 |
 | ADR-0369 §1:3 to §1:5, §2:3, §2:4, §3:4, §3:7, §7:7, §8:2, §11:2, §12:4, §13:1, §13:3, §14:4, in what each rules by a domain | Read by the record's stamps and its holders; the rest of each stands | §14 |
-| ADR-0370 §5:3 to §5:6: a send beyond the mark needs a yes from whom its work is for, or is not done | A call short on privacy is not done and the model is told why; it goes only with the yes of every holder whose stamp in the score lacks its target | §6:8, §10a |
+| ADR-0370 §5:3 to §5:6: a send beyond the mark needs a yes from whom its work is for, or is not done, and the yes widens no record | A call short on privacy is not done and the model is told why; it goes only with a ticket for that exact call from every holder whose stamp in the score lacks its target, asked on a card as built, and when it runs their stamps on the CUB it sent hold the target | §6:8, §10a |
 | ADR-0370 §5:9, *A card that asks for a yes under §5:3 passes the mark* | A card is a send, checked as any | §6:3 |
 | ADR-0372 §3:6: a model narrows a block of its domain, or a record its work writes; a person narrows a block of their own domain | A model only as it writes a record, by the writing call's field; no one narrows a stored record afterwards | §5:4, §5:7 |
 | ADR-0383 §2:1 to §2:3, §3:1, §3:2, §4:1 to §4:7, §5:1 to §5:4: the home value, its stores, its writes, records with none | Retired with the home; a record carries stamps | §14:1, §14:3 |
@@ -677,7 +712,7 @@ on. Replaced or narrowed:
 | ADR-0390 §5:4, the home limb; §5:6, *its home and* | By stamps alone | §3:3, §14:1 |
 | ADR-0390 §5:5, for a widened CUB: its score inside each named record's, and a widening no further than them | A widening widens the one CUB on its holders' tickets, and a reader is shown a name only of a record it sees; for every other write §5:5 stands, its meet read as the union of stamps | §2:4, §10:14, §10:15 |
 | ADR-0391 §2:4's second sentence, *its home's people's* | Retired with the home; what a record stored before the build carries is asked when a build is planned | §1:4, §21 |
-| ADR-0392 §4:1 to §4:5: the ceiling's tool filter | Tools shown by their stamps; no filter by authority | §15 |
+| ADR-0392 §4:1 to §4:5: the ceiling's tool filter | A tool shown at the start only where its stamp changes nothing, and otherwise looked for; no filter by authority | §15 |
 | ADR-0392 §7:3: a reader sees a memory by its home | By stamps | §3:3, §14:1 |
 | ADR-0393 §2:1, a people set of people and groups | Viewers may also name an entity | §3:1 |
 | ADR-0393 §3:3: no place's audience has a provider | A provider, a carrier among them, is in the audience of what it is sent | §6:4 |
@@ -686,14 +721,13 @@ on. Replaced or narrowed:
 | ADR-0393 §5:5's last limb, a person's act on a task's score changing not its mark | Widening a task's instruction widens what its work holds | §10:11 |
 | ADR-0393 §6:1's and §6:3's home limbs; ADR-0399 §2:1 to §2:3, in what they rule by a home | Every record is seen by its stamps; until the later decision on the hub's own work, as built | §3:3, §14:5 |
 | ADR-0396 §2:1, §2:3, §2:4: three things are sends, and no other call is one | Every call is checked against its kind's audience; a kind that puts nothing in front of anyone has the audience nobody | §6:2, §6:4 |
-| ADR-0396 §4:4, §6:1: a send beyond the mark needs its person's yes, and the yes sends it | Not done, the model told why; it goes only with the yes of every holder whose stamp lacks its target | §6:8, §10a |
+| ADR-0396 §4:4, §4:7, §6:1, and §4:8's *of whom its work is for*: a send beyond the mark needs its person's yes, a call under a ticket that person answered passes, and the yes sends it and widens no record | Not done, the model told why; it goes only with a ticket for that exact call from every holder whose stamp lacks its target, and when it runs their stamps on the CUB it sent hold the target | §6:8, §10a |
 | ADR-0396 §4:5, *whom the work is for* | Retired; the rest stands | §14:3 |
 | ADR-0396 §5:3, *a card asking for the mark's yes passes* | Every card is checked as a send | §6:3 |
-| ADR-0397 §5:1, §5:2: the tool list at the ceiling | Shown by stamps | §15 |
-| ADR-0408 §2:1, for a text short on privacy | Not done, the model told why; no `request_approval` for it | §6:8 |
+| ADR-0397 §5:1, §5:2: the tool list at the ceiling | A tool shown at the start only where its stamp changes nothing, and otherwise looked for | §15:3, §15:9 |
 | ADR-0412 §2:1: privacy of a record, a message, a work and a place | Read from stamps: whoever is in the viewers of every hold; a place's privacy is its starting viewers | §3:3, §7:2 |
 | ADR-0412 §3:4: the audience's ground of the re-run retires | A privacy ground returns beside the voices' | §9:2 |
-| ADR-0412 §5:2, §5:4's *or a yes*, §5:5: a card for a send beyond the privacy, and what it sends | Not done, the model told why; elsewhere, or the yes of every holder whose stamp lacks the target | §6:8, §10a |
+| ADR-0412 §5:2, §5:4's *or a yes*, §5:5: a card for a send beyond the privacy, and what it sends | Not done, the model told why; elsewhere, or a ticket for that exact send from every holder whose stamp lacks the target, which when it runs widens their stamps on the CUB it sent | §6:8, §10a |
 | ADR-0412 §6:1, in the addition: what a work writes | With §5:4's extra stamp; a stored CUB passed on unchanged keeps its own stamps, and is checked on the whole score | §5:1, §5:4, §6:9 |
 | ADR-0412 §7:4: a task's privacy unchanged once written | It may be widened (§10:11); narrowing stays deferred | §10:11, §5:7 |
 | ADR-0412 §8:3: a widening call needs its person's yes | Requires confirmed and a ticket from every holder, the requester's first | §10:2, §10:3, §10:8 |
@@ -710,14 +744,17 @@ on. Replaced or narrowed:
 | ADR-0413 §6:2: an entity's identifier is its connection's | An entity's own identity | §3:5 |
 | ADR-0413 §6:10, *with no model and no outside text* | The hub's stamp on top of what went in; alone only for what is computed from nothing private | §3:6 |
 | ADR-0413 §8:1's *the re-run as ADR-0406 and ADR-0409 have it* | With a privacy ground | §9:2 |
-| ADR-0413 §8:2: which tools are shown, as built | By their stamps | §15 |
+| ADR-0413 §8:2: which tools are shown, as built | By their stamps: at the start only where a tool's stamp changes nothing, and otherwise looked for | §15 |
 
-Read through and standing: ADR-0361 §5:1, one ticket per person; ADR-0368 §2:2 to §2:6, §3:2,
+Read through and standing: ADR-0361 §5:1 to §5:5, a ticket one person's, for one exact call and
+spent by it; ADR-0402 §2:3 and §3:1, the approval's input in the score, answered by its holder's
+ticket (§10a:4); ADR-0368 §2:2 to §2:6, §3:2,
 §3:4, §3:6's first sentence, §4:1 to §4:5, §5:1, §6, §7, §8:4, §8:5; the rest of ADR-0383 to
 ADR-0389, a store bound to a sight answering as though it held only what the sight sees, the sight
 read from stamps; ADR-0390 §5:5 save for a widened CUB (§10:14), the rule along names, as ADR-0392 §7:1 leaves it; ADR-0392
 §7:1, §7:2; ADR-0393 §2:3, its writers' refusals until a build lifts them; ADR-0397 §5:3; ADR-0408
-§2:2 to §2:4 for every other ground; ADR-0411; ADR-0412 §3:1 to §3:3, §3:5, §4, §5:1, §5:3, the
+§2, a text short on privacy asked through `request_approval` as any call is, of the holders
+§10a:1 names (§14:4); ADR-0411; ADR-0412 §3:1 to §3:3, §3:5, §4, §5:1, §5:3, the
 held round's message read as §6:8's ordinary shortfall, §6:2 to §6:4, §7:1 to §7:3, §8:1, §8:2,
 §9, §11; ADR-0413 §2, §3:1 to §3:6, §4:1 to §4:5, §4:7, §4:8, §5:1, §5:4, §5:5, §6:3 to §6:9,
 §6:11 to §6:18, §7:1, §7:2, §7:4, §7:6, §7:7, and §6:13, which §3:9 restates, still the review
@@ -745,8 +782,9 @@ and a build of this decision is the same stored-shape change (§1:3).
   `_card_checked` in `orchestration/authorizer.py` lets a card asking for the mark's yes pass. §6
   needs every call checked on the activation's whole score against its kind's audience, stated
   beside the kind's required authority, a call to a provider included, and every card checked;
-  §10a needs a yes tied to one call, its CUB and its target, and a ticket that leaves no block of the
-  answerer's in the score.
+  §10a keeps that path, a ticket for the one exact call, and needs it asked of every holder whose
+  stamp lacks the target, a holder's ticket answering every stamp of theirs in the call's score, and
+  the CUB sent widened for each of them when the call runs.
 - **Places.** A place's audience is declared by its kind in code, and its start level is set by
   `set_start_level`, the place's own audience or anyone (ADR-0393 §3:6). §7 needs audience and
   sureness set on a connection by whoever holds it, and the common providers in a default chat's
@@ -755,13 +793,16 @@ and a build of this decision is the same stored-shape change (§1:3).
   `guard` (`AssistantEngine.guard` in `core/protocols.py`, served on the wire in `wire/routes.py`)
   narrows a stored record to the owner; both retire (§5:7), and `unguard` stays (§17:2); a narrowing field is new on the calls that write a note, a memory or a task (§5:4).
 - **Widening and tickets.** An `ApprovalRequest` holds one person's ticket for one exact call
-  (ADR-0361 §5:1). The widening tool is new; widening one's own CUBs fits that path, and a call
-  waiting on several people's tickets is new and waits on asking someone else (§10:12).
+  (ADR-0361 §5:1). The widening tool is new; widening one's own CUBs, and a send short on privacy
+  that one requester's yes closes, fit that path, and a call waiting on several people's tickets is
+  new and waits on asking someone else (§10:12).
 - **Vouching** is new: a new record taking the old one's place where it does a job, and the
   original no longer recalled for the voucher (§11). Until it is built, §5:2's cost has no cure.
 - **Tools.** `ToolDefinition` carries no stamp, and `capabilities_it_could_use`
   (`orchestration/could_use.py`) chooses what a work is offered by authority. §15 needs a stamp on
-  every description and connection list, showing by stamps, and a look-up for a narrower tool.
+  every description and connection list, showing at the start only where a tool's stamp changes
+  nothing, and a look-up for every other tool, which every tool that would change the start now
+  depends on.
 - **Outside stores.** The hub keeps no record of what it wrote into an outside store; §12:1 needs
   one.
 - **The brain.** The models an activation and the background passes run call a provider's model by
@@ -798,8 +839,6 @@ build is planned.
   (§10:13), and whether an entity counts as a known speaker. The owner's direction for it: kinds of
   send sorted by where they go, some open to Unknown, such as a send to a household member or to the
   requester themselves, and a send to an outside contact not.
-- **A tool decision:** whether a tool that sends text does its own widening under its own card, one
-  card and not two; the owner would say yes, and either reading fits this design.
 - **The background memory step's stamps** beyond §5:3.
 - **Other methods of taking a voice out** (§5:8), a digest among them.
 - **Leaving out a part** of a combined CUB (§4:1).
@@ -869,7 +908,7 @@ point where no words of the owner's were found, and says so.
 | An Unknown hold widened; group membership (§10:4, §10:9) | "I agree with these 2" |
 | Widening a CUB, in place (§10:5) | "lets say the widen tool takes a single CUB and can only add viewers"; "Ticket 2 and 3 should be used to widen the message M"; the words "in place" are the review session's, not objected to |
 | The requester first (§10:8) | "the tool could be designed in a way that that first card is only for that tool call (the request call)." |
-| The approve path (§10:12) | None: the two sessions' |
+| The approve path (§10:12) | None: the two sessions', as the coordinator's ruling of 2026-12-06 left it |
 | Asked only about what one may see (§10:6) | "so whats the general rule for this, every holder for the CUB must be in the intersection of all the viewers?" |
 | Confirming and widening differ (§10:7) | "your reading is right" |
 | The strict check (§6:9) | "it seems like the issue is that we assume that only the privacy score of what gets sent matters, when maybe the whole activations privacy score matters, what happens if we require the privacy score of the enitire activation to be checked instead of just the CUB that gets sent?"; "Im still leaning for the strict check to keep the rule consistent, and for the authority sureness levels to be user adjustable for every tool kind"; and, ruling it, "yes I think the strict is the better move, and there is always the option of vouching and just sending it right?", whose last part was afterwards corrected to the owner as Consequences now states it |
@@ -877,7 +916,7 @@ point where no words of the owner's were found, and says so.
 | Parking what is not foundation (§22) | "Look, I think right now we need to focus on getting the foundation of the authority privacy and audience in, we can continue building tools and methods to use it later. you know" |
 | Only the sent CUB; the model never widens (§10:10) | "Is the question here how to only widen the CUB that gets sent?", answered yes by both sessions; and "We said the model can only narrow, not widen, right?" |
 | An instruction's own hold (§10:11) | "sure. If that requires a new mechanism now we dont have to design it now tho, right" |
-| The send separate; the permissions decision's (§10:13, §22) | "then sending it should be no ticket since its wide and sending to another person usually doesnt require that authority, right?"; for the permissions decision only, "What if specific kinds of sends are open to unknown, so people in family, or I allow the assistant to text me when ever, not every contact I have being open to unknown. Does that work?"; and of an entity as a known speaker, "yes right, does that work?" |
+| A send that its score covers takes no ticket; the permissions decision's (§10:13, §22) | "then sending it should be no ticket since its wide and sending to another person usually doesnt require that authority, right?"; for the permissions decision only, "What if specific kinds of sends are open to unknown, so people in family, or I allow the assistant to text me when ever, not every contact I have being open to unknown. Does that work?"; and of an entity as a known speaker, "yes right, does that work?" |
 | Vouching (§11:1, §11:4, §11:5) | The owner's words in the walk, not reproduced because they name a person; and "nice", to the rules as the review session listed them |
 | Always a new record (§11:2) | "why not always a new one?" |
 | Every stamp the voucher's (§11:3) | "yes every" |
@@ -888,12 +927,13 @@ point where no words of the owner's were found, and says so.
 | One store, slices (§14:1) | "What if there is a single store, and each holder has their own view/slice of it, does that work?" |
 | Powers held by a holder (§14:2) | "should be a power that has to be held be a holder, we havent fully gone over powers, but I think its enough to say that this belong there, no?" |
 | Whom a work is for retired (§14:3) | "yes", to "for" retired entirely |
-| Tools have stamps; no authority filter; shown where they do not narrow (§15:1 to §15:3, §15:6) | "I think the best way to think about this is to have tools or tool kinds as having stamps too"; "And no filter on the authority side, so there are cases in which you can see a tool kind, but are unable to call it."; "Its just going to be another CUB, so those CUBs would have stamps to"; "Tools should be shown where the viewers of that tool doesnt narrow the starting activation, right? But if it wanted it could fetch for narrower tools" |
-| A listed tool counts as seen; the cure at install (§15:4, §15:5) | "I think this makes sense right?" |
+| Tools have stamps; no authority filter (§15:1, §15:2, §15:6) | "I think the best way to think about this is to have tools or tool kinds as having stamps too"; "And no filter on the authority side, so there are cases in which you can see a tool kind, but are unable to call it."; "Its just going to be another CUB, so those CUBs would have stamps to" |
+| Shown at the start only where a tool's stamp changes nothing, any other looked for (§15:3) | First, "Tools should be shown where the viewers of that tool doesnt narrow the starting activation, right? But if it wanted it could fetch for narrower tools"; then, on 2026-12-06, of a person's tool listed in a shared chat, "Only if it fetches for it, right?", and, ruling it, "Yes, extend it", to "Show a tool at the start only where its stamp changes nothing, and fetch it otherwise?" |
+| A listed tool counts as seen; the cure at install (§15:4, §15:5) | "I think this makes sense right?"; a tool found counting as seen, and the cure being what gets the tool shown at the start, follow from §15:3 as ruled on 2026-12-06, the latter told to the owner as a change to what they had accepted |
 | A standing rule's requesters (§16:1) | The owner's answer in the scenario test of 2026-12-05 |
 | An instruction is a CUB (§16:3) | Found by the scenario test of 2026-12-05, which the owner overviewed; no quote of the owner's states it |
 | What stays as built (§17:1) | The owner's rule from the authority walk, as ADR-0413 §8 quotes it |
-| A tool sending text and its own widening (§22) | "This is a tool decision, I would say yes, but either reading is fine in terms of the overall design right" |
+| A tool sending text and its own widening (§10a) | "This is a tool decision, I would say yes, but either reading is fine in terms of the overall design right" |
 | Names | "I dont know if CommonProviders is the best word, I just came up with that on the spot feel free to come up with your own scheme for group names and name in general, no need to check with me on this I trust." |
 | Stored data (§21) | "a fresh wipe wouldnt be bad, design for the end state" |
 | The whole design | "im driving it, so the amendments stand" |
@@ -903,7 +943,11 @@ unruled; §3:9, trust about authority only, the review session's and the coordin
 ADR-0413 §6:13 was; §4:3, what a model wrote being one CUB, the review session's rule; §10:5's "in
 place", the review session's, not objected to; §6:12 to §6:14, a kind over a connection holding its
 provider, a kind naming its target, and a kind whose effect others notice, the review session's,
-unruled; §10a, how a shortfall is closed, the two sessions' wording, §10a:4 among it; §8:2, the review
+unruled; §10a, how a shortfall is closed, the two sessions' wording as the coordinator's ruling of
+2026-12-06 reworked it, a tool that needs confirmed doing its own widening under its own card among
+it, as following from the one-call shape; §15:7 to §15:9, the start's voices, what adds a voice, and
+a looked-for tool kept for the rest of the work, the coordinator's and the review session's readings
+of the owner's ruling of 2026-12-06, unruled; §8:2, the review
 session's rule, with the owner's words beside it; §10:12, the two sessions'; §3:7, a fixed-shape value code checked from an
 outside reply carrying the hub's voice and its source's viewers, and §3:8, a hub's hold narrower
 than anyone held as an Unknown hold is, the coordinator's and the review session's, unruled; §6:6,
@@ -936,6 +980,20 @@ before the owner read it:
   asked must be able to see, and a holder whose stamp already includes the new viewer is not asked,
   whoever the caller is. The owner's words stand wherever someone is actually asked.
 
+**Two rulings of the coordinator's of 2026-12-06, not the owner's,** made on this decision's
+review before the owner read it, each on wording that was the two sessions' own, neither changing
+§6:9 or §6:2:
+
+- No ticket serves two calls, and the ticket contract is not amended. The yes is asked on the exact
+  call that fell short, is spent by it, and when that call runs each holder who gave it has the
+  target added to their own stamps on the CUB sent (§10a:1 to §10a:3, §10:10, §10:13). The widening
+  tool stays a call of its own for widening a stored CUB with no send in sight. So a text to a
+  contact is one card, and an email that always asks is one card, not two.
+- A yes leaving no block of the answerer's in the score is dropped, and ADR-0402 is not superseded:
+  a holder's ticket for a call answers every stamp of theirs in that call's score, their own
+  approval's among them (§10a:4). An answer given in another activation reaching a later one stays
+  with asking someone else (§10a:5).
+
 **Provenance corrected on 2026-12-05,** after the review session read this decision against its
 files: the walk's draft is the review session's text, not the owner's, and each point above now
 cites the owner's own words or says whose it is. No rule changed.
@@ -952,25 +1010,31 @@ cites the owner's own words or says whose it is. No rule changed.
   a provider included; a default chat's starting viewers hold the common providers, so its searches
   run unasked, and a sensitive chat asks a yes first. This reverses milestone 23's providers outside every
   audience.
-- A send short on privacy is not done: the model answers somewhere its privacy covers or calls the
-  widening tool, which asks every holder whose stamp lacks the target. The place a request was made
-  in may then show nothing.
+- A send short on privacy is not done: the model answers somewhere its privacy covers or asks, on
+  that send, the yes of every holder whose stamp lacks the target, which widens their stamps on what
+  it sends when it runs. The place a request was made in may then show nothing.
 - A confirmation lets one call run and lowers nothing it writes less: a record written on a
   confirmation after reading outside text stays lowered until it is vouched for.
 - A model may narrow a record only as it writes it; an earlier record is narrowed by nothing, a
   person's act included, so `keep_private` and `guard` retire, and `unguard` stays.
-- Tools are shown by their stamps, not by authority, and a tool shown may still fall short.
+- Tools are shown by their stamps, not by authority: at the start only where a tool's stamp changes
+  nothing, and any other is looked for; a tool shown may still fall short. A description an outside
+  provider wrote, neither trusted nor vouched for, is no longer listed and lowers only an activation
+  that looks for its tool, a change to what the owner had accepted, told to them.
 
 Seen by the owner in the scenario test, to be lived with unless found unwanted:
 
-- Every text to a contact outside a chat's viewers takes one widening card.
+- Every text to a contact outside a chat's viewers takes one card, the yes on that send; an email
+  that always asks takes one card too, not two.
 - From a place whose viewers include the target, outside text can get a message sent to a household
   member with no card, where such a send is open to Unknown; this is for the permissions decision.
 - A task that reads outside text on every firing asks every time, and vouching for the task does
   not change that.
 - The ceiling carries no sureness, so a weak connection may read what its person may see, and only
   the way out guards it.
-- With several requesters, a tool tied to one of them may be neither shown nor found.
+- With several requesters, a tool tied to one of them is shown where its viewers cover the place,
+  that requester's voice being in the start; where they do not, it can be neither shown nor found,
+  the ceiling being what every requester may see.
 - Anything of another person's that a conversation has held stays in the way of sending to someone
   that person has not let see it, for as long as the request continues that conversation, and
   vouching for one record does not lift it; a method for that is later work.
@@ -993,7 +1057,7 @@ changes when this is built (§20), and asking several people for one call is new
 
 **Revisit** when the powers, forgetting, permissions and asking-someone-else decisions land, when a
 second person or an entity is admitted, when vouching is built, and if the owner rules §2:8, §3:7,
-§3:8, §3:9, §6:6, §14:4 or §16:4 otherwise.
+§3:8, §3:9, §6:6, §14:4, §15:7 to §15:9 or §16:4 otherwise.
 
 ## Alternatives considered
 
@@ -1001,8 +1065,14 @@ second person or an entity is admitted, when vouching is built, and if the owner
   one stamp read by both sides (§2).
 - **A confirmed call's writes at the confirmer alone** (ADR-0413 §4:6). Set aside by the owner as a
   way to launder a voice (§5:2): taking a voice out goes through specific methods.
-- **A card for a send short on privacy** (ADR-0396 §4:4, ADR-0412 §5:2). Replaced by the yes of
-  every holder whose stamp lacks the target, given on the widening's card (§6:8, §10a).
+- **A card for a send short on privacy asking the work's person** (ADR-0396 §4:4, ADR-0412 §5:2).
+  Kept in its shape, a card for that exact send; it asks every holder whose stamp lacks the target
+  instead (§10a:1).
+- **A widening followed by a send on the widening's ticket.** Set aside by the coordinator's ruling
+  of 2026-12-06: no ticket serves two calls (§10a:3).
+- **A yes that leaves no block of the answerer's in the score.** Set aside by the same ruling: it
+  conflicts with ADR-0402 §2:3 and §3:1; a holder's ticket answers their own stamps instead
+  (§10a:4).
 - **A fixed line, such as "answered privately", in the wider place.** Ruled out by the owner (§6:8).
 - **A model narrowing an earlier record** (`keep_private`). Retired by the owner, for now, with
   forgetting (§5:7).
@@ -1011,12 +1081,15 @@ second person or an entity is admitted, when vouching is built, and if the owner
 - **A vouch that edits the original.** Set aside by the owner: a vouch always makes a new record
   (§11:2).
 - **A tool filter by authority.** Set aside by the owner (§15:6).
+- **Every tool shown whose viewers would not narrow the start.** The owner's earlier rule, extended
+  by them on 2026-12-06 to a stamp that adds no voice either (§15:3).
 - **A pass-on checked on its own stamps**, this decision's earlier §6:9. It leaves the model's
   choice of what to pass on unchecked after a narrower read; the owner chose to close it (§6:9).
 - **A requester's confirmation of any send beyond the activation's privacy**, the pass-on then going
   on its own stamps. Shown to the owner and not taken, "to keep the rule consistent".
-- **A holder's yes recorded on the CUB for that target from then on.** It reopens the first
-  alternative for every CUB ever widened.
+- **A holder's yes standing for that target on every later send of the CUB.** It reopens the
+  pass-on checked on its own stamps for every CUB ever widened; a later send is checked on the whole
+  score (§6:9, §10:13).
 - **A vouch that names a target**, one confirmed card to take a text as one's own and send it. Seen
   by the owner, not taken up yet and not refused; later work (§22).
 - **A home per record.** Replaced by one store with a slice per holder (§14:1).
