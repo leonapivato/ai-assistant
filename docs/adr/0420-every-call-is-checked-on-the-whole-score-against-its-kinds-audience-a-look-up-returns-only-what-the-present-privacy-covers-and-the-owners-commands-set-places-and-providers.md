@@ -1,6 +1,6 @@
 # 420. Every call is checked on the whole score against its kind's audience, a look-up returns only what the present privacy covers, and the owner's commands set places and providers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: the third contract decision of the one build of ADR-0413, ADR-0414 and ADR-0415, the
   one ADR-0417 and ADR-0418 call "the privacy-in-use decision". It fixes the types, Protocol
