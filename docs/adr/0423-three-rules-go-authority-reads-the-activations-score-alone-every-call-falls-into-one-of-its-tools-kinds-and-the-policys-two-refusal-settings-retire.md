@@ -1,6 +1,6 @@
 # 423. Three rules go: authority reads the activation's score alone, every call falls into one of its tool's kinds, and the policy's two refusal settings retire
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: an amending decision. On 2026-12-06 the owner read where ADR-0415 to ADR-0419 differ
   from what they meant and removed three merged rules. It records the three removals (§2 to §4),
