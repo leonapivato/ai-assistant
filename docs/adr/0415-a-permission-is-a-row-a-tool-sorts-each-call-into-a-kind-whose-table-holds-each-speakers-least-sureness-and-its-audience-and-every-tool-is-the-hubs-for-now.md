@@ -2,7 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-12-06
-- Scope: the owner's permissions design, settled in design walks on 2026-12-04 and 2026-12-06,
+- Scope: the owner's permissions design, settled in design walks on 2026-12-04, 2026-12-05 and
+  2026-12-06,
   the third part after ADR-0413 and ADR-0414. It states its status and scope (§1), what
   permissions are for (§2), kinds (§3), rows and a kind's table (§4), the starting rows (§5), who
   may change what (§6), what stands beside the table (§7), the hub and entities (§8) and what is
@@ -11,7 +12,9 @@
 - Authorization: the owner's words of 2026-12-04 to 2026-12-06 (UTC), quoted verbatim in §14
   from the coordinator's record of 2026-12-04 and the review session's record of the privacy and
   permissions walks. §14 marks every point that is **this decision's own, not an owner ruling**.
-  The coordinator assigned 0415.
+  The coordinator assigned 0415. The owner's instruction to the coordinator of 2026-12-06, "do
+  the one build, no milestone needed, can you ratify when the permissions is done and work
+  overnight", given before they had read this text, is the ground of its ratification (§1:6).
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field or code. It
   decides what a permission is (§3, §4), which replaces the line `core/types.py` stores and the
   default grant a tool's declaration carries, and what a tool's declaration names (§3:1), so it
@@ -45,21 +48,23 @@ action policy's floors and rules (ADR-0021 §5), a `remember` call with *confirm
 §5:2) and a deliberate repeat (ADR-0321 §6:1). ADR-0413 §3:5 made each of those a statement of
 which calls require confirmed, and left which calls they pick unchanged (ADR-0413 §3:6).
 
-On 2026-12-04 the owner walked permissions with the coordinator, and on 2026-12-06 with the
-review session, with the coordinator checking each step. This decision states the result in the
+On 2026-12-04 the owner walked permissions with the coordinator, and on 2026-12-05 and
+2026-12-06 with the review session, with the coordinator checking each step. This decision states the result in the
 corpus's clauses and names every merged clause it changes. It builds nothing.
 
 **Words.** ADR-0413's and ADR-0414's words stand: voice, speaker, sureness (weak, normal,
 confirmed), Unknown, requester, activation, confirmation request, ticket, stamp, viewers,
-audience, holder and entity. The owner's words new here:
+audience, holder and entity. New here, the owner's words save where marked:
 
 - A **kind** (of call) is one of the named sorts a tool puts each of its calls into (§3:1).
 - A **row** is one speaker's least sureness for one kind (§4:1). The **default row** is the row
-  for any known speaker; **Unknown's row** is the row for Unknown. A **known speaker** is any
+  for any known speaker, the sessions' term for the owner's "a any know speaker row"; **Unknown's
+  row** is the row for Unknown. A **known speaker** is any
   speaker, a person or an entity (§4:8), the hub among them (§8:1).
 - A kind's **table** is its rows and its audience (§4:2).
 - A row's **threshold** is the sureness in it.
-- A kind's **starting rows** are what its table holds as it ships, before anyone changes it.
+- A kind's **starting rows** are what its table holds as it ships, before anyone changes it: the
+  sessions' term, which the owner asked about ("what does starting row mean?").
 
 How the merged words map: a row is what a grant was, a line that allows, for one speaker and one
 kind (ADR-0367 §3:1); its threshold is a grant's **bar**; the default row and Unknown's row
@@ -77,7 +82,8 @@ We will make a permission a row in a kind's table: each tool sorts every call in
 kind, each kind's table holds at most one least sureness per speaker, a default row and Unknown's
 row, beside its audience; the hub reads a speaker's own row, else the default row, else Unknown's;
 the holder of a tool decides who has a row and each speaker the threshold in their own; the
-build's ways of asking become starting rows; and, for now, every tool is the hub's and a row
+build's ways of asking become starting rows, save the disclosure floor, which retires, and two
+grounds that stay fixed; and, for now, every tool is the hub's and a row
 changes only by a hub command.
 
 ### 1. Status and scope
@@ -89,8 +95,8 @@ changes only by a hub command.
 > coordinator's planning, and nothing in it changes what the running hub reads, shows, offers,
 > allows, asks, sends or writes before that build is deployed.
 
-> **Normative.** How a build of this decision is staged is the owner's, under a milestone they
-> agree; of the stored shape, the merged texts bind only that it changes once, for authority and
+> **Normative.** The owner directed, on 2026-12-06, one build of ADR-0413, ADR-0414 and this
+> decision, with no milestone (§1:6's quote); the stored shape changes once, for authority and
 > privacy together (ADR-0413 §1:3, ADR-0414 §1:3).
 
 > **Normative.** This decision wipes, migrates and re-labels no stored record and no line.
@@ -98,7 +104,10 @@ changes only by a hub command.
 > **Normative.** This decision admits no person, gives no entity or contact an identity, and adds,
 > changes or removes no row: each is a later act or a later build.
 
-> **Normative.** This decision is ratified only on the owner's word, given after they have read it.
+> **Normative.** This decision is ratified by the coordinator once its required reviews are green,
+> on the owner's word of 2026-12-06, "do the one build, no milestone needed, can you ratify when
+> the permissions is done and work overnight", given before they had read it; an independent read
+> of the text against the records of the owner's words stands in for theirs.
 
 ### 2. What permissions are for
 
@@ -125,7 +134,7 @@ A tool call a model makes in an activation the hub requests is a permission's ma
 ### 3. Kinds
 
 > **Normative.** A tool sorts every call into exactly one named **kind**. The tool's own code
-> decides which, from the call's parameters.
+> decides which, from the call's parameters and from the facts §3:6 names.
 
 > **Normative.** There is one table per kind, and nothing is combined in a table: a row is about
 > one kind, never about a combination of kinds or a parameter's values.
@@ -143,8 +152,8 @@ A tool call a model makes in an activation the hub requests is a permission's ma
 > came from (ADR-0397 §6:3), so that a reply is a kind of its own. No value a model wrote, beyond
 > the call's parameters, sorts a call.
 
-> **Normative.** A kind's audience is written by "the holder of the tool with the power", in the
-> owner's words, as its rows are (§6:1); who holds which power is the powers work (§13).
+> **Normative.** Of a kind's audience, in the owner's words, "The holder of the tool with the
+> power writes it", as its rows are set (§6:1); who holds which power is the powers work (§13).
 
 A kind states its audience beside its rows, and every call is checked on privacy against it:
 ADR-0414 §6:2 and §6:12 to §6:14, which this decision does not restate. Kinds are the owner's
@@ -180,11 +189,10 @@ person. §3:4 to §3:6 are this decision's own (§14).
 
 > **Normative.** An entity counts as a known speaker.
 
-> **Normative.** No requirement is "never": a speaker no row covers may not make the call, and
-> nothing else refuses one.
+> **Normative.** No requirement is "never".
 
-> **Normative.** There are no limits: no row, and nothing else, refuses a speaker what Unknown may
-> do, save that speaker's own row (§4:7).
+> **Normative.** There are no limits: no row refuses a speaker what Unknown may do, save that
+> speaker's own row (§4:7).
 
 > **Normative.** A row carries no condition: no connection a request came by, no time window and
 > no end date.
@@ -195,7 +203,8 @@ person. §3:4 to §3:6 are this decision's own (§14).
 > contact's among them (ADR-0366 §2:1), or an entity's (ADR-0414 §3:5). The default row and
 > Unknown's row name no one.
 
-§4:3 is three sentences of the owner's put together by the two sessions (§14). §4:4, §4:5 and
+§4:3 is two sentences of the owner's and one merged clause, put together by the two sessions
+(§14). §4:4, §4:5 and
 §4:6 restate merged rules for rows: no grant means no (ADR-0367 §4:2), Unknown's requirement is
 only may or may not (ADR-0413 §3:1), and Unknown is the lowest voice (ADR-0413 §2:3), from which
 the coordinator derived §4:6. A speaker who has chosen a threshold above what Unknown may, for
@@ -239,8 +248,8 @@ the row the hub reads; ADR-0413 §3:1's "its tool and its values together" is th
 
 > **Normative.** An email starts with its default row at confirmed and Unknown may not.
 
-> **Normative.** The widening call and vouching are each one kind (ADR-0414 §10:2, §11:1), starting
-> with its default row at confirmed and Unknown may not.
+> **Normative.** The widening call (ADR-0414 §10:2) and vouching (ADR-0414 §11:1) are each one
+> kind, starting with its default row at confirmed and Unknown may not.
 
 > **Normative.** Every other kind, a catch-all save as §5:13 gives, starts at what its tool's
 > default line has today, read as §5:6 reads it; a reply and an ordinary look-up stay open to
@@ -289,9 +298,11 @@ A deliberate repeat asks beside any row (§7:1), so every call it reaches today 
 it. Of the build's rules that ask,
 the register, the policy's rules by risk and by reversibility and `remember` with *confirm* each
 still ask on the first day for every call they ask for today; the disclosure floor's job passes to
-the privacy check (§5:2), and the unknown-cost floor's to a starting row (§5:4). The one place the
-first day asks less than today is §5:7's message to a household member: in a work carrying
-Unknown's voice it asks today and does not under its starting row. A message to an outside
+the privacy check (§5:2), and the unknown-cost floor's to a starting row (§5:4). The first day
+asks or refuses less than today in two places: §5:7's message to a household member, which in a
+work carrying Unknown's voice asks today and does not under its starting row; and `spawn_task`
+with a `rule`, which a work whose requester is the hub or an entity passes at weak, where today a
+work that carries no person's authority is refused (§9). A message to an outside
 contact asks more, since a known speaker at weak falls short where today they did not. An email's
 row changes nothing on the first day: today it asks by the register and the policy. Today the
 household is the owner alone, so a message to a household member is a message to the owner.
@@ -348,9 +359,10 @@ access. The command's gate does not tell whose row a command changes, so whoever
 commands can change any speaker's row (Consequences); today that is one person. Rows still name
 people with every tool the hub's: a row "the owner at normal, nobody else"
 is one the hub holds. §6:3 makes the two fixed grounds beside the table (§7:1) nothing a speaker
-adjusts, so ADR-0414 §10a:6 stands with no exception to the owner's lean that "the authority
-sureness levels" be "user adjustable for every tool kind": that lean was about authority levels,
-and §6:3 gives it for every row. Under §6:8 the card question, whether lowering one's own threshold
+adjusts, so ADR-0414 §10a:6 stands. ADR-0414 §23 recorded §10a:6 as against the owner's lean
+that "the authority sureness levels" be "user adjustable for every tool kind"; the review
+session's reading, told to the owner, is that the lean was about authority levels, which §6:3
+gives for every row, so §10a:6 no longer stands against it. Under §6:8 the card question, whether lowering one's own threshold
 needs a yes, falls away.
 
 ### 7. Beside the table
@@ -368,7 +380,13 @@ needs a yes, falls away.
 
 §7:3 is why lowering the widening row changes little: widening takes a yes from every holder of
 the block whose stamp lacks the new viewer, whatever the row says. For vouching the row is the
-whole of it (ADR-0414 §11:1).
+whole of it (ADR-0414 §11:1), and ADR-0414 §11:1's *shows the exact text* holds wherever a
+confirmation request is asked. §7:3 is this decision's own, and departs from the review session's
+reading of 2026-12-05 of the owner's widening sentence, "a person who lowers their own requirement
+for this tool has chosen to be assumed without a card": were a lowered row to widen a block with no
+card, a model could widen a private block and then send it with no tap, and ADR-0414 §10a:6, under
+which nobody lowers the privacy confirmation for themselves, would mean nothing. It has not been
+put to the owner in those words; they were shown only that widening's row is half of it.
 
 ### 8. The hub and entities
 
@@ -386,10 +404,16 @@ whole of it (ADR-0414 §11:1).
 > **Normative.** A row naming an entity is added by whoever acts for the hub (§6:11).
 
 §8:1 is the decision ADR-0413 §6:16 waits on. Where the hub is not the requester its voice is
-skipped (ADR-0413 §6:10, §6:11), and as a requester it is not (ADR-0413 §6:15). An entity's sureness
-is whatever its holder sets, normal in every example so far; holding one entity back is its holder
-setting it to weak, with no new rule, and an entity not trusted that far is turned down by its
-holder. Only relayed text, Unknown's, is held back as Unknown. An entity has its own stable
+skipped (ADR-0413 §6:10, §6:11), and as a requester it is not (ADR-0413 §6:15). An entity's
+sureness is meant in two senses, and the owner's "Yes" of 2026-12-04, to whoever holds an entity
+setting its sureness, does not say which. In §8:4 it is the entity's **voice**, standing at the
+sureness its connection stands at, weak or normal (ADR-0413 §2:5), which its holder sets: normal in
+every example so far, the sense the owner was told with "Yes, as is", and the sense in which
+holding one entity back is its holder setting it to weak, with no new rule. In §6:2's last limb it
+is the **threshold** in a row naming the entity, also its holder's to change, a reading of this
+decision's own: in that sense holding an entity back is raising its row. Either way an entity not
+trusted that far is turned down by its holder. Only relayed text, Unknown's, is held back as
+Unknown. An entity has its own stable
 identity (ADR-0414 §3:5), and an outside contact is a person, with a stable identity (ADR-0366
 §2:1), so rows name either (§4:13); the build gives neither an identity yet (§12).
 
@@ -411,15 +435,19 @@ identity (ADR-0414 §3:5), and an outside contact is a person, with a stable ide
   this decision's own, a direction and no rule.
 - **Whose thing a call changes** (§9:2) comes back with powers. The build's split of the task
   calls by whose authority a work carries (a work without it may not set a repeating task or
-  cancel a task it did not set) is covered for its first half by the check of every voice (a work
-  holding Unknown's voice falls short on any kind Unknown may not call) and waits on powers for its
-  second.
+  cancel a task it did not set) is covered for its first half only where the work holds Unknown's
+  voice, which falls short on any kind Unknown may not call; a work whose requester is the hub or an
+  entity passes `spawn_task` with a `rule` at weak, where today a work that carries no person's
+  authority is refused (`TaskRefusal.ASSISTANTS_RULE` in `orchestration/task_manager.py`). Its
+  second half waits on powers.
 - **One tool with several holders, and a thing held by several people**, are set aside by §6:9.
-- **Whether a speaker no row names may have one made to set their own threshold**, where the
-  default row or Unknown's row already lets them, is not decided: the owner said "creating the row
-  or not isnt the power of the person" and also that a speaker may hold themselves to more where
-  Unknown may (§14). With every tool the hub's and one person acting for it, no case arises; it
-  comes back when a second person is admitted.
+- **A speaker's own row.** That a speaker may hold themselves above what Unknown may is the
+  owner's (§4:7: "Its my choice to do that"). Open: whether the holder must be the one to make
+  that row, the owner having said "creating the row or not isnt the power of the person"; whether
+  the holder may make a row that holds a speaker to more than §6:6 starts it at, and if so whether
+  that speaker may lower through it; and what becomes of a speaker's own threshold when the holder
+  removes their row while the default row still lets them in. With every tool the hub's and one
+  person acting for it, no case arises; each comes back when a second person is admitted.
 
 ### 10. The cases, as a person meets them
 
@@ -483,7 +511,7 @@ This decision is the permissions decision that ADR-0413 §2:3, §2:8, §6:16 and
 | ADR-0413 §2:8: limits stand until the permissions decision replaces them | Retired | §4:10 |
 | ADR-0413 §3:5 and §3:6, in the register's, the policy's and *confirm*'s limbs: which calls require confirmed, which calls they pick unchanged | Each a kind's starting row at confirmed, which its speaker may change; the disclosure floor retired; the unknown-cost floor a starting row; the deliberate repeat stays a fixed ground | §5:1 to §5:5, §6:2, §7:1 |
 | ADR-0413 §6:16's last limb: the hub's own calls stay an upkeep job's until a decision on the hub's permissions | The hub has no rows, and acts on the default row as any known speaker at normal, never confirming; an upkeep job's own calls stay as ADR-0368 §7:5 has them | §2:3, §8:1 to §8:3 |
-| ADR-0414 §10:2's and §11:1's *requires confirmed* | Each kind starts at confirmed, a row like any other; the widening tool's tickets from holders stand | §5:10, §6:2, §7:3 |
+| ADR-0414 §10:2's and §11:1's *requires confirmed* | Each kind starts at confirmed, a row like any other: a reading of the owner's "I thought the only thing adjustable is the sureness threshold, no?", told to them in so many words and not ruled; §11:1's *shows the exact text* stands wherever a confirmation request is asked; the widening tool's tickets from holders stand | §5:10, §6:2, §7:3 |
 
 Read through and standing: ADR-0021 §2 and the rest of §5 as ADR-0413 left them; ADR-0321 §6:1,
 a fixed ground (§7:1); ADR-0350 §6:7 and ADR-0361 §6:7, a work's list of places (§5:15);
@@ -568,24 +596,24 @@ for an entity that is not a person (§4:13, §8:4) need ADR-0414's stamps.
 - **Spending limits.**
 - **A tool someone adds**, how it is installed, connected to domains and given its first values
   (§9).
-- **Conditions on a row** (§4:11), and whether a speaker no row names may have one made to set
-  their own threshold (§9).
+- **Conditions on a row** (§4:11), and the open points on a speaker's own row (§9).
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
 > another.
 
 ### 14. Whose each point is
 
-The owner's words are verbatim, from the coordinator's record of the permissions walk of
-2026-12-04 and the review session's record of 2026-12-05 and 2026-12-06 (UTC). A sentence of the
+The owner's words are verbatim, from the coordinator's records of the permissions walk of
+2026-12-04 and of 2026-12-06, and the review session's record of 2026-12-05 and 2026-12-06 (UTC). A sentence of the
 owner's that names a person is cited and its words are not reproduced.
 
 | Point | The owner's words |
 | --- | --- |
+| One build of the three decisions, no milestone; ratified by the coordinator (§1:3, §1:6) | "do the one build, no milestone needed, can you ratify when the permissions is done and work overnight", 2026-12-06, to the coordinator, to "Switch the routine jobs off for now and build the whole design as one: 'Yes, one build', or 'Two stages instead'?", given before they had read this text |
 | Permissions cover tool calls only; hub commands outside (§2:1, §2:2) | "Let's leave permissions to just tools.", 2026-12-04, said to the question whether hub commands were in |
 | A tool sorts each call into one kind, its code deciding from the parameters; one table per kind; nothing combined; one kind per tool where it has one (§3:1 to §3:3) | "Looks good.", 2026-12-04, to the rule as put; and "I like the few named facts per tool, defined by the tool.", the same day, as the answer to rules over a call's parameters |
 | Who writes a kind's audience (§3:7) | "The holder of the tool with the power writes it, same as the authority right?", 2026-12-06, asked of a tool kind's audience |
-| The read order: own row, else the default, else Unknown's (§4:3) | Three sentences of the owner's put together by the two sessions: "Maybe the tool shouldnt define these defaults then, the table does with a any know speaker row?", 2026-12-04; "people can still lower/raise sureness even if theres a unknown row right. So I could still have a row that requires a card always for web search even though an unknown doesnt, right? Its my choice to do that", 2026-12-04; and Unknown the bottom, ADR-0413 §2:3 |
+| The read order: own row, else the default, else Unknown's (§4:3) | Two sentences of the owner's and one merged clause, put together by the two sessions: "Maybe the tool shouldnt define these defaults then, the table does with a any know speaker row?", 2026-12-04; "people can still lower/raise sureness even if theres a unknown row right. So I could still have a row that requires a card always for web search even though an unknown doesnt, right? Its my choice to do that", 2026-12-04; and Unknown the bottom, ADR-0413 §2:3 |
 | Only a speaker's own row holds them to more (§4:7) | "Its my choice to do that", in the sentence above; the default row never stricter than Unknown's (§4:6) is the coordinator's derivation from ADR-0413 §2:3 |
 | An entity a known speaker (§4:8) | "yes right, does that work?", 2026-12-05, in the scenario test, to an entity as a known speaker |
 | No "never" (§4:9) | "No, no never, when did I say that?", 2026-12-04, when "never" was put as one more requirement |
@@ -594,49 +622,62 @@ owner's that names a person is cited and its words are not reproduced.
 | A named speaker above or below the default (§4:12) | "also a named speaker can be above or below than the for a known speaker, right?", 2026-12-04 |
 | Where the build's ways of asking go (§5:1 to §5:5) | "Yes", 2026-12-06, to "Do the old 'ask' rules become rows at confirmed, with only a privacy shortfall and a risky repeat staying fixed?", the mapping put to them as a table in the sessions' wording |
 | The starting rows for sending (§5:7 to §5:9) | "yes", 2026-12-06, to "Do these starting rows for sending look right?", after asking what a starting row is; their direction for it, 2026-12-05: "What if specific kinds of sends are open to unknown, so people in family, or I allow the assistant to text me when ever, not every contact I have being open to unknown. Does that work?" |
+| Widening and vouching start at confirmed (§5:10) | Through ADR-0414 §10:2 and §11:1, whose §23 gives the owner's words: for widening, "I guess it can be 1 kind, at confirmed, to a ticket says whether the request can even go, then if it needs to request to you, then it just assumes it. Does that work?", 2026-12-05; for vouching, words that name a person, not reproduced. That vouching is one kind, and Unknown may not for either, are this decision's own |
 | Access the holder's, own sureness the speaker's (§6:1, §6:2) | "I think creating the row or not isnt the power of the person, but changing the sureness column is, does that make senes, they dont control if they an use it, they control how sure it needs to be to use it for them", 2026-12-04; then "Looks good" to the two powers as put |
-| An entity's own sureness its holder's (§6:2, §8:4) | "Yes", 2026-12-04, to whoever holds an entity setting its sureness |
+| An entity's sureness its holder's (§6:2's last limb, §8:4) | "Yes", 2026-12-04, to "whoever holds an entity sets its sureness", which does not say in which sense (§8's note) |
 | The one thing adjustable (§6:3) | "I thought the only thing adjustable is the sureness threshold, no?", 2026-12-06, to "Are all rows adjustable, with a privacy shortfall and a risky repeat staying fixed?" |
 | The owner's lean, not a ruling (§6's note) | "Im still leaning for the strict check to keep the rule consistent, and for the authority sureness levels to be user adjustable for every tool kind", 2026-12-06 |
-| For now, by a command (§6:7) | "changing the sureness should be for now only via a command, that makes it simple right?", 2026-12-06, to whether lowering one's own threshold should need a card while raising it takes effect at once |
+| For now, a threshold changed only by a command (§6:7) | "changing the sureness should be for now only via a command, that makes it simple right?", 2026-12-06, to whether lowering one's own threshold should need a card while raising it takes effect at once |
 | For now, every tool the hub's (§6:9) | "Lets just say for now that all tools are the hubs, is that the simplest?", 2026-12-06, which replaced the same day's narrower "For now, lets say the core tools that exist are all owned by the hub, does that work?" |
 | Handing over is the powers work (§6:13) | "yes hand it over to the powers work", 2026-12-06, to the pick put: whoever sets a thing up holds it, and handing over and sharing is the powers work |
 | Two fixed grounds (§7:1) | The "Yes" of §5's row, whose question named exactly these two as staying fixed |
-| The hub's permissions (§8:1, §8:3) | "Yes", 2026-12-06, to "Does the hub get no rows of its own, acting as any known speaker would?", put with: it may do what the default row lets any known speaker do; it can never confirm; where it is not the requester its voice is skipped |
+| The hub's permissions (§8:1, §8:3) | "Yes", 2026-12-06, to "Does the hub get no rows of its own, acting as any known speaker would?", put with: it may do what the default row lets any known speaker do; it can never confirm; where it is not the requester its voice is trusted and skipped |
 | An entity on the default row (§8:4) | "Yes, as is", 2026-12-06, to "May an entity's own words do whatever any known speaker may do at normal: yes, as is, or hold entities lower?", told with it that whoever holds an entity sets its sureness, so holding one back is setting it to weak |
 | An entity's own identity (§4:13) | "yes", 2026-12-04, to "Do you agree that an entity gets its own identity, like a person?" |
 | An outside contact a person with an identity (§4:13) | The owner's words of 2026-12-06, not reproduced because they name a person |
 | Looking narrower and for a tool parked (§9:1) | "do we have to build these tools now, There isnt really anywhere to look right?", 2026-12-06, to whether they should start at normal |
 | A tool someone adds (§9) | "Tools will have to be connected to domains somehow, so I think thats who fills it in, well go over it more when audience is done", 2026-12-04, to who fills in a table the first time; and the 2026-12-04 sentence quoted for §4:3 |
 
-**This decision's own, not an owner ruling:** §2:3, upkeep outside because it makes no tool call a
-model makes, the coordinator's inference; §2:4, a request and a ticket's run with no kind of their
-own, this decision's, from ADR-0361 §2:9; §3:4 and §3:5, a catch-all kind and a kind with no rows,
-the sessions'; §3:6, a kind sorted by facts the hub looks up about its named target, its audience and whether
-an input came from it, from the owner's §5:7 ruling, ADR-0414 §6:13 and ADR-0397 §6:3; §4:6's derivation, the coordinator's; §4:13's naming of rows by identity, the
-sessions'; the wording of the mapping in §5:1 to §5:5, the sessions', which the owner said yes to;
-§5:6's wording, of which none becoming Unknown may and strong having no place restate ADR-0413
-§2:2; §5:11 to §5:15, every other kind as built, the two task kinds, a catch-all with no rows,
-`keep_private` with none and what stays as built, the sessions'; §6:4, access and an audience not a
-speaker's, the review session's reading of the owner's §6:3, told to them; §6:5, the default row
-and Unknown's row the holder's, the coordinator's note of 2026-12-04, unruled; §6:6, a holder's row
-starting at the default's, this decision's, unruled; §6:8, no model and no card, and the gate as
-built, the review session's reading of the owner's §6:7, told to them; §6:10 to §6:12, what "every
-tool the hub's" gives, the review session's readings, told to the owner; §6:13's last sentence,
-whoever sets up a thing holding it, a reading of the owner's answer there; §6:14 and §6:15, every
-change recorded and a table listed, the sessions'; §7:2, neither ground a threshold, the review
-session's reading of the owner's §6:3, told to them; §7:3, the widening tool's tickets, the
-sessions'; §8:2, the hub's voice at normal, from ADR-0414 §3:6's stamp; §8:5, an entity's row added
-for the hub, the sessions'; §9:2 and §9's notes on whose thing, the task split, several holders and
-a speaker's own row, and a tool's suggested values, the sessions'; the reading of widening and
-vouching rows as rows a speaker may change (§11's row on ADR-0414), from the owner's §6:3 and the
-"Yes" of §7:1, the review session's, told to the owner; and, as this decision's: the cases (§10)
-and their reading of a household's shared chat; §12's passage on which parts need stamps; every
-clause §11 names and what it reads as
-standing; §12; §13's list; and every wording.
+**This decision's own, not an owner ruling:** §2:2's "stays gated as built"; §2:3, upkeep outside
+because it makes no tool call a model makes, the coordinator's inference; §2:4, a request and a
+ticket's run with no kind of their own, from ADR-0361 §2:9; §3:1's last limb, "and from the facts
+§3:6 names"; §3:4 and §3:5, a catch-all kind and a kind with no rows, the sessions'; §3:6, a kind
+sorted by facts the hub looks up about its named target, its audience and whether an input came
+from it, from the owner's §5:7 ruling, ADR-0414 §6:13 and ADR-0397 §6:3; §4:6's derivation, the
+coordinator's; §4:13's naming of rows by identity, the sessions'; the wording of the mapping in
+§5:1 to §5:5, the sessions', which the owner said yes to; §5:6's wording, of which none becoming
+Unknown may and strong having no place restate ADR-0413 §2:2; in §5:10, vouching being one kind,
+and Unknown may not for widening and for vouching; §5:11 to §5:15, every other kind as built, the
+two task kinds, a catch-all with no rows, `keep_private` with none and what stays as built, the
+sessions'; §6:2's last limb read as the threshold in a row naming an entity (§8's note); §6:4,
+access and an audience not a speaker's, the review session's reading of the owner's §6:3, told to
+them; §6:5, the default row and Unknown's row the holder's, the coordinator's note of 2026-12-04,
+unruled; §6:6, a holder's row starting at the default's, this decision's, unruled; in §6:7, a row
+also added or removed only by a command, the owner having spoken of changing the sureness; §6:8,
+no model and no card, and the gate as built, which the review session's record writes as following
+("So ...") once it had answered the owner's §6:7 question yes; §6:10 and §6:11, what "every tool
+the hub's" gives, the review session's readings, told to the owner; §6:12's "a kind's first values
+are what ships", the review session's reading, which the record does not show was told to the
+owner, its "held in the table and not in the tool's declaration" being the owner's sentence
+quoted for §4:3; §6:13's last sentence, whoever sets up a thing holding it, a reading of the
+owner's answer there; §6:14 and §6:15, every change recorded and a table listed, the sessions';
+§7:2, neither ground a threshold, the review session's reading of the owner's §6:3, told to them;
+§7:3, the widening tool's tickets, which departs from the review session's reading of 2026-12-05
+and was not put to the owner in its own words (§7's note); §8:2, the hub's voice at normal, from
+ADR-0414 §3:6's stamp; §8:5, an entity's row added for the hub, the sessions'; §9:1's "when either
+exists, it is a kind with rows like any other", the review session's; §9:2 and §9's notes on whose
+thing, the task split, several holders and a speaker's own row, and a tool's suggested values, the
+sessions'; the reading of widening and vouching rows as rows a speaker may change (§11's row on
+ADR-0414), from the owner's §6:3, the review session's, told to the owner in so many words, "the
+widening and vouching thresholds are rows, so a speaker may change their own", and not ruled; the
+reading that the owner's lean was about authority levels (§6's note), the review session's, told
+to them; and, as this decision's: the cases (§10) and their reading of a household's shared chat;
+§12's passage on which parts need stamps; every clause §11 names and what it reads as standing;
+§12; §13's list; the consequence of a lowered vouching row; and every wording.
 
 **Shown to the owner on 2026-12-06 and not ruled:** where §5:7 and §5:8 differ from the build;
-§7:3; §5:15's reading that a task keeps its own list of places; and the two points for when a
+that widening's row is only half of it, §7:3's ground, §7:3 itself not being put in its own words;
+§5:15's reading that a task keeps its own list of places; and the two points for when a
 second person is admitted that Consequences states.
 
 ## Consequences
@@ -647,10 +688,13 @@ second person is admitted that Consequences states.
 - The hub reads a speaker's own row, else the default row, else Unknown's. No limits and no
   "never": nobody else can hold a speaker below what Unknown may, and a speaker may hold
   themselves to more.
-- Every way the build asks becomes a starting row at confirmed, save two fixed grounds: a
-  shortfall on privacy and a deliberate repeat. Of the build's rules that ask, each still asks on
-  the first day; the one place the first day asks less is a message to a household member in a
-  work carrying Unknown's voice, which asks today and does not under its starting row.
+- The register, the policy's rules by risk and by reversibility and `remember` with *confirm*
+  become starting rows at confirmed, and each still asks on the first day for every call it asks
+  for today; the disclosure floor retires, its job passing to the privacy check; the unknown-cost
+  floor becomes a starting row; and two grounds stay fixed, a shortfall on privacy and a
+  deliberate repeat. The first day asks or refuses less than today in two places: a message to a
+  household member in a work carrying Unknown's voice, and `spawn_task` with a `rule` where the hub
+  or an entity is the requester (§5's note).
 - From a place that already includes them, a page that fools a model can get a message sent to the
   person or a household member with no card. It cannot reach an outside contact that way, and the
   privacy check still applies.
@@ -668,6 +712,14 @@ second person is admitted that Consequences states.
   the hub.
 - Harder: every tool's declaration, the line store, the check's order, the register, the policy
   and the commands change when this is built (§12).
+
+This decision's own, and not shown to the owner:
+
+- A speaker who lowers their own vouching row lets a model vouch on their voice with no card
+  wherever every voice in the score passes its row. Text that holds Unknown's voice still asks,
+  since Unknown may not vouch (§5:10), so taking an outside voice out always shows a card. Lowered
+  to weak, words heard at weak could be vouched up with no card, which is why the row starts at
+  confirmed.
 
 Shown to the owner on 2026-12-06 as for when a second person is admitted, nothing to decide now,
 and not ruled:
