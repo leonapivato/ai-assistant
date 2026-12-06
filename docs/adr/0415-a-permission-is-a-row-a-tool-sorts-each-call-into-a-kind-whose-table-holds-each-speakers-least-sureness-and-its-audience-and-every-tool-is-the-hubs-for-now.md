@@ -1,6 +1,6 @@
 # 415. A permission is a row: a tool sorts each call into a kind whose table holds each speaker's least sureness and its audience, and every tool is the hub's for now
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: the owner's permissions design, settled in design walks on 2026-12-04, 2026-12-05 and
   2026-12-06,
