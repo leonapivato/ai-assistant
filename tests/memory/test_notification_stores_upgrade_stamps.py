@@ -330,20 +330,32 @@ def test_an_outbox_upgrade_that_fails_leaves_the_file_as_it_was(
     assert _label(outbox) == SAID_OUTBOX_SCHEMA_VERSION
 
 
-def test_a_label_above_this_build_s_is_refused_untouched(tmp_path: Path) -> None:
+def test_a_label_above_this_build_s_is_refused_untouched(notifications: Path, outbox: Path) -> None:
     """ADR-0326 §5:3: the base build refuses this build's labels as this build refuses the
-    one above its own, leaving the file as it found it."""
-    notifications = tmp_path / "notifications.db"
-    outbox = tmp_path / "outbox.db"
+    one above its own: a populated file is left as it was found, schema, rows and label."""
     for path, label in ((notifications, _NOTIFICATIONS_LABEL + 1), (outbox, _OUTBOX_LABEL + 1)):
         with contextlib.closing(sqlite3.connect(path)) as conn:
             conn.execute(f"PRAGMA user_version = {label}")
+    before = (
+        _schema(notifications),
+        _rows(notifications, _NOTIFICATION_TABLES),
+        _schema(outbox),
+        _rows(outbox, _OUTBOX_TABLES),
+    )
+    assert before[1]["notifications"]
+    assert before[3]["outbox"]
 
     with pytest.raises(NotificationStoreError, match="schema version"):
         _store(notifications)
     with pytest.raises(NotificationOutboxError, match="schema version"):
-        _outbox(outbox, tmp_path / "fresh-notifications.db").__enter__()
+        _outbox(outbox, notifications.with_name("fresh-notifications.db")).__enter__()
 
+    assert (
+        _schema(notifications),
+        _rows(notifications, _NOTIFICATION_TABLES),
+        _schema(outbox),
+        _rows(outbox, _OUTBOX_TABLES),
+    ) == before
     assert (_label(notifications), _label(outbox)) == (
         _NOTIFICATIONS_LABEL + 1,
         _OUTBOX_LABEL + 1,

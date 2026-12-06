@@ -53,6 +53,13 @@ def _label(path: Path) -> int:
     return int(version)
 
 
+def _schema(path: Path) -> list[tuple[Any, ...]]:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        return sorted(
+            conn.execute("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")
+        )
+
+
 def _rows(path: Path, table: str) -> list[tuple[Any, ...]]:
     with contextlib.closing(sqlite3.connect(path)) as conn:
         return conn.execute(f'SELECT * FROM "{table}" ORDER BY rowid').fetchall()  # noqa: S608 — a fixed table name
@@ -168,13 +175,20 @@ def test_a_label_that_does_not_convert_refuses_the_file_untouched(legacy: Path) 
             '(105, \'{"kind":"named","people":["person:other"],"groups":[]}\')'
         )
         conn.commit()
-    before = _rows(legacy, "labels")
+    before = (_schema(legacy), _rows(legacy, "labels"))
 
     with pytest.raises(TelegramIntakeRecordError, match="cannot be converted"):
         SqliteTelegramIntakeRecord(path=legacy)
 
-    assert _rows(legacy, "labels") == before
+    assert (_schema(legacy), _rows(legacy, "labels")) == before
     assert _label(legacy) == PEOPLE_SET_SCHEMA_VERSION
+    # The step's column rename rolled back with it: once the damaged row is repaired, a
+    # later open completes the upgrade.
+    with contextlib.closing(sqlite3.connect(legacy)) as conn:
+        conn.execute("DELETE FROM labels WHERE update_id = 105")
+        conn.commit()
+    SqliteTelegramIntakeRecord(path=legacy).close()
+    assert _label(legacy) == _VIEWERS_LABEL
 
 
 def test_a_build_at_the_earlier_label_refuses_the_upgraded_file(legacy: Path) -> None:
