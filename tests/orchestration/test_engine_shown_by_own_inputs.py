@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     ProfileField,
     Say,
     Sureness,
+    converted_score,
     converted_viewers,
 )
 from ai_assistant.orchestration.cut import GROUNDS_RERAN, CutMode
@@ -52,6 +53,7 @@ from ai_assistant.testing import (
     FakePlaceSettingsStore,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -120,7 +122,11 @@ class _Chat:
         level: LevelField = LOWERS_NOTHING,
     ) -> _Chat:
         await self.people.set_field(
-            OWNER_PERSON_ID, field, value, act=PANEL, placement=OWNERS_SCORE, say=say, level=level
+            OWNER_PERSON_ID,
+            field,
+            value,
+            act=PANEL,
+            score=converted_score(say, level, OWNERS_SCORE),
         )
         return self
 
@@ -128,7 +134,7 @@ class _Chat:
         self, record_id: str, words: str, *, say: SayField, level: LevelField
     ) -> _Chat:
         await self.store.add(memory(record_id, words, placement=OWNERS_SCORE, say=say, level=level))
-        await self.people.add_pin(OWNER_PERSON_ID, record_id, act=PANEL, placement=OWNERS_SCORE)
+        await self.people.add_pin(OWNER_PERSON_ID, record_id, act=PANEL, score=OWNERS_STAMPS)
         return self
 
     async def searched(self) -> _Chat:

@@ -40,7 +40,6 @@ from ai_assistant.core.types import (
     Placement,
     ProcessingReason,
     ProcessingStatus,
-    Profile,
     Provenance,
     RecallCue,
     RecallOutcome,
@@ -71,7 +70,8 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, default_prompt
 from ai_assistant.testing.activation import ended_pass
-from ai_assistant.testing.scores import messages_level, messages_say
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS, messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 if TYPE_CHECKING:
@@ -91,13 +91,8 @@ BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
 MAREN: Final = PersonBlock(
     person_id=OWNER_PERSON_ID,
-    profile=Profile(
-        name="Maren",
-        assistant_name="Aether",
-        time_zone="America/New_York",
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+    profile=profile_of(
+        name="Maren", assistant_name="Aether", time_zone="America/New_York", score=OWNERS_STAMPS
     ),
 )
 
@@ -353,12 +348,8 @@ async def test_a_value_is_escaped_in_a_tag_an_attribute_and_a_line() -> None:
     )
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(
-            name='Maren <the> & "co"',
-            address="# Mare\nnew line",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+        profile=profile_of(
+            name='Maren <the> & "co"', address="# Mare\nnew line", score=OWNERS_STAMPS
         ),
     )
 
@@ -796,7 +787,7 @@ async def test_times_render_in_the_persons_zone_and_the_zone_is_said_once() -> N
 async def test_times_render_in_the_hubs_zone_where_the_person_set_none() -> None:
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Maren", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(name="Maren", score=OWNERS_STAMPS),
     )
 
     message = await _rendered(person=person, zone=HUB, own_zone=False)

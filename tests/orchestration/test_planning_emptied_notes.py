@@ -27,8 +27,8 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     PeopleSet,
     Placement,
-    Profile,
     RoundResponse,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import BlockKind, BuiltFrom, Keeping
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
@@ -43,6 +43,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.person_model import profile_of
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.planning import PlanningInputs
@@ -70,7 +71,9 @@ def _section(briefing: str, heading: str) -> list[str]:
 def _person(placement: Placement, *kept: KeptInMind) -> PersonBlock:
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(
+            name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement)
+        ),
         kept=kept,
     )
 

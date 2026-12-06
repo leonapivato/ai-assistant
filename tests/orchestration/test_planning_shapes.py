@@ -37,6 +37,7 @@ from ai_assistant.orchestration.phase_path import place_window
 from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 pytestmark = pytest.mark.anyio
 
@@ -160,9 +161,7 @@ async def test_a_suggestion_carries_its_record_s_score() -> None:
     await people.people.record_suggestion(
         OWNER_PERSON_ID,
         _field(ProfileField.ADDRESS, "Robin", SupportOrigin.USER_MESSAGE),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     block = await people.blocks.assemble(OWNER_PERSON_ID, supply=PERSON_BOUNDED, sight=OWNERS_SIGHT)
     assert block is not None

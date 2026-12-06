@@ -18,7 +18,6 @@ from typing import Final
 import pytest
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -26,8 +25,7 @@ from ai_assistant.core.types import (
     ProfileField,
     QuestionPart,
 )
-from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_STAMPS
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -57,9 +55,7 @@ def _change(act: PersonModelAct) -> ProfileChange:
         at=_AT,
         act=act,
         suggestion_id="suggestion-1" if act.how is PersonActHow.SUGGESTION else None,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 

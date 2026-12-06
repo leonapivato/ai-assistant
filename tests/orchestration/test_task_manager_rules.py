@@ -61,7 +61,7 @@ from ai_assistant.orchestration.task_scheduler import (
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.person_model import FakePersonModelStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import FrozenJson, ScheduledTask, ToolDefinition
@@ -85,9 +85,7 @@ async def _people(zone: str | None = "America/New_York") -> FakePersonModelStore
             ProfileField.TIME_ZONE,
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
     return people
 

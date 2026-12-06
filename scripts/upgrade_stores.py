@@ -154,6 +154,7 @@ from ai_assistant.core.types import (
     PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
+    Profile,
     ProfileField,
     ProposedNarrowing,
     ProposedSuggestion,
@@ -213,6 +214,7 @@ from ai_assistant.core.types import (
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    converted_score,
     rests_on_recorded_external_content,
     stamped_support,
 )
@@ -3009,11 +3011,9 @@ def _person_model(directory: Path) -> SqlitePersonModelStore:
 
 
 async def _write_person_model(directory: Path, moment: Moment) -> None:
-    # The store stamps its own instants; ``moment`` gives each score its instant (ADR-0393
-    # §4:2), so a later build reads one back.
-    score = _scored(moment)
-    # ADR-0395 §4:1: a field's change and a suggestion carry their say and level, so a
-    # later build reads them back.
+    # The store stamps its own instants; every record carries the owner's score (ADR-0417
+    # §6), what §9's conversion makes of the owner's say at a work's placement.
+    score = converted_score(OWNERS_SAY, LOWERS_NOTHING, _scored(moment))
     panel = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
     by_a_yes = PersonModelAct(
         how=PersonActHow.APPROVAL,
@@ -3032,66 +3032,38 @@ async def _write_person_model(directory: Path, moment: Moment) -> None:
     store = _person_model(directory)
     try:
         owner = OWNER_PERSON_ID
+        await store.set_field(owner, ProfileField.NAME, "Robin Vale", act=panel, score=score)
         await store.set_field(
-            owner,
-            ProfileField.NAME,
-            "Robin Vale",
-            act=panel,
-            placement=score,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            owner, ProfileField.TIME_ZONE, "Europe/Lisbon", act=by_a_yes, score=score
         )
-        await store.set_field(
-            owner,
-            ProfileField.TIME_ZONE,
-            "Europe/Lisbon",
-            act=by_a_yes,
-            placement=score,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        )
-        await store.set_field(
-            owner,
-            ProfileField.LANGUAGE,
-            "Português",
-            act=panel,
-            placement=score,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        )
-        removed = await store.add_pin(owner, "mem-upgrade-1", act=panel, placement=score)
+        await store.set_field(owner, ProfileField.LANGUAGE, "Português", act=panel, score=score)
+        removed = await store.add_pin(owner, "mem-upgrade-1", act=panel, score=score)
         if removed.record_id is not None:
-            await store.remove_pin(owner, removed.record_id, placement=score)
-        await store.add_pin(owner, "mem-upgrade-2", act=by_a_yes, placement=score)
-        await store.add_style_mark(owner, "mem-upgrade-3", placement=score)
-        unmarked = await store.add_style_mark(owner, "mem-upgrade-4", placement=score)
+            await store.remove_pin(owner, removed.record_id, score=score)
+        await store.add_pin(owner, "mem-upgrade-2", act=by_a_yes, score=score)
+        await store.add_style_mark(owner, "mem-upgrade-3", score=score)
+        unmarked = await store.add_style_mark(owner, "mem-upgrade-4", score=score)
         if unmarked.record_id is not None:
-            await store.remove_style_mark(owner, unmarked.record_id, placement=score)
-        await store.record_suggestion(
-            owner, field, placement=score, say=OWNERS_SAY, level=LOWERS_NOTHING
-        )
+            await store.remove_style_mark(owner, unmarked.record_id, score=score)
+        await store.record_suggestion(owner, field, score=score)
         dismissed = await store.record_suggestion(
             owner,
             ProposedSuggestion(
                 kind=SuggestionKind.PIN, memory_id="mem-upgrade-3", episode_id="act-upgrade-1"
             ),
-            placement=score,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=score,
         )
         if dismissed.record_id is not None:
-            await store.dismiss_suggestion(owner, dismissed.record_id, placement=score)
+            await store.dismiss_suggestion(owner, dismissed.record_id, score=score)
         accepted = await store.record_suggestion(
             owner,
             ProposedSuggestion(
                 kind=SuggestionKind.PIN, memory_id="mem-upgrade-5", episode_id="act-upgrade-1"
             ),
-            placement=score,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=score,
         )
         if accepted.record_id is not None:
-            await store.accept_suggestion(owner, accepted.record_id, by=owner, placement=score)
+            await store.accept_suggestion(owner, accepted.record_id, by=owner, score=score)
     finally:
         store.close()
 
@@ -3170,6 +3142,45 @@ def _person_model_profile_voiced(where: str, entry: Json) -> Json:
     if all(value is None for name, value in profile.items() if name not in _PROFILE_NOT_FIELDS):
         raise _not_restated(where, "no field of it holds a value")
     return [entry[0], _owners_at_normal(profile, where)]
+
+
+#: The records ADR-0417's format step drops from a person model (§8:3).
+_PERSON_MODEL_DROPPED: Final = (
+    "export/changes",
+    "export/pins",
+    "export/style_marks",
+    "export/suggestions",
+)
+
+#: A profile that sets no field and carries the hub's stamp alone, as the head reads it back.
+_UNSET_PROFILE_READ: Final = to_json(Profile.unset())
+
+
+def _person_model_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-1 person model reads back.
+
+    Under the owner's ruling recorded on issue #3998 (§8:6), every record is dropped and
+    the store left as first created: the owner kept, as created, with a profile that sets
+    no field and carries the hub's stamp alone, and no change, pin, style mark or
+    suggestion. The writer writes only the owner's records.
+
+    Raises:
+        ValueError: On a person other than the owner, which the step does not keep.
+    """
+    carried = dict(records)
+    for key in _PERSON_MODEL_DROPPED:
+        if key in carried:
+            carried[key] = []
+    persons = records.get("export/persons")
+    if persons is not None and (
+        not isinstance(persons, list)
+        or any(not isinstance(one, dict) or one.get("id") != OWNER_PERSON_ID for one in persons)
+    ):
+        msg = "export/persons: the format step keeps the owner alone (ADR-0417 §8:3)"
+        raise ValueError(msg)
+    if "export/profiles" in carried:
+        carried["export/profiles"] = [[OWNER_PERSON_ID, _UNSET_PROFILE_READ] for _ in persons or ()]
+    return carried
 
 
 # --- identities.db --------------------------------------------------------------------
@@ -3602,6 +3613,8 @@ STORES: Final[tuple[Store, ...]] = (
         (PERSON_MODEL_FILENAME,),
         _write_person_model,
         _read_person_model,
+        shape=2,
+        carries={1: _person_model_dropped_carry},
         label=_user_version_label(PERSON_MODEL_FILENAME),
         label_carries=(
             LabelCarry(

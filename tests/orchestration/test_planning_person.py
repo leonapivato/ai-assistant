@@ -24,11 +24,9 @@ import pytest
 from exchange_support import section, tag, tags
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     LabelKind,
     PlanningRound,
-    Profile,
     ProfileField,
     RoundResponse,
     SuggestionKind,
@@ -40,9 +38,10 @@ from ai_assistant.orchestration.planning import (
     PlanningInputs,
     PlanningStage,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter, default_prompt, prompt_from
+from ai_assistant.testing import FakeToolCallingCompleter, default_prompt, prompt_from
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.prompts import PromptTemplate
@@ -63,13 +62,7 @@ NEW: Final = memory("m:new", "Walks to work.", said_support(when=AT, added_at=AT
 
 BLOCK: Final = PersonBlock(
     person_id=OWNER_PERSON_ID,
-    profile=Profile(
-        name="Robin Vale",
-        address="Robin",
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-    ),
+    profile=profile_of(name="Robin Vale", address="Robin", score=OWNERS_STAMPS),
     kept=(KeptInMind(memory=DIET, pinned=True), KeptInMind(memory=BRIEF, pinned=False)),
     left_out=1,
     suggestions=(
@@ -277,7 +270,7 @@ async def test_labels_recorded_in_an_earlier_round_are_kept() -> None:
         None,
         PersonBlock(
             person_id=OWNER_PERSON_ID,
-            profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+            profile=profile_of(score=OWNERS_STAMPS),
         ),
         BLOCK,
     ],
@@ -301,7 +294,7 @@ async def test_a_kept_memory_is_shown_whole_however_long_beside_the_excerpt_boun
     long = memory("m:long", "x" * 250 + " Must avoid all nuts.", said_support(when=AT, added_at=AT))
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(score=OWNERS_STAMPS),
         kept=(KeptInMind(memory=long, pinned=True),),
     )
 

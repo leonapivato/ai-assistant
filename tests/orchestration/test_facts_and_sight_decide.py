@@ -96,6 +96,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -515,7 +516,7 @@ async def test_a_pin_understanding_was_shown_reaches_planning_after_a_relay_mark
     memory_store = FakeMemoryStore(now=lambda: HARNESS_AT, sight_mode=SightMode.WITHHOLD)
     await memory_store.add(DIET)
     people = FakePersonModelStore()
-    await people.add_pin(OWNER_PERSON_ID, DIET.id, act=PANEL, placement=OWNERS_SCORE)
+    await people.add_pin(OWNER_PERSON_ID, DIET.id, act=PANEL, score=OWNERS_STAMPS)
     blocks = PersonBlocks(store=people, memory=memory_store)
     completer = FakeToolCallingCompleter()
     harness = phases_harness(

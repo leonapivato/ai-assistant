@@ -2331,6 +2331,181 @@ def _meet(sides: Sequence[Placement]) -> Placement:
     return Placement(reach=reach, set_by=setter, set_at=set_at)
 
 
+# --- a record that stores its score, its built fields derived (ADR-0417 §9) ------------
+#
+# From the format step until the last lane, a record ADR-0417 §6 gives a score stores that
+# score and none of the built fields (§9:1); each built field it had is a read-only value
+# derived from the score by §9's derivations, never serialized, stored or sent (§9:2); and
+# its constructor, given a say, a level and a placement and no score, converts them by
+# §9's conversion, and given both refuses (§9:3). One mechanism, here, for every such
+# record type: :class:`ScoredRecord` holds the score, the conversion and the guard against
+# a copy that would update a derived value, and :class:`DerivesSaid`,
+# :class:`DerivesPlacement` and :class:`DerivesHome` each add the built fields of one kind,
+# so a record type names exactly the built fields it had. The last lane removes them all
+# (§9:6).
+
+#: Every built field §9:1 names, which no record :class:`ScoredRecord` holds stores.
+BUILT_FIELDS: Final = ("say", "level", "placement", "home", "mark", "floor", "labels", "shown")
+
+#: The built fields §9:3's conversion reads: given all three and no score, a constructor
+#: converts them; given fewer, it is outside §9:3 (§9:8).
+_CONVERTED_FIELDS: Final = frozenset({"say", "level", "placement"})
+
+
+class ScoredRecord(BaseModel):
+    """A stored record that carries one score, its built fields derived (ADR-0417 §9).
+
+    The base of every record type ADR-0417 §6 gives a score. It stores :attr:`score`, a
+    required field with no default (§6:1), and none of the built fields §9:1 names. Each
+    built field a record type had is a read-only property derived from the score by §9's
+    derivations (§9:2), added by :class:`DerivesSaid`, :class:`DerivesPlacement` or
+    :class:`DerivesHome`; a property is never serialized, so none is stored or sent.
+
+    **The conversion** (§9:3). A record type deriving a say, a level and a placement,
+    given those three and no score, takes the score :func:`converted_score` gives them;
+    any other built field it derives given beside them, a home above all, is not converted
+    (§9's note: holders are the speakers, §7:1) and is dropped. Given a score and any built
+    field it derives, it refuses; given some of the three and not all, or a record type
+    not deriving all three given any, it refuses too: such a site gives its score (§9:8),
+    since no conversion recovers a speaker, a sureness or viewers its built fields do not
+    hold.
+
+    **The guard** (ADR-0417 §9:2, the coordinator's ruling 3). A :meth:`model_copy` whose
+    ``update`` names anything but a stored field raises: a copy that names a derived value
+    would otherwise set nothing and pass silently, so every site that changed a built
+    field by a copy has to build a score instead.
+
+    Attributes:
+        score: The record's score (ADR-0417 §4:4, §6).
+
+    Raises:
+        ValueError: If a constructor is given a score and a built field, or built fields
+            §9:3 does not convert.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    score: Score
+
+    @classmethod
+    def derived_fields(cls) -> frozenset[str]:
+        """The built fields this record type derives from its score (ADR-0417 §9:2)."""
+        return frozenset(
+            name for name in BUILT_FIELDS if isinstance(getattr(cls, name, None), property)
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _converted_from_built_fields(cls, data: Any) -> Any:
+        if not isinstance(data, Mapping):
+            return data
+        derived = cls.derived_fields()
+        given = [name for name in BUILT_FIELDS if name in data and name in derived]
+        if not given:
+            return data
+        if "score" in data:
+            msg = (
+                f"a record given a score and its built {', '.join(given)} refuses both "
+                "(ADR-0417 §9:3)"
+            )
+            raise ValueError(msg)
+        if not _CONVERTED_FIELDS.issubset(derived) or not _CONVERTED_FIELDS.issubset(given):
+            msg = (
+                f"a record given its built {', '.join(given)} and no score gives its score: "
+                "only a say, a level and a placement together convert (ADR-0417 §9:3, §9:8)"
+            )
+            raise ValueError(msg)
+        kept = {name: value for name, value in data.items() if name not in derived}
+        say, level, placement = _built_said(data["say"], data["level"], data["placement"])
+        kept["score"] = converted_score(say, level, placement)
+        return kept
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """A copy, refusing an ``update`` that names no stored field (ADR-0417 §9:2).
+
+        Args:
+            update: Stored fields and their new values.
+            deep: Whether to copy deeply.
+
+        Returns:
+            The copy.
+
+        Raises:
+            TypeError: If ``update`` names a derived built field, or any other name that
+                is no stored field: the copy would set nothing.
+        """
+        if update:
+            stray = sorted(set(update) - set(type(self).model_fields))
+            if stray:
+                msg = (
+                    f"a copy of a {type(self).__name__} updates stored fields alone, not "
+                    f"{', '.join(stray)}: a built field is derived from the score "
+                    "(ADR-0417 §9:2), so the copy gives a new score instead"
+                )
+                raise TypeError(msg)
+        return super().model_copy(update=update, deep=deep)
+
+
+def _built_said(
+    say: object, level: object, placement: object
+) -> tuple[SayField, LevelField, Placement]:
+    """A built say, level and placement as their types validate them, JSON's included.
+
+    Raises:
+        ValidationError: If one is not a value its type holds.
+    """
+    if not _BUILT_ADAPTERS:
+        _BUILT_ADAPTERS.extend((TypeAdapter(SayField), TypeAdapter(LevelField)))
+    said, levelled = _BUILT_ADAPTERS
+    return (
+        said.validate_python(say),
+        levelled.validate_python(level),
+        Placement.model_validate(placement),
+    )
+
+
+#: The say's and the level's adapters, built on first use: both types are defined later in
+#: this module than the records that convert.
+_BUILT_ADAPTERS: Final[list[TypeAdapter[Any]]] = []
+
+
+class DerivesSaid(ScoredRecord):
+    """A scored record whose built say and level are derived (ADR-0417 §9:2)."""
+
+    @property
+    def say(self) -> SayField:
+        """The built say, derived from the score (:func:`derived_say`)."""
+        return derived_say(self.score)
+
+    @property
+    def level(self) -> LevelField:
+        """The built level, derived from the score (:func:`derived_level`)."""
+        return derived_level(self.score)
+
+
+class DerivesPlacement(ScoredRecord):
+    """A scored record whose built placement is derived (ADR-0417 §9:2)."""
+
+    @property
+    def placement(self) -> Placement:
+        """The built placement, derived from the score (:func:`derived_placement`)."""
+        return derived_placement(self.score)
+
+
+class DerivesHome(ScoredRecord):
+    """A scored record whose built home is derived (ADR-0417 §9:2)."""
+
+    @property
+    def home(self) -> RecordHome:
+        """The built home, derived from the score (:func:`derived_home`).
+
+        Raises:
+            ValueError: Where two or more persons speak in the score, which cannot arise
+                while one person is admitted (ADR-0417 §9's note).
+        """
+        return derived_home(self.score)
+
+
 class RecordEnvelope(BaseModel):
     """Fields shared by every record the memory store holds, regardless of kind.
 
@@ -28606,35 +28781,83 @@ class ProfileField(StrEnum):
 DEFAULT_ASSISTANT_NAME: Final = "Aether"
 
 
-class Profile(BaseModel):
-    """A person's five fields, each set or empty (ADR-0338 §3:1), and the profile's score.
+class ProfilePart(BaseModel):
+    """One part of a profile: a field it sets, and its score (ADR-0419 §2:1 to §2:3).
+
+    A part's score is the score of the field's latest logged :class:`ProfileChange`, the
+    change whose new value the field holds, as that change was logged (§2:2).
+
+    Attributes:
+        field: The field the part is.
+        score: The score of the change that set the value it holds.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    field: ProfileField
+    score: Score
+
+
+def profile_score(parts: Iterable[ProfilePart]) -> Score:
+    """A profile's score: its parts' scores and the hub's stamp together (ADR-0419 §2:4).
+
+    It holds no other stamp, so a profile that sets no field carries the hub's stamp
+    alone (ADR-0417 §8:3).
+
+    Args:
+        parts: The profile's parts.
+
+    Returns:
+        The score.
+    """
+    held = Score.of(HUB_STAMP)
+    for part in parts:
+        held = scores_together(held, part.score)
+    return held
+
+
+def _parts_once_each(value: tuple[ProfilePart, ...]) -> tuple[ProfilePart, ...]:
+    """A profile's parts, each field once, in the fields' one order (ADR-0419 §2:1).
+
+    Raises:
+        ValueError: If a field is a part twice.
+    """
+    fields = [part.field for part in value]
+    if len(set(fields)) != len(fields):
+        msg = "a profile has one part for each field it sets (ADR-0419 §2:1)"
+        raise ValueError(msg)
+    order = tuple(ProfileField)
+    return tuple(sorted(value, key=lambda part: order.index(part.field)))
+
+
+class Profile(DerivesSaid, DerivesPlacement):
+    """A person's five fields, each set or empty (ADR-0338 §3:1), and its parts and score.
 
     Each is the source of truth for itself: no memory holds it and nothing derives it.
     ``None`` is a field that is not set, which reaches the models as not set and never
     as a default presented as the person's own (§3:9).
 
-    **The profile carries one score** (ADR-0393 §4:2, its table's person-model row): who
-    may see it, set by code when its person is first held and met, at each write that
-    changes a field, with the score that write's rule gives (§4:5). Required with no
-    default, so no write can leave it out. It is no field: nothing reads it to decide what
-    a model is told or a page shows, and :meth:`value` reads the five fields alone.
+    **A combined CUB** (ADR-0419 §2, ADR-0417 §4:12). Each field holding a value is a
+    part, carrying the score of the change that set the value it holds (§2:2), stored
+    with it, required with no default and none for a field holding none (§2:3); the
+    profile's score is its parts' and the hub's stamp taken together
+    (:func:`profile_score`), so a profile that sets no field carries the hub's stamp
+    alone (§2:4). No conversion gives a profile its parts (§2:5): its constructor takes
+    no built say, level or placement.
 
-    **The profile carries one say and one level** (ADR-0395 §4:1, its table's person-model
-    row): whose say its fields were written under and how sure the hub is of who they come
-    from. They hold its fields' as they stand (ADR-0400 §2, §3:1): each field holding a
-    value counts at the say and level its latest logged change carries, one holding none
-    adds no one and lowers nothing, and the profile's say and level are theirs taken
-    together by ADR-0407 §5:2's fold (:func:`said_taken_together`), set at each write that
-    changes a field. So a new profile adds no one and lowers nothing, and the owner setting
-    a field anew by their own act clears what an earlier write of it left: the profile is
-    the one record whose level may rise.
-    Required with no default. Like the score, neither is a field: nothing reads either to
-    decide what a model is told or a page shows (ADR-0395 §6:1).
+    **The built fields, derived** (ADR-0417 §9:2). Its built placement, say and level are
+    derived from its score: the say the persons among its parts' speakers, the level the
+    lowest of theirs, adding no one and lowering nothing where it sets no field, as
+    ADR-0400 §2's fold of its fields gave them. Nothing reads any of them to decide what a
+    model is told or a page shows (ADR-0395 §6:1), and :meth:`value` reads the five fields
+    alone.
 
     Attributes:
-        placement: The profile's score (ADR-0393 §4:1).
-        say: Its say (ADR-0395 §2:1, §4:1).
-        level: Its level (ADR-0395 §2:3, §4:1).
+        parts: Each field it sets, with that field's score (ADR-0419 §2:3).
+        score: Its parts' scores and the hub's stamp (ADR-0419 §2:4).
+
+    Raises:
+        ValueError: If its parts are not exactly the fields holding a value, each once,
+            or its score is not theirs with the hub's stamp.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28643,9 +28866,23 @@ class Profile(BaseModel):
     assistant_name: EncodableText | None = None
     time_zone: EncodableText | None = None
     language: EncodableText | None = None
-    placement: Placement
-    say: SayField
-    level: LevelField
+    parts: Annotated[tuple[ProfilePart, ...], AfterValidator(_parts_once_each)]
+
+    @model_validator(mode="after")
+    def _parts_are_its_set_fields(self) -> Self:
+        held = {field for field in ProfileField if self.value(field) is not None}
+        if {part.field for part in self.parts} != held:
+            msg = "a profile's parts are exactly the fields it sets (ADR-0419 §2:1, §2:3)"
+            raise ValueError(msg)
+        if self.score != profile_score(self.parts):
+            msg = "a profile's score is its parts' and the hub's stamp alone (ADR-0419 §2:4)"
+            raise ValueError(msg)
+        return self
+
+    @classmethod
+    def unset(cls) -> Profile:
+        """A profile that sets no field: the hub's stamp alone (ADR-0417 §8:3)."""
+        return cls(parts=(), score=profile_score(()))
 
     def value(self, field: ProfileField) -> str | None:
         """The value ``field`` holds, or ``None`` where it is not set.
@@ -28659,17 +28896,53 @@ class Profile(BaseModel):
         held: str | None = getattr(self, field.value)
         return held
 
-    def with_value(self, field: ProfileField, value: str | None) -> Profile:
+    def part(self, field: ProfileField) -> ProfilePart | None:
+        """``field``'s part, or ``None`` where it holds no value (ADR-0419 §2:1).
+
+        Args:
+            field: One of the five fields.
+
+        Returns:
+            The part.
+        """
+        return next((one for one in self.parts if one.field is field), None)
+
+    def without(self, fields: Iterable[ProfileField]) -> Profile:
+        """This profile with each of ``fields`` cleared, and its part with it (ADR-0419 §2:3).
+
+        Its score is then the parts it keeps and the hub's stamp (§2:4).
+
+        Args:
+            fields: The fields to leave out.
+
+        Returns:
+            The profile.
+        """
+        out = frozenset(fields)
+        parts = tuple(one for one in self.parts if one.field not in out)
+        values = {one.value: None if one in out else self.value(one) for one in ProfileField}
+        return Profile.model_validate({**values, "parts": parts, "score": profile_score(parts)})
+
+    def with_value(self, field: ProfileField, value: str | None, score: Score) -> Profile:
         """This profile with ``field`` set to ``value``, or cleared by ``None``.
+
+        The part takes ``score``, the change's that sets it (ADR-0419 §2:2), in the same
+        step; a cleared field leaves its part unset (§2:3), and the profile's score is
+        its parts' as they then stand (§2:4).
 
         Args:
             field: One of the five fields.
             value: Its new value.
+            score: The score of the change that sets it.
 
         Returns:
             The new profile.
         """
-        return self.model_copy(update={field.value: value})
+        kept = tuple(one for one in self.parts if one.field is not field)
+        parts = kept if value is None else (*kept, ProfilePart(field=field, score=score))
+        values = {one.value: self.value(one) for one in ProfileField}
+        values[field.value] = value
+        return Profile.model_validate({**values, "parts": parts, "score": profile_score(parts)})
 
 
 class PersonActHow(StrEnum):
@@ -28749,8 +29022,14 @@ class PersonModelAct(BaseModel):
         return self
 
 
-class ProfileChange(BaseModel):
+class ProfileChange(DerivesSaid, DerivesPlacement):
     """One logged change to a field (ADR-0338 §3:5): append-only, kept until deletion.
+
+    It carries one score (ADR-0417 §6's ``ProfileChange`` row): the score of the act or
+    activation that wrote it, set by code at the write that logs it and never changed
+    after, the log being append-only. Where a suggestion's acceptance made it, it holds
+    that suggestion's score as the acceptance leaves it (ADR-0390 §5:5). Its built
+    placement, say and level are derived from it (ADR-0417 §9:2).
 
     Attributes:
         person_id: Whose field.
@@ -28760,15 +29039,7 @@ class ProfileChange(BaseModel):
         at: When.
         act: Who made it, and how.
         suggestion_id: The suggestion whose acceptance made it, where one did.
-        placement: Its score (ADR-0393 §4:1, §4:2), set by code at the write that logs
-            it, and never changed after: the log is append-only. Where a suggestion's
-            acceptance made it, it lies inside that suggestion's score, the name it
-            carries (ADR-0390 §5:5). Required with no default.
-        say: Its say (ADR-0395 §3, §4:1), set by code at the write that logs it and never
-            changed after: the say of whoever wrote the field, a work's when written, the
-            owner's for the owner's own act; where a suggestion's acceptance made it, that
-            suggestion's (§3:6). Required with no default.
-        level: Its level, set as its say is. Required with no default.
+        score: Its score. Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28779,9 +29050,6 @@ class ProfileChange(BaseModel):
     at: UtcInstant
     act: PersonModelAct
     suggestion_id: NonBlankEncodableText | None = None
-    placement: Placement
-    say: SayField
-    level: LevelField
 
     @model_validator(mode="after")
     def _a_change_changes(self) -> Self:
@@ -28794,11 +29062,16 @@ class ProfileChange(BaseModel):
         return self
 
 
-class Pin(BaseModel):
+class Pin(DerivesPlacement):
     """A pin: a pointer to a memory the person keeps in mind (ADR-0338 §4:1).
 
     It copies nothing of its memory. Unpinning marks it removed and keeps it, so a
     ``pinned`` support pointing at it still resolves (§4:7).
+
+    It carries one score (ADR-0417 §6's ``Pin`` row): the score of the act or activation
+    that made it, taken together with the score of a later write that changes it
+    (:func:`scores_together`, §4:5). The memory it names bounds none of it (ADR-0392
+    §7:1). Its built placement is derived from it (§9:2).
 
     Attributes:
         id: The pin's id, which a ``pinned`` support's part names (§4:4).
@@ -28808,9 +29081,7 @@ class Pin(BaseModel):
         pinned_at: When it was made.
         act: Who made it, and how: on the panel, or by a yes.
         removed_at: When it was removed, or ``None`` while it stands.
-        placement: Its score (ADR-0393 §4:1, §4:2), set by code when it is made and met
-            with the score the rule of a later write gives (§4:5). The memory it names
-            bounds none of it (ADR-0392 §7:1). Required with no default.
+        score: Its score. Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28820,7 +29091,6 @@ class Pin(BaseModel):
     pinned_at: UtcInstant
     act: PersonModelAct
     removed_at: UtcInstant | None = None
-    placement: Placement
 
     @model_validator(mode="after")
     def _made_on_the_panel_or_by_a_yes(self) -> Self:
@@ -28830,11 +29100,16 @@ class Pin(BaseModel):
         return self
 
 
-class StyleMark(BaseModel):
+class StyleMark(DerivesPlacement):
     """A style mark: a pointer to a memory stating how the person wants Aether to speak.
 
     The observer marks it (ADR-0338 §5:3, §9:4), the person removes it on the panel, and
     a memory whose mark was removed is not marked again, so a removed mark is kept.
+
+    It carries one score (ADR-0417 §6's ``StyleMark`` row, as ADR-0419 §4:1 reads it): its
+    stored shape, the score its writer hands, taken together with the score of a later
+    write that changes it (:func:`scores_together`). The memory it names bounds none of
+    it (ADR-0392 §7:1). Its built placement is derived from it (ADR-0417 §9:2).
 
     Attributes:
         id: The mark's id.
@@ -28842,9 +29117,7 @@ class StyleMark(BaseModel):
         memory_id: The memory marked.
         marked_at: When.
         removed_at: When the person removed it, or ``None`` while it stands.
-        placement: Its score (ADR-0393 §4:1, §4:2), set by code when it is made and met
-            with the score the rule of a later write gives (§4:5). The memory it names
-            bounds none of it (ADR-0392 §7:1). Required with no default.
+        score: Its score. Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28853,7 +29126,6 @@ class StyleMark(BaseModel):
     memory_id: NonBlankEncodableText
     marked_at: UtcInstant
     removed_at: UtcInstant | None = None
-    placement: Placement
 
 
 class SuggestionKind(StrEnum):
@@ -28937,8 +29209,13 @@ class ProposedSuggestion(BaseModel):
         )
 
 
-class PersonSuggestion(BaseModel):
+class PersonSuggestion(DerivesSaid, DerivesPlacement):
     """A recorded suggestion, and where it stands (ADR-0338 §9:2, §9:5).
+
+    It carries one score (ADR-0417 §6's ``PersonSuggestion`` row, as ADR-0419 §4:1 reads
+    it): its stored shape, the score its recorder hands, taken together with the score
+    of the write that decides it (:func:`scores_together`). Its built placement, say and
+    level are derived from it (ADR-0417 §9:2).
 
     Attributes:
         id: Its id.
@@ -28947,16 +29224,7 @@ class PersonSuggestion(BaseModel):
         recorded_at: When it was recorded.
         state: Where it stands.
         decided_at: When it was accepted or dismissed, or ``None`` while pending.
-        placement: Its score (ADR-0393 §4:1, §4:2): the score its recorder hands, the
-            observer's being the meet of what it was written from (§4:3), and met with
-            the score the rule of the write that decides it gives (§4:5). Required with
-            no default.
-        say: Its say (ADR-0395 §3, §4:1): the observer's, the records it rests on taken
-            together (ADR-0407 §4:6, §5:2), as its recorder hands it. Deciding it writes a
-            state and an instant, values code sets that add no one and lower nothing, so
-            neither changes after (§3:5). Required with no default.
-        level: Its level: theirs by the same fold, set as its say is. Required with no
-            default.
+        score: Its score. Required with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -28966,9 +29234,6 @@ class PersonSuggestion(BaseModel):
     recorded_at: UtcInstant
     state: SuggestionState = SuggestionState.PENDING
     decided_at: UtcInstant | None = None
-    placement: Placement
-    say: SayField
-    level: LevelField
 
     @model_validator(mode="after")
     def _decided_when_not_pending(self) -> Self:
@@ -30752,10 +31017,12 @@ class DomainExport(BaseModel):
     domain: RecordHome
     exported_at: UtcInstant
     memory: tuple[MemoryRecord, ...] = ()
-    stories: StoryExport = StoryExport()
+    # A factory, not an instance: the export's record types hold a stamp type defined
+    # later in this module (ADR-0417 §6), so none is built before that type exists.
+    stories: StoryExport = Field(default_factory=StoryExport)
     conversations: ConversationExport
     plans: PlanExport
-    person_model: PersonModelExport = PersonModelExport()
+    person_model: PersonModelExport = Field(default_factory=PersonModelExport)
     notifications: tuple[HeldNotification, ...] = ()
 
 
@@ -31553,6 +31820,35 @@ def stamp_may_be_stored(value: Stamp | Viewers) -> bool:
             persons.add(stamp.speaker)
         return persons <= {OWNER_PERSON_ID}
     return False
+
+
+def checked_stamps(score: object) -> Score:
+    """``score``, where a writer may store every stamp it holds (ADR-0417 §10:1).
+
+    Each stamp judged by :func:`stamp_may_be_stored`, so a store refuses before any I/O
+    a score naming a person other than the owner, or built round its type's validation.
+
+    Args:
+        score: The score a write would store.
+
+    Returns:
+        The score.
+
+    Raises:
+        TypeError: If it is no :class:`Score`.
+        ValueError: If a stamp it holds may not be stored.
+    """
+    if type(score) is not Score:
+        msg = f"a score is expected, not {describe_untrusted(score)}"
+        raise TypeError(msg)
+    stamps = getattr(score, "__dict__", {}).get("stamps")
+    if type(stamps) is not tuple or not stamps:
+        msg = "a score that holds no stamp may not be stored (ADR-0417 §4:4)"
+        raise ValueError(msg)
+    if not all(stamp_may_be_stored(one) for one in stamps):
+        msg = "a score holding a stamp ADR-0417 §10 refuses may not be stored"
+        raise ValueError(msg)
+    return score
 
 
 def _viewers_exactly(value: Viewers) -> Viewers | None:

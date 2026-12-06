@@ -497,6 +497,10 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         # ADR-0417 §12: ``set_start_level`` takes a place's starting viewers.
         "Viewers",
         "ViewersKind",
+        # ADR-0417 §6, ADR-0419 §2: the person model's records carry a score, and a
+        # profile its parts, on every ``person_model`` answer and its export.
+        "ProfilePart",
+        "Score",
     }
 )
 

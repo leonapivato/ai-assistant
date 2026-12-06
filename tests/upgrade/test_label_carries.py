@@ -20,7 +20,7 @@ import json
 import sqlite3
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
@@ -37,16 +37,18 @@ if TYPE_CHECKING:
     from upgrade_stores import Json
 
 #: The labels the live build ``65820ac1b`` leaves: each the one below ADR-0409's step.
-_BEFORE: dict[str, int] = {"memory": 32, "conversations": 18, "person_model": 3}
+#: The person model's is this build's own: ADR-0417's format step (§8:2) writes label 5,
+#: whose tables no earlier step reads, so its file is never lowered below ADR-0409's step;
+#: its label carry is exercised on records directly (``test_the_person_model_s_carry_...``).
+_BEFORE: dict[str, int] = {"memory": 32, "conversations": 18, "person_model": 5}
 
 #: The labels the step writes (ADR-0409 §6:1), which a base after the step leaves.
-_AT: dict[str, int] = {"memory": 33, "conversations": 19, "person_model": 4}
+_AT: dict[str, int] = {"memory": 33, "conversations": 19, "person_model": 5}
 
 #: How each lowered label is written into a copy of a file, as the build before wrote it.
 _LOWER: dict[str, tuple[str, str]] = {
     "memory": ("memory.db", "UPDATE episode_record_format SET version = {}"),
     "conversations": ("conversations.db", "UPDATE episode_record_format SET version = {}"),
-    "person_model": ("person_model.db", "PRAGMA user_version = {}"),
 }
 
 #: What every finding of the step's own change says, where no carry applies.
@@ -73,7 +75,8 @@ def stepped(
     directory, snapshot_path = root / "data", root / "snapshot.json"
     assert write(directory, snapshot_path) == []
     for store, label in _BEFORE.items():
-        _set_label(directory, store, label)
+        if store in _LOWER:
+            _set_label(directory, store, label)
     assert stored_labels(directory, STORES) == _BEFORE
     assert read(directory, snapshot_path) == []
     # The directory is now past the step's labels, stepped by this build, the memory store
@@ -121,24 +124,28 @@ def test_at_the_steps_labels_the_steps_change_fails_as_before(
 ) -> None:
     """At the step's labels no carry applies, and a level read back otherwise fails.
 
-    These are the thirteen findings ``run --base 65820ac1b`` gave before the carries: seven
-    memory records, the assistant's message three times, three person-model lists.
+    These are ten of the thirteen findings ``run --base 65820ac1b`` gave before the
+    carries: seven memory records and the assistant's message three times. The three
+    person-model lists are gone with the format step, which this build's writer writes past.
     """
     snapshot, head = stepped
     problems = compare(snapshot, head, STORES, _AT)
-    assert len(problems) == 13, problems
+    assert len(problems) == 10, problems
     assert all(problem.endswith(_THE_STEPS) for problem in problems), problems
     by_store = sorted(problem.split(" ", 1)[0] for problem in problems)
-    assert by_store == ["conversations"] * 3 + ["memory"] * 7 + ["person_model"] * 3
+    assert by_store == ["conversations"] * 3 + ["memory"] * 7
 
 
 def test_the_check_says_which_label_carries_it_applied() -> None:
     assert label_notes(STORES, _BEFORE)[-1] == (
+        "label carries applied: memory to 33, conversations to 19"
+    )
+    assert label_notes(STORES, {**_BEFORE, "person_model": 3})[-1] == (
         "label carries applied: memory to 33, conversations to 19, person_model to 4"
     )
     notes = label_notes(STORES, _AT)
     assert notes[-1] == "label carries applied: none"
-    assert "person_model: the base left label 4, at or above 4" in notes[2]
+    assert "person_model: the base left label 5, at or above 4" in notes[2]
 
 
 @pytest.fixture(scope="module")
@@ -158,7 +165,7 @@ def test_each_steps_label_is_one_the_head_writes_or_steps_past(fresh: Path) -> N
             assert isinstance(held, int)
             assert carry.step <= held, store.name
     assert {store.name for store in STORES if store.label_carries} == set(_AT)
-    assert {s.name: c.step for s in STORES for c in s.label_carries} == _AT
+    assert {s.name: c.step for s in STORES for c in s.label_carries} == {**_AT, "person_model": 4}
 
 
 # --- below the step's labels, what is not the step's still fails ---------------------------
@@ -396,14 +403,56 @@ def _a_users_message_at_none(snapshot: dict[str, Json]) -> None:
     records[key]["level"] = "none"
 
 
-def _another_persons_change(snapshot: dict[str, Json]) -> None:
-    _section(snapshot, "person_model")["export/changes"][0]["person_id"] = "person:sam"
+#: A change and a profile as a base below ADR-0409's step read them back: the owner's say.
+_OWNERS_SAY_READ: Final[Json] = {"people": ["person:owner"], "stranger": False}
+_A_CHANGE_READ: Final[dict[str, Json]] = {
+    "person_id": "person:owner",
+    "field": "name",
+    "say": _OWNERS_SAY_READ,
+    "level": "weak",
+}
+_A_PROFILE_READ: Final[dict[str, Json]] = {
+    "name": "Robin",
+    "address": None,
+    "assistant_name": None,
+    "time_zone": None,
+    "language": None,
+    "placement": {},
+    "say": _OWNERS_SAY_READ,
+    "level": "weak",
+}
 
 
-def _a_profile_holding_no_field(snapshot: dict[str, Json]) -> None:
-    profile = _section(snapshot, "person_model")["export/profiles"][0][1]
-    for name in ("name", "language", "time_zone", "address", "assistant_name"):
-        profile[name] = None
+@pytest.mark.parametrize(
+    ("records", "said"),
+    [
+        (
+            {"export/changes": [{**_A_CHANGE_READ, "person_id": "person:sam"}]},
+            "it is not the owner's",
+        ),
+        (
+            {
+                "export/profiles": [
+                    ["person:owner", {**_A_PROFILE_READ, "name": None}],
+                ]
+            },
+            "no field of it holds a value",
+        ),
+    ],
+    ids=["another-persons-change", "a-profile-holding-no-field"],
+)
+def test_the_person_model_s_carry_refuses_what_it_does_not_restate(
+    records: Records, said: str
+) -> None:
+    """ADR-0409 §5's carry, on records as a base below its step read them back: what is
+    not the owner's, and a profile no field of which holds a value, are refused."""
+    (person_model,) = [store for store in STORES if store.name == "person_model"]
+    (carry,) = person_model.label_carries
+    with pytest.raises(ValueError, match=said):
+        carry.carry(records)
+    assert carry.carry({"export/changes": [_A_CHANGE_READ]})["export/changes"] == [
+        {**_A_CHANGE_READ, "level": "normal"}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -418,8 +467,6 @@ def _a_profile_holding_no_field(snapshot: dict[str, Json]) -> None:
         (_a_message_at_none, "memory", 'it holds the level "none"'),
         (_a_strangers_say, "memory", "it holds the say"),
         (_a_users_message_at_none, "conversations", 'it holds the level "none"'),
-        (_another_persons_change, "person_model", "it is not the owner's"),
-        (_a_profile_holding_no_field, "person_model", "no field of it holds a value"),
     ],
 )
 def test_a_record_the_carry_does_not_restate_is_refused(

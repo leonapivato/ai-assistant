@@ -57,6 +57,7 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolOutcome,
     YesToQuestion,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
 from ai_assistant.orchestration.person_block import PersonBlocks, PinRefusal
@@ -71,7 +72,7 @@ from ai_assistant.orchestration.person_calls import (
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -80,6 +81,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         PersonModel,
         PersonModelWrite,
+        Score,
         Sight,
         ToolDefinition,
         ToolResult,
@@ -222,13 +224,7 @@ async def test_a_field_is_cleared_with_null_and_set_again_to_its_value_changes_n
 ) -> None:
     world = _World()
     await world.people.set_field(
-        OWNER_PERSON_ID,
-        ProfileField.LANGUAGE,
-        "English",
-        act=_PANEL,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, ProfileField.LANGUAGE, "English", act=_PANEL, score=OWNERS_STAMPS
     )
 
     again = await _run(world, SET_PROFILE, field="language", value="English")
@@ -268,9 +264,7 @@ async def test_a_field_suggestion_is_accepted_in_the_same_write(owners: None) ->
             part=InputPart(episode="activation:a1"),
             origin=SupportOrigin.USER_MESSAGE,
         ),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
     answer = await _run(world, SET_PROFILE, field="time_zone", value="Europe/Lisbon")
@@ -396,9 +390,7 @@ async def test_a_pin_suggestion_is_accepted_in_the_same_write(owners: None) -> N
     await world.people.record_suggestion(
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id="m:diet", episode_id="activation:a1"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
     await _run(world, PIN, memory="m:diet")
@@ -516,13 +508,13 @@ class _FailingSecondRemoval(_Wrapped):
     removals = 0
 
     async def remove_pin(
-        self, person_id: str, pin_id: str, *, placement: Placement | None = None
+        self, person_id: str, pin_id: str, *, score: Score | None = None
     ) -> PersonModelWrite:
         self.removals += 1
         if self.removals == 2:
             msg = "test: the store failed"
             raise PersonModelStoreError(msg)
-        return await self.store.remove_pin(person_id, pin_id, placement=placement)
+        return await self.store.remove_pin(person_id, pin_id, score=score)
 
 
 async def test_an_unpin_left_part_done_says_so_and_is_not_done(owners: None) -> None:
@@ -570,9 +562,9 @@ async def test_the_panel_pins_through_the_same_checks() -> None:
     world = _World(budget=20)
     await world.held(_fact("m:diet", "Eats no meat."), _fact("m:sister", "Has a sister, Ada."))
 
-    first = await world.blocks.pin(OWNER_PERSON_ID, "m:diet", act=_PANEL, placement=OWNERS_SCORE)
-    second = await world.blocks.pin(OWNER_PERSON_ID, "m:sister", act=_PANEL, placement=OWNERS_SCORE)
-    gone = await world.blocks.pin(OWNER_PERSON_ID, "m:none", act=_PANEL, placement=OWNERS_SCORE)
+    first = await world.blocks.pin(OWNER_PERSON_ID, "m:diet", act=_PANEL, score=OWNERS_STAMPS)
+    second = await world.blocks.pin(OWNER_PERSON_ID, "m:sister", act=_PANEL, score=OWNERS_STAMPS)
+    gone = await world.blocks.pin(OWNER_PERSON_ID, "m:none", act=_PANEL, score=OWNERS_STAMPS)
 
     assert first.write is not None
     assert first.write.kind is PersonModelWriteKind.WRITTEN
@@ -777,7 +769,7 @@ async def test_what_a_work_s_call_writes_is_scored_for_its_home_s_people(owners:
         OWNER_PERSON_ID,
         "m:tea",
         act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
-        placement=Placement(),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
     )
     for request in (
         _request(SET_PROFILE, field="address", value="Robin"),

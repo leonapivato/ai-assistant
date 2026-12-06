@@ -199,7 +199,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import HELD_EPISODE, memory
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from ai_assistant.tools.builtin import CurrentTime
 
 if TYPE_CHECKING:
@@ -779,13 +779,7 @@ async def _fake_person_model_store(now: Clock) -> None:
     """A field's write stamps its change from the store's own clock (ADR-0338 §3:5)."""
     act = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
     await FakePersonModelStore(now=now).set_field(
-        OWNER_PERSON_ID,
-        ProfileField.NAME,
-        "Robin",
-        act=act,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=act, score=OWNERS_STAMPS
     )
 
 
@@ -798,13 +792,7 @@ async def _sqlite_person_model_store(now: Clock) -> None:
         try:
             act = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
             await store.set_field(
-                OWNER_PERSON_ID,
-                ProfileField.NAME,
-                "Robin",
-                act=act,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=act, score=OWNERS_STAMPS
             )
         finally:
             store.close()

@@ -44,7 +44,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.person_model import FakePersonModelStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -104,9 +104,7 @@ async def _harness_with_people(
             ProfileField.TIME_ZONE,
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
     # The harness's own clock is another instant: this case's is ``AT``, everywhere.
     return phases_harness(

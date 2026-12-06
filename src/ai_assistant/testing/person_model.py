@@ -8,28 +8,18 @@ would do.
 
 **It holds the owner from the start** (§2:1): built, it holds the one person
 :data:`~ai_assistant.core.types.OWNER_PERSON_ID`, created at its clock's first reading,
-with an empty profile scored for their home's people at that reading, as the store is
-when first created. The hub's seed (§3:7) is a write a test makes, as the composition root
-makes it.
+with a profile that sets no field and carries the hub's stamp alone, as the store is when
+first created (ADR-0417 §8:3). The hub's seed (§3:7) is a write a test makes, as the
+composition root makes it.
 
-**Every record carries its score** (ADR-0393 §4:2), as the contract says: a minting
-member records the score it is handed, a changing one the meet of the score held and the
-one handed (§4:5), a field's write meets its change's into the profile's, and the change
-an accepted field suggestion makes takes the suggestion's as the acceptance leaves it. A score
-:func:`~ai_assistant.core.types.checked_score` refuses is a ``ValueError`` before anything
-is read.
-
-**The profile, each change and each suggestion carry their say and level** (ADR-0395
-§4:1), as the contract says: :meth:`FakePersonModelStore.set_field` and
-:meth:`FakePersonModelStore.record_suggestion` record the say and level they are handed, the
-change an accepted field suggestion makes carries the suggestion's (§3:6), and each change's
-set the profile's as its fields stand (ADR-0400 §2, §3:1): each field holding a value at its
-latest change's, taken together by ADR-0407 §5:2's one fold
-(:func:`~ai_assistant.core.types.said_taken_together`): their people together, and the
-lowest of the levels of those naming a person. A new profile adds no one and
-lowers nothing. A say or
-a level :func:`~ai_assistant.core.types.checked_said` refuses, judged as handed, is a
-``ValueError`` before anything is read.
+**Every record carries one score** (ADR-0417 §6, ADR-0419 §2), as the contract says: a
+minting member records the score it is handed, a changing one the score held and the one
+handed together (:func:`~ai_assistant.core.types.scores_together`), a field's write gives
+the field's part its change's score and the profile its parts' with the hub's stamp, and
+the change an accepted field suggestion makes carries the suggestion's as recorded. Every
+built placement, say and level is derived from a score (§9:2). A score
+:func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError``, and one that
+is no score a ``TypeError``, before anything is read.
 
 **It checks a field's value exactly as the contract says every store does** (ADR-0338
 §3:2), in :func:`profile_value_fault`: the bound on a text field is the composition
@@ -69,10 +59,7 @@ from pydantic import ValidationError
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
-    ADDS_NO_ONE,
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    LevelField,
     Person,
     PersonActHow,
     PersonModel,
@@ -84,30 +71,32 @@ from ai_assistant.core.types import (
     PersonRole,
     PersonSuggestion,
     Pin,
-    Placement,
     Profile,
     ProfileChange,
     ProfileField,
     RecordHome,
-    SayField,
+    Score,
     SightMode,
     StyleMark,
     SuggestionKind,
     SuggestionState,
-    checked_said,
-    checked_score,
+    checked_stamps,
     encodable_text,
-    home_score,
-    said_taken_together,
+    scores_together,
 )
 from ai_assistant.testing._home_count import count_homes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable
 
     from ai_assistant.core.types import ProposedSuggestion, Sight
 
-__all__ = ["DEFAULT_PROFILE_FIELD_CHARS", "FakePersonModelStore", "profile_value_fault"]
+__all__ = [
+    "DEFAULT_PROFILE_FIELD_CHARS",
+    "FakePersonModelStore",
+    "profile_of",
+    "profile_value_fault",
+]
 
 #: The fake's bound on a text field's length, where a test names none. The deployment's
 #: is a composition-root constant (ADR-0338 §3:2); this is only the fake's default.
@@ -158,6 +147,27 @@ def profile_value_fault(field: ProfileField, value: str | None, *, chars: int) -
     return None
 
 
+def profile_of(*, score: Score, **values: str | None) -> Profile:
+    """A profile setting ``values``, each field's part at ``score``, for a test.
+
+    As a store builds one from its writes (ADR-0419 §2:2 to §2:4): each field holding a
+    value is a part at the score of the change that set it, here ``score`` for every one,
+    and the profile's score is theirs and the hub's stamp. A field given ``None`` is unset.
+
+    Args:
+        score: The score of the change that set each field.
+        **values: Each field's value, by its name.
+
+    Returns:
+        The profile.
+    """
+    profile = Profile.unset()
+    for name, value in values.items():
+        if value is not None:
+            profile = profile.with_value(ProfileField(name), value, score)
+    return profile
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -182,33 +192,14 @@ def _home_of(person_id: str) -> RecordHome | None:
     return home if home.id == person_id else None
 
 
-def _rule_score(placement: object) -> Placement | None:
-    """A changing write's score: ``None``, or one :func:`checked_score` admits."""
-    return None if placement is None else checked_score(placement)
+def _rule_score(score: object) -> Score | None:
+    """A changing write's score: ``None``, or one :func:`checked_stamps` admits."""
+    return None if score is None else checked_stamps(score)
 
 
-def _met(held: Placement, score: Placement | None) -> Placement:
-    """A changed record's score: the meet of the one it had and ``score`` (ADR-0393 §4:5)."""
-    return held if score is None else Placement.narrowest_of((held, score))
-
-
-def _fields_said(
-    profile: Profile, changes: Sequence[ProfileChange], *, held: Profile
-) -> tuple[SayField, LevelField]:
-    """The profile's say and level from its fields as they stand (ADR-0400 §2).
-
-    Each field holding a value counts at its latest change's say and level; one holding
-    none adds no one and lowers nothing. A field a test planted on the fake's own record,
-    with no change logged, counts at the say and level the profile held before the write.
-    They are taken together by ADR-0407 §5:2's one fold, as the store's are.
-    """
-    texts: list[tuple[SayField, LevelField]] = []
-    for one_field in ProfileField:
-        if profile.value(one_field) is None:
-            continue
-        latest = next((one for one in reversed(changes) if one.field is one_field), None)
-        texts.append((held.say, held.level) if latest is None else (latest.say, latest.level))
-    return said_taken_together(texts)
+def _together(held: Score, score: Score | None) -> Score:
+    """A changed record's score: the one it had and ``score`` together (ADR-0417 §4:5)."""
+    return held if score is None else scores_together(held, score)
 
 
 def _checked(value: object, *, name: str) -> str:
@@ -268,13 +259,8 @@ class FakePersonModelStore:
         numbers = count(1)
         self._new_id = new_id or (lambda kind: f"{kind}:{next(numbers)}")
         owner = Person(id=OWNER_PERSON_ID, role=PersonRole.OWNER, created_at=self._now())
-        # Brought in outside any work: their home's people (ADR-0393 §4:3).
-        # It holds no text, so it adds no one and lowers nothing (ADR-0395 §3).
-        first = Profile(
-            placement=home_score(RecordHome.owners(), at=owner.created_at),
-            say=ADDS_NO_ONE,
-            level=LOWERS_NOTHING,
-        )
+        # It sets no field and carries the hub's stamp alone (ADR-0417 §8:3).
+        first = Profile.unset()
         self._people: dict[str, _Held] = {owner.id: _Held(person=owner, profile=first)}
         #: Whether the next member fails, held in a list so a bound copy shares it.
         self._fail = [False]
@@ -436,21 +422,18 @@ class FakePersonModelStore:
 
     # --- the profile (§3) -------------------------------------------------------------
 
-    async def set_field(  # noqa: PLR0913 — ADR-0395 §4:1 adds the say and the level
+    async def set_field(
         self,
         person_id: str,
         field: ProfileField,
         value: str | None,
         *,
         act: PersonModelAct,
-        placement: Placement,
-        say: SayField,
-        level: LevelField,
+        score: Score,
     ) -> PersonModelWrite:
         """Set or clear one field, logging the change in the same step (§3:2-§3:5)."""
-        said = checked_said(say, level)
+        checked_stamps(score)
         _checked(person_id, name="person_id")
-        score = checked_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -459,9 +442,7 @@ class FakePersonModelStore:
             return _refused(PersonModelRefusal.INVALID_ACT)
         if (fault := profile_value_fault(field, value, chars=self._chars)) is not None:
             return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault)
-        return self._write_field(
-            held, field, value, act, suggestion_id=None, score=score, said=said
-        )
+        return self._write_field(held, field, value, act, suggestion_id=None, score=score)
 
     def _write_field(  # noqa: PLR0913 — one write's every part, as the store's
         self,
@@ -471,8 +452,8 @@ class FakePersonModelStore:
         act: PersonModelAct,
         *,
         suggestion_id: str | None,
-        score: Placement,
-        said: tuple[SayField, LevelField],
+        score: Score,
+        accepting: Score | None = None,
     ) -> PersonModelWrite:
         old = held.profile.value(field)
         profile = held.profile
@@ -488,26 +469,17 @@ class FakePersonModelStore:
                 at=at,
                 act=act,
                 suggestion_id=suggestion_id,
-                placement=score,
-                say=said[0],
-                level=said[1],
+                score=score,
             )
-            changed = profile.with_value(field, value)
-            say, level = _fields_said(changed, (*held.changes, change), held=profile)
-            written = (
-                changed.model_copy(
-                    update={
-                        "placement": _met(profile.placement, score),
-                        # ADR-0400 §2, §3:1: its fields' as they stand.
-                        "say": say,
-                        "level": level,
-                    }
-                ),
-                change,
-            )
+            # ADR-0419 §2:2 to §2:4: the part takes the change's score, and the profile
+            # its parts' with the hub's stamp.
+            written = (profile.with_value(field, value, score), change)
         if value is not None:
             self._accept_equal(
-                held, lambda one: one.field is field and one.value == value, at=at, score=score
+                held,
+                lambda one: one.field is field and one.value == value,
+                at=at,
+                score=score if accepting is None else accepting,
             )
         if written is None:
             return PersonModelWrite(kind=_UNCHANGED)
@@ -521,11 +493,11 @@ class FakePersonModelStore:
         matches: Callable[[ProposedSuggestion], bool],
         *,
         at: datetime,
-        score: Placement,
+        score: Score,
     ) -> None:
         """Mark every pending suggestion ``matches`` holds accepted (ADR-0338 §8:9).
 
-        Each takes the meet of its score and ``score``, the accepting write's (§4:5).
+        Each takes its score and ``score``, the accepting write's, together (§4:5).
         """
         for index, one in enumerate(held.suggestions):
             if one.state is SuggestionState.PENDING and matches(one.proposed):
@@ -533,19 +505,19 @@ class FakePersonModelStore:
                     update={
                         "state": SuggestionState.ACCEPTED,
                         "decided_at": at,
-                        "placement": _met(one.placement, score),
+                        "score": _together(one.score, score),
                     }
                 )
 
     # --- pins (§4) --------------------------------------------------------------------
 
     async def add_pin(
-        self, person_id: str, memory_id: str, *, act: PersonModelAct, placement: Placement
+        self, person_id: str, memory_id: str, *, act: PersonModelAct, score: Score
     ) -> PersonModelWrite:
         """Pin a memory; a standing pin on it changes nothing (§4:1-§4:2)."""
+        checked_stamps(score)
         _checked(person_id, name="person_id")
         _checked(memory_id, name="memory_id")
-        score = checked_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -555,7 +527,7 @@ class FakePersonModelStore:
         return self._pin(held, memory_id, act, score)
 
     def _pin(
-        self, held: _Held, memory_id: str, act: PersonModelAct, score: Placement
+        self, held: _Held, memory_id: str, act: PersonModelAct, score: Score
     ) -> PersonModelWrite:
         at = self._now()
         standing = next(
@@ -577,19 +549,19 @@ class FakePersonModelStore:
             memory_id=memory_id,
             pinned_at=at,
             act=act,
-            placement=score,
+            score=score,
         )
         self._accept_equal(held, accepting, at=at, score=score)
         held.pins.append(pin)
         return PersonModelWrite(kind=_WRITTEN, record_id=pin.id)
 
     async def remove_pin(
-        self, person_id: str, pin_id: str, *, placement: Placement | None = None
+        self, person_id: str, pin_id: str, *, score: Score | None = None
     ) -> PersonModelWrite:
-        """Mark a pin removed, erasing nothing (§4:7), meeting ``placement`` in (§4:5)."""
+        """Mark a pin removed, erasing nothing (§4:7), taking ``score`` in (§4:5)."""
+        held_score = _rule_score(score)
         _checked(person_id, name="person_id")
         _checked(pin_id, name="pin_id")
-        score = _rule_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -599,7 +571,7 @@ class FakePersonModelStore:
                 if pin.removed_at is not None:
                     return PersonModelWrite(kind=_UNCHANGED, record_id=pin.id)
                 held.pins[index] = pin.model_copy(
-                    update={"removed_at": self._now(), "placement": _met(pin.placement, score)}
+                    update={"removed_at": self._now(), "score": _together(pin.score, held_score)}
                 )
                 return PersonModelWrite(kind=_WRITTEN, record_id=pin.id)
         return _refused(PersonModelRefusal.UNKNOWN_RECORD)
@@ -607,12 +579,12 @@ class FakePersonModelStore:
     # --- style marks (§5:3) -----------------------------------------------------------
 
     async def add_style_mark(
-        self, person_id: str, memory_id: str, *, placement: Placement
+        self, person_id: str, memory_id: str, *, score: Score
     ) -> PersonModelWrite:
         """Mark a memory, unless it is marked or its mark was removed (§5:3, §9:4)."""
+        checked_stamps(score)
         _checked(person_id, name="person_id")
         _checked(memory_id, name="memory_id")
-        score = checked_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -625,18 +597,18 @@ class FakePersonModelStore:
             person_id=held.person.id,
             memory_id=memory_id,
             marked_at=self._now(),
-            placement=score,
+            score=score,
         )
         held.marks.append(mark)
         return PersonModelWrite(kind=_WRITTEN, record_id=mark.id)
 
     async def remove_style_mark(
-        self, person_id: str, mark_id: str, *, placement: Placement | None = None
+        self, person_id: str, mark_id: str, *, score: Score | None = None
     ) -> PersonModelWrite:
-        """Remove a mark, keeping it as removed (§5:3), meeting ``placement`` in (§4:5)."""
+        """Remove a mark, keeping it as removed (§5:3), taking ``score`` in (§4:5)."""
+        held_score = _rule_score(score)
         _checked(person_id, name="person_id")
         _checked(mark_id, name="mark_id")
-        score = _rule_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -646,7 +618,7 @@ class FakePersonModelStore:
                 if mark.removed_at is not None:
                     return PersonModelWrite(kind=_UNCHANGED, record_id=mark.id)
                 held.marks[index] = mark.model_copy(
-                    update={"removed_at": self._now(), "placement": _met(mark.placement, score)}
+                    update={"removed_at": self._now(), "score": _together(mark.score, held_score)}
                 )
                 return PersonModelWrite(kind=_WRITTEN, record_id=mark.id)
         return _refused(PersonModelRefusal.UNKNOWN_RECORD)
@@ -658,14 +630,11 @@ class FakePersonModelStore:
         person_id: str,
         suggestion: ProposedSuggestion,
         *,
-        placement: Placement,
-        say: SayField,
-        level: LevelField,
+        score: Score,
     ) -> PersonModelWrite:
         """Record a pending suggestion, unless held, pending or dismissed (§9:2, §9:5)."""
-        said = checked_said(say, level)
+        checked_stamps(score)
         _checked(person_id, name="person_id")
-        score = checked_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -696,9 +665,7 @@ class FakePersonModelStore:
             person_id=held.person.id,
             proposed=suggestion,
             recorded_at=self._now(),
-            placement=score,
-            say=said[0],
-            level=said[1],
+            score=score,
         )
         held.suggestions.append(recorded)
         return PersonModelWrite(kind=_WRITTEN, record_id=recorded.id)
@@ -712,13 +679,13 @@ class FakePersonModelStore:
         return found
 
     async def accept_suggestion(
-        self, person_id: str, suggestion_id: str, *, by: str, placement: Placement
+        self, person_id: str, suggestion_id: str, *, by: str, score: Score
     ) -> PersonModelWrite:
         """Take a suggestion's field to its value, or pin its memory, in one step."""
+        checked_stamps(score)
         _checked(person_id, name="person_id")
         _checked(suggestion_id, name="suggestion_id")
         _checked(by, name="by")
-        score = checked_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -728,8 +695,8 @@ class FakePersonModelStore:
             return found
         proposed = found.proposed
         # The change a field's acceptance makes names the suggestion, so it takes the
-        # suggestion's score as the acceptance leaves it (ADR-0390 §5:5, §3:2).
-        named = Placement.narrowest_of((found.placement, score))
+        # suggestion's score as recorded (ADR-0390 §5:5, ADR-0417 §4:14, ADR-0395 §3:6).
+        named = found.score
         if proposed.kind is SuggestionKind.FIELD:
             assert proposed.field is not None  # noqa: S101 — the type requires it
             # §3:2: validated again, as every field write is, against the bound held now.
@@ -739,7 +706,6 @@ class FakePersonModelStore:
             if fault is not None:
                 return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault, record_id=found.id)
             act = PersonModelAct(how=PersonActHow.SUGGESTION, by=by, episode_id=proposed.episode_id)
-            # ADR-0395 §3:6: the change carries the suggestion's say and level.
             self._write_field(
                 held,
                 proposed.field,
@@ -747,7 +713,7 @@ class FakePersonModelStore:
                 act,
                 suggestion_id=found.id,
                 score=named,
-                said=(found.say, found.level),
+                accepting=score,
             )
         else:
             assert proposed.memory_id is not None  # noqa: S101 — the type requires it
@@ -756,12 +722,12 @@ class FakePersonModelStore:
         return PersonModelWrite(kind=_WRITTEN, record_id=found.id)
 
     async def dismiss_suggestion(
-        self, person_id: str, suggestion_id: str, *, placement: Placement | None = None
+        self, person_id: str, suggestion_id: str, *, score: Score | None = None
     ) -> PersonModelWrite:
-        """Dismiss a pending suggestion (§9:2), meeting ``placement`` in (§4:5)."""
+        """Dismiss a pending suggestion (§9:2), taking ``score`` in (§4:5)."""
+        held_score = _rule_score(score)
         _checked(person_id, name="person_id")
         _checked(suggestion_id, name="suggestion_id")
-        score = _rule_score(placement)
         self._fault()
         held = self._held(person_id)
         if held is None:
@@ -774,7 +740,7 @@ class FakePersonModelStore:
             update={
                 "state": SuggestionState.DISMISSED,
                 "decided_at": self._now(),
-                "placement": _met(found.placement, score),
+                "score": _together(found.score, held_score),
             }
         )
         return PersonModelWrite(kind=_WRITTEN, record_id=found.id)

@@ -26,7 +26,6 @@ from ai_assistant.core.types import (
     PeopleSet,
     Placement,
     PlacementSetter,
-    Profile,
     RecordHome,
     RequestedCall,
     RoundResponse,
@@ -56,6 +55,8 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -126,7 +127,7 @@ async def test_the_person_block_s_profile_pins_and_suggestions_are_blocks() -> N
     pinned = memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE)
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(name="Robin", score=OWNERS_STAMPS),
         kept=(KeptInMind(memory=pinned, pinned=True),),
         suggestions=(
             ShownSuggestion(
@@ -145,7 +146,7 @@ async def test_the_person_block_s_profile_pins_and_suggestions_are_blocks() -> N
 
 
 async def test_the_place_s_person_s_profile_is_a_block_where_their_name_is_read() -> None:
-    profile = Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING)
+    profile = profile_of(name="Robin", score=OWNERS_STAMPS)
     kinds = _kinds(
         await _blocks(_inputs(person_id=None, place_name="Robin", place_profile=profile))
     )
@@ -342,7 +343,7 @@ async def test_two_suggestions_noticed_at_one_instant_are_two_blocks() -> None:
     other = memory("m-other", "Has a sister.", placement=OWNERS_SCORE)
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(score=OWNERS_STAMPS),
         suggestions=(
             ShownSuggestion(
                 kind=SuggestionKind.PIN, recorded_at=AT, memory=pin, score=scored(ANYONE), id="s-1"

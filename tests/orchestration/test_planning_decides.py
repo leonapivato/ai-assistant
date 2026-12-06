@@ -19,18 +19,23 @@ from test_planning import _call, _episode, _inputs, _stage, _understanding
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     LabelKind,
     PeopleSet,
     Placement,
     PlacementSetter,
     RecordHome,
     RoundResponse,
+    Score,
+    Stamp,
     StoryHeader,
     StoryNote,
     StoryNoteAuthor,
     StorySummary,
     StorySummaryLine,
     StorySummaryState,
+    Viewers,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
 from ai_assistant.orchestration.planning import (
@@ -44,6 +49,8 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -56,6 +63,10 @@ OWNER: Final = PeopleSet.owner()
 NO_ONE: Final = PeopleSet.no_one()
 AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+#: A score whose privacy is no one (ADR-0417 §4:9): Unknown's stamp, viewers naming no one.
+#: A person's reach of no one converts to that person alone (§9's note), so a profile's
+#: part below every cut is stamped so in place of :data:`NO_ONES`.
+NO_ONES_STAMPS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named(())))
 
 
 def _deciding(cut: PeopleSet = OWNER, **fields: Any) -> PlanningInputs:
@@ -398,7 +409,7 @@ async def test_other_works_below_the_cut_are_not_shown_nor_seen() -> None:
 
 
 async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
-    from ai_assistant.core.types import OWNER_PERSON_ID, Profile, SuggestionKind  # noqa: PLC0415
+    from ai_assistant.core.types import OWNER_PERSON_ID, SuggestionKind  # noqa: PLC0415
     from ai_assistant.orchestration.person_block import (  # noqa: PLC0415
         KeptInMind,
         PersonBlock,
@@ -407,7 +418,7 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
 
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(name="Robin", score=OWNERS_STAMPS),
         kept=(
             KeptInMind(
                 memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True
@@ -433,16 +444,15 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
 
     hidden = replace(
         person,
-        profile=Profile(name="Robin", placement=NO_ONES, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(name="Robin", score=NO_ONES_STAMPS),
     )
     _, briefing, _ = await _planned(_deciding(person=hidden))
     assert "Robin" not in briefing, "a name is read from the profile its block keeps"
 
 
 async def test_the_place_s_person_is_named_only_where_their_profile_is_kept() -> None:
-    from ai_assistant.core.types import Profile  # noqa: PLC0415
 
-    profile = Profile(name="Robin", placement=NO_ONES, say=OWNERS_SAY, level=LOWERS_NOTHING)
+    profile = profile_of(name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, NO_ONES))
     _, briefing, _ = await _planned(
         _deciding(person_id=None, place_name="Robin", place_profile=profile)
     )
@@ -522,18 +532,16 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
 # --- review round 1 -----------------------------------------------------------------------
 
 
-def _person(profile_placement: Placement) -> Any:
-    from ai_assistant.core.types import OWNER_PERSON_ID, Profile  # noqa: PLC0415
+def _person(profile_score: Score) -> Any:
+    from ai_assistant.core.types import OWNER_PERSON_ID  # noqa: PLC0415
     from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock  # noqa: PLC0415
 
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(
+        profile=profile_of(
             name="Robin",
             time_zone="Asia/Tokyo",
-            placement=profile_placement,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=profile_score,
         ),
         kept=(
             KeptInMind(
@@ -544,8 +552,8 @@ def _person(profile_placement: Placement) -> Any:
 
 
 async def test_a_profile_below_the_cut_lends_the_round_no_time_zone() -> None:
-    _, kept, _ = await _planned(_deciding(person=_person(OWNERS_SCORE)))
-    planned, hidden, _ = await _planned(_deciding(person=_person(NO_ONES)))
+    _, kept, _ = await _planned(_deciding(person=_person(OWNERS_STAMPS)))
+    planned, hidden, _ = await _planned(_deciding(person=_person(NO_ONES_STAMPS)))
 
     assert "Asia/Tokyo" in kept
     assert "Asia/Tokyo" not in hidden

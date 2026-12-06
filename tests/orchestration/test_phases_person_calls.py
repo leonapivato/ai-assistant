@@ -30,7 +30,6 @@ from test_phases_yes_path import (
 from ai_assistant.app import build_engine
 from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ProfileField,
     ProposedSuggestion,
@@ -40,9 +39,9 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.person_calls import PERSON_MODEL_CALLS, PERSON_MODEL_CAPABILITIES
 from ai_assistant.orchestration.phase_path import PhasePath
-from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
+from ai_assistant.testing import FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -89,9 +88,7 @@ async def _hub(held: Memory = DIET, *, tables: bool = False) -> tuple[_Hub, _Peo
     await people.store.record_suggestion(
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id=held.id, episode_id="activation:a0"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     return hub, people
 

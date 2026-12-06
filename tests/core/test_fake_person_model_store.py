@@ -27,14 +27,13 @@ from person_model_store_contract import (
 
 from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonModelWriteKind,
     ProfileField,
     SightMode,
 )
-from ai_assistant.testing import DEFAULT_PROFILE_FIELD_CHARS, OWNERS_SCORE, FakePersonModelStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import DEFAULT_PROFILE_FIELD_CHARS, FakePersonModelStore
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -86,7 +85,7 @@ async def test_an_arranged_fault_fails_the_next_member_and_touches_nothing() -> 
     store.fail_next()
 
     with pytest.raises(PersonModelStoreError):
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
 
     model = await store.read(OWNER_PERSON_ID)
     assert model is not None
@@ -101,18 +100,14 @@ async def test_its_default_bound_is_restated_here() -> None:
         ProfileField.NAME,
         "x" * _FIELD_CHARS_DEFAULT,
         act=PANEL,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     over = await store.set_field(
         OWNER_PERSON_ID,
         ProfileField.NAME,
         "y" * (_FIELD_CHARS_DEFAULT + 1),
         act=PANEL,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
     assert DEFAULT_PROFILE_FIELD_CHARS == _FIELD_CHARS_DEFAULT
@@ -149,9 +144,7 @@ async def test_a_pin_whose_id_fails_to_mint_leaves_its_suggestion_pending(route:
     recorded = await store.record_suggestion(
         OWNER_PERSON_ID,
         pin_suggestion(MEMORY),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     assert recorded.record_id is not None
     before = await store.export()
@@ -160,11 +153,11 @@ async def test_a_pin_whose_id_fails_to_mint_leaves_its_suggestion_pending(route:
     taking_up: Callable[[], Awaitable[object]] = (
         (
             lambda: store.accept_suggestion(
-                OWNER_PERSON_ID, suggestion_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+                OWNER_PERSON_ID, suggestion_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
             )
         )
         if route == "accept"
-        else (lambda: store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE))
+        else (lambda: store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS))
     )
 
     minting.failing = True
@@ -174,7 +167,7 @@ async def test_a_pin_whose_id_fails_to_mint_leaves_its_suggestion_pending(route:
     assert await store.export() == before
     minting.failing = False
     retried = await store.accept_suggestion(
-        OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+        OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
     )
     assert retried.kind is PersonModelWriteKind.WRITTEN
     model = await store.read(OWNER_PERSON_ID)
@@ -185,16 +178,12 @@ async def test_a_pin_whose_id_fails_to_mint_leaves_its_suggestion_pending(route:
 
 def _writes(store: FakePersonModelStore) -> dict[str, Callable[[], Awaitable[object]]]:
     return {
-        "pin": lambda: store.add_pin(
-            OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, placement=OWNERS_SCORE
-        ),
-        "mark": lambda: store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE),
+        "pin": lambda: store.add_pin(OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, score=OWNERS_STAMPS),
+        "mark": lambda: store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=OWNERS_STAMPS),
         "suggestion": lambda: store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(OTHER_MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         ),
     }
 
@@ -206,7 +195,7 @@ async def test_an_id_a_held_record_carries_is_never_minted_again(
 ) -> None:
     """A minted id a record holds, removed or not, fails the write with nothing changed."""
     store = FakePersonModelStore(now=ticking(), new_id=_Minting(fixed="record:one"))
-    first = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+    first = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
     assert first.record_id == "record:one"
     if removed:
         await store.remove_pin(OWNER_PERSON_ID, "record:one")

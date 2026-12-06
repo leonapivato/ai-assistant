@@ -550,6 +550,12 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     a field and its value as text, or a ``Memory``. Nothing of a credential: the person
     model holds the person's own choices and pointers to memories (§10:3).
 
+    **A record's score** (ADR-0417 §4, §6; ADR-0419 §2). A ``Profile`` holds its ``Score``
+    and each field's ``ProfilePart``, a closed field and a ``Score``; a ``Score`` is a set
+    of ``Stamp``s, each a speaker's identifier or Unknown, ``Viewers`` (identifiers of
+    persons, entities and groups, or anyone) and a closed sureness. All set by code from
+    who spoke and who may see; no credential and no text a person wrote.
+
     **Recall is not a seam.** :class:`~ai_assistant.orchestration.recall.RecallStage`
     calls no model (ADR-0281 §3); what it decides reaches a model as
     ``ActivationRecall`` through understanding's ``recall`` and as records through
@@ -644,6 +650,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "PlanningStories",
         "PlanningStory",
         "Profile",
+        "ProfilePart",
         "ProposedActivationUnderstanding",
         "StructuredReply[DigestReply]",
         "StructuredReply[ProposedActivationUnderstanding]",
@@ -667,6 +674,8 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         # ADR-0395 §2:1: a say holds identity ids and whether a stranger is in it; code
         # sets it, and it carries no text and no credential.
         "Say",
+        "Score",
+        "Stamp",
         # ADR-0395 §5:3: a block's say and level (``Said``: a say judged above or the code
         # word that adds no one, and a level or the code word that lowers nothing), and a
         # record's people, say and level as a reader recorded them (``Recorded``): set by
@@ -757,6 +766,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "UnclearPoint",
         "UnderstandingReferent",
         "Validity",
+        "Viewers",
         "WholeTextReply",
         "_ProposedItem",
     }, (

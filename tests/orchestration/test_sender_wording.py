@@ -40,7 +40,6 @@ from ai_assistant.core.types import (
     MessageAuthor,
     PersonActHow,
     PersonModelAct,
-    Profile,
     ProfileField,
     ProposedCall,
     RecordedChannelTrigger,
@@ -85,7 +84,8 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
     default_prompt,
 )
-from ai_assistant.testing.scores import messages_level, messages_say
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS, messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 pytestmark = pytest.mark.anyio
@@ -111,13 +111,7 @@ MAREN: Final = "Maren"
 def _block(person_id: str = OWNER_PERSON_ID, name: str = MAREN) -> PersonBlock:
     return PersonBlock(
         person_id=person_id,
-        profile=Profile(
-            name=name,
-            time_zone="America/New_York",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
+        profile=profile_of(name=name, time_zone="America/New_York", score=OWNERS_STAMPS),
     )
 
 
@@ -641,13 +635,7 @@ async def _people(**fields: str) -> FakePersonModelStore:
     people = FakePersonModelStore()
     for key, value in fields.items():
         await people.set_field(
-            OWNER_PERSON_ID,
-            ProfileField(key),
-            value,
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField(key), value, act=PANEL, score=OWNERS_STAMPS
         )
     return people
 

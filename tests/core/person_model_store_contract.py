@@ -30,33 +30,39 @@ from ai_assistant.core.errors import PersonModelStoreError
 from ai_assistant.core.protocols import PersonModelStore
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
+    HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     InputPart,
-    PeopleSet,
-    PeopleSetKind,
     PersonActHow,
     PersonModelAct,
     PersonModelRefusal,
     PersonModelWrite,
     PersonModelWriteKind,
     PersonRole,
-    Placement,
-    PlacementSetter,
     ProfileField,
+    ProfilePart,
     ProposedSuggestion,
     QuestionPart,
     RecordHome,
     Say,
+    Score,
     Sight,
     SightMode,
+    Stamp,
     SuggestionKind,
     SuggestionState,
     SupportOrigin,
     Sureness,
+    Viewers,
+    ViewersKind,
+    converted_score,
+    scores_together,
 )
 from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -76,58 +82,62 @@ MEMORY: Final = "memory:diet"
 OTHER_MEMORY: Final = "memory:sister"
 EPISODE: Final = "activation:act-1"
 
-#: A score of anyone and one of no one, beside the owner's (ADR-0393 §2:3's three sets).
-ANYONE_SCORE: Final = Placement()
-NO_ONES_SCORE: Final = Placement(
-    reach=PeopleSet.no_one(),
-    set_by=PlacementSetter.DERIVED,
-    set_at=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
-)
+#: The hub's score, and a score of Unknown's voice at anyone (ADR-0417 §4), beside the owner's.
+HUB_SCORE: Final = Score.of(HUB_STAMP)
+A_STRANGERS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
 
-#: Scores no write may carry (ADR-0393 §2:3), and one that is no score at all.
-REFUSED_SCORES: Final[dict[str, Placement]] = {
-    "another-person": Placement(
-        reach=PeopleSet.named(people=(STRANGER,)),
-        set_by=PlacementSetter.DERIVED,
-        set_at=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+#: Scores no write may carry (ADR-0417 §10:2), and one that is no score at all.
+REFUSED_SCORES: Final[dict[str, Score]] = {
+    "another-person-speaks": Score.of(
+        Stamp(speaker=STRANGER, viewers=Viewers.named((STRANGER,)), sureness=Sureness.NORMAL)
     ),
-    "a-group": Placement(
-        reach=PeopleSet.named(groups=("group:house",)),
-        set_by=PlacementSetter.DERIVED,
-        set_at=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+    "another-person-views": Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, STRANGER)),
+            sureness=Sureness.NORMAL,
+        )
     ),
-    "not-a-score": cast("Placement", "owner"),
+    "a-stamp-built-round-validation": Score.model_construct(
+        stamps=(
+            Stamp.model_construct(
+                speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.STRONG
+            ),
+        )
+    ),
+    "not-a-score": cast("Score", OWNERS_SCORE),
 }
 
-#: Two says beside the owner's that a write may carry (ADR-0395 §2:5).
+#: Two says beside the owner's that a record's score may give (ADR-0417 §9's derivations).
 A_STRANGER: Final = Say.a_stranger()
 OWNER_WITH_A_STRANGER: Final = Say.owner_with_a_stranger()
 
-#: A say and level pair, as a write is handed them.
+#: A say and level pair, as a built write was handed them.
 type Said = tuple[SayField, LevelField]
 
 #: The owner's own act's (ADR-0395 §3), and a work's holding a stranger at weak.
 OWNERS: Final[Said] = (Say.owner(), LOWERS_NOTHING)
 WEAK_WORK: Final[Said] = (Say.owner_with_a_stranger(), Sureness.WEAK)
 
-#: Says and levels no write may carry (ADR-0395 §2:5), each beside a level or a say that
-#: is one, so the refusal is the bent half's.
-REFUSED_SAIDS: Final[dict[str, tuple[SayField, LevelField]]] = {
-    "another-person": (
-        cast("SayField", Say.model_construct(people=(STRANGER,), stranger=False)),
-        LOWERS_NOTHING,
-    ),
-    "a-people-set": (cast("SayField", PeopleSet.owner()), LOWERS_NOTHING),
-    "a-say-built-round-validation": (
-        cast("SayField", Say.model_construct(people=[OWNER_PERSON_ID], stranger="false")),
-        LOWERS_NOTHING,
-    ),
-    "a-form-spelled-as-text": (cast("SayField", "adds_no_one"), LOWERS_NOTHING),
-    "no-say": (cast("SayField", None), LOWERS_NOTHING),
-    "a-level-spelled-as-text": (OWNERS_SAY, cast("LevelField", "weak")),
-    "a-form-of-level-spelled-as-text": (OWNERS_SAY, cast("LevelField", "lowers_nothing")),
-    "no-level": (OWNERS_SAY, cast("LevelField", None)),
-}
+#: The owner's own act's say and level as a score derives them back: §9's conversion reads
+#: ``LOWERS_NOTHING`` beside a person as ``normal`` (ADR-0417 §9, ADR-0414 §2:8).
+OWNERS_READ: Final[Said] = (Say.owner(), Sureness.NORMAL)
+
+
+def scored(said: Said) -> Score:
+    """The score §9's conversion gives a write the owner's home's people place (§9:3).
+
+    Args:
+        said: The say and level a built write carried.
+
+    Returns:
+        The score.
+    """
+    return converted_score(said[0], said[1], OWNERS_SCORE)
+
+
+#: A work's holding a stranger at weak, as one score.
+WEAK_WORK_SCORE: Final = scored(WEAK_WORK)
 
 PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
 SEED: Final = PersonModelAct(how=PersonActHow.SEED)
@@ -307,23 +317,19 @@ class PersonModelStoreContract:
                 ProfileField.NAME,
                 "Robin",
                 act=PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
-            await store.add_pin(STRANGER, MEMORY, act=PANEL, placement=OWNERS_SCORE),
+            await store.add_pin(STRANGER, MEMORY, act=PANEL, score=OWNERS_STAMPS),
             await store.remove_pin(STRANGER, "pin:1"),
-            await store.add_style_mark(STRANGER, MEMORY, placement=OWNERS_SCORE),
+            await store.add_style_mark(STRANGER, MEMORY, score=OWNERS_STAMPS),
             await store.remove_style_mark(STRANGER, "mark:1"),
             await store.record_suggestion(
                 STRANGER,
                 pin_suggestion(MEMORY),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
             await store.accept_suggestion(
-                STRANGER, "suggestion:1", by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+                STRANGER, "suggestion:1", by=OWNER_PERSON_ID, score=OWNERS_STAMPS
             ),
             await store.dismiss_suggestion(STRANGER, "suggestion:1"),
         ]
@@ -336,7 +342,7 @@ class PersonModelStoreContract:
         with pytest.raises(ValueError, match="person_id"):
             await store.read("  ")
         with pytest.raises(ValueError, match="memory_id"):
-            await store.add_pin(OWNER_PERSON_ID, "", act=PANEL, placement=OWNERS_SCORE)
+            await store.add_pin(OWNER_PERSON_ID, "", act=PANEL, score=OWNERS_STAMPS)
 
     # --- a field's write, in one step (§3:2-§3:5, §10:2) ----------------------------
 
@@ -348,9 +354,7 @@ class PersonModelStoreContract:
             ProfileField.ADDRESS,
             "Robin",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert written == PersonModelWrite(kind=WRITTEN)
@@ -373,27 +377,21 @@ class PersonModelStoreContract:
             ProfileField.TIME_ZONE,
             "Europe/Lisbon",
             act=SEED,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         await store.set_field(
             OWNER_PERSON_ID,
             ProfileField.TIME_ZONE,
             "America/New_York",
             act=BY_A_YES,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         await store.set_field(
             OWNER_PERSON_ID,
             ProfileField.TIME_ZONE,
             None,
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         model = await owner(store)
@@ -414,9 +412,7 @@ class PersonModelStoreContract:
             ProfileField.ADDRESS,
             "Robin",
             act=BY_A_TICKET,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert written == PersonModelWrite(kind=WRITTEN)
@@ -436,9 +432,7 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Robin Vale",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         before = await store.export()
 
@@ -447,18 +441,14 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Robin Vale",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         cleared = await store.set_field(
             OWNER_PERSON_ID,
             ProfileField.LANGUAGE,
             None,
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert again.kind is UNCHANGED
@@ -484,9 +474,7 @@ class PersonModelStoreContract:
             field,
             value,
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert refused.kind is REFUSED
@@ -502,9 +490,7 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             value,
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert written.kind is WRITTEN
@@ -520,9 +506,7 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "x" * (FIELD_CHARS + 10),
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert written.kind is WRITTEN
@@ -547,16 +531,12 @@ class PersonModelStoreContract:
             ProfileField.TIME_ZONE,
             zone,
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         suggested = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.TIME_ZONE, zone),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert written.refusal is PersonModelRefusal.INVALID_VALUE
@@ -573,9 +553,7 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Robin",
             act=act,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert refused.refusal is PersonModelRefusal.INVALID_ACT
@@ -593,9 +571,7 @@ class PersonModelStoreContract:
         await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.NAME, "Robin Vale"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         before = await store.export()
 
@@ -605,9 +581,7 @@ class PersonModelStoreContract:
                 ProfileField.NAME,
                 "Robin Vale",
                 act=PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             )
 
         assert await store.export() == before
@@ -623,9 +597,7 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Robin Vale",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         [change] = (await owner(store)).changes
@@ -637,7 +609,7 @@ class PersonModelStoreContract:
     async def test_a_pin_points_at_its_memory_and_records_who_and_how(
         self, store: PersonModelStore
     ) -> None:
-        written = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_YES, placement=OWNERS_SCORE)
+        written = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_YES, score=OWNERS_STAMPS)
 
         assert written.kind is WRITTEN
         [pin] = (await owner(store)).pins
@@ -653,9 +625,7 @@ class PersonModelStoreContract:
         self, store: PersonModelStore
     ) -> None:
         """ADR-0362 §2:4: a pin by a yes on a card names the request whose ticket ran it."""
-        written = await store.add_pin(
-            OWNER_PERSON_ID, MEMORY, act=BY_A_TICKET, placement=OWNERS_SCORE
-        )
+        written = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_TICKET, score=OWNERS_STAMPS)
 
         assert written.kind is WRITTEN
         [pin] = (await owner(store)).pins
@@ -666,7 +636,7 @@ class PersonModelStoreContract:
     ) -> None:
         """ADR-0362 §2:5, ADR-0338 §4:7: a removed pin gains only when it was removed."""
         for act, memory in ((BY_A_TICKET, MEMORY), (BY_A_YES, OTHER_MEMORY)):
-            pinned = await store.add_pin(OWNER_PERSON_ID, memory, act=act, placement=OWNERS_SCORE)
+            pinned = await store.add_pin(OWNER_PERSON_ID, memory, act=act, score=OWNERS_STAMPS)
             assert pinned.record_id is not None
             await store.remove_pin(OWNER_PERSON_ID, pinned.record_id)
 
@@ -677,9 +647,9 @@ class PersonModelStoreContract:
     async def test_pinning_a_memory_already_pinned_changes_nothing(
         self, store: PersonModelStore
     ) -> None:
-        first = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        first = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
 
-        again = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_YES, placement=OWNERS_SCORE)
+        again = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_YES, score=OWNERS_STAMPS)
 
         assert again == PersonModelWrite(kind=UNCHANGED, record_id=first.record_id)
         assert len((await owner(store)).pins) == 1
@@ -694,13 +664,13 @@ class PersonModelStoreContract:
             else PersonModelAct(how=how, by=OWNER_PERSON_ID, episode_id=EPISODE)
         )
 
-        refused = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=act, placement=OWNERS_SCORE)
+        refused = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=act, score=OWNERS_STAMPS)
 
         assert refused.refusal is PersonModelRefusal.INVALID_ACT
         assert (await owner(store)).pins == ()
 
     async def test_unpinning_keeps_the_pin_marked_removed(self, store: PersonModelStore) -> None:
-        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
         assert pinned.record_id is not None
 
         removed = await store.remove_pin(OWNER_PERSON_ID, pinned.record_id)
@@ -717,11 +687,11 @@ class PersonModelStoreContract:
     async def test_a_memory_unpinned_is_pinned_again_by_a_new_pin(
         self, store: PersonModelStore
     ) -> None:
-        first = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        first = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
         assert first.record_id is not None
         await store.remove_pin(OWNER_PERSON_ID, first.record_id)
 
-        second = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        second = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
 
         assert second.kind is WRITTEN
         assert second.record_id != first.record_id
@@ -733,16 +703,14 @@ class PersonModelStoreContract:
         """Two ids that differ only in surrounding space name two memories (§4:1-§4:2)."""
         spaced = f" {MEMORY} "
 
-        first = await store.add_pin(OWNER_PERSON_ID, spaced, act=PANEL, placement=OWNERS_SCORE)
-        again = await store.add_pin(OWNER_PERSON_ID, spaced, act=PANEL, placement=OWNERS_SCORE)
-        other = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
-        marked = await store.add_style_mark(OWNER_PERSON_ID, spaced, placement=OWNERS_SCORE)
+        first = await store.add_pin(OWNER_PERSON_ID, spaced, act=PANEL, score=OWNERS_STAMPS)
+        again = await store.add_pin(OWNER_PERSON_ID, spaced, act=PANEL, score=OWNERS_STAMPS)
+        other = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
+        marked = await store.add_style_mark(OWNER_PERSON_ID, spaced, score=OWNERS_STAMPS)
         suggested = await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert again == PersonModelWrite(kind=UNCHANGED, record_id=first.record_id)
@@ -761,8 +729,8 @@ class PersonModelStoreContract:
         assert refused.refusal is PersonModelRefusal.UNKNOWN_RECORD
 
     async def test_pins_read_in_the_order_made(self, store: PersonModelStore) -> None:
-        await store.add_pin(OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, placement=OWNERS_SCORE)
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, score=OWNERS_STAMPS)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
 
         pins = (await owner(store)).pins
 
@@ -774,8 +742,8 @@ class PersonModelStoreContract:
     async def test_a_style_mark_points_at_its_memory_and_is_made_once(
         self, store: PersonModelStore
     ) -> None:
-        written = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, placement=OWNERS_SCORE)
-        again = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, placement=OWNERS_SCORE)
+        written = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS)
+        again = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS)
 
         assert written.kind is WRITTEN
         assert again == PersonModelWrite(kind=UNCHANGED, record_id=written.record_id)
@@ -785,11 +753,11 @@ class PersonModelStoreContract:
     async def test_a_memory_whose_mark_was_removed_is_not_marked_again(
         self, store: PersonModelStore
     ) -> None:
-        marked = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, placement=OWNERS_SCORE)
+        marked = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS)
         assert marked.record_id is not None
         removed = await store.remove_style_mark(OWNER_PERSON_ID, marked.record_id)
 
-        again = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, placement=OWNERS_SCORE)
+        again = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS)
 
         assert removed.kind is WRITTEN
         assert again.kind is UNCHANGED
@@ -809,9 +777,7 @@ class PersonModelStoreContract:
     ) -> None:
         proposed = field_suggestion(ProfileField.ADDRESS, "Robin")
 
-        written = await store.record_suggestion(
-            OWNER_PERSON_ID, proposed, placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
-        )
+        written = await store.record_suggestion(OWNER_PERSON_ID, proposed, score=OWNERS_STAMPS)
 
         assert written.kind is WRITTEN
         model = await owner(store)
@@ -832,17 +798,13 @@ class PersonModelStoreContract:
             ProfileField.ADDRESS,
             "Robin",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         again = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.ADDRESS, "Robin"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert again.kind is UNCHANGED
@@ -854,25 +816,19 @@ class PersonModelStoreContract:
         first = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.ADDRESS, "Robin"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         assert first.record_id is not None
         pending = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.ADDRESS, "Robin", episode="activation:act-2"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         await store.dismiss_suggestion(OWNER_PERSON_ID, first.record_id)
         dismissed = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.ADDRESS, "Robin", episode="activation:act-3"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert pending == PersonModelWrite(kind=UNCHANGED, record_id=first.record_id)
@@ -882,14 +838,12 @@ class PersonModelStoreContract:
     async def test_a_pin_suggestion_for_a_memory_pinned_is_not_recorded(
         self, store: PersonModelStore
     ) -> None:
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
 
         again = await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert again.kind is UNCHANGED
@@ -900,9 +854,7 @@ class PersonModelStoreContract:
         refused = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.TIME_ZONE, "Atlantis/Central"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         assert refused.refusal is PersonModelRefusal.INVALID_VALUE
@@ -914,9 +866,7 @@ class PersonModelStoreContract:
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.ADDRESS, "Robin"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         await store.set_field(
@@ -924,9 +874,7 @@ class PersonModelStoreContract:
             ProfileField.ADDRESS,
             "Robin",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         model = await owner(store)
@@ -941,12 +889,10 @@ class PersonModelStoreContract:
         await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_YES, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=BY_A_YES, score=OWNERS_STAMPS)
 
         [suggestion] = (await store.export()).suggestions
         assert suggestion.state is SuggestionState.ACCEPTED
@@ -957,14 +903,12 @@ class PersonModelStoreContract:
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.LANGUAGE, "Português"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         assert recorded.record_id is not None
 
         accepted = await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
         )
 
         assert accepted == PersonModelWrite(kind=WRITTEN, record_id=recorded.record_id)
@@ -983,14 +927,12 @@ class PersonModelStoreContract:
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         assert recorded.record_id is not None
 
         accepted = await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
         )
 
         assert accepted.kind is WRITTEN
@@ -1001,16 +943,14 @@ class PersonModelStoreContract:
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         assert recorded.record_id is not None
         await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id)
         before = await store.export()
 
         accepted = await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
         )
         dismissed = await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id)
 
@@ -1020,7 +960,7 @@ class PersonModelStoreContract:
 
     async def test_deciding_a_suggestion_not_held_is_refused(self, store: PersonModelStore) -> None:
         accepted = await store.accept_suggestion(
-            OWNER_PERSON_ID, "suggestion:never", by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, "suggestion:never", by=OWNER_PERSON_ID, score=OWNERS_STAMPS
         )
         dismissed = await store.dismiss_suggestion(OWNER_PERSON_ID, "suggestion:never")
 
@@ -1046,25 +986,19 @@ class PersonModelStoreContract:
                 ProfileField.NAME,
                 "Robin Vale",
                 act=BY_A_YES,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
-            await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE),
-            await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE),
+            await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS),
+            await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=OWNERS_STAMPS),
             await store.record_suggestion(
                 OWNER_PERSON_ID,
                 field_suggestion(ProfileField.ADDRESS, "Robin"),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
             await store.record_suggestion(
                 OWNER_PERSON_ID,
                 pin_suggestion(OTHER_MEMORY),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
         ]
         handed = {
@@ -1085,14 +1019,10 @@ class PersonModelStoreContract:
             for enum in (PersonActHow, PersonRole, ProfileField, SuggestionKind, SuggestionState)
             for member in enum
         } | {"input", SupportOrigin.USER_MESSAGE.value}
-        # The score handed each write, and the owner's first profile's, the store's own
-        # creation instant among its readings (ADR-0393 §4:2, §4:3).
-        assert OWNERS_SCORE.set_at is not None
-        handed |= {OWNERS_SCORE.set_at.isoformat().replace("+00:00", "Z")}
-        vocabulary |= {str(one.value) for enum in (PeopleSetKind, PlacementSetter) for one in enum}
-        # The say and level handed each write, and the forms a new profile holds (ADR-0395
-        # §2:4, §4:1).
-        vocabulary |= {ADDS_NO_ONE.value, LOWERS_NOTHING.value}
+        # The score handed each write, and the hub's stamp a new profile holds (ADR-0417
+        # §4, §8:3): speakers, viewers and surenesses.
+        handed |= {OWNER_PERSON_ID, HUB_ENTITY_ID, UNKNOWN.value}
+        vocabulary |= {str(one.value) for enum in (ViewersKind, Sureness) for one in enum}
 
         exported = (await store.export()).model_dump(mode="json")
 
@@ -1101,338 +1031,241 @@ class PersonModelStoreContract:
             handed | minted | instants | vocabulary
         )
 
-    # --- the score on every record (ADR-0393 §4) -----------------------------------
+    # --- the score on every record (ADR-0417 §6, ADR-0419 §2) ------------------------
 
     async def test_every_minted_record_carries_the_score_it_was_handed(
         self, store: PersonModelStore
     ) -> None:
-        """§4:2, §11: a change, a pin, a mark and a suggestion each carry their write's."""
+        """ADR-0417 §6: a change, a pin, a mark and a suggestion each carry their write's."""
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=ANYONE_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=WEAK_WORK_SCORE
         )
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=NO_ONES_SCORE)
-        await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=HUB_SCORE)
+        await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=OWNERS_STAMPS)
         await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.ADDRESS, "Rob"),
-            placement=NO_ONES_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
 
         model = await owner(store)
-        assert [one.placement for one in model.changes] == [ANYONE_SCORE]
-        assert [one.placement for one in model.pins] == [NO_ONES_SCORE]
-        assert [one.placement for one in model.style_marks] == [OWNERS_SCORE]
-        assert [one.placement for one in model.suggestions] == [NO_ONES_SCORE]
+        assert [one.score for one in model.changes] == [WEAK_WORK_SCORE]
+        assert [one.score for one in model.pins] == [HUB_SCORE]
+        assert [one.score for one in model.style_marks] == [OWNERS_STAMPS]
+        assert [one.score for one in model.suggestions] == [A_STRANGERS]
 
-    async def test_the_owners_first_profile_is_scored_for_their_home_s_people(
+    async def test_the_owners_first_profile_sets_no_field_and_carries_the_hub_s_stamp(
         self, store: PersonModelStore
     ) -> None:
-        """§4:3: brought in outside any work, the owner's profile is their home's people's."""
+        """ADR-0417 §8:3, ADR-0419 §2:4: no part, and the hub's stamp alone, from which the
+        built say adds no one and the level lowers nothing (§9's derivations)."""
         profile = (await owner(store)).profile
 
-        assert profile.placement.reach == PeopleSet.owner()
-        assert profile.placement.set_by is PlacementSetter.DERIVED
+        assert profile.parts == ()
+        assert profile.score == HUB_SCORE
+        assert (profile.say, profile.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
+        assert profile.placement.reach.is_anyone
 
-    async def test_a_field_s_write_meets_its_score_into_the_profile_s(
+    async def test_a_field_s_part_carries_its_change_s_score_and_the_profile_theirs(
         self, store: PersonModelStore
     ) -> None:
-        """§4:5: the profile only narrows, whatever a later write's score."""
+        """ADR-0419 §2:2 to §2:4: each field it sets is a part at the score of the change
+        that set its value; the profile's score is its parts' and the hub's stamp; a field
+        cleared leaves no part."""
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=NO_ONES_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=OWNERS_STAMPS
         )
-        narrowed = (await owner(store)).profile.placement
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.ADDRESS,
-            "Rob",
-            act=PANEL,
-            placement=ANYONE_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.ADDRESS, "Rob", act=PANEL, score=WEAK_WORK_SCORE
+        )
+        both = (await owner(store)).profile
+        await store.set_field(
+            OWNER_PERSON_ID, ProfileField.ADDRESS, None, act=PANEL, score=HUB_SCORE
         )
 
-        model = await owner(store)
-        assert narrowed.reach.is_no_one
-        assert model.profile.placement == narrowed
-        assert [one.placement for one in model.changes] == [NO_ONES_SCORE, ANYONE_SCORE]
+        profile = (await owner(store)).profile
+        assert both.parts == (
+            ProfilePart(field=ProfileField.NAME, score=OWNERS_STAMPS),
+            ProfilePart(field=ProfileField.ADDRESS, score=WEAK_WORK_SCORE),
+        )
+        assert both.score == scores_together(
+            HUB_SCORE, scores_together(OWNERS_STAMPS, WEAK_WORK_SCORE)
+        )
+        assert profile.parts == (ProfilePart(field=ProfileField.NAME, score=OWNERS_STAMPS),)
+        assert profile.score == scores_together(HUB_SCORE, OWNERS_STAMPS)
 
     async def test_a_write_that_changes_nothing_moves_no_score(
         self, store: PersonModelStore
     ) -> None:
-        """§3:3: a field set to the value it holds writes nothing, its profile's score too."""
+        """§3:3: a field set to the value it holds writes nothing, its part's score too."""
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=OWNERS_STAMPS
         )
-        before = (await owner(store)).profile.placement
+        before = await owner(store)
 
         again = await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=NO_ONES_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=A_STRANGERS
         )
 
         assert again.kind is UNCHANGED
-        assert (await owner(store)).profile.placement == before
+        assert await owner(store) == before
 
-    @pytest.mark.parametrize("handed", ["anyone", "no-one"])
-    async def test_a_removal_meets_its_score_into_the_pin_s_and_the_mark_s(
-        self, store: PersonModelStore, handed: str
+    async def test_a_removal_takes_its_score_into_the_pin_s_and_the_mark_s(
+        self, store: PersonModelStore
     ) -> None:
-        """§4:5: a removal gives the record the meet of its score and the one handed."""
-        score = ANYONE_SCORE if handed == "anyone" else NO_ONES_SCORE
-        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
-        marked = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, placement=OWNERS_SCORE)
+        """ADR-0417 §4:5: a removal gives the record its score and the one handed together."""
+        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
+        marked = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS)
         assert pinned.record_id is not None
         assert marked.record_id is not None
 
-        await store.remove_pin(OWNER_PERSON_ID, pinned.record_id, placement=score)
-        await store.remove_style_mark(OWNER_PERSON_ID, marked.record_id, placement=score)
+        await store.remove_pin(OWNER_PERSON_ID, pinned.record_id, score=A_STRANGERS)
+        await store.remove_style_mark(OWNER_PERSON_ID, marked.record_id, score=A_STRANGERS)
 
         model = await owner(store)
-        met = Placement.narrowest_of((OWNERS_SCORE, score))
-        assert [one.placement for one in model.pins] == [met]
-        assert [one.placement for one in model.style_marks] == [met]
-        assert met == (OWNERS_SCORE if handed == "anyone" else NO_ONES_SCORE)
+        together = scores_together(OWNERS_STAMPS, A_STRANGERS)
+        assert [one.score for one in model.pins] == [together]
+        assert [one.score for one in model.style_marks] == [together]
 
     async def test_a_removal_handed_no_score_keeps_the_record_s(
         self, store: PersonModelStore
     ) -> None:
-        """§4:5: ``None`` is a rule giving nothing narrower."""
-        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=NO_ONES_SCORE)
+        """ADR-0417 §4:5: ``None`` adds nothing."""
+        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=A_STRANGERS)
         assert pinned.record_id is not None
 
         await store.remove_pin(OWNER_PERSON_ID, pinned.record_id)
 
-        assert [one.placement for one in (await owner(store)).pins] == [NO_ONES_SCORE]
+        assert [one.score for one in (await owner(store)).pins] == [A_STRANGERS]
 
-    async def test_a_dismissal_meets_its_score_into_the_suggestion_s(
+    async def test_a_dismissal_takes_its_score_into_the_suggestion_s(
         self, store: PersonModelStore
     ) -> None:
-        """§4:5: the suggestion dismissed takes the meet."""
+        """ADR-0417 §4:5: the suggestion dismissed takes the two together."""
         recorded = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            pin_suggestion(MEMORY),
-            placement=ANYONE_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, pin_suggestion(MEMORY), score=A_STRANGERS
         )
         assert recorded.record_id is not None
 
-        await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id, placement=OWNERS_SCORE)
+        await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id, score=OWNERS_STAMPS)
 
         (dismissed,) = (await store.export()).suggestions
-        assert dismissed.placement == OWNERS_SCORE
+        assert dismissed.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
 
-    async def test_a_change_an_acceptance_makes_lies_inside_the_suggestion_s_score(
+    async def test_a_change_an_acceptance_makes_carries_the_suggestion_s_score(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0390 §5:5: the change names the suggestion, so its score is inside it."""
+        """ADR-0390 §5:5, ADR-0417 §4:14, ADR-0395 §3:6, ADR-0419 §2:2: the change names the
+        suggestion, so it carries the suggestion's score as recorded, accepting being no
+        review, and so does the field's part; the suggestion takes the acceptance's."""
         recorded = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.ADDRESS, "Rob"),
-            placement=NO_ONES_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
         assert recorded.record_id is not None
 
         await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
         )
 
         model = await owner(store)
         (change,) = model.changes
         (accepted,) = (await store.export()).suggestions
         assert change.suggestion_id == accepted.id
-        assert accepted.placement == NO_ONES_SCORE
-        assert change.placement == NO_ONES_SCORE
-        assert model.profile.placement.reach.is_no_one
+        assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
+        assert change.score == A_STRANGERS
+        assert model.profile.part(ProfileField.ADDRESS) == ProfilePart(
+            field=ProfileField.ADDRESS, score=A_STRANGERS
+        )
 
     async def test_a_pin_an_acceptance_makes_takes_the_acceptance_s_score(
         self, store: PersonModelStore
     ) -> None:
-        """§4:3: the pin names no suggestion; the suggestion accepted takes the meet."""
+        """The pin names no suggestion; the suggestion accepted takes the two together."""
         recorded = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            pin_suggestion(MEMORY),
-            placement=NO_ONES_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, pin_suggestion(MEMORY), score=A_STRANGERS
         )
         assert recorded.record_id is not None
 
         await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
         )
 
         (pin,) = (await owner(store)).pins
         (accepted,) = (await store.export()).suggestions
-        assert pin.placement == OWNERS_SCORE
-        assert accepted.placement == NO_ONES_SCORE
+        assert pin.score == OWNERS_STAMPS
+        assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
 
-    async def test_a_write_that_takes_up_a_suggestion_meets_its_score_into_it(
+    async def test_a_write_that_takes_up_a_suggestion_takes_its_score_into_it(
         self, store: PersonModelStore
     ) -> None:
-        """§8:9, ADR-0393 §4:5: a field's write and a pin accept what they take up, meeting."""
+        """§8:9, ADR-0417 §4:5: a field's write and a pin accept what they take up."""
         await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.ADDRESS, "Rob"),
-            placement=ANYONE_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=HUB_SCORE
         )
-        await store.record_suggestion(
-            OWNER_PERSON_ID,
-            pin_suggestion(MEMORY),
-            placement=ANYONE_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        )
+        await store.record_suggestion(OWNER_PERSON_ID, pin_suggestion(MEMORY), score=HUB_SCORE)
 
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.ADDRESS,
-            "Rob",
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.ADDRESS, "Rob", act=PANEL, score=OWNERS_STAMPS
         )
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=NO_ONES_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=A_STRANGERS)
 
         decided = (await store.export()).suggestions
-        assert [(one.state, one.placement) for one in decided] == [
-            (SuggestionState.ACCEPTED, OWNERS_SCORE),
-            (SuggestionState.ACCEPTED, NO_ONES_SCORE),
+        assert [(one.state, one.score) for one in decided] == [
+            (SuggestionState.ACCEPTED, scores_together(HUB_SCORE, OWNERS_STAMPS)),
+            (SuggestionState.ACCEPTED, scores_together(HUB_SCORE, A_STRANGERS)),
         ]
 
     @pytest.mark.parametrize("score", list(REFUSED_SCORES), ids=list(REFUSED_SCORES))
     async def test_every_write_refuses_a_score_no_write_may_carry(
         self, store: PersonModelStore, score: str
     ) -> None:
-        """ADR-0393 §2:3: a group, or any person but the owner, before anything is written."""
+        """ADR-0417 §10:1, §10:2: a stamp naming a person other than the owner, one built
+        round its type's validation, or no score at all, before anything is written."""
         refused = REFUSED_SCORES[score]
-        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
         recorded = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.ADDRESS, "Rob"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=OWNERS_STAMPS
         )
         assert pinned.record_id is not None
         assert recorded.record_id is not None
         before = await store.export()
         writes: list[Callable[[], Awaitable[object]]] = [
             lambda: store.set_field(
-                OWNER_PERSON_ID,
-                ProfileField.NAME,
-                "Robin",
-                act=PANEL,
-                placement=refused,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=refused
             ),
-            lambda: store.add_pin(OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, placement=refused),
-            lambda: store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=refused),
+            lambda: store.add_pin(OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, score=refused),
+            lambda: store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=refused),
             lambda: store.record_suggestion(
-                OWNER_PERSON_ID,
-                pin_suggestion(OTHER_MEMORY),
-                placement=refused,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                OWNER_PERSON_ID, pin_suggestion(OTHER_MEMORY), score=refused
             ),
             lambda: store.accept_suggestion(
-                OWNER_PERSON_ID, str(recorded.record_id), by=OWNER_PERSON_ID, placement=refused
+                OWNER_PERSON_ID, str(recorded.record_id), by=OWNER_PERSON_ID, score=refused
             ),
-            lambda: store.remove_pin(OWNER_PERSON_ID, str(pinned.record_id), placement=refused),
-            lambda: store.remove_style_mark(OWNER_PERSON_ID, "mark:none", placement=refused),
+            lambda: store.remove_pin(OWNER_PERSON_ID, str(pinned.record_id), score=refused),
+            lambda: store.remove_style_mark(OWNER_PERSON_ID, "mark:none", score=refused),
             lambda: store.dismiss_suggestion(
-                OWNER_PERSON_ID, str(recorded.record_id), placement=refused
+                OWNER_PERSON_ID, str(recorded.record_id), score=refused
             ),
         ]
 
         for write in writes:
-            with pytest.raises(ValueError, match=r"score|Placement|people"):
+            with pytest.raises((TypeError, ValueError), match=r"score|stamp"):
                 await write()
 
         assert await store.export() == before
 
-    # --- the say and the level (ADR-0395 §3, §4:1) -------------------------------------
-
-    async def test_a_new_profile_adds_no_one_and_lowers_nothing(
-        self, store: PersonModelStore
-    ) -> None:
-        """ADR-0395 §3, a value code sets: the owner's first profile holds no text."""
-        profile = (await owner(store)).profile
-
-        assert (profile.say, profile.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
-
-    async def test_a_field_s_change_carries_the_say_and_level_it_was_handed(
-        self, store: PersonModelStore
-    ) -> None:
-        """§4:1: the change carries the writer's own; the profile takes them folded in."""
-        await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=BY_A_TICKET,
-            placement=OWNERS_SCORE,
-            say=OWNER_WITH_A_STRANGER,
-            level=Sureness.NORMAL,
-        )
-
-        model = await owner(store)
-        [change] = model.changes
-        assert (change.say, change.level) == (OWNER_WITH_A_STRANGER, Sureness.NORMAL)
-        assert (model.profile.say, model.profile.level) == (
-            OWNER_WITH_A_STRANGER,
-            Sureness.NORMAL,
-        )
+    # --- the say and the level, derived (ADR-0417 §9:2; ADR-0400 §2) ------------------
 
     async def _written(
         self, store: PersonModelStore, field: ProfileField, value: str | None, said: Said
     ) -> PersonModelWrite:
-        return await store.set_field(
-            OWNER_PERSON_ID,
-            field,
-            value,
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=said[0],
-            level=said[1],
-        )
+        return await store.set_field(OWNER_PERSON_ID, field, value, act=PANEL, score=scored(said))
 
     async def test_a_field_the_owner_sets_anew_clears_what_a_weak_work_left(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0400 §2:1, §2:3, §3:1: the owner names themselves; a work holding a stranger at
-        weak sets the same field; the owner sets it anew by their own act. The field counts
-        at that write alone, so the profile is no longer weak; each change keeps its own."""
+        """ADR-0400 §2:1, §2:3, §3:1, as the parts carry it (ADR-0419 §2:2): the owner names
+        themselves; a work holding a stranger at weak sets the same field; the owner sets it
+        anew by their own act. The field's part is that write's alone, so the profile is no
+        longer weak; each change keeps its own."""
         await self._written(store, ProfileField.NAME, "Robin", OWNERS)
         await self._written(store, ProfileField.NAME, "Bob", WEAK_WORK)
         weakened = (await owner(store)).profile
@@ -1441,15 +1274,19 @@ class PersonModelStoreContract:
 
         model = await owner(store)
         assert (weakened.say, weakened.level) == WEAK_WORK
-        assert (model.profile.say, model.profile.level) == OWNERS
-        assert [(one.say, one.level) for one in model.changes] == [OWNERS, WEAK_WORK, OWNERS]
+        assert (model.profile.say, model.profile.level) == OWNERS_READ
+        assert [(one.say, one.level) for one in model.changes] == [
+            OWNERS_READ,
+            WEAK_WORK,
+            OWNERS_READ,
+        ]
 
     async def test_typing_the_value_a_field_holds_changes_nothing(
         self, store: PersonModelStore
     ) -> None:
         """ADR-0400 §2:3, ADR-0338 §3:3: the owner typing the value a weak work set is no
-        write, so the field still counts at the work's write; clearing it and setting it
-        again is how the owner takes it back."""
+        write, so the field keeps the work's part; clearing it and setting it again is how
+        the owner takes it back."""
         await self._written(store, ProfileField.NAME, "Robin", WEAK_WORK)
         before = await owner(store)
 
@@ -1460,13 +1297,13 @@ class PersonModelStoreContract:
         await self._written(store, ProfileField.NAME, None, OWNERS)
         await self._written(store, ProfileField.NAME, "Robin", OWNERS)
         profile = (await owner(store)).profile
-        assert (profile.say, profile.level) == OWNERS
+        assert (profile.say, profile.level) == OWNERS_READ
 
     async def test_a_field_counts_at_its_latest_change_and_one_holding_none_at_nothing(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0400 §2:1: a field holding a value counts at its latest logged change's say
-        and level; a field holding none adds no one and lowers nothing, whoever cleared it."""
+        """ADR-0400 §2:1, ADR-0419 §2:3: a field holding a value is a part at its latest
+        change's score; a field holding none is no part, whoever cleared it."""
         await self._written(store, ProfileField.NAME, "Robin", WEAK_WORK)
         await self._written(store, ProfileField.ADDRESS, "Rob", (A_STRANGER, Sureness.NONE))
 
@@ -1478,202 +1315,85 @@ class PersonModelStoreContract:
         profile = (await owner(store)).profile
         assert (profile.say, profile.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
 
-    async def test_the_profile_is_its_fields_taken_together_by_the_one_fold(
-        self, store: PersonModelStore
-    ) -> None:
-        """ADR-0400 §2:2, §2:3, ADR-0407 §5:2: two fields at their own writes; a write of one
-        replaces that field's alone, so the owner setting another anew lifts the owner's
-        none, and the field holding anyone's voice alone keeps the stranger in the say but
-        lowers no level."""
-        await self._written(store, ProfileField.NAME, "Robin", (A_STRANGER, Sureness.WEAK))
+    async def test_the_profile_is_its_parts_taken_together(self, store: PersonModelStore) -> None:
+        """ADR-0400 §2:2, §2:3, as ADR-0419 §2:4 carries it: two fields at their own writes;
+        a write of one replaces that field's part alone, so the owner setting another anew
+        lifts the owner's none, and the part holding anyone's voice alone keeps the stranger
+        in the derived say but lowers no level."""
+        await self._written(store, ProfileField.NAME, "Robin", (A_STRANGER, Sureness.NONE))
         await self._written(store, ProfileField.LANGUAGE, "English", (OWNERS_SAY, Sureness.NONE))
         both = (await owner(store)).profile
 
         await self._written(store, ProfileField.LANGUAGE, "Português", OWNERS)
 
         profile = (await owner(store)).profile
-        assert (both.say, both.level) == (OWNER_WITH_A_STRANGER, Sureness.NONE)
-        assert (profile.say, profile.level) == (OWNER_WITH_A_STRANGER, LOWERS_NOTHING)
+        assert (both.say, both.level) == (A_STRANGER, Sureness.NONE)
+        assert (profile.say, profile.level) == (OWNER_WITH_A_STRANGER, Sureness.NORMAL)
 
-    async def test_every_field_write_logs_its_own_say_and_each_value_traces_to_one_change(
+    async def test_every_field_write_logs_its_own_score_and_each_value_traces_to_one_change(
         self, store: PersonModelStore
     ) -> None:
         """§3:5, §3:6: the panel's, a work's and an accepted suggestion's writes each log a
-        change carrying that write's own say and level, so each field's current value is
-        the ``new`` of the last change of that field, which carries who wrote it."""
+        change carrying that write's own score, so each field's current value is the
+        ``new`` of the last change of that field, whose score its part carries."""
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=OWNERS_STAMPS
         )
         await store.set_field(
             OWNER_PERSON_ID,
             ProfileField.TIME_ZONE,
             "Europe/Lisbon",
             act=BY_A_TICKET,
-            placement=OWNERS_SCORE,
-            say=OWNER_WITH_A_STRANGER,
-            level=Sureness.NONE,
+            score=WEAK_WORK_SCORE,
         )
         recorded = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.LANGUAGE, "Português"),
-            placement=OWNERS_SCORE,
-            say=A_STRANGER,
-            level=Sureness.WEAK,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.LANGUAGE, "Português"), score=HUB_SCORE
         )
         assert recorded.record_id is not None
         await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=A_STRANGERS
         )
 
         model = await owner(store)
         expected = {
-            ProfileField.NAME: (OWNERS_SAY, LOWERS_NOTHING),
-            ProfileField.TIME_ZONE: (OWNER_WITH_A_STRANGER, Sureness.NONE),
-            ProfileField.LANGUAGE: (A_STRANGER, Sureness.WEAK),
+            ProfileField.NAME: OWNERS_STAMPS,
+            ProfileField.TIME_ZONE: WEAK_WORK_SCORE,
+            ProfileField.LANGUAGE: HUB_SCORE,
         }
-        for field, said in expected.items():
+        for field, score in expected.items():
             last = [one for one in model.changes if one.field is field][-1]
             assert last.new == model.profile.value(field)
-            assert (last.say, last.level) == said
-        assert (model.profile.say, model.profile.level) == (OWNER_WITH_A_STRANGER, Sureness.NONE)
+            assert last.score == score
+            assert model.profile.part(field) == ProfilePart(field=field, score=score)
         assert (await store.export()).changes == model.changes
 
-    async def test_a_write_that_changes_nothing_moves_no_say_or_level(
+    async def test_deciding_a_suggestion_keeps_the_say_it_was_recorded_with(
         self, store: PersonModelStore
     ) -> None:
-        """§3:3: a field set to the value it holds logs nothing and folds nothing in."""
-        await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        )
-        before = await owner(store)
-
-        again = await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=A_STRANGER,
-            level=Sureness.NONE,
-        )
-
-        assert again.kind is UNCHANGED
-        assert await owner(store) == before
-
-    async def test_a_suggestion_carries_the_say_and_level_it_was_handed_and_deciding_moves_none(
-        self, store: PersonModelStore
-    ) -> None:
-        """§4:1, §3's row for a value code sets: deciding writes a state and an instant."""
+        """A dismissal handed no score, and a field's write taking a suggestion up under the
+        owner's own score, leave each suggestion's derived say as recorded: the owner's
+        stamp adds no one a suggestion naming the owner did not name."""
         dismissed = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.ADDRESS, "Rob"),
-            placement=OWNERS_SCORE,
-            say=A_STRANGER,
-            level=Sureness.NONE,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
         taken_up = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.NAME, "Robin"),
-            placement=OWNERS_SCORE,
-            say=OWNER_WITH_A_STRANGER,
-            level=Sureness.WEAK,
+            OWNER_PERSON_ID, field_suggestion(ProfileField.NAME, "Robin"), score=WEAK_WORK_SCORE
         )
         assert dismissed.record_id is not None
         assert taken_up.record_id is not None
-        pending = {one.id: (one.say, one.level) for one in (await owner(store)).suggestions}
+        pending = {one.id: one.say for one in (await owner(store)).suggestions}
 
         await store.dismiss_suggestion(OWNER_PERSON_ID, dismissed.record_id)
         await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.NAME,
-            "Robin",
-            act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.NAME, "Robin", act=PANEL, score=OWNERS_STAMPS
         )
 
-        decided = {one.id: (one.say, one.level) for one in (await store.export()).suggestions}
+        decided = {one.id: one.say for one in (await store.export()).suggestions}
         assert pending == {
-            dismissed.record_id: (A_STRANGER, Sureness.NONE),
-            taken_up.record_id: (OWNER_WITH_A_STRANGER, Sureness.WEAK),
+            dismissed.record_id: A_STRANGER,
+            taken_up.record_id: OWNER_WITH_A_STRANGER,
         }
         assert decided == pending
-
-    async def test_accepting_a_field_suggestion_logs_a_change_carrying_the_suggestion_s(
-        self, store: PersonModelStore
-    ) -> None:
-        """ADR-0395 §3:6: accepting is no review, so the field carries the suggestion's say
-        and level, and the profile folds them in (§3:5) by ADR-0407 §5:2's one fold, which
-        gives anyone's voice alone :attr:`Sureness.NONE`."""
-        recorded = await store.record_suggestion(
-            OWNER_PERSON_ID,
-            field_suggestion(ProfileField.LANGUAGE, "Português"),
-            placement=OWNERS_SCORE,
-            say=A_STRANGER,
-            level=Sureness.WEAK,
-        )
-        assert recorded.record_id is not None
-
-        await store.accept_suggestion(
-            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
-        )
-
-        model = await owner(store)
-        [change] = model.changes
-        assert (change.say, change.level) == (A_STRANGER, Sureness.WEAK)
-        assert (model.profile.say, model.profile.level) == (A_STRANGER, Sureness.NONE)
-        [suggestion] = (await store.export()).suggestions
-        assert (suggestion.say, suggestion.level) == (A_STRANGER, Sureness.WEAK)
-
-    @pytest.mark.parametrize("bent", sorted(REFUSED_SAIDS))
-    async def test_every_minting_write_refuses_a_say_or_level_no_write_may_carry(
-        self, store: PersonModelStore, bent: str
-    ) -> None:
-        """ADR-0395 §2:5: refused as handed, before anything is read or written.
-
-        A say naming any person but the owner, a people set, a say or a level built round
-        validation, and text spelling a level or a form, each refused by
-        :func:`~ai_assistant.core.types.checked_said` rather than read or coerced.
-        """
-        say, level = REFUSED_SAIDS[bent]
-        before = await store.export()
-        writes: list[Callable[[], Awaitable[object]]] = [
-            lambda: store.set_field(
-                OWNER_PERSON_ID,
-                ProfileField.NAME,
-                "Robin",
-                act=PANEL,
-                placement=OWNERS_SCORE,
-                say=say,
-                level=level,
-            ),
-            lambda: store.record_suggestion(
-                OWNER_PERSON_ID,
-                field_suggestion(ProfileField.ADDRESS, "Rob"),
-                placement=OWNERS_SCORE,
-                say=say,
-                level=level,
-            ),
-        ]
-
-        for write in writes:
-            with pytest.raises(ValueError, match=r"a say no write may carry|a level no write"):
-                await write()
-
-        assert await store.export() == before
 
     # --- the export and the clear (§10:5) --------------------------------------------
 
@@ -1683,39 +1403,31 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Robin Vale",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         await store.set_field(
             OWNER_PERSON_ID,
             ProfileField.LANGUAGE,
             "Portuguese",
             act=BY_A_TICKET,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
-        await store.add_pin(OWNER_PERSON_ID, "memory:tea", act=BY_A_TICKET, placement=OWNERS_SCORE)
-        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, "memory:tea", act=BY_A_TICKET, score=OWNERS_STAMPS)
+        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
         assert pinned.record_id is not None
         await store.remove_pin(OWNER_PERSON_ID, pinned.record_id)
-        await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE)
+        await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=OWNERS_STAMPS)
         dismissed = await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(OTHER_MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         assert dismissed.record_id is not None
         await store.dismiss_suggestion(OWNER_PERSON_ID, dismissed.record_id)
         await store.record_suggestion(
             OWNER_PERSON_ID,
             field_suggestion(ProfileField.ADDRESS, "Robin"),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         exported = await store.export()
@@ -1741,18 +1453,14 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Robin Vale",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
-        await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
+        await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=OWNERS_STAMPS)
         await store.record_suggestion(
             OWNER_PERSON_ID,
             pin_suggestion(OTHER_MEMORY),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
         erased = await store.clear()
@@ -1826,20 +1534,16 @@ class PersonModelStoreContract:
         for no one, which sees the shared things by home; the unbound store holds it.
         """
         store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
-        anyone = Placement()
+        anyone = Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+        )
         assert (
             await store.set_field(
-                OWNER_PERSON_ID,
-                ProfileField.NAME,
-                "Sam",
-                act=PANEL,
-                placement=anyone,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                OWNER_PERSON_ID, ProfileField.NAME, "Sam", act=PANEL, score=anyone
             )
         ).kind is WRITTEN
         assert (
-            await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=anyone)
+            await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=anyone)
         ).kind is WRITTEN
         held = await store.read(OWNER_PERSON_ID)
         assert held is not None
@@ -1871,23 +1575,19 @@ class PersonModelStoreContract:
                 ProfileField.NAME,
                 "Elsewhere",
                 act=PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
-            await bound.add_pin(OWNER_PERSON_ID, "memory:later", act=PANEL, placement=OWNERS_SCORE),
+            await bound.add_pin(OWNER_PERSON_ID, "memory:later", act=PANEL, score=OWNERS_STAMPS),
             await bound.remove_pin(OWNER_PERSON_ID, pin),
-            await bound.add_style_mark(OWNER_PERSON_ID, "memory:later", placement=OWNERS_SCORE),
+            await bound.add_style_mark(OWNER_PERSON_ID, "memory:later", score=OWNERS_STAMPS),
             await bound.remove_style_mark(OWNER_PERSON_ID, mark),
             await bound.record_suggestion(
                 OWNER_PERSON_ID,
                 pin_suggestion("memory:later"),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
             await bound.accept_suggestion(
-                OWNER_PERSON_ID, pending, by=OWNER_PERSON_ID, placement=OWNERS_SCORE
+                OWNER_PERSON_ID, pending, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
             ),
             await bound.dismiss_suggestion(OWNER_PERSON_ID, pending),
         ]
@@ -1902,9 +1602,7 @@ class PersonModelStoreContract:
             ProfileField.NAME,
             "Later",
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
         assert written.kind is WRITTEN
 
@@ -1962,9 +1660,7 @@ class PersonModelStoreContract:
                 ProfileField.NAME,
                 "Counted",
                 act=PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             )
         assert written.kind is WRITTEN
         assert not [event for event in events if event["event"] == "sight_counted"]
@@ -1986,7 +1682,7 @@ class PersonModelStoreContract:
         """§7:1: a binding is over the store's own records, not a copy of them."""
         store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
         bound = store.bound(SIGHTS["owners-work"])
-        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
         model = await bound.read(OWNER_PERSON_ID)
         assert model is not None
         assert [one.memory_id for one in model.pins] == [MEMORY]
@@ -2050,12 +1746,10 @@ class PersonModelStoreContract:
                 ProfileField.NAME,
                 "Elsewhere",
                 act=PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             ),
-            await bound.add_pin(OWNER_PERSON_ID, "memory:later", act=PANEL, placement=OWNERS_SCORE),
-            await bound.add_style_mark(OWNER_PERSON_ID, "memory:later", placement=OWNERS_SCORE),
+            await bound.add_pin(OWNER_PERSON_ID, "memory:later", act=PANEL, score=OWNERS_STAMPS),
+            await bound.add_style_mark(OWNER_PERSON_ID, "memory:later", score=OWNERS_STAMPS),
         ]
         assert [(one.kind, one.refusal) for one in refused] == [
             (REFUSED, PersonModelRefusal.UNKNOWN_PERSON)
@@ -2103,17 +1797,15 @@ async def _sight_history(store: PersonModelStore) -> None:
                 field,
                 value,
                 act=PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=OWNERS_STAMPS,
             )
         ).kind is WRITTEN
     for memory in (MEMORY, OTHER_MEMORY):
         assert (
-            await store.add_pin(OWNER_PERSON_ID, memory, act=PANEL, placement=OWNERS_SCORE)
+            await store.add_pin(OWNER_PERSON_ID, memory, act=PANEL, score=OWNERS_STAMPS)
         ).kind is WRITTEN
         assert (
-            await store.add_style_mark(OWNER_PERSON_ID, memory, placement=OWNERS_SCORE)
+            await store.add_style_mark(OWNER_PERSON_ID, memory, score=OWNERS_STAMPS)
         ).kind is WRITTEN
     first = await store.read(OWNER_PERSON_ID)
     assert first is not None
@@ -2122,16 +1814,12 @@ async def _sight_history(store: PersonModelStore) -> None:
     pending = await store.record_suggestion(
         OWNER_PERSON_ID,
         pin_suggestion("memory:third"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     dismissed = await store.record_suggestion(
         OWNER_PERSON_ID,
         field_suggestion(ProfileField.NAME, "Samuel"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     assert pending.kind is dismissed.kind is WRITTEN
     assert dismissed.record_id is not None

@@ -20,7 +20,7 @@ from test_activation_state import _admitted
 from test_planning import _episode
 
 from ai_assistant.core.errors import MemoryStoreError
-from ai_assistant.core.types import LOWERS_NOTHING, ChannelIdentity, Profile, Sureness
+from ai_assistant.core.types import ChannelIdentity, Sureness
 from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.cut import ChosenBy, CutMode
@@ -28,10 +28,10 @@ from ai_assistant.orchestration.disclosure import UnboundedAudienceSupply
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.planning import NewsShown, PlanningWork
 from ai_assistant.orchestration.said import Said
-from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -155,9 +155,7 @@ class _Blocks:
             return SimpleNamespace(
                 standing_pins=self.pins,
                 changes=(),
-                profile=Profile(
-                    name="Leo", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
+                profile=profile_of(name="Leo", score=OWNERS_STAMPS),
             )
 
         return SimpleNamespace(read=read)

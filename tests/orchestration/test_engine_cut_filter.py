@@ -34,10 +34,10 @@ from ai_assistant.core.types import (
     NewConversation,
     PeopleSet,
     Placement,
-    Profile,
     TextChannelPayload,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration import engine as engine_module
 from ai_assistant.orchestration.activation_state import (
@@ -53,6 +53,7 @@ from ai_assistant.orchestration.understanding import SuppliedWindow, Windows
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeModelProvider
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
@@ -219,7 +220,9 @@ async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
     plain = memory("m-2", "Eats no meat.")
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(
+            name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement())
+        ),
         kept=(KeptInMind(memory=secret, pinned=True), KeptInMind(memory=plain, pinned=True)),
     )
     harness, model = await _deciding(secret, plain)
@@ -247,7 +250,9 @@ async def _always_in_mind(*pinned: Memory) -> str:
     """Always in mind, as a run after the cut of anyone renders the owner's block."""
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(
+            name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement())
+        ),
         kept=tuple(KeptInMind(memory=one, pinned=True) for one in pinned),
     )
     harness, model = await _deciding(*pinned)
