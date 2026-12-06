@@ -1,6 +1,6 @@
 # 132. The upcoming-event producer notices a start instant and concludes nothing about it
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0416 (§1:1, while that decision stands: the producer is not run)
 - Date: 2026-08-11
 - **Durability clause.** Every reference below to ADR-NNNN is to its text as it
   stood at this ADR's base, `9714787c`, not to its status on any later day. Every
@@ -11,6 +11,7 @@
   in this clone's frame, the convention ADR-0112, ADR-0113, ADR-0129 and ADR-0131
   state for their own; the base named here is the anchor that does not move under
   either frame.
+- Partially superseded: 2026-12-06 by [ADR-0416](0416-for-now-no-routine-job-that-reads-content-runs-each-is-removed-with-a-return-and-remember-is-not-offered-while-the-observer-is-off.md) — §1:1: for now no routine job that reads content runs; the job is taken out of what the hub wires and runs in the build that retires a record's home, and returns only under a later decision (ADR-0416 §2:1, §3:1, §5), the upcoming-event producer among them. Every other clause has no subject while ADR-0416 stands, and is rewritten by none of it (ADR-0416 §7:3). Every other clause stands. This replacement takes effect on ratification of ADR-0416. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
