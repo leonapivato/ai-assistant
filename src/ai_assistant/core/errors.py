@@ -2021,6 +2021,20 @@ class PermissionLineStoreError(AssistantError):
     """
 
 
+class PermissionTableStoreError(AssistantError):
+    """The table store could not read or write its rows (ADR-0418 §3:10).
+
+    Its own class because a kind's table of rows is none of the things the existing errors
+    name, and not the line store's (ADR-0418 §3:12): a caller reading a kind's table can
+    catch a fault of this store without catching another store's.
+
+    **It is raised only for a store fault**, a stored row that is not a row and a file
+    this store does not open among them, never for a write the store declines: every
+    declined write is a :class:`~ai_assistant.core.types.RowChange` that says ``unchanged``
+    or ``refused`` with its reason, and a malformed *argument* is a ``ValueError``.
+    """
+
+
 class ThingRecordStoreError(AssistantError):
     """The store of whose each thing is could not read or write its records (ADR-0381 §3).
 

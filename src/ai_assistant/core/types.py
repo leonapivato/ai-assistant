@@ -31968,3 +31968,367 @@ def _stamp_exactly(value: Stamp) -> Stamp | None:
         return None
     # Text spelling Unknown is coerced to it on validation; held as text, it is no speaker.
     return rebuilt if type(rebuilt.speaker) is type(speaker) else None
+
+
+# --- a kind, a row and a table (ADR-0418 §2, §3) ---------------------------------------
+#
+# A permission is a **row** in a **kind's table** (ADR-0415 §4): a kind is one of the named
+# sorts a tool puts each call into (ADR-0418 §2:1), and its table holds at most one row per
+# speaker, one **default row** for every known speaker without one, and one row for
+# Unknown (§2:9). One pure function, :func:`read_row`, gives the row the hub reads for a
+# speaker (§2:10); the store that keeps the rows and every change to them is
+# ``PermissionTableStore`` (§3). These are the values and the function alone: what a call
+# is sorted into, what the check makes of a row it reads and how a kind's audience is held
+# are later lanes' (ADR-0418 §4, §6, §10:5).
+
+#: Every capability's catch-all kind, by name (ADR-0418 §2:2): the kind a call is sorted
+#: into where it cannot be sorted (§4:5), and a tool's one kind where it has one.
+CATCH_ALL_KIND: Final = "any"
+
+
+class CallKind(BaseModel):
+    """A kind: a capability and a name (ADR-0418 §2:1).
+
+    Two kinds are equal exactly where both their capability and their name are. A kind
+    belongs to its capability, so every declaration of one capability names the same kinds.
+
+    Attributes:
+        capability: The capability whose calls it sorts, by its ``capability`` value.
+        name: Its name among that capability's kinds, :data:`CATCH_ALL_KIND` among them.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    capability: VisibleIdentifier
+    name: VisibleIdentifier
+
+
+class AnyKnownSpeaker(Enum):
+    """What the default row names: any known speaker without a row of its own (§2:3).
+
+    Said by one value, :data:`ANY_KNOWN_SPEAKER`, as :data:`UNKNOWN` is said. It is no
+    text, so no identifier is ever read as it, and no speaker: a row naming it is the
+    kind's default row (ADR-0415 §4:2).
+    """
+
+    ANY_KNOWN_SPEAKER = "any_known_speaker"
+    """The default row's subject, the one value."""
+
+
+#: The default row's subject (ADR-0418 §2:3).
+ANY_KNOWN_SPEAKER: Final = AnyKnownSpeaker.ANY_KNOWN_SPEAKER
+
+
+def _a_rows_speaker(value: str) -> str:
+    """Refuse the hub's identifier as a row's speaker (ADR-0418 §2:4, ADR-0415 §8:1).
+
+    Raises:
+        ValueError: If it is :data:`HUB_ENTITY_ID`.
+    """
+    if value == HUB_ENTITY_ID:
+        msg = "no row names the hub, which has no rows of its own (ADR-0418 §2:4)"
+        raise ValueError(msg)
+    return value
+
+
+type RowSpeaker = Annotated[SpeakerIdentifier, AfterValidator(_a_rows_speaker)]
+"""A speaker a row may name as its own: a person's or an entity's identifier other than
+:data:`HUB_ENTITY_ID`, held verbatim (ADR-0418 §2:3, §2:4). Never a group's."""
+
+type RowFor = RowSpeaker | AnyKnownSpeaker | Unknown
+"""Whom a row is for (ADR-0418 §2:3): a speaker, by its identifier, for that speaker's own
+row; :data:`ANY_KNOWN_SPEAKER` for the default row; or :data:`UNKNOWN` for Unknown's row.
+No row is for a group or for the hub (§2:4)."""
+
+#: The thresholds a row may hold (ADR-0418 §2:6): never ``none`` or ``strong``, which
+#: ``Sureness`` keeps until the last lane (ADR-0417 §2:5).
+_ROW_THRESHOLDS: Final = frozenset({Sureness.WEAK, Sureness.NORMAL, Sureness.CONFIRMED})
+
+
+def _a_row_threshold(value: Sureness) -> Sureness:
+    """Refuse a threshold other than ``weak``, ``normal`` or ``confirmed`` (ADR-0418 §2:6).
+
+    Raises:
+        ValueError: If it is ``none`` or ``strong``.
+    """
+    if value not in _ROW_THRESHOLDS:
+        msg = f"a row's threshold is weak, normal or confirmed (ADR-0418 §2:6), not {value}"
+        raise ValueError(msg)
+    return value
+
+
+type RowThreshold = Annotated[Sureness, AfterValidator(_a_row_threshold)]
+"""A row's threshold: ``weak``, ``normal`` or ``confirmed`` (ADR-0418 §2:6).
+
+``confirmed`` here is a stored requirement, never a voice's sureness (ADR-0413 §2:6)."""
+
+
+class Row(BaseModel):
+    """One row, as the table store keeps it (ADR-0418 §2:5 to §2:8).
+
+    It names its kind, whom it is for and, unless it is Unknown's row, its threshold: the
+    least sureness a voice must have to meet it (ADR-0415 §4:1). **It never changes**
+    (§2:7): a new threshold is this row removed and a new one made, in one step, so its
+    identifier names one threshold for as long as the store keeps it. It stands from when
+    it is made until it is removed, and is kept afterwards, so that an identifier a ruling
+    names still resolves to it. **Unknown's row stands for "Unknown may"** (§2:8), and
+    "Unknown may not" is the absence of a standing row for Unknown.
+
+    Attributes:
+        id: Its identifier, minted by the store and never reused.
+        kind: The kind whose table it is in.
+        subject: Whom it is for: a speaker, the default row or Unknown.
+        threshold: ``weak``, ``normal`` or ``confirmed``; ``None`` exactly where it is
+            Unknown's row.
+        made_by: Whoever made it, by their person's or entity's identifier.
+        made_at: When the store made it.
+        removed_by: Whoever removed it, or ``None`` while it stands.
+        removed_at: When the store removed it, or ``None`` while it stands.
+
+    Raises:
+        ValueError: If it holds a threshold where it is Unknown's or none where it is
+            not, or records a remover without a removal's instant or the other way round.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    id: NonBlankEncodableText
+    kind: CallKind
+    subject: RowFor
+    threshold: RowThreshold | None = None
+    made_by: SpeakerIdentifier
+    made_at: UtcInstant
+    removed_by: SpeakerIdentifier | None = None
+    removed_at: UtcInstant | None = None
+
+    @model_validator(mode="after")
+    def _as_section_2_states_it(self) -> Self:
+        if isinstance(self.subject, Unknown) != (self.threshold is None):
+            msg = "a row holds a threshold exactly where it is not Unknown's (ADR-0418 §2:6)"
+            raise ValueError(msg)
+        if (self.removed_by is None) != (self.removed_at is None):
+            msg = "a removed row records both who removed it and when (ADR-0418 §2:5)"
+            raise ValueError(msg)
+        return self
+
+    @property
+    def standing(self) -> bool:
+        """Whether it stands: made and not removed."""
+        return self.removed_at is None
+
+
+def _row_place(row: Row) -> tuple[int, str]:
+    """A row's place in a table's one order: speakers', the default row, Unknown's."""
+    if isinstance(row.subject, AnyKnownSpeaker):
+        return 1, ""
+    if isinstance(row.subject, Unknown):
+        return 2, ""
+    return 0, row.subject
+
+
+def _table_rows(value: tuple[Row, ...]) -> tuple[Row, ...]:
+    """A table's rows, each standing, at most one per subject, in one order (§2:9).
+
+    Raises:
+        ValueError: If one is removed, or two name one subject or carry one identifier.
+    """
+    if any(not one.standing for one in value):
+        msg = "a kind's table holds its standing rows alone (ADR-0418 §2:9)"
+        raise ValueError(msg)
+    if len({one.subject for one in value}) != len(value):
+        msg = (
+            "a kind's table holds at most one row naming each speaker, one default row "
+            "and one row for Unknown (ADR-0418 §2:9)"
+        )
+        raise ValueError(msg)
+    if len({one.id for one in value}) != len(value):
+        msg = "no two rows of a table carry one identifier (ADR-0418 §2:5)"
+        raise ValueError(msg)
+    return tuple(sorted(value, key=_row_place))
+
+
+type _TableRows = Annotated[tuple[Row, ...], AfterValidator(_table_rows)]
+
+
+def _stricter_than_unknowns(default: Sureness | None, *, unknown_may: bool) -> bool:
+    """Whether a default row at ``default`` is above ``weak`` while Unknown may (§2:9)."""
+    return unknown_may and default is not None and default > Sureness.WEAK
+
+
+class KindTable(BaseModel):
+    """A kind's standing rows (ADR-0418 §2:9).
+
+    At most one row naming each speaker, at most one default row and at most one row for
+    Unknown, each standing and of this kind, held in one order: speakers' rows by
+    identifier in code-point order, then the default row, then Unknown's, so two tables of
+    the same rows are equal. A default row above ``weak`` while Unknown's row stands is
+    refused: the default row is never stricter than Unknown's (ADR-0415 §4:6).
+
+    Attributes:
+        kind: The kind.
+        rows: Its standing rows; none for a kind held with no rows.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: CallKind
+    rows: _TableRows
+
+    @model_validator(mode="after")
+    def _one_kinds_rows(self) -> Self:
+        if any(one.kind != self.kind for one in self.rows):
+            msg = "a kind's table holds that kind's rows alone (ADR-0418 §2:9)"
+            raise ValueError(msg)
+        default = _row_naming(self, ANY_KNOWN_SPEAKER)
+        unknowns = _row_naming(self, UNKNOWN)
+        if _stricter_than_unknowns(
+            None if default is None else default.threshold, unknown_may=unknowns is not None
+        ):
+            msg = (
+                "a default row above weak is refused while Unknown's row stands "
+                "(ADR-0418 §2:9, ADR-0415 §4:6)"
+            )
+            raise ValueError(msg)
+        return self
+
+
+def _row_naming(table: KindTable, subject: Speaker | AnyKnownSpeaker) -> Row | None:
+    """The row of ``table`` naming ``subject``, or ``None`` where none does."""
+    return next((one for one in table.rows if one.subject == subject), None)
+
+
+def read_row(table: KindTable | None, speaker: Speaker) -> Row | None:
+    """The row the hub reads for ``speaker`` on a kind (ADR-0418 §2:10, ADR-0415 §4:3).
+
+    A known speaker reads its own row, else the default row, else Unknown's row, else
+    none; Unknown reads Unknown's row or none. A function of its two arguments alone. A
+    speaker meets the row it reads where that row is Unknown's, or its threshold is at or
+    below the speaker's sureness; reading none is falling short by speaker (§2:11).
+
+    Args:
+        table: The kind's table, or ``None`` where the kind has none.
+        speaker: A person's or an entity's identifier, or :data:`UNKNOWN`.
+
+    Returns:
+        The row read, or ``None`` where none is.
+
+    Raises:
+        TypeError: If ``table`` is neither a :class:`KindTable` nor ``None``, or
+            ``speaker`` is not a speaker.
+        ValueError: If ``speaker`` is text naming no person or entity.
+    """
+    who = _a_speaker(speaker)
+    given: object = table
+    if given is None:
+        return None
+    if not isinstance(given, KindTable):
+        msg = f"a kind's table or None is expected, not {describe_untrusted(given)}"
+        raise TypeError(msg)
+    order: tuple[Speaker | AnyKnownSpeaker, ...] = (
+        (UNKNOWN,) if isinstance(who, Unknown) else (who, ANY_KNOWN_SPEAKER, UNKNOWN)
+    )
+    for subject in order:
+        row = _row_naming(given, subject)
+        if row is not None:
+            return row
+    return None
+
+
+class StartingTable(BaseModel):
+    """A kind's starting rows, as the hub first writes its table (ADR-0418 §3:3).
+
+    ``default_threshold`` set is a default row at it, and ``unknown_may`` true is
+    Unknown's row standing; both unset is a kind written with no rows. A default row above
+    ``weak`` while Unknown may is refused, as a table refuses it (§2:9).
+
+    Attributes:
+        kind: The kind.
+        default_threshold: The default row's threshold, or ``None`` for no default row.
+        unknown_may: Whether Unknown may: whether Unknown's row stands.
+
+    Raises:
+        ValueError: If the pair is one §2:9 refuses.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: CallKind
+    default_threshold: RowThreshold | None
+    unknown_may: bool
+
+    @model_validator(mode="after")
+    def _a_pair_a_table_holds(self) -> Self:
+        if _stricter_than_unknowns(self.default_threshold, unknown_may=self.unknown_may):
+            msg = (
+                "a default row above weak is refused while Unknown may "
+                "(ADR-0418 §3:3, §2:9; ADR-0415 §4:6)"
+            )
+            raise ValueError(msg)
+        return self
+
+
+class RowChangeKind(StrEnum):
+    """What a write to the table store did (ADR-0418 §3:8). Closed, never renamed."""
+
+    CHANGED = "changed"
+    """It made or removed at least one row, in one step."""
+    UNCHANGED = "unchanged"
+    """The table already held what was asked, so nothing was written."""
+    REFUSED = "refused"
+    """It was refused, for the reason the change names, and nothing was written."""
+
+
+class RowRefusal(StrEnum):
+    """Why a write to a kind's rows was refused (ADR-0418 §3:9). Closed, never renamed."""
+
+    KIND_NOT_HELD = "kind_not_held"
+    """The store holds no table for the kind: its starting table was never written."""
+    NOT_A_ROWS_SPEAKER = "not_a_rows_speaker"
+    """The speaker named is one no row names as its own: Unknown, whose row is set with
+    the default row, the hub, or a group (ADR-0418 §2:4)."""
+    NO_SUCH_ROW = "no_such_row"
+    """No standing row names that speaker on that kind."""
+    STRICTER_THAN_UNKNOWNS = "stricter_than_unknowns"
+    """The default row asked for is above ``weak`` while Unknown may (§2:9)."""
+    UNKNOWN_KIND = "unknown_kind"
+    """No declaration the running hub makes names the kind: the row commands' alone (§9:3),
+    never the store's."""
+    UNKNOWN_SPEAKER = "unknown_speaker"
+    """The identity store holds no identity for the speaker: the row commands' alone
+    (§9:3), never the store's."""
+
+
+class RowChange(BaseModel):
+    """What one write to a kind's rows did (ADR-0418 §3:8).
+
+    Attributes:
+        kind: What it did.
+        refusal: Why it was refused; set exactly where it was.
+        made: The rows it made, each standing; none unless it changed something.
+        removed: The rows it removed, each with its removal recorded; none unless it
+            changed something.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: RowChangeKind
+    refusal: RowRefusal | None = None
+    made: tuple[Row, ...] = ()
+    removed: tuple[Row, ...] = ()
+
+    @model_validator(mode="after")
+    def _rows_exactly_where_changed(self) -> Self:
+        if (self.kind is RowChangeKind.REFUSED) != (self.refusal is not None):
+            msg = "a change names its refusal exactly when it was refused (ADR-0418 §3:8)"
+            raise ValueError(msg)
+        if (self.kind is RowChangeKind.CHANGED) != bool(self.made or self.removed):
+            msg = "a change carries rows made or removed exactly when it changed something"
+            raise ValueError(msg)
+        if any(not one.standing for one in self.made):
+            msg = "a row a change made stands"
+            raise ValueError(msg)
+        if any(one.standing for one in self.removed):
+            msg = "a row a change removed carries its removal"
+            raise ValueError(msg)
+        return self

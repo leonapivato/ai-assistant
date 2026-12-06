@@ -81,6 +81,7 @@ from ai_assistant.testing.notifications import (
     FakeNotificationWriter,
 )
 from ai_assistant.testing.permission_lines import FakePermissionLineStore
+from ai_assistant.testing.permission_tables import FakePermissionTableStore
 from ai_assistant.testing.permissions import (
     FakeActionPolicy,
     FakeAuditTrail,
@@ -263,6 +264,7 @@ __all__ = [
     "FakeNotificationWriter",
     "FakeOutboundTransport",
     "FakePermissionLineStore",
+    "FakePermissionTableStore",
     "FakePersonModelStore",
     "FakePlaceSettingsStore",
     "FakePlanStore",

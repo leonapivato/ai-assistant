@@ -60,6 +60,7 @@ from ai_assistant.core.errors import (
     NotificationOutboxError,
     NotificationStoreError,
     PermissionLineStoreError,
+    PermissionTableStoreError,
     PersonModelStoreError,
     PlanningError,
     StoryStoreError,
@@ -67,9 +68,11 @@ from ai_assistant.core.errors import (
     TraceStoreError,
 )
 from ai_assistant.core.types import (
+    CATCH_ALL_KIND,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
+    CallKind,
     CapabilityEffect,
     CapabilityResult,
     ChannelIdentity,
@@ -98,9 +101,11 @@ from ai_assistant.core.types import (
     Reversibility,
     RiskLevel,
     Sight,
+    StartingTable,
     StoryActor,
     StoryMember,
     StoryMemberKind,
+    Sureness,
     TextChannelPayload,
     ThingKey,
     ThingKind,
@@ -160,6 +165,7 @@ from ai_assistant.permissions import (
     SqlitePermissionLineStore,
     SqliteThingRecordStore,
 )
+from ai_assistant.permissions.tables import SqlitePermissionTableStore
 from ai_assistant.planning import (
     InMemoryPlanStore,
     SqlitePlanStore,
@@ -184,6 +190,7 @@ from ai_assistant.testing import (
     FakeNotificationOutbox,
     FakeNotificationStore,
     FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePersonModelStore,
     FakePlanStore,
     FakeSourceGrantStore,
@@ -838,6 +845,29 @@ async def _sqlite_permission_line_store(now: Clock) -> None:
             store.close()
 
 
+#: A kind's starting table, so writing it reads the store's clock (ADR-0418 §3:2).
+_EMAIL_START: Final = StartingTable(
+    kind=CallKind(capability="send_email", name=CATCH_ALL_KIND),
+    default_threshold=Sureness.CONFIRMED,
+    unknown_may=False,
+)
+
+
+async def _fake_permission_table_store(now: Clock) -> None:
+    """A starting table's rows are stamped from the store's own clock (ADR-0418 §3:2)."""
+    await FakePermissionTableStore(now=now).write_starting_tables([_EMAIL_START])
+
+
+async def _sqlite_permission_table_store(now: Clock) -> None:
+    """A starting table's rows are stamped from the store's own clock (ADR-0418 §3:2)."""
+    with tempfile.TemporaryDirectory() as directory:
+        store = SqlitePermissionTableStore(path=Path(directory) / "permission_lines.db", now=now)
+        try:
+            await store.write_starting_tables([_EMAIL_START])
+        finally:
+            store.close()
+
+
 #: A thing to record, so a write reads the store's clock (ADR-0381 §3:3).
 _CALENDAR: Final = ThingKey(kind=ThingKind.SOURCE, identifier="calendar")
 
@@ -974,6 +1004,8 @@ SEAMS = [
     Seam("SqliteIdentityStore", _sqlite_identity_store, IdentityStoreError),
     Seam("FakePermissionLineStore", _fake_permission_line_store, PermissionLineStoreError),
     Seam("SqlitePermissionLineStore", _sqlite_permission_line_store, PermissionLineStoreError),
+    Seam("FakePermissionTableStore", _fake_permission_table_store, PermissionTableStoreError),
+    Seam("SqlitePermissionTableStore", _sqlite_permission_table_store, PermissionTableStoreError),
     Seam("FakeThingRecordStore", _fake_thing_record_store, ThingRecordStoreError),
     Seam("SqliteThingRecordStore", _sqlite_thing_record_store, ThingRecordStoreError),
     Seam("SqliteStoryStore", _sqlite_story_store, StoryStoreError),
