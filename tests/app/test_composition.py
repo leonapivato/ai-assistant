@@ -73,6 +73,7 @@ from ai_assistant.core.types import (
     StoryMemberKind,
     StoryRefusalReason,
     TraceKind,
+    rule_score,
 )
 from ai_assistant.evaluation import SqliteTraceStore
 from ai_assistant.memory import (
@@ -96,7 +97,7 @@ from ai_assistant.readers import CALENDAR_READER_NAME
 from ai_assistant.secret_store import backend as secret_store_module
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeTraceSink, evaluation_trace
 from ai_assistant.testing.memories import HELD_EPISODE, memory
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from ai_assistant.tools import InMemoryToolRegistry
 from ai_assistant.tools.egress import SmtpEgressTransport, StreamOutboundTransport
 from ai_assistant.tools.egress_binder import EgressBindingSeam
@@ -1512,8 +1513,7 @@ def _a_candidate() -> NotificationCandidate:
         noticed_at=datetime(2026, 8, 11, 12, tzinfo=UTC),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -1589,9 +1589,8 @@ async def test_the_store_takes_its_cap_and_retention_from_settings(
 
         ruling = await store.admit(
             _a_candidate(),
-            home=RecordHome.owners(),
             policy=DefaultNotificationPolicy(timezone=settings.timezone),
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert ruling.notification_id is not None
         record = await store.get(ruling.notification_id)

@@ -35,8 +35,8 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
-    RecordHome,
     SightMode,
+    rule_score,
 )
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -182,15 +182,11 @@ async def test_the_fake_refuses_an_id_source_that_repeats_itself() -> None:
             reaches=(ClassReach(notification_class="calendar", reach=NotificationReach.INTERRUPT),),
         )
     )
-    first = await store.admit(
-        _perishable("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-    )
+    first = await store.admit(_perishable("k1"), policy=policy, score=rule_score(OWNERS_SCORE))
     assert first.kind is NotificationDispositionKind.INTERRUPT
 
     with pytest.raises(NotificationStoreError, match="already holds"):
-        await store.admit(
-            _perishable("k2"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-        )
+        await store.admit(_perishable("k2"), policy=policy, score=rule_score(OWNERS_SCORE))
 
     held = await store.held()
     assert [record.candidate.candidate_key for record in held] == ["k1"]
@@ -210,10 +206,7 @@ async def test_the_fake_refuses_an_id_source_that_mints_a_non_identifier(minted:
 
     with pytest.raises(NotificationStoreError, match="not an identifier"):
         await store.admit(
-            _perishable("k1"),
-            home=RecordHome.owners(),
-            policy=FakeNotificationPolicy(),
-            placement=OWNERS_SCORE,
+            _perishable("k1"), policy=FakeNotificationPolicy(), score=rule_score(OWNERS_SCORE)
         )
 
     assert await store.export() == []
@@ -236,7 +229,7 @@ async def test_a_fresh_fake_holds_nothing_from_a_prior_instance() -> None:
     """Two fakes are two stores: a consumer's test must not inherit another's."""
     policy = FakeNotificationPolicy()
     await FakeNotificationStore(now=_fixed_now).admit(
-        candidate(), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
+        candidate(), policy=policy, score=rule_score(OWNERS_SCORE)
     )
 
     assert await FakeNotificationStore(now=_fixed_now).export() == []

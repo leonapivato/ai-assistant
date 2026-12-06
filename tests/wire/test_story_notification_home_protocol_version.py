@@ -21,7 +21,6 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     DataTier,
     HeldNotification,
     NotificationCandidate,
@@ -30,7 +29,8 @@ from ai_assistant.core.types import (
     RecordHome,
     StoryHeader,
 )
-from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_STAMPS
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -75,7 +75,7 @@ def _header() -> StoryHeader:
 def _held() -> HeldNotification:
     return HeldNotification(
         id="note-1",
-        home=RecordHome.shared(),
+        score=OWNERS_STAMPS,
         candidate=NotificationCandidate(
             candidate_key="k1",
             producer="upcoming",
@@ -84,8 +84,7 @@ def _held() -> HeldNotification:
             noticed_at=_AT,
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         ),
         kind=NotificationDispositionKind.HOLD,
         reason=NotificationCondition.REACH_INTERRUPT,
@@ -93,9 +92,6 @@ def _held() -> HeldNotification:
         ruled_at=_AT,
         admitted_at=_AT,
         retention=timedelta(days=7),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -103,7 +99,7 @@ def _records() -> tuple[BaseModel, ...]:
     return _header(), _held()
 
 
-@pytest.mark.parametrize("record", _records(), ids=["story-header", "held-notification"])
+@pytest.mark.parametrize("record", _records()[:1], ids=["story-header"])
 def test_a_records_home_round_trips_through_the_codec(record: BaseModel) -> None:
     """ADR-0383 §2:2: the kind and the identifier both cross, and read back whole."""
     sent: dict[str, object] = json.loads(encode_projection(project(record)))
@@ -112,7 +108,7 @@ def test_a_records_home_round_trips_through_the_codec(record: BaseModel) -> None
     assert type(record).model_validate(sent) == record
 
 
-@pytest.mark.parametrize("record", _records(), ids=["story-header", "held-notification"])
+@pytest.mark.parametrize("record", _records()[:1], ids=["story-header"])
 def test_a_record_sent_without_a_home_is_refused(record: BaseModel) -> None:
     """ADR-0383 §5:4: a peer at the earlier version sends no home, which this one refuses."""
     sent: dict[str, object] = json.loads(encode_projection(project(record)))
@@ -120,3 +116,16 @@ def test_a_record_sent_without_a_home_is_refused(record: BaseModel) -> None:
 
     with pytest.raises(ValidationError, match="home"):
         type(record).model_validate(sent)
+
+
+def test_a_held_notification_crosses_with_its_score_and_no_built_field() -> None:
+    """ADR-0417 §9:2 at protocol 159: the score crosses; the home, the placement, the say
+    and the level are derived and never sent, and a peer sending one beside a score is
+    refused (§9:3)."""
+    record = _records()[1]
+    sent: dict[str, object] = json.loads(encode_projection(project(record)))
+
+    assert not {"home", "placement", "say", "level"} & set(sent)
+    assert type(record).model_validate(sent) == record
+    with pytest.raises(ValidationError, match="refuses both"):
+        type(record).model_validate({**sent, "home": {"kind": "shared", "id": None}})

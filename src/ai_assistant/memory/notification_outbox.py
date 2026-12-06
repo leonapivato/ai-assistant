@@ -46,15 +46,19 @@ more. :meth:`SqliteNotificationOutbox.reconcile` finishes any departure a crash
 interrupted, and :meth:`SqliteNotificationOutbox.offer` settles them first so the
 repair is not restart-only.
 
-**The file carries a label** (``PRAGMA user_version``, :data:`OUTBOX_SCHEMA_VERSION`), its
-first, given by ADR-0395's step (ADR-0326 §4's note): every queued candidate carries its
-say and its level (ADR-0395 §4:1), as the candidate offered gives them, refused first with
-``ValueError`` where :func:`~ai_assistant.core.types.stored_said` refuses them. A file
-every earlier build wrote is unlabelled and is upgraded in place when the outbox opens, in
-the one transaction that opens it (ADR-0326 §4:3): each queued candidate gains the owner's
-say and lowers nothing (§3's last row), and its cost is measured again. A label above this
-one is refused (ADR-0326 §5:3). Nothing reads a say or a level to decide an outcome or a
-delivery (ADR-0395 §6:1).
+**The file carries a label** (``PRAGMA user_version``, :data:`OUTBOX_SCHEMA_VERSION`):
+every queued candidate carries its score (ADR-0417 §6, its notifications row: "an outbox
+entry through its candidate"), as the candidate offered gives it, refused first with
+``ValueError`` where :func:`~ai_assistant.core.types.checked_stamps` refuses it; its built
+say and level are derived from it (§9:2). Its first label, :data:`SAID_OUTBOX_SCHEMA_VERSION`,
+was given by ADR-0395's step (ADR-0326 §4's note), which carries a file every earlier build
+wrote, unlabelled, as it did. **ADR-0417's format step** (§8:2, §8:3) takes a file at that
+label, after the earlier step ran (§8:8), to this one under the owner's ruling recorded on
+issue #3998 (§8:6): it decodes nothing, drops the queue and its counters, and makes them
+again as the outbox makes them when it is first created. Each step runs in the one
+transaction that opens the file (ADR-0326 §4:3). A label above this one is refused
+(ADR-0326 §5:3). Nothing reads a score, a say or a level to decide an outcome or a delivery
+(ADR-0395 §6:1).
 """
 
 from __future__ import annotations
@@ -78,8 +82,8 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     NotificationEnqueue,
     RecordHome,
+    checked_stamps,
     home_say,
-    stored_said,
 )
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, said_candidate, weak_where
 from ai_assistant.memory._transactions import transaction
@@ -101,12 +105,16 @@ _OWNER_ONLY = 0o600
 #: A file holding the ``outbox`` table at it is upgraded in place; one without it is new.
 UNLABELLED_OUTBOX_SCHEMA_VERSION: Final = 0
 
-#: The layout this module writes, held in ``PRAGMA user_version``, the file's first label
-#: (ADR-0326 §4's note): every queued candidate carries its say and its level (ADR-0395
-#: §4:1, §4:5). An unlabelled file is upgraded to it when the outbox opens, and a label
-#: above it is refused (ADR-0326 §5:3). An earlier build reads no label: it refuses each
-#: upgraded entry when it reads it, as a candidate holding members its type forbids.
-OUTBOX_SCHEMA_VERSION: Final = 1
+#: The file's first label (ADR-0326 §4's note): every queued candidate carries its built
+#: say and its level (ADR-0395 §4:1, §4:5). An unlabelled file is upgraded through it;
+#: ADR-0417's format step drops every entry it holds.
+SAID_OUTBOX_SCHEMA_VERSION: Final = 1
+
+#: The layout this module writes, held in ``PRAGMA user_version``: every queued candidate
+#: carries its score (ADR-0417 §6, §8:2). A file at an earlier label is upgraded to it when
+#: the outbox opens, and a label above it is refused (ADR-0326 §5:3); an earlier build,
+#: which writes 1, refuses it.
+OUTBOX_SCHEMA_VERSION: Final = 2
 
 #: This store's code and its kind of record in ADR-0395 §6:3's upgrade event: codes the
 #: log's redaction does not mask.
@@ -463,15 +471,22 @@ class SqliteNotificationOutbox:
         """Bring the file to :data:`OUTBOX_SCHEMA_VERSION`, in the caller's transaction.
 
         An unlabelled file holding the ``outbox`` table is every earlier build's, which
-        :meth:`_upgrade_to_said` carries to this label; an unlabelled file without it is
-        new. Any other label is refused before anything is written (ADR-0326 §5:3).
+        :meth:`_upgrade_to_said` carries to :data:`SAID_OUTBOX_SCHEMA_VERSION`; an
+        unlabelled file without it is new. A file at that label, or carried to it here, is
+        carried on to this one by :meth:`_upgrade_to_stamps` (ADR-0417 §8:8). Any other
+        label is refused before anything is written (ADR-0326 §5:3).
 
         Raises:
             NotificationOutboxError: If the file carries a label this build neither
                 writes nor upgrades.
         """
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version not in {UNLABELLED_OUTBOX_SCHEMA_VERSION, OUTBOX_SCHEMA_VERSION}:
+        known = {
+            UNLABELLED_OUTBOX_SCHEMA_VERSION,
+            SAID_OUTBOX_SCHEMA_VERSION,
+            OUTBOX_SCHEMA_VERSION,
+        }
+        if version not in known:
             msg = (
                 f"the notification outbox at {self._path!r} carries schema version "
                 f"{version}, and this build writes {OUTBOX_SCHEMA_VERSION}"
@@ -479,6 +494,9 @@ class SqliteNotificationOutbox:
             raise NotificationOutboxError(msg)
         if version == UNLABELLED_OUTBOX_SCHEMA_VERSION and self._holds_outbox_table(conn):
             self._upgrade_to_said(conn)
+            version = SAID_OUTBOX_SCHEMA_VERSION
+        if version == SAID_OUTBOX_SCHEMA_VERSION:
+            self._upgrade_to_stamps(conn)
         conn.execute(
             "CREATE TABLE IF NOT EXISTS outbox("
             "candidate_key TEXT PRIMARY KEY, candidate TEXT NOT NULL, record_id TEXT, "
@@ -516,8 +534,20 @@ class SqliteNotificationOutbox:
         return row is not None
 
     @staticmethod
+    def _upgrade_to_stamps(conn: sqlite3.Connection) -> None:
+        """ADR-0417's format step, in the caller's transaction (§8:2, §8:3, §8:6).
+
+        Run after the earlier step (§8:8), under the owner's ruling recorded on issue
+        #3998. It decodes nothing: the queue and its counters are dropped with their
+        indexes, and :meth:`_prepare` makes them again as it does in a file first created,
+        so the outbox holds no entry and its counters start where a new outbox's do.
+        """
+        for table in ("outbox", "outbox_counters"):
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+
+    @staticmethod
     def _upgrade_to_said(conn: sqlite3.Connection) -> None:
-        """The unlabelled file to :data:`OUTBOX_SCHEMA_VERSION`, in the caller's transaction.
+        """The unlabelled file to :data:`SAID_OUTBOX_SCHEMA_VERSION`, in the caller's transaction.
 
         ADR-0395 §4:5's step for the candidates this file queues, and its first label
         (ADR-0326 §4's note): every queued candidate, leased and departing ones included,
@@ -701,13 +731,14 @@ class SqliteNotificationOutbox:
             Which of §3's four outcomes the offer reached.
 
         Raises:
-            ValueError: If the candidate's say or level is one
-                :func:`~ai_assistant.core.types.stored_said` refuses (ADR-0395 §2:5),
+            TypeError: If the candidate's score is no score.
+            ValueError: If the candidate's score is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses (ADR-0417 §10:1),
                 judged before anything is read or written. No custody transfers.
             NotificationOutboxError: If the durable store cannot commit. No
                 custody transfers.
         """
-        stored_said(candidate)
+        checked_stamps(candidate.score)
         return await self._offer(candidate, reconciled=False)
 
     async def _offer(

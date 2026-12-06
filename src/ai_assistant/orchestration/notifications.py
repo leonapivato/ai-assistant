@@ -68,6 +68,7 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     Placement,
     home_score,
+    rule_score,
 )
 from ai_assistant.orchestration.person_block import person_zone
 from ai_assistant.orchestration.upkeep import upkeep_run
@@ -347,10 +348,13 @@ class NotificationWriteStage:
         # is scored for its home's people, set by the write's rule at the one instant this
         # path holds, when its producer noticed it; met with the score of the profile its
         # ruling's zone was read from, where one was.
-        score = home_score(home, at=candidate.noticed_at)
+        # ADR-0417 §6, §9's conversion: what the rule gives is a placement alone, values
+        # code sets, so it is the hub's stamp with that placement's people as its viewers,
+        # taken together with the candidate's score by the store (``rule_score``).
+        placement = home_score(home, at=candidate.noticed_at)
         if zone_score is not None:
-            score = Placement.narrowest_of((score, zone_score))
-        ruling = await store.admit(candidate, home=home, placement=score, policy=policy)
+            placement = Placement.narrowest_of((placement, zone_score))
+        ruling = await store.admit(candidate, score=rule_score(placement), policy=policy)
         await hand_off(self._outbox, ruling, candidate)
         return ruling
 

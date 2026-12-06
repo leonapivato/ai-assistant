@@ -13,6 +13,16 @@ what a store bound to a sight needs of them, shared by both:
 - :func:`count_homes`, the count event a read through a store bound in the counting mode
   writes (§11:1 to §11:3).
 
+**A store that keeps a record's score and no home** (ADR-0417 §9:1, §9:2; the format
+step's notification store first) keeps no home column: a record's home is derived from its
+stored score (:func:`~ai_assistant.core.types.derived_home`), never stored. Such a store
+registers :func:`register_score_home` on its connection, two deterministic SQL functions
+giving the kind and the identifier of the home a stored score's text derives, and expresses
+its sight by :func:`seen_by_score_sql`, which is :func:`seen_sql` over those two
+functions in place of the two columns. A score that does not read, or derives no home,
+gives ``NULL`` to both, so its row matches no sight, as an unreadable home column did
+(§5:3); the record decoder refuses the same row as corrupt.
+
 **Why the reading is strict.** A home is stored exactly as the store wrote it: the kind's
 text and the identifier's text, or ``NULL`` for the shared things' identifier. A row whose
 columns hold anything else, a ``NULL`` kind, a value stored as bytes, a kind no build
@@ -31,14 +41,16 @@ asked, and none is held here), so a record is seen by its home alone.
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Final
 
 import structlog
 from pydantic import ValidationError
 
-from ai_assistant.core.types import RecordHome
+from ai_assistant.core.types import RecordHome, Score, checked_stamps, derived_home
 
 if TYPE_CHECKING:
+    import sqlite3
     from collections.abc import Iterable
 
     from ai_assistant.core.types import Sight
@@ -48,6 +60,11 @@ _log = structlog.get_logger(__name__)
 #: The event a read through a store bound in the counting mode writes (ADR-0383 §11:1),
 #: the name the memory stores give it.
 SIGHT_COUNTED: Final = "sight_counted"
+
+#: The SQL functions :func:`register_score_home` adds: the kind's text, and the
+#: identifier's text or ``NULL``, of the home a stored score's text derives.
+SCORE_HOME_KIND: Final = "score_home_kind"
+SCORE_HOME_ID: Final = "score_home_id"
 
 
 def stored_home(kind: object, home_id: object) -> RecordHome | None:
@@ -135,3 +152,86 @@ def count_homes(
     """
     count = sight.count(store=store, member=member, given=((home, None) for home in homes))
     _log.info(SIGHT_COUNTED, **count.model_dump(mode="json"))
+
+
+@functools.lru_cache(maxsize=4096)
+def score_home(stored: object) -> RecordHome | None:
+    """The home a stored score's text derives, or ``None`` where it derives none.
+
+    The score is read as the record decoder reads it (:func:`stored_score`) and its home
+    is :func:`~ai_assistant.core.types.derived_home`'s (ADR-0417 §9's derivation): never
+    stored, so never read from a column (§9:2). A value that is not text, a text that is no
+    score, and a score no write may store, one naming a person other than the owner among
+    them (§10:1), derive none.
+
+    Args:
+        stored: The score column's value, as the driver gave it.
+
+    Returns:
+        The home, or ``None``.
+    """
+    score = stored_score(stored)
+    if score is None:
+        return None
+    try:
+        return derived_home(score)
+    except ValueError:
+        return None
+
+
+def stored_score(stored: object) -> Score | None:
+    """The score a stored score column's value holds, or ``None`` where it holds none.
+
+    **The one reading** of a record's stored score (ADR-0417 §9:1, §10:1): text, read as a
+    score, and one a write may store (:func:`~ai_assistant.core.types.checked_stamps`), so
+    a score altered outside the store is read as none, never as anyone's.
+
+    Args:
+        stored: The column's value, as the driver gave it.
+
+    Returns:
+        The score, or ``None``.
+    """
+    if type(stored) is not str:
+        return None
+    try:
+        return checked_stamps(Score.model_validate_json(stored))
+    except ValueError:  # a ValidationError among them
+        return None
+
+
+def _score_home_kind(stored: object) -> str | None:
+    home = score_home(stored)
+    return None if home is None else home.kind.value
+
+
+def _score_home_id(stored: object) -> str | None:
+    home = score_home(stored)
+    return None if home is None else home.id
+
+
+def register_score_home(conn: sqlite3.Connection) -> None:
+    """Add :data:`SCORE_HOME_KIND` and :data:`SCORE_HOME_ID` to ``conn``, deterministic."""
+    conn.create_function(SCORE_HOME_KIND, 1, _score_home_kind, deterministic=True)
+    conn.create_function(SCORE_HOME_ID, 1, _score_home_id, deterministic=True)
+
+
+def seen_by_score_sql(sight: Sight, *, column: str = "score") -> tuple[str, list[object]]:
+    """``sight`` over a row's stored score, its home derived (ADR-0417 §9:2, ADR-0383 §7:3).
+
+    :func:`seen_sql` over the home :func:`register_score_home`'s functions derive from
+    ``column``, so a row is matched exactly where the home its score derives is one the
+    sight sees, and a row whose score derives none matches nothing.
+
+    Args:
+        sight: The sight the store is bound to.
+        column: The score's column, qualified where the statement joins.
+
+    Returns:
+        The SQL condition and its parameters, in order.
+    """
+    return seen_sql(
+        sight,
+        kind_column=f"{SCORE_HOME_KIND}({column})",
+        id_column=f"{SCORE_HOME_ID}({column})",
+    )

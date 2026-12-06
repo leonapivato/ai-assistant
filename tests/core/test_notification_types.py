@@ -18,6 +18,7 @@ reconsideration ``DROP`` cannot be built through ``NotificationStore`` at all, s
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 import pytest
 
@@ -36,9 +37,13 @@ from ai_assistant.core.types import (
     RecordHome,
     Say,
     Sureness,
+    converted_score,
     minute_of_day,
+    rule_score,
+    scores_together,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_STAMPS, STRANGERS_STAMPS
 
 _AT = datetime(2026, 8, 11, 12, 0, tzinfo=UTC)
 
@@ -53,8 +58,7 @@ def _candidate(**overrides: object) -> NotificationCandidate:
         "noticed_at": _AT,
         "confidence": 0.5,
         "sensitivity": DataTier.PERSONAL,
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
+        "score": OWNERS_STAMPS,
     }
     return NotificationCandidate(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -63,8 +67,7 @@ def _record(**overrides: object) -> HeldNotification:
     """One held record, likewise."""
     fields: dict[str, object] = {
         "id": "ntf-1",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
+        "score": scores_together(OWNERS_STAMPS, rule_score(OWNERS_SCORE)),
         "candidate": _candidate(),
         "kind": NotificationDispositionKind.HOLD,
         "reason": NotificationCondition.PERISHABLE,
@@ -72,8 +75,6 @@ def _record(**overrides: object) -> HeldNotification:
         "ruled_at": _AT,
         "admitted_at": _AT,
         "retention": timedelta(days=7),
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
     }
     return HeldNotification(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -100,39 +101,75 @@ def test_a_candidate_that_has_already_perished_is_refused() -> None:
         _candidate(expires_at=_AT)
 
 
-@pytest.mark.parametrize("missing", ["say", "level"])
-def test_a_candidate_carries_its_say_and_its_level_and_neither_is_defaulted(
-    missing: str,
-) -> None:
-    """ADR-0395 §4:1, §9: each required with no default, so no producer leaves one out."""
-    fields = _candidate().model_dump()
-    del fields[missing]
+@pytest.mark.parametrize("make", [_candidate, _record], ids=["candidate", "held-record"])
+def test_a_record_carries_its_score_and_it_is_not_defaulted(make: Any) -> None:
+    """ADR-0417 §6:1: required with no default, so no producer or write leaves it out."""
+    built = make()
+    fields = dict(built.__dict__)
+    del fields["score"]
 
-    with pytest.raises(ValueError, match=missing):
-        NotificationCandidate.model_validate(fields)
+    with pytest.raises(ValueError, match="score"):
+        type(built).model_validate(fields)
 
 
-@pytest.mark.parametrize("missing", ["say", "level"])
-def test_a_held_record_carries_its_say_and_its_level_and_neither_is_defaulted(
-    missing: str,
-) -> None:
-    """ADR-0395 §4:1: the record's own, beside its score, each required."""
+@pytest.mark.parametrize("make", [_candidate, _record], ids=["candidate", "held-record"])
+def test_a_record_s_built_fields_are_derived_and_never_stored(make: Any) -> None:
+    """ADR-0417 §9:1, §9:2: read-only values from the score, in no dump and no JSON."""
+    built = make()
+
+    assert (built.say, built.level) == (OWNERS_SAY, Sureness.NORMAL)
+    dumped = built.model_dump(mode="json")
+    assert not {"say", "level", "placement", "home"} & set(dumped)
+    assert type(built).model_validate_json(built.model_dump_json()) == built
+
+
+def test_a_held_record_s_home_and_placement_are_derived_from_its_score() -> None:
+    """ADR-0417 §9's derivations: the owner's domain and the owner's reach, as built."""
+    record = _record()
+
+    assert record.home == RecordHome.owners()
+    assert record.placement.reach == OWNERS_SCORE.reach
+
+
+def test_a_candidate_given_a_say_and_a_level_gives_its_score_instead() -> None:
+    """ADR-0417 §9:8: a candidate never held a placement, so no conversion recovers one."""
+    fields = dict(_candidate().__dict__)
+    del fields["score"]
+
+    with pytest.raises(ValueError, match="gives its score"):
+        NotificationCandidate.model_validate({**fields, "say": OWNERS_SAY, "level": LOWERS_NOTHING})
+
+
+def test_a_held_record_given_its_built_fields_converts_them_and_drops_its_home() -> None:
+    """ADR-0417 §9:3: a say, a level and a placement convert; a home is not converted."""
     fields = dict(_record().__dict__)
-    del fields[missing]
+    del fields["score"]
+    converted = HeldNotification.model_validate(
+        {
+            **fields,
+            "say": OWNERS_SAY,
+            "level": LOWERS_NOTHING,
+            "placement": OWNERS_SCORE,
+            "home": RecordHome.shared(),
+        }
+    )
 
-    with pytest.raises(ValueError, match=missing):
-        HeldNotification.model_validate(fields)
+    assert converted.score == converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE)
+    assert converted.home == RecordHome.owners()
+    with pytest.raises(ValueError, match="refuses both"):
+        HeldNotification.model_validate({**fields, "score": OWNERS_STAMPS, "say": OWNERS_SAY})
 
 
-def test_a_candidate_s_say_and_level_are_part_of_what_it_is() -> None:
-    """ADR-0395 §4:1: two candidates differing only in their say are two candidates, so
-    the outbox's key match tells a retry from a collision by them too (ADR-0131 §3)."""
+def test_a_candidate_s_score_is_part_of_what_it_is() -> None:
+    """ADR-0417 §6: two candidates differing only in their score are two candidates, so
+    the outbox's key match tells a retry from a collision by it too (ADR-0131 §3)."""
     owner_s = _candidate()
-    stranger_s = _candidate(say=Say.a_stranger(), level=Sureness.NONE)
+    stranger_s = _candidate(score=STRANGERS_STAMPS)
 
     assert owner_s != stranger_s
     assert owner_s.model_dump_json() != stranger_s.model_dump_json()
     assert NotificationCandidate.model_validate_json(stranger_s.model_dump_json()) == stranger_s
+    assert (stranger_s.say, stranger_s.level) == (Say.a_stranger(), Sureness.NONE)
 
 
 def test_a_candidate_declares_its_sensitivity_and_is_never_defaulted() -> None:
@@ -149,8 +186,7 @@ def test_a_candidate_declares_its_sensitivity_and_is_never_defaulted() -> None:
             summary="s",
             noticed_at=_AT,
             confidence=0.5,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )  # type: ignore[call-arg]
 
 

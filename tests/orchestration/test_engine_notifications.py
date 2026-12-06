@@ -27,22 +27,21 @@ from test_engine import (
 
 from ai_assistant.core.errors import ConfigurationError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
-    RecordHome,
+    rule_score,
 )
 from ai_assistant.orchestration.engine import Engine
 from ai_assistant.testing import (
-    OWNERS_SAY,
     OWNERS_SCORE,
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 _CLASS = "calendar"
 
@@ -87,8 +86,7 @@ def _candidate(key: str, *, expires: datetime | None = None) -> NotificationCand
         expires_at=expires,
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -143,9 +141,7 @@ async def test_the_surface_reads_and_tunes_what_the_store_holds() -> None:
     store = FakeNotificationStore(now=lambda: AT)
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    ruling = await store.admit(
-        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-    )
+    ruling = await store.admit(_candidate("k1"), policy=policy, score=rule_score(OWNERS_SCORE))
     assert ruling.notification_id is not None
 
     assert [record.id for record in await engine.notifications()] == [ruling.notification_id]
@@ -178,9 +174,7 @@ async def test_no_reconsideration_runs_and_a_due_record_stays_held_and_readable(
     store = FakeNotificationStore(now=lambda: AT)
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    held = await store.admit(
-        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-    )
+    held = await store.admit(_candidate("k1"), policy=policy, score=rule_score(OWNERS_SCORE))
     assert held.notification_id is not None
     assert held.kind is NotificationDispositionKind.HOLD
 
@@ -213,9 +207,7 @@ async def test_the_sweep_reports_the_notifications_it_reclaimed() -> None:
     store = FakeNotificationStore(now=lambda: now, retention=timedelta(seconds=1))
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    ruling = await store.admit(
-        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-    )
+    ruling = await store.admit(_candidate("k1"), policy=policy, score=rule_score(OWNERS_SCORE))
     assert ruling.notification_id is not None
     await store.dismiss(ruling.notification_id)
     now = AT + timedelta(hours=1)
@@ -243,9 +235,7 @@ async def test_the_sweep_never_purges_an_actionable_record() -> None:
     store = FakeNotificationStore(now=lambda: AT, retention=timedelta(seconds=1))
     policy = FakeNotificationPolicy()
     engine = _wired(Harness(), store, policy)
-    await store.admit(
-        _candidate("k1"), home=RecordHome.owners(), policy=policy, placement=OWNERS_SCORE
-    )
+    await store.admit(_candidate("k1"), policy=policy, score=rule_score(OWNERS_SCORE))
 
     report = await engine.purge_expired()
 

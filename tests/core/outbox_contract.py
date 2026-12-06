@@ -41,9 +41,15 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from notification_contract import NOW, REFUSED_SAYS, candidate, said_round_validation
+from notification_contract import (
+    A_STRANGERS_STAMPS,
+    NOW,
+    REFUSED_SCORES,
+    candidate,
+    candidate_round_validation,
+)
 
-from ai_assistant.core.types import NotificationEnqueue, Say, Sureness
+from ai_assistant.core.types import NotificationEnqueue
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import NotificationOutbox
@@ -121,29 +127,29 @@ class NotificationOutboxContract(ABC):
 
         assert await outbox.offer(original) is NotificationEnqueue.ALREADY_HELD
 
-    # --- ADR-0395 §4:1: the entry holds the candidate's say and level --------
+    # --- ADR-0417 §6: the entry holds the candidate's score ---------------------
 
-    async def test_a_candidate_differing_only_in_its_say_and_level_is_a_collision(
+    async def test_a_candidate_differing_only_in_its_score_is_a_collision(
         self, outbox: NotificationOutbox
     ) -> None:
-        """ADR-0395 §4:1: the say and the level are part of the candidate the key holds.
+        """ADR-0417 §6: the score is part of the candidate the key holds.
 
-        So the same candidate re-offered is a retry, and one whose say or level differs
-        is a different candidate under a held key, refused as §3 refuses any other.
+        So the same candidate re-offered is a retry, and one whose score differs is a
+        different candidate under a held key, refused as §3 refuses any other.
         """
-        stranger = candidate(key="k1", say=Say.a_stranger(), level=Sureness.NONE)
+        stranger = candidate(key="k1", score=A_STRANGERS_STAMPS)
         assert await outbox.offer(stranger) is NotificationEnqueue.ENQUEUED
 
         assert await outbox.offer(stranger) is NotificationEnqueue.ALREADY_HELD
         assert await outbox.offer(candidate(key="k1")) is NotificationEnqueue.KEY_COLLISION
 
-    @pytest.mark.parametrize("say", list(REFUSED_SAYS), ids=list(REFUSED_SAYS))
-    async def test_a_candidate_whose_say_no_write_may_carry_is_refused(
-        self, outbox: NotificationOutbox, say: str
+    @pytest.mark.parametrize("score", list(REFUSED_SCORES), ids=list(REFUSED_SCORES))
+    async def test_a_candidate_whose_score_no_write_may_carry_is_refused(
+        self, outbox: NotificationOutbox, score: str
     ) -> None:
-        """ADR-0395 §2:5, §2:6: refused before anything is held, so the key stays free."""
-        with pytest.raises(ValueError, match="say"):
-            await outbox.offer(said_round_validation(REFUSED_SAYS[say]))
+        """ADR-0417 §10:1: refused before anything is held, so the key stays free."""
+        with pytest.raises((ValueError, TypeError), match=r"score|stamp|stored"):
+            await outbox.offer(candidate_round_validation(REFUSED_SCORES[score]))
 
         assert await outbox.offer(candidate(key="k-refused")) is NotificationEnqueue.ENQUEUED
 

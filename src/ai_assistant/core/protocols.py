@@ -9756,40 +9756,21 @@ class NotificationStore(Protocol):
     be deciding for itself, and a validator that only checks the fields agree with each
     other cannot catch it.
 
-    **A record's home is the one field a caller hands in** (ADR-0383 §3, ADR-0386 §3):
-    :meth:`admit` takes it beside the candidate, which carries none, and writes it on
-    the record it may write. The ``NotificationWriter`` a producer offers through
-    supplies it by ADR-0383 §4, never a model (§4:6). :meth:`reconsider` and every other
-    write leave a record's home as it was, and every read that gives back a
-    :class:`~ai_assistant.core.types.HeldNotification` gives it. A home
-    :func:`~ai_assistant.core.types.home_may_be_written` does not allow is refused with
-    ``ValueError`` before the atomic act, so no record and no unit of budget (ADR-0386
-    §6:2): not a ``DROP``, which names a §5 condition, and not a store fault.
-
-    **So is its score** (ADR-0393 §4:2): :meth:`admit` takes it beside the home, as
-    ``placement``, required with no default (§11), and writes it on the record it may
-    write; the writer hands the score its rule gives, the home's people (§4:3, §4:4).
-    :meth:`reconsider`, :meth:`dismiss` and :meth:`set_preferences`, each of which
-    changes a held record, take the score their own rule gives as an optional
-    ``placement`` and give each record they change the meet of the score it had and that
-    one (§4:5, :meth:`~ai_assistant.core.types.Placement.folded_with`); ``None`` is a
-    rule giving nothing narrower. No other write moves a score. A score
-    :func:`~ai_assistant.core.types.checked_score` refuses, a set
-    :func:`~ai_assistant.core.types.people_set_may_be_written` refuses among them
-    (§2:3), is refused with ``ValueError`` before the atomic act, as a home is. **Nothing
-    reads a score to decide anything**: no ruling, read or sight here consults one, so
-    which notification is delivered, held or dropped does not turn on it.
-
-    **A record carries its say and its level** (ADR-0395 §4:1, its table's notifications
-    row), as its candidate gives them: :meth:`admit` takes the candidate, which carries
-    both, each required with no default (§9), so it takes no say or level of its own, and
-    writes the candidate's on the record. :meth:`reconsider`, :meth:`dismiss` and
-    :meth:`set_preferences` set a ruling, a state or an instant, values code sets that add
-    no one and lower nothing (§3's table), so taken with what a record holds they leave
-    both as they were (§3:5), take neither, and no other write moves either. A candidate
-    whose say or level :func:`~ai_assistant.core.types.stored_said` refuses, a say naming
-    anyone but the owner among them (§2:5), is refused with ``ValueError`` before the
-    atomic act, as a home is. **Nothing reads a say or a level to decide anything** (§6:1).
+    **A record carries its score** (ADR-0417 §6, its notifications row; §12): :meth:`admit`
+    takes the score its writer's rule gives, required with no default, and writes on the
+    record it may write its candidate's score taken together with it
+    (:func:`~ai_assistant.core.types.scores_together`): what its producer read, and the
+    stamps the rule adds. :meth:`reconsider`, :meth:`dismiss` and :meth:`set_preferences`,
+    each of which changes a held record, take the score their own rule gives as an optional
+    ``score`` and give each record they change its score taken together with that one
+    (ADR-0417 §4:5); ``None`` is a rule adding nothing. No other write moves a score. A
+    score :func:`~ai_assistant.core.types.checked_stamps` refuses, one naming a person other
+    than the owner among them (ADR-0417 §10:1), is refused with ``ValueError`` before the
+    atomic act, so no record and no unit of budget (ADR-0386 §6:2). A record's built home,
+    placement, say and level are derived from its score (ADR-0417 §9:2), and a store bound to
+    a sight sees a record by its derived home (ADR-0383 §7). **Nothing reads a score to
+    decide anything else**: no ruling or read here consults one, so which notification is
+    delivered, held or dropped does not turn on it (ADR-0395 §6:1).
 
     **An id it mints is fresh, and a collision is a fault rather than an
     overwrite.** Because ids are this store's own, a repeat is its own defect and
@@ -9840,8 +9821,7 @@ class NotificationStore(Protocol):
         self,
         candidate: NotificationCandidate,
         *,
-        home: RecordHome,
-        placement: Placement,
+        score: Score,
         policy: NotificationPolicy,
     ) -> NotificationDisposition:
         """Rule on an offered candidate and record the ruling — atomically (§3).
@@ -9878,30 +9858,25 @@ class NotificationStore(Protocol):
         **A ``DROP`` writes no durable record** (§8), and the disposition
         returned for one carries no ``notification_id``: there is no record to
         name. A ``HOLD`` and an ``INTERRUPT`` each write one, stamped with this
-        store's ``admitted_at`` and its constructed retention, and carrying ``home``
-        (ADR-0386 §3:2), ``placement`` (ADR-0393 §4:2), and the candidate's say and
-        level (ADR-0395 §4:1).
+        store's ``admitted_at`` and its constructed retention, and carrying the
+        candidate's score taken together with ``score`` (ADR-0417 §6).
 
         Args:
             candidate: What was noticed. Refused before this store is reached if
                 its sensitivity is Tier 0 or its expiry has already passed (§2). Its
-                say and level are the record's (ADR-0395 §4:1).
-            home: The domain the record it may write lands in, set by ADR-0383 §4.
-                Required, with no default.
-            placement: The score of the record it may write, the score the writer's
-                rule gives (ADR-0393 §4:3, §4:4). Required, with no default.
+                score is among the record's (ADR-0417 §6).
+            score: The score the writer's rule gives the record it may write, taken
+                together with the candidate's (ADR-0417 §4:5, §6). Required, with no
+                default.
             policy: The ruling, asked inside this store's critical section.
 
         Returns:
             The disposition, naming the condition that decided it.
 
         Raises:
-            ValueError: If ``home`` is one
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow,
-                ``placement`` one :func:`~ai_assistant.core.types.checked_score`
-                refuses, or the candidate's say or level one
-                :func:`~ai_assistant.core.types.stored_said` refuses (ADR-0395 §2:5).
-                Raised before the atomic act: the policy is not asked, and no record
+            ValueError: If the record's score is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses (ADR-0417
+                §10:1). Raised before the atomic act: the policy is not asked, and no record
                 and no unit of budget is written (ADR-0386 §6:2).
             NotificationStoreError: If the store cannot be read or written.
         """
@@ -9912,7 +9887,7 @@ class NotificationStore(Protocol):
         notification_id: str,
         *,
         policy: NotificationPolicy,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> NotificationDisposition | None:
         """Re-rule one held record that has fallen due, in place (§5).
 
@@ -9933,15 +9908,15 @@ class NotificationStore(Protocol):
         the same rule. **It never deletes a record and never writes a second
         one**: ruled ``DROP`` — by expiry, or by a reach level lowered to ``off``
         since the hold — it records that disposition, the record ceases to be
-        actionable, and §7's retention is what removes it. The record re-ruled takes the
-        meet of its score and ``placement`` (ADR-0393 §4:5).
+        actionable, and §7's retention is what removes it. The record re-ruled takes its
+        score taken together with ``score`` (ADR-0417 §4:5).
 
         Args:
             notification_id: The record to re-rule.
             policy: The ruling, asked inside this store's critical section.
-            placement: The score the re-ruling's rule gives, or ``None`` for none
-                narrower. Refused with ``ValueError`` before the atomic act where
-                :func:`~ai_assistant.core.types.checked_score` refuses it.
+            score: The score the re-ruling's rule gives, or ``None`` for one adding
+                nothing. Refused with ``ValueError`` before the atomic act where
+                :func:`~ai_assistant.core.types.checked_stamps` refuses it.
 
         Returns:
             The fresh disposition, or ``None`` where the id named nothing, or
@@ -10028,13 +10003,13 @@ class NotificationStore(Protocol):
         """
         ...
 
-    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
+    async def dismiss(self, notification_id: str, *, score: Score | None = None) -> bool:
         """End one record's actionability, leaving it readable (§7, §9).
 
         **A dismissal is not a deletion.** The record stays enumerable and stays
         in :meth:`export`; what ends is its actionability, which frees a slot
-        under the cap **at once**. The record dismissed takes the meet of its score and
-        ``placement`` (ADR-0393 §4:5); one not dismissed is left as it is.
+        under the cap **at once**. The record dismissed takes its score taken together
+        with ``score`` (ADR-0417 §4:5); one not dismissed is left as it is.
 
         **It does not free the record's key** (ADR-0215 §§1-2, replacing the rule
         §7 stated here). The record goes on suppressing candidates carrying that
@@ -10057,16 +10032,16 @@ class NotificationStore(Protocol):
 
         Args:
             notification_id: The record to dismiss.
-            placement: The score the dismissal's rule gives, or ``None`` for none
-                narrower.
+            score: The score the dismissal's rule gives, or ``None`` for one adding
+                nothing.
 
         Returns:
             ``True`` if an actionable record was dismissed, ``False`` if the id
             named nothing or named a record that was already not actionable.
 
         Raises:
-            ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+            ValueError: If ``score`` is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses.
             NotificationStoreError: If the store cannot be written.
         """
         ...
@@ -10091,7 +10066,7 @@ class NotificationStore(Protocol):
         ...
 
     async def set_preferences(
-        self, preferences: NotificationPreferences, *, placement: Placement | None = None
+        self, preferences: NotificationPreferences, *, score: Score | None = None
     ) -> int:
         """Write the standing settings, and re-arm what the change reaches (§6).
 
@@ -10142,16 +10117,16 @@ class NotificationStore(Protocol):
             preferences: The settings to hold from now on, **replacing** what is
                 held rather than merging into it. They are no domain's record and
                 carry no score.
-            placement: The score the write's rule gives, or ``None`` for none
-                narrower: each record it re-arms takes the meet of its score and this
-                one (ADR-0393 §4:5).
+            score: The score the write's rule gives, or ``None`` for one adding
+                nothing: each record it re-arms takes its score taken together with
+                this one (ADR-0417 §4:5).
 
         Returns:
             How many records the write made due for reconsideration.
 
         Raises:
-            ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+            ValueError: If ``score`` is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses.
             NotificationStoreError: If the store cannot be written.
         """
         ...

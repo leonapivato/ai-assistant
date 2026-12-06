@@ -52,7 +52,6 @@ from test_engine import (
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ApprovalChoice,
     ClassReach,
@@ -70,6 +69,7 @@ from ai_assistant.core.types import (
     SightMode,
     SuggestionKind,
     ToolOutcome,
+    rule_score,
 )
 from ai_assistant.memory.notification_store import SqliteNotificationStore
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
@@ -94,7 +94,7 @@ from ai_assistant.testing import (
     FakeTraceSink,
 )
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, stored_home_stamps
 
 if TYPE_CHECKING:
     import sqlite3
@@ -181,10 +181,17 @@ class _World:
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
         marks = ", ".join("?" for _ in ids)
-        conn.execute(
-            f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
-            (kind, home_id, *ids),
-        )
+        if table == "notifications":
+            # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
+            conn.execute(
+                f"UPDATE {table} SET score = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
+                (stored_home_stamps(kind, home_id), *ids),
+            )
+        else:
+            conn.execute(
+                f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
+                (kind, home_id, *ids),
+            )
         conn.commit()
 
     def close(self) -> None:
@@ -266,15 +273,16 @@ def _candidate(key: str) -> NotificationCandidate:
         expires_at=NOW + timedelta(hours=2),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
 async def _held(world: _World, key: str, home: RecordHome) -> str:
     """A held notification of ``home``'s, offered to the outbox, by its id."""
     ruled = await world.notifications.admit(
-        _candidate(key), home=home, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
+        _candidate(key).model_copy(update={"score": home_stamps(home)}),
+        policy=FakeNotificationPolicy(),
+        score=rule_score(OWNERS_SCORE),
     )
     assert ruled.notification_id is not None
     await world.outbox.offer(_candidate(key))
@@ -344,9 +352,12 @@ async def _seed_the_others(world: _World) -> None:
         await world.people.add_pin(OWNER_PERSON_ID, one, act=_PANEL, score=OWNERS_STAMPS)
         await world.people.add_style_mark(OWNER_PERSON_ID, one, score=OWNERS_STAMPS)
         world.alter("memory", "records", "id", [one], home)
+    # A notification of another person's domain is one no write stores from the format step
+    # on, so its row reads as no one's (ADR-0417 §9:2, §10:2): altered once every admission
+    # has read the records it is ruled against.
+    held = {key: await _held(world, key, RecordHome.owners()) for key in ("k-sam", "k-nobody")}
     for key, home in (("k-sam", _SAMS), ("k-nobody", _NOBODYS)):
-        held = await _held(world, key, RecordHome.owners())
-        world.alter("notifications", "notifications", "id", [held], home)
+        world.alter("notifications", "notifications", "id", [held[key]], home)
     await hold_asking_episode(cast("Any", world.memory), "act-sam")
     world.alter("memory", "records", "id", ["activation:act-sam"], _SAMS)
     await hold_request(
@@ -601,10 +612,17 @@ class _Tasks:
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
         marks = ", ".join("?" for _ in ids)
-        conn.execute(
-            f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE id IN ({marks})",  # noqa: S608 — the case's own names
-            (kind, home_id, *ids),
-        )
+        if table == "notifications":
+            # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
+            conn.execute(
+                f"UPDATE {table} SET score = ? WHERE id IN ({marks})",  # noqa: S608 — the case's own names
+                (stored_home_stamps(kind, home_id), *ids),
+            )
+        else:
+            conn.execute(
+                f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE id IN ({marks})",  # noqa: S608 — the case's own names
+                (kind, home_id, *ids),
+            )
         conn.commit()
 
     def close(self) -> None:

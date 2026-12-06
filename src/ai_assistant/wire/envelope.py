@@ -3076,7 +3076,10 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``ProfileChange``, ``Pin``, ``StyleMark`` and ``PersonSuggestion`` carry a ``score``
 #:     and no ``placement``, ``say`` or ``level`` (a ``Profile`` its ``parts`` too), on every
 #:     ``person_model`` answer and ``DomainExport.person_model``, which a peer at 159 refuses
-#:     as missing its fields and one at 160 refuses as extra.
+#:     as missing its fields and one at 160 refuses as extra; and a ``NotificationCandidate``
+#:     carries a ``score`` and no ``say`` or ``level``, a ``HeldNotification`` a ``score`` and
+#:     no ``home``, ``placement``, ``say`` or ``level``, on every held-notification answer,
+#:     every delivered notification and ``DomainExport``'s notifications, refused alike.
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long

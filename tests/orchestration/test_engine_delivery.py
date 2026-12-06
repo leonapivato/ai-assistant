@@ -32,26 +32,25 @@ from ai_assistant.core.errors import (
     NotificationOutboxError,
 )
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ClassReach,
     DataTier,
     NotificationCandidate,
     NotificationEnqueue,
     NotificationPreferences,
     NotificationReach,
-    RecordHome,
+    rule_score,
 )
 from ai_assistant.orchestration.engine import _DEFAULT_MAX_NOTIFICATION_BUDGET, Engine
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.speech import DEFAULT_MAX_SPOKEN_AUDIO_BYTES
 from ai_assistant.testing import (
-    OWNERS_SAY,
     OWNERS_SCORE,
     FakeAssistantEngine,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.clock import Clock
@@ -87,9 +86,8 @@ async def _held(store: FakeNotificationStore, key: str = "k1") -> str:
     """
     ruled = await store.admit(
         _candidate(key).model_copy(update={"expires_at": NOW + timedelta(hours=2)}),
-        home=RecordHome.owners(),
         policy=FakeNotificationPolicy(),
-        placement=OWNERS_SCORE,
+        score=rule_score(OWNERS_SCORE),
     )
     assert ruled.notification_id is not None
     return ruled.notification_id
@@ -105,8 +103,7 @@ def _candidate(key: str = "k1") -> NotificationCandidate:
         noticed_at=NOW,
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 
@@ -1013,9 +1010,8 @@ class TestForgettingWithdrawsBeforeItDeletes:
         subject = _candidate()
         ruled = await store.admit(
             subject.model_copy(update={"expires_at": NOW + timedelta(hours=2)}),
-            home=RecordHome.owners(),
             policy=FakeNotificationPolicy(),
-            placement=OWNERS_SCORE,
+            score=rule_score(OWNERS_SCORE),
         )
         assert ruled.notification_id is not None
         outbox = FakeNotificationOutbox(records=store, now=lambda: NOW)
@@ -1047,10 +1043,7 @@ class TestForgettingWithdrawsBeforeItDeletes:
         )
         subject = _candidate().model_copy(update={"expires_at": NOW + timedelta(hours=2)})
         ruled = await store.admit(
-            subject,
-            home=RecordHome.owners(),
-            policy=FakeNotificationPolicy(),
-            placement=OWNERS_SCORE,
+            subject, policy=FakeNotificationPolicy(), score=rule_score(OWNERS_SCORE)
         )
         assert ruled.notification_id is not None
         outbox = FakeNotificationOutbox(records=store, now=lambda: NOW)
@@ -1185,10 +1178,7 @@ class TestTheFakeEngineDisposesLikeTheRealOne:
             update={"expires_at": datetime.now(UTC) + timedelta(hours=2)}
         )
         ruled = await engine.notification_store.admit(
-            subject,
-            home=RecordHome.owners(),
-            policy=FakeNotificationPolicy(),
-            placement=OWNERS_SCORE,
+            subject, policy=FakeNotificationPolicy(), score=rule_score(OWNERS_SCORE)
         )
         assert ruled.notification_id is not None
         await engine.notification_outbox.offer(subject)
@@ -1209,10 +1199,7 @@ class TestTheFakeEngineDisposesLikeTheRealOne:
             update={"expires_at": datetime.now(UTC) + timedelta(hours=2)}
         )
         ruled = await engine.notification_store.admit(
-            subject,
-            home=RecordHome.owners(),
-            policy=FakeNotificationPolicy(),
-            placement=OWNERS_SCORE,
+            subject, policy=FakeNotificationPolicy(), score=rule_score(OWNERS_SCORE)
         )
         assert ruled.notification_id is not None
         await engine.notification_outbox.offer(subject)

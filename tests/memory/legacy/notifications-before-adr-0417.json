@@ -1,0 +1,185 @@
+{
+ "export": [
+  {
+   "admitted_at": "2026-12-06T09:00:00Z",
+   "candidate": {
+    "candidate_key": "dentist",
+    "confidence": 0.8,
+    "detail": null,
+    "expires_at": "2027-01-05T09:00:00Z",
+    "level": "lowers_nothing",
+    "noticed_at": "2026-12-06T08:55:00Z",
+    "notification_class": "calendar",
+    "producer": "upcoming",
+    "references": [],
+    "say": {
+     "people": [
+      "person:owner"
+     ],
+     "stranger": false
+    },
+    "sensitivity": "personal",
+    "summary": "About dentist."
+   },
+   "dismissed_at": null,
+   "dropped_at": null,
+   "failed": [],
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "note-1",
+   "kind": "interrupt",
+   "level": "lowers_nothing",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-12-06T09:00:00Z",
+    "set_by": "derived"
+   },
+   "reason": "perishable",
+   "reconsider_at": null,
+   "retention": "P7D",
+   "ruled_at": "2026-12-06T09:00:00Z",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   }
+  },
+  {
+   "admitted_at": "2026-12-06T09:00:00Z",
+   "candidate": {
+    "candidate_key": "parcel",
+    "confidence": 0.8,
+    "detail": null,
+    "expires_at": null,
+    "level": "none",
+    "noticed_at": "2026-12-06T08:55:00Z",
+    "notification_class": "calendar",
+    "producer": "upcoming",
+    "references": [],
+    "say": {
+     "people": [],
+     "stranger": true
+    },
+    "sensitivity": "personal",
+    "summary": "About parcel."
+   },
+   "dismissed_at": null,
+   "dropped_at": null,
+   "failed": [
+    "perishable"
+   ],
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "note-2",
+   "kind": "hold",
+   "level": "none",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-12-06T09:00:00Z",
+    "set_by": "derived"
+   },
+   "reason": "perishable",
+   "reconsider_at": null,
+   "retention": "P7D",
+   "ruled_at": "2026-12-06T09:00:00Z",
+   "say": {
+    "people": [],
+    "stranger": true
+   }
+  },
+  {
+   "admitted_at": "2026-12-06T09:00:00Z",
+   "candidate": {
+    "candidate_key": "bins",
+    "confidence": 0.8,
+    "detail": null,
+    "expires_at": null,
+    "level": "lowers_nothing",
+    "noticed_at": "2026-12-06T08:55:00Z",
+    "notification_class": "chores",
+    "producer": "upcoming",
+    "references": [],
+    "say": {
+     "people": [
+      "person:owner"
+     ],
+     "stranger": false
+    },
+    "sensitivity": "personal",
+    "summary": "About bins."
+   },
+   "dismissed_at": "2026-12-06T09:01:00Z",
+   "dropped_at": null,
+   "failed": [
+    "perishable",
+    "reach_interrupt"
+   ],
+   "home": {
+    "id": null,
+    "kind": "shared"
+   },
+   "id": "note-3",
+   "kind": "hold",
+   "level": "lowers_nothing",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-12-06T09:00:00Z",
+    "set_by": "derived"
+   },
+   "reason": "perishable",
+   "reconsider_at": null,
+   "retention": "P7D",
+   "ruled_at": "2026-12-06T09:00:00Z",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   }
+  }
+ ],
+ "preferences": {
+  "budget_window": "P1D",
+  "interruption_budget": 5,
+  "quiet_windows": [
+   {
+    "end": 420,
+    "start": 1320
+   }
+  ],
+  "reaches": [
+   {
+    "notification_class": "calendar",
+    "reach": "interrupt"
+   }
+  ]
+ },
+ "rulings": [
+  "interrupt",
+  "hold",
+  "hold"
+ ]
+}

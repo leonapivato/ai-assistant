@@ -25069,7 +25069,7 @@ class NotificationPreferences(BaseModel):
         return any(window.covers(minute) for window in self.quiet_windows)
 
 
-class NotificationCandidate(BaseModel):
+class NotificationCandidate(DerivesSaid):
     """A producer's assertion that the user may be worth telling something (§1, §2).
 
     **It is a proposal, not a decision to tell them.** Producing one reaches
@@ -25106,15 +25106,16 @@ class NotificationCandidate(BaseModel):
     (§4). The policy may read them; no clause of §5 is satisfied by a producer
     asserting that it should be.
 
-    **It carries its say and its level** (ADR-0395 §4:1, §9): whose say its text was
-    written under and how sure the hub is of who it comes from, set by code where the
-    producer makes it (§3:1), each required with no default. The held record an admission
-    writes from it carries both as it gives them (§4's notifications row), and the outbox
-    holds it with both. Nothing reads either to decide a ruling, a delivery or what anyone
-    is shown (§6:1), and no surface a person reads renders either.
+    **It carries its score** (ADR-0417 §6, its notifications row): what its producer
+    read, set by code where the producer makes it, required with no default. Its built say
+    and level (ADR-0395 §4:1) are read-only values derived from that score (ADR-0417 §9:2,
+    :class:`DerivesSaid`), never stored or sent; a constructor gives its score, since the
+    candidate never held a placement for §9:3's conversion to read (§9:8). The held record
+    an admission writes from it carries its stamps (:meth:`NotificationStore.admit`), and
+    the outbox holds it with its score. Nothing reads the score, the say or the level to
+    decide a ruling, a delivery or what anyone is shown (ADR-0395 §6:1), and no surface a
+    person reads renders them.
     """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     candidate_key: NonBlankEncodableText = Field(
         description=(
@@ -25169,20 +25170,6 @@ class NotificationCandidate(BaseModel):
         description=(
             "The records this is about, by identifier. A candidate references and does "
             "not contain (ADR-0130 §2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say its text was written under (ADR-0395 §2:1, §4:1), set by code where "
-            "the producer makes it, by §3's table: a calendar entry's, a stranger's (§3's "
-            "row for a source's text read outside any work). Required with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who its text comes from (ADR-0395 §2:3, §4:1), set as "
-            "its say is: the most the source's kind declares, none where it declares none. "
-            "Required with no default."
         ),
     )
 
@@ -25400,7 +25387,7 @@ class NotificationDisposition(BaseModel):
             raise ValueError(msg)
 
 
-class HeldNotification(BaseModel):
+class HeldNotification(DerivesHome, DerivesSaid, DerivesPlacement):
     """The durable record a ``HOLD`` or an ``INTERRUPT`` writes (ADR-0130 §7, §8).
 
     **This is the bookkeeping ADR-0078 §8 refused to put on a memory decision.**
@@ -25443,56 +25430,17 @@ class HeldNotification(BaseModel):
     its reason: live configuration governs records admitted from now on and never
     reaches back.
 
-    **The record carries its home** (ADR-0383 §3, ADR-0386 §3:1): the domain it landed
-    in, handed to the store's admission beside the candidate and never on it, since the
-    outbox holds candidates and no home (ADR-0386 §3:2). A reconsideration, a dismissal
-    and every other write leave it as it was (ADR-0383 §4:6).
-
-    **The record carries its score** (ADR-0393 §4:2, its table's notifications row): who
-    may see it, handed to the admission beside the home by the writer that sets it, and
-    met at each later write with the score that write's rule gives (§4:5). Nothing reads
-    it to decide whether a notification is delivered, held or dropped.
-
-    **The record carries its say and its level** (ADR-0395 §4:1, its table's notifications
-    row), beside its score: its candidate's, as the admission that writes it is handed the
-    candidate. A reconsideration, a dismissal and a settings write's re-arming each set a
-    ruling, a state or an instant, values code sets that add no one and lower nothing, so
-    taken with what the record holds they leave both as they were (§3:5). Like the score,
-    neither is read to decide whether a notification is delivered, held or dropped, or what
-    anyone is shown (§6:1).
+    **The record carries its score** (ADR-0417 §6, its notifications row): what its
+    producer read, its candidate's stamps, taken together with the score the admission's
+    rule gives, and at each later write with the score that write's rule gives (ADR-0417
+    §4:5, ADR-0393 §4:5). Its built home, placement, say and level are read-only values
+    derived from that score (ADR-0417 §9:2), never stored or sent. Nothing reads the score
+    or any of them to decide whether a notification is delivered, held or dropped, or what
+    anyone is shown (ADR-0395 §6:1); a store bound to a sight sees a record by its derived
+    home (ADR-0383 §7).
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
     id: Identifier = Field(description="The record's own id, minted by the store.")
-    home: RecordHome = Field(
-        description=(
-            "The domain the record landed in (ADR-0383 §2:2, §3), set by code from whoever "
-            "the source it was noticed from belongs to (§4:3) and never changed by a later "
-            "write (§4:6). Required, so no write can leave it out (§5:4)."
-        ),
-    )
-    placement: Placement = Field(
-        description=(
-            "The record's score (ADR-0393 §4:1): set by code at its admission, and met "
-            "with the score a later write's rule gives, so it only narrows (§4:5). "
-            "Required with no default, so no write can leave it out (§4:2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "The record's say (ADR-0395 §2:1, §4:1): its candidate's, as the admission that "
-            "writes it is handed it. A later write sets a ruling, a state or an instant, "
-            "values code sets that add no one, so it never changes (§3:5). Required with "
-            "no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "The record's level (ADR-0395 §2:3, §4:1): its candidate's, set as its say "
-            "is, and never raised after. Required with no default."
-        ),
-    )
     candidate: NotificationCandidate = Field(
         description="The proposal verbatim — what the user would be told, and what it is about."
     )
@@ -31786,6 +31734,30 @@ def converted_score(say: SayField, level: LevelField, placement: Placement) -> S
     if said.stranger:
         stamps.append(Stamp(speaker=UNKNOWN, viewers=viewers))
     return Score(stamps=tuple(stamps))
+
+
+def rule_score(placement: Placement) -> Score:
+    """The score a write's rule gives, where that rule gave a placement alone (ADR-0417 §9).
+
+    A built write that sets values code sets (a ruling, a state, an instant, a home's
+    people) gave the record it wrote or changed a placement and added no one and lowered
+    nothing (ADR-0395 §3:5). §9's conversion of that, :data:`ADDS_NO_ONE` at
+    :data:`LOWERS_NOTHING` with the placement, is the hub's stamp with the placement's
+    reach as its viewers, ``entity:hub`` added where named: taken together with a record's
+    score it narrows the derived placement as the built meet did and leaves the derived
+    say, level and home as they were (ADR-0414 §3:6, §5:4).
+
+    Args:
+        placement: The placement the built rule gave.
+
+    Returns:
+        The score.
+
+    Raises:
+        TypeError: As :func:`converted_score` raises it.
+        ValueError: As :func:`converted_score` raises it.
+    """
+    return converted_score(ADDS_NO_ONE, LOWERS_NOTHING, placement)
 
 
 # --- ADR-0393 §2:3's refusals, on stamps and viewers (ADR-0417 §10) ----------------------

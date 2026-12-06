@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     PeopleSet,
     Placement,
     PlacementSetter,
+    RecordHome,
     Say,
     Score,
     Stamp,
@@ -47,8 +49,11 @@ __all__ = [
     "OWNERS_SAY",
     "OWNERS_SCORE",
     "OWNERS_STAMPS",
+    "STRANGERS_STAMPS",
+    "home_stamps",
     "messages_level",
     "messages_say",
+    "stored_home_stamps",
 ]
 
 #: The owner's people, set by a write's rule at the fakes' instant.
@@ -75,6 +80,62 @@ OWNERS_STAMPS: Final = Score.of(
         sureness=Sureness.NORMAL,
     )
 )
+
+#: Unknown's stamp as a score, the owner its viewers: what §9's conversion makes of a
+#: stranger's say at ``none`` placed for the owner. The owner does not speak in it, so a
+#: record holding it derives the hub's shared things as its home (ADR-0417 §9's note).
+STRANGERS_STAMPS: Final = Score.of(
+    Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,)))
+)
+
+
+def home_stamps(home: RecordHome) -> Score:
+    """A score whose derived home is ``home`` (ADR-0417 §9's derivations), in a test.
+
+    For a test that wrote a record of a home it named before the format step: the owner's
+    stamp for the owner's domain, and Unknown's for the shared things.
+
+    Args:
+        home: The owner's domain or the shared things.
+
+    Returns:
+        The score.
+
+    Raises:
+        ValueError: For another home, which no score derives while one person is admitted.
+    """
+    if home == RecordHome.owners():
+        return OWNERS_STAMPS
+    if home == RecordHome.shared():
+        return STRANGERS_STAMPS
+    msg = f"no score derives a {home.kind} home while one person is admitted"
+    raise ValueError(msg)
+
+
+def stored_home_stamps(kind: object, home_id: object) -> str:
+    """The stored score text standing for the home two built columns held, in a test.
+
+    For a test that altered a record's home columns outside its store, run on a store that
+    keeps a score and no home (ADR-0417 §9:2): the owner's domain and the shared things as
+    :func:`home_stamps` gives them; another person's domain as that person's own stamp,
+    which no write stores and from which no home derives (§10:2); and anything else as text
+    that is no score. A record holding either of the last two is seen by no sight, as a
+    record of another home or of none was.
+
+    Args:
+        kind: The home kind's column value.
+        home_id: The home identifier's column value.
+
+    Returns:
+        The score column's text.
+    """
+    for home in (RecordHome.owners(), RecordHome.shared()):
+        if (kind, home_id) == (home.kind.value, home.id):
+            return home_stamps(home).model_dump_json()
+    if kind == "person" and isinstance(home_id, str) and home_id:
+        stamp = Stamp(speaker=home_id, viewers=Viewers.named((home_id,)), sureness=Sureness.NORMAL)
+        return Score.of(stamp).model_dump_json()
+    return "no score"
 
 
 def messages_say(messages: Iterable[RecordedInputMessage]) -> SayField:

@@ -31,7 +31,6 @@ from ai_assistant.core.errors import (
     PersonModelStoreError,
 )
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNKNOWN,
     ClassReach,
@@ -63,7 +62,7 @@ from ai_assistant.testing import (
     FakeNotificationStore,
 )
 from ai_assistant.testing.person_model import FakePersonModelStore, profile_of
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import NotificationPolicy
@@ -99,8 +98,7 @@ def _candidate(key: str = "k1") -> NotificationCandidate:
         expires_at=AT + timedelta(days=1),
         confidence=0.5,
         sensitivity=DataTier.PERSONAL,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
 

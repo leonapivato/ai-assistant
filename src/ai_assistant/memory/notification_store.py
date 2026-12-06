@@ -54,60 +54,45 @@ timer. What is kept is a bare instant: no key, no summary, no class, so it is a
 rate limiter's state rather than the user's content, it appears in no export, and
 destroying a notification still destroys everything the notification said.
 
-**Each record carries its home** (ADR-0383 §3, ADR-0386 §3), as both its kind and its
-identifier in two columns of its own row (``home_kind``, ``home_id``), so a read can be
-narrowed by it inside this store's own query. :meth:`~SqliteNotificationStore.admit`
-writes the home it is handed beside the candidate, and every other write leaves it as it
-was. A home :func:`~ai_assistant.core.types.home_may_be_written` does not allow is a
-``ValueError`` before the atomic act, so no record and no unit of budget (ADR-0386 §6:2).
+**Each record carries its score and no home** (ADR-0417 §6, its notifications row; §9:1),
+as the ``score`` column of its own row, holding the score's JSON text:
+:meth:`~SqliteNotificationStore.admit` writes its candidate's score taken together with the
+one its writer's rule gives; a reconsideration, a dismissal and a settings write's re-arming
+each take a record they change together with the score their caller hands, where it hands one
+(ADR-0417 §4:5); nothing else moves it. A score
+:func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError`` before the
+atomic act, so no record and no unit of budget (ADR-0386 §6:2). Its built home, placement, say
+and level are derived from it (§9:2) and stored nowhere, an index column included (the
+coordinator's ruling 1 on PR #4021). A row whose score is missing or does not read is
+corrupt, never anyone's. Nothing reads a score to decide a ruling (ADR-0395 §6:1).
 
 **A store bound to a sight** (ADR-0383 §7) is a copy of this one sharing its connection,
-lock, clock and trace emitter by reference, with the sight set. A record is held where its
-two home columns hold a home the sight sees
-(:func:`~ai_assistant.memory._home_columns.seen_sql`, read strictly by
-:func:`~ai_assistant.memory._home_columns.stored_home`, which this module's record decoder
-reads a home by too). Withholding, every read, every write naming a record, and every
-fact an admission is ruled against, the duplicate lookup and the cap's count, reads the
-held records alone, so a record the sight does not see answers as one never written; a
-write's own check that a minted id is fresh reads every record (§7:11), and the spend
-ledger, a store-wide figure that counts writes and no record, answers alike (§8:5).
-Counting, every statement is the unbound one, and each read logs the homes of the records
-it gave back.
+lock, clock and trace emitter by reference, with the sight set. A record is held where the
+home its stored score derives is one the sight sees, in this store's own query
+(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`, over the two SQL functions
+:func:`~ai_assistant.memory._home_columns.register_score_home` adds to the connection, which
+derive the home as the record's own derived value does), so what each read gives back, its
+order and its page are what they were when the home was two columns. Withholding, every
+read, every write naming a record, and every fact an admission is ruled against, the
+duplicate lookup and the cap's count, reads the held records alone, so a record the sight
+does not see answers as one never written; a write's own check that a minted id is fresh
+reads every record (§7:11), and the spend ledger, a store-wide figure that counts writes and
+no record, answers alike (§8:5). Counting, every statement is the unbound one, and each read
+logs the homes of the records it gave back.
 
 **The file carries a label** (``PRAGMA user_version``, :data:`NOTIFICATION_SCHEMA_VERSION`).
 Its first, :data:`HOMES_NOTIFICATION_SCHEMA_VERSION`, the change that added the home gave it
-(ADR-0383 §13). The file every earlier build wrote carries none: its table is the one shape
-this store had before the home, so the upgrade tells it from a new file by whether it holds
-that table, adds the home's two columns and writes the owner's domain into every record it
-holds (ADR-0383 §5:1). Upgrades chain, each in the one transaction that opens the file
-(ADR-0326 §4:3, §4:5). A label this build neither writes nor upgrades is refused at open
-rather than read under the wrong layout (ADR-0326 §5:3).
-
-**Each record carries its score** (ADR-0393 §4:1, §4:2), as the ``placement`` column of its
-own row, holding the score's JSON text. :meth:`~SqliteNotificationStore.admit` writes the
-one it is handed beside the home; a reconsideration, a dismissal and a settings write's
-re-arming each give a record they change the meet of the score it had and the one their
-caller hands, where it hands one (§4:5); nothing else moves it. A score
-:func:`~ai_assistant.core.types.checked_score` refuses is a ``ValueError`` before the atomic
-act, as a home is. A row whose score is missing or does not read as one is corrupt, never
-anyone's. A file at the home's label is upgraded in place to
-:data:`SCORED_NOTIFICATION_SCHEMA_VERSION`: the column is added and every record it holds,
-dropped and dismissed ones included, is written its home's people, set by derivation with
-no instant, so none is anyone's (§4:6); a row whose home does not read is left with none,
-for the read to refuse. Nothing reads a score to decide a ruling.
-
-**Each record carries its say and its level** (ADR-0395 §4:1), in the two names ADR-0393
-§8:1 reserved beside the score, as the ``say`` and ``level`` columns of its own row, each
-holding its JSON text: its candidate's, which the candidate carries too.
-:meth:`~SqliteNotificationStore.admit` writes the candidate's, refused first with
-``ValueError`` where :func:`~ai_assistant.core.types.stored_said` refuses them; a
-reconsideration, a dismissal and a settings write's re-arming set values code sets, which
-add no one and lower nothing (§3:5), so no write changes either. A row whose say or level
-is missing or does not read is corrupt. A file at the scores' label is upgraded in place to
-:data:`NOTIFICATION_SCHEMA_VERSION`, a step of its own (§4:5): the two columns are added,
-and every record and the candidate it holds are written §3's last row, its home's people's
-say and lowering nothing, with one ``store_said_upgraded`` event (§6:3). Nothing reads a say
-or a level to decide a ruling (§6:1).
+(ADR-0383 §13); :data:`SCORED_NOTIFICATION_SCHEMA_VERSION` added a record's built score
+(ADR-0393 §8:1) and :data:`SAID_NOTIFICATION_SCHEMA_VERSION` its say and level (ADR-0395
+§4:5). The file every earlier build wrote at the home's label or before is carried through
+each of those steps in turn, as it was. **ADR-0417's format step** (§8:2, §8:3) takes a file
+at :data:`SAID_NOTIFICATION_SCHEMA_VERSION`, after every earlier step ran (§8:8), to this
+layout under the owner's ruling recorded on issue #3998 (§8:6): it decodes nothing, drops
+every table the file holds, the records, the preferences and the spend ledger, and makes
+them again as this store makes them when it is first created. Upgrades chain, each in the
+one transaction that opens the file (ADR-0326 §4:3, §4:5). A label this build neither
+writes nor upgrades is refused at open rather than read under the wrong layout (ADR-0326
+§5:3).
 
 **Each ruling emits one trace, and this store is where ADR-0141 §3 puts the
 emitter.** The facts §4 records — which of the eight conditions held — exist only
@@ -149,19 +134,24 @@ from ai_assistant.core.types import (
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
-    Placement,
     RecordHome,
     RecordHomeKind,
     SayField,
+    Score,
     SightMode,
-    checked_score,
+    checked_stamps,
     describe_untrusted,
-    home_may_be_written,
     home_say,
     home_score,
-    stored_said,
+    scores_together,
 )
-from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
+from ai_assistant.memory._home_columns import (
+    count_homes,
+    register_score_home,
+    seen_by_score_sql,
+    stored_home,
+    stored_score,
+)
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, said_candidate, weak_where
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory.notification_traces import (
@@ -225,8 +215,7 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 #: candidate itself.
 _COLUMNS = (
     "id, candidate, kind, reason, failed, ruled_at, reconsider_at, "
-    "admitted_at, retention, dismissed_at, dropped_at, home_kind, home_id, placement, "
-    "say, level"
+    "admitted_at, retention, dismissed_at, dropped_at, score"
 )
 
 #: The store's first label, which the change adding a record's home gave it (ADR-0383
@@ -239,25 +228,30 @@ HOMES_NOTIFICATION_SCHEMA_VERSION: Final = 1
 #: upgraded through it.
 SCORED_NOTIFICATION_SCHEMA_VERSION: Final = 2
 
-#: The layout this module writes, held in ``PRAGMA user_version``: every record carries its
-#: say and its level (ADR-0395 §4:1, §4:5), and its candidate both. A file at either earlier
-#: label is upgraded to it when the store opens; an earlier build, which writes 2 and
-#: upgrades 0 and 1, refuses it (ADR-0326 §5:3).
-NOTIFICATION_SCHEMA_VERSION: Final = 3
+#: The layout ADR-0395's says wrote (ADR-0395 §4:1, §4:5): every record carries its built
+#: say and its level, and its candidate both. A file at either earlier label is upgraded
+#: through it; ADR-0417's format step drops every record it holds.
+SAID_NOTIFICATION_SCHEMA_VERSION: Final = 3
 
-#: The records' table, as this layout makes it. The home's, the score's, the say's and the
-#: level's columns are nullable so a file upgraded in place and a file made at this layout
-#: hold the same table; every write sets them, and a row holding no home is read as no
-#: one's and refused (ADR-0383 §5:3), and one holding no score, say or level as corrupt
-#: (ADR-0393 §4:2, ADR-0395 §4:1).
+#: The layout this module writes, held in ``PRAGMA user_version``: every record carries its
+#: score and no built field (ADR-0417 §6, §8:2, §9:1). A file at any earlier label is
+#: upgraded to it when the store opens; an earlier build, which writes 3, refuses it
+#: (ADR-0326 §5:3).
+NOTIFICATION_SCHEMA_VERSION: Final = 4
+
+#: The records' table, as this layout makes it: a record's score, and no home, placement,
+#: say or level column (ADR-0417 §9:1, §9:2). A row whose score does not read is corrupt.
 _NOTIFICATIONS_TABLE: Final = (
     "CREATE TABLE IF NOT EXISTS notifications("
     "id TEXT PRIMARY KEY, candidate_key TEXT NOT NULL, candidate TEXT NOT NULL, "
     "kind TEXT NOT NULL, reason TEXT NOT NULL, failed TEXT NOT NULL, "
     "ruled_at INTEGER NOT NULL, reconsider_at INTEGER, admitted_at INTEGER NOT NULL, "
-    "retention INTEGER, dismissed_at INTEGER, dropped_at INTEGER, "
-    "home_kind TEXT, home_id TEXT, placement TEXT, say TEXT, level TEXT)"
+    "retention INTEGER, dismissed_at INTEGER, dropped_at INTEGER, score TEXT NOT NULL)"
 )
+
+#: Every table this store holds, as ADR-0417's format step drops them (§8:3): each index
+#: goes with its table.
+_TABLES: Final = ("notifications", "notification_preferences", "notification_interruptions")
 
 #: The unlabelled file's table to this layout (ADR-0383 §5:1, ADR-0386 §3:1): every
 #: record gains its home, as its kind and its identifier, and every record the file holds
@@ -573,14 +567,27 @@ def _notification_from(row: Sequence[object]) -> HeldNotification:
             retention=_duration_from(row[8]),
             dismissed_at=_optional_instant_from(row[9], what="dismissal instant"),
             dropped_at=_optional_instant_from(row[10], what="drop instant"),
-            home=_home_from(row[11], row[12]),
-            placement=Placement.model_validate_json(_text_from(row[13], what="score")),
-            say=_SAY.validate_json(_text_from(row[14], what="say")),
-            level=_LEVEL.validate_json(_text_from(row[15], what="level")),
+            score=_score_from(row[11]),
         )
     except ValidationError as exc:
         msg = f"a stored notification is corrupt: {exc}"
         raise NotificationStoreError(msg) from exc
+
+
+def _score_from(value: object) -> Score:
+    """A stored record's score, by the one reading a bound store's query matches too.
+
+    Read by :func:`~ai_assistant.memory._home_columns.stored_score`: a score that does not
+    read, or one no write may store, is not read as anyone's (ADR-0417 §10:1).
+
+    Raises:
+        NotificationStoreError: If the column holds no score that reading accepts.
+    """
+    score = stored_score(value)
+    if score is None:
+        msg = "a stored notification is corrupt: its score is missing or not one a write stores"
+        raise NotificationStoreError(msg)
+    return score
 
 
 #: How a say and a level are stored and read: each as its JSON text (ADR-0395 §4:1).
@@ -624,54 +631,20 @@ def _upgraded_said(
     return (candidate, *_said_text(say, level), level)
 
 
-def _home_from(kind: object, home_id: object) -> RecordHome:
-    """A stored record's home, by the one reading a bound store's query matches too.
-
-    Read by :func:`~ai_assistant.memory._home_columns.stored_home`. A record with no home,
-    or one that reading does not accept, is not read as anyone's: it is a corrupt record
-    (ADR-0383 §5:3).
+def _checked_rule_score(score: object) -> Score | None:
+    """A changing write's score: ``None``, or one :func:`checked_stamps` admits, before I/O.
 
     Raises:
-        NotificationStoreError: If the columns hold no home that reading accepts.
-    """
-    home = stored_home(kind, home_id)
-    if home is None:
-        msg = "a stored notification is corrupt: its home is missing or not one this store writes"
-        raise NotificationStoreError(msg)
-    return home
-
-
-def _checked_home(home: object) -> RecordHome:
-    """Validate the home an admission writes on the record it may write (ADR-0386 §6:2).
-
-    Raises:
-        ValueError: If it is not a :class:`~ai_assistant.core.types.RecordHome`, or is
-            one :func:`~ai_assistant.core.types.home_may_be_written` does not allow
-            (ADR-0383 §2:3, §4:7).
-    """
-    if not isinstance(home, RecordHome):
-        msg = f"a notification's home must be a RecordHome, got {type(home).__name__}"
-        raise ValueError(msg)
-    checked = RecordHome.model_validate(home.model_dump())
-    if not home_may_be_written(checked):
-        msg = f"a {checked.kind} home is one no write may carry (ADR-0383 §2:3)"
-        raise ValueError(msg)
-    return checked
-
-
-def _checked_rule_score(placement: object) -> Placement | None:
-    """A changing write's score: ``None``, or one :func:`checked_score` admits, before I/O.
-
-    Raises:
-        ValueError: If it is a score :func:`~ai_assistant.core.types.checked_score`
+        TypeError: If it is no score.
+        ValueError: If it is a score :func:`~ai_assistant.core.types.checked_stamps`
             refuses.
     """
-    return None if placement is None else checked_score(placement)
+    return None if score is None else checked_stamps(score)
 
 
-def _met(held: Placement, score: Placement | None) -> Placement:
-    """A changed record's score: the meet of the one it had and ``score`` (ADR-0393 §4:5)."""
-    return held if score is None else Placement.narrowest_of((held, score))
+def _together(held: Score, score: Score | None) -> Score:
+    """A changed record's score: the one it had taken together with ``score`` (§4:5)."""
+    return held if score is None else scores_together(held, score)
 
 
 def _check_page_bound(name: str, value: object, *, floor: int = 0) -> None:
@@ -922,6 +895,9 @@ class SqliteNotificationStore:
             # which leaves §3's read-rule-write open to exactly the interleaving
             # it exists to forbid.
             conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None)
+            # A record's home is derived from its stored score, in the query as on read
+            # (ADR-0417 §9:2): the two functions the sight's condition calls.
+            register_score_home(conn)
         except (sqlite3.Error, OSError, ValueError) as exc:
             # ``ValueError`` is named because a path carrying an embedded NUL
             # raises it out of the driver rather than a ``sqlite3.Error``, and a
@@ -970,6 +946,7 @@ class SqliteNotificationStore:
             0,
             HOMES_NOTIFICATION_SCHEMA_VERSION,
             SCORED_NOTIFICATION_SCHEMA_VERSION,
+            SAID_NOTIFICATION_SCHEMA_VERSION,
             NOTIFICATION_SCHEMA_VERSION,
         }
         if version not in known:
@@ -991,12 +968,28 @@ class SqliteNotificationStore:
             version = SCORED_NOTIFICATION_SCHEMA_VERSION
         if version == SCORED_NOTIFICATION_SCHEMA_VERSION:
             self._upgrade_to_said(conn)
+            version = SAID_NOTIFICATION_SCHEMA_VERSION
+        if version == SAID_NOTIFICATION_SCHEMA_VERSION:
+            self._upgrade_to_stamps(conn)
         self._create_schema(conn)
         conn.execute(f"PRAGMA user_version = {NOTIFICATION_SCHEMA_VERSION}")
 
     @staticmethod
+    def _upgrade_to_stamps(conn: sqlite3.Connection) -> None:
+        """ADR-0417's format step, in the caller's transaction (§8:2, §8:3, §8:6).
+
+        Run after every earlier step (§8:8), under the owner's ruling recorded on issue
+        #3998. It decodes nothing: every table the file holds, the records, the preferences
+        and the spend ledger, is dropped with its indexes, and :meth:`_create_schema` makes
+        them again as it does in a file first created, so the store holds what a store
+        first created holds and no other record.
+        """
+        for table in _TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+
+    @staticmethod
     def _upgrade_to_said(conn: sqlite3.Connection) -> None:
-        """The scores' label to this layout, in the caller's transaction (ADR-0395 §4:5).
+        """The scores' label to the says', in the caller's transaction (ADR-0395 §4:5).
 
         ADR-0395 §4:5's one step for this store, a step of its own, run after
         :meth:`_upgrade_to_scores` where the file was at an earlier label, so the upgrades
@@ -1151,11 +1144,12 @@ class SqliteNotificationStore:
         """The sight's condition over a record's row, ``1`` where nothing is withheld.
 
         Unbound, and bound in the counting mode, no row is held back (ADR-0383 §7:10,
-        §11:1); withholding, a row is held where its home is one the sight sees.
+        §11:1); withholding, a row is held where the home its score derives is one the
+        sight sees.
         """
         if self._sight is None or self._sight_mode is SightMode.COUNT:
             return "1", []
-        return seen_sql(self._sight)
+        return seen_by_score_sql(self._sight)
 
     def _counted(self, member: str, records: Iterable[HeldNotification]) -> None:
         """Write §11:1's count of one read, where this store is bound and only counts."""
@@ -1554,8 +1548,8 @@ class SqliteNotificationStore:
         conn.execute(
             "INSERT OR REPLACE INTO notifications(id, candidate_key, candidate, kind, reason, "
             "failed, ruled_at, reconsider_at, admitted_at, retention, dismissed_at, dropped_at, "
-            "home_kind, home_id, placement, say, level) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "score) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.id,
                 record.candidate.candidate_key,
@@ -1569,10 +1563,7 @@ class SqliteNotificationStore:
                 None if record.retention is None else _duration_micros(record.retention),
                 None if record.dismissed_at is None else _to_micros(record.dismissed_at),
                 None if record.dropped_at is None else _to_micros(record.dropped_at),
-                record.home.kind.value,
-                record.home.id,
-                record.placement.model_dump_json(),
-                *_said_text(record.say, record.level),
+                record.score.model_dump_json(),
             ),
         )
 
@@ -1582,14 +1573,14 @@ class SqliteNotificationStore:
         self,
         candidate: NotificationCandidate,
         *,
-        home: RecordHome,
-        placement: Placement,
+        score: Score,
         policy: NotificationPolicy,
     ) -> NotificationDisposition:
         """Rule on an offered candidate and record the ruling — atomically (§3).
 
-        **A home, a score, or a candidate's say or level no write may carry is refused
-        before the atomic act** (ADR-0386 §6:2, ADR-0393 §2:3, ADR-0395 §2:5), with
+        **A score no write may carry is refused before the atomic act** (ADR-0386 §6:2,
+        ADR-0417 §10:1): the record's, its candidate's score taken together with
+        ``score``, judged by :func:`~ai_assistant.core.types.checked_stamps`, with
         ``ValueError``: no lock is taken, no transaction opened, the policy is not asked
         and no trace is emitted, since no ruling was made.
 
@@ -1603,22 +1594,20 @@ class SqliteNotificationStore:
         back is not a ruling.
 
         Raises:
-            ValueError: If ``home`` is no ``RecordHome``, or one
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow, or
-                ``placement`` is a score :func:`~ai_assistant.core.types.checked_score`
-                refuses, or the candidate's say or level is one
-                :func:`~ai_assistant.core.types.stored_said` refuses. Nothing is read,
-                ruled or written.
+            TypeError: If ``score`` or the candidate's is no score.
+            ValueError: If the record's score is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses. Nothing is
+                read, ruled or written.
             NotificationStoreError: If the clock's reading is unusable, the id
                 source returns an unusable id, or the store cannot be read or
                 written. Nothing is committed by a failed admission — no record,
                 and **no unit of budget**.
         """
-        checked_home = _checked_home(home)
-        score = checked_score(placement)
-        # ADR-0395 §2:5, §4:1: the candidate's say and level, as a write may carry them,
-        # judged off its stored fields before the act, as the home and the score are.
-        said = stored_said(candidate)
+        # ADR-0417 §6, §10:1: what the producer read, its candidate's score, taken together
+        # with the score the writer's rule gives, judged whole before the act.
+        record_score = checked_stamps(
+            scores_together(checked_stamps(candidate.score), checked_stamps(score))
+        )
         # The fault path's instant, absent until the clock reads. A crossing that
         # never obtained a reading emits nothing at all (ADR-0141 §3): there is no
         # instant to stamp, `occurred_at` is not optional, and inventing one would
@@ -1647,7 +1636,7 @@ class SqliteNotificationStore:
                     budget_frees_at=facts.budget_frees_at,
                 )
                 recorded = await _run_to_completion(
-                    self._admit_write, candidate, checked_home, score, said, ruling, record_id, now
+                    self._admit_write, candidate, record_score, ruling, record_id, now
                 )
         # `Exception` and not `BaseException`: a cancellation is never classified
         # and no trace records one (ADR-0141 §3, ADR-0119 §3, ADR-0060 §1).
@@ -1689,12 +1678,10 @@ class SqliteNotificationStore:
         record_id = self._fresh_id(self._conn)
         return record_id, self._facts(self._conn, candidate.candidate_key, now)
 
-    def _admit_write(  # noqa: PLR0913 — the record's every part, each the act's own
+    def _admit_write(
         self,
         candidate: NotificationCandidate,
-        home: RecordHome,
-        score: Placement,
-        said: tuple[SayField, LevelField],
+        score: Score,
         ruling: NotificationDisposition,
         record_id: str,
         now: datetime,
@@ -1713,14 +1700,10 @@ class SqliteNotificationStore:
         if ruling.kind is NotificationDispositionKind.DROP:
             return ruling.model_copy(update={"notification_id": None})
         # Built before anything is committed, for the reason above. The record carries
-        # its candidate's say and level (ADR-0395 §4:1), judged before the act.
-        say, level = said
+        # its candidate's score taken together with the rule's (ADR-0417 §6).
         record = HeldNotification(
             id=record_id,
-            home=home,
-            placement=score,
-            say=say,
-            level=level,
+            score=score,
             candidate=candidate,
             kind=ruling.kind,
             reason=ruling.reason,
@@ -1739,7 +1722,7 @@ class SqliteNotificationStore:
         notification_id: str,
         *,
         policy: NotificationPolicy,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> NotificationDisposition | None:
         """Re-rule one held record that has fallen due, in place (§5).
 
@@ -1755,12 +1738,13 @@ class SqliteNotificationStore:
             named a record that is not actionable or has not fallen due.
 
         Raises:
-            ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses, before the act.
+            TypeError: If ``score`` is neither a score nor ``None``, before the act.
+            ValueError: If ``score`` is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, before the act.
             NotificationStoreError: If the clock's reading is unusable, or the
                 store cannot be read or written.
         """
-        score = _checked_rule_score(placement)
+        written = _checked_rule_score(score)
         stamped: datetime | None = None  # see :meth:`admit`
         try:
             async with self._lock, self._ruling_transaction("reconsider a notification"):
@@ -1782,7 +1766,7 @@ class SqliteNotificationStore:
                     budget_frees_at=facts.budget_frees_at,
                 )
                 recorded = await _run_to_completion(
-                    self._reconsider_write, record, ruling, now, score
+                    self._reconsider_write, record, ruling, now, written
                 )
         # `Exception` and not `BaseException`, for :meth:`admit`'s reason.
         except Exception as error:
@@ -1836,14 +1820,13 @@ class SqliteNotificationStore:
         record: HeldNotification,
         ruling: NotificationDisposition,
         now: datetime,
-        score: Placement | None,
+        score: Score | None,
     ) -> NotificationDisposition:
         """Update the record in place, never writing a second one (§5).
 
         Ruled ``DROP`` it records that disposition and the record ceases to be
-        actionable; §7's retention is what removes it. Its score is the meet of the one
-        it had and ``score`` (ADR-0393 §4:5). Its say and level stay as they were: a
-        ruling is a value code sets, which adds no one and lowers nothing (ADR-0395 §3:5).
+        actionable; §7's retention is what removes it. Its score is the one it had taken
+        together with ``score`` (ADR-0417 §4:5).
 
         Raises:
             ValueError: If the ruling makes the updated record unconstructable.
@@ -1851,10 +1834,7 @@ class SqliteNotificationStore:
         """
         ruled = HeldNotification(
             id=record.id,
-            home=record.home,
-            placement=_met(record.placement, score),
-            say=record.say,
-            level=record.level,
+            score=_together(record.score, score),
             candidate=record.candidate,
             kind=ruling.kind,
             reason=ruling.reason,
@@ -1961,7 +1941,7 @@ class SqliteNotificationStore:
         with self._transaction("read a notification", immediate=False) as conn:
             return self._row(conn, notification_id)
 
-    async def dismiss(self, notification_id: str, *, placement: Placement | None = None) -> bool:
+    async def dismiss(self, notification_id: str, *, score: Score | None = None) -> bool:
         """End one record's actionability, leaving it readable (§7, §9).
 
         It frees a slot under the cap at once and does **not** free the record's
@@ -1975,19 +1955,20 @@ class SqliteNotificationStore:
             the cessation instant a retention horizon is measured from may not be
             moved by a second call.
 
-        The record dismissed takes the meet of its score and ``placement`` (ADR-0393
+        The record dismissed takes its score taken together with ``score`` (ADR-0417
         §4:5).
 
         Raises:
-            ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses, before any I/O.
+            TypeError: If ``score`` is neither a score nor ``None``, before any I/O.
+            ValueError: If ``score`` is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, before any I/O.
             NotificationStoreError: If the store cannot be written.
         """
-        score = _checked_rule_score(placement)
+        written = _checked_rule_score(score)
         async with self._lock:
-            return await _run_to_completion(self._dismiss_sync, notification_id, score)
+            return await _run_to_completion(self._dismiss_sync, notification_id, written)
 
-    def _dismiss_sync(self, notification_id: str, score: Placement | None) -> bool:
+    def _dismiss_sync(self, notification_id: str, score: Score | None) -> bool:
         with self._transaction("dismiss a notification") as conn:
             # Read inside the exclusion: this instant is what a retention horizon
             # is measured from, and a second call may not move it (§7).
@@ -1996,8 +1977,8 @@ class SqliteNotificationStore:
             if record is None or not record.is_actionable_at(now):
                 return False
             conn.execute(
-                "UPDATE notifications SET dismissed_at = ?, placement = ? WHERE id = ?",
-                (_to_micros(now), _met(record.placement, score).model_dump_json(), record.id),
+                "UPDATE notifications SET dismissed_at = ?, score = ? WHERE id = ?",
+                (_to_micros(now), _together(record.score, score).model_dump_json(), record.id),
             )
             return True
 
@@ -2020,27 +2001,28 @@ class SqliteNotificationStore:
             return self._preferences_row(conn)
 
     async def set_preferences(
-        self, preferences: NotificationPreferences, *, placement: Placement | None = None
+        self, preferences: NotificationPreferences, *, score: Score | None = None
     ) -> int:
         """Write the standing settings, and re-arm what the change reaches (§6).
 
-        Each record re-armed takes the meet of its score and ``placement`` (ADR-0393
+        Each record re-armed takes its score taken together with ``score`` (ADR-0417
         §4:5).
 
         Returns:
             How many records the write made due for reconsideration.
 
         Raises:
-            ValueError: If ``placement`` is a score
-                :func:`~ai_assistant.core.types.checked_score` refuses, before any I/O.
+            TypeError: If ``score`` is neither a score nor ``None``, before any I/O.
+            ValueError: If ``score`` is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, before any I/O.
             NotificationStoreError: If the store cannot be written.
         """
-        score = _checked_rule_score(placement)
+        written = _checked_rule_score(score)
         async with self._lock:
-            return await _run_to_completion(self._set_preferences_sync, preferences, score)
+            return await _run_to_completion(self._set_preferences_sync, preferences, written)
 
     def _set_preferences_sync(
-        self, preferences: NotificationPreferences, score: Placement | None
+        self, preferences: NotificationPreferences, score: Score | None
     ) -> int:
         """The write and the re-arming, as one atomic act (§6).
 
@@ -2073,10 +2055,10 @@ class SqliteNotificationStore:
                 )
                 if reaches:
                     conn.execute(
-                        "UPDATE notifications SET reconsider_at = ?, placement = ? WHERE id = ?",
+                        "UPDATE notifications SET reconsider_at = ?, score = ? WHERE id = ?",
                         (
                             _to_micros(now),
-                            _met(record.placement, score).model_dump_json(),
+                            _together(record.score, score).model_dump_json(),
                             record.id,
                         ),
                     )

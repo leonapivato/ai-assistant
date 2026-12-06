@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     DataTier,
     NotificationCandidate,
     NotificationDelivery,
@@ -23,7 +22,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.interfaces.gateway import streams
 from ai_assistant.interfaces.gateway.http import StreamHead, render_stream_head
-from ai_assistant.testing import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 _AT = datetime(2026, 1, 2, 15, 0, tzinfo=UTC)
 
@@ -58,8 +57,7 @@ def _delivery(
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
             references=("event-1",),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         ),
         spoken=spoken,
         spoken_rendering=rendering,

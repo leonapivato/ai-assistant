@@ -26,7 +26,6 @@ from gateway_timing import Clock, Timers
 from ai_assistant.core.config import Settings
 from ai_assistant.core.errors import UnknownConversationError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ChatDevice,
     DataTier,
     DeviceAccess,
@@ -44,7 +43,8 @@ from ai_assistant.interfaces.gateway.server import (
     _Ending,
     _OpenStream,
 )
-from ai_assistant.testing import OWNERS_SAY, FakeAssistantEngine
+from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing.scores import OWNERS_STAMPS
 from ai_assistant.wire.errors import HubUnavailableError
 
 if TYPE_CHECKING:
@@ -80,8 +80,7 @@ def _delivery(number: int = 1) -> NotificationDelivery:
             noticed_at=_AT,
             confidence=0.8,
             sensitivity=DataTier.PERSONAL,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         ),
     )
 
