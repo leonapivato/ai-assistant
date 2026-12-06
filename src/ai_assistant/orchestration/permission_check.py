@@ -100,7 +100,7 @@ _A_GRANT_APPLIES: Final = frozenset(
 )
 
 #: The levels, least first, that :func:`level_needed` tries in turn.
-_LEVELS: Final = tuple(sorted(Sureness, key=lambda level: level.rank))
+_LEVELS: Final = tuple(sorted(set(Sureness) - {Sureness.CONFIRMED}, key=lambda one: one.rank))
 
 
 @dataclass(frozen=True, slots=True)

@@ -72,7 +72,9 @@ def test_a_record_no_writer_puts_text_in_carries_neither(model: type[BaseModel])
 @pytest.mark.parametrize(
     "say", [Say.owner(), Say.a_stranger(), Say.owner_with_a_stranger(), ADDS_NO_ONE]
 )
-@pytest.mark.parametrize("level", [*Sureness, LOWERS_NOTHING])
+@pytest.mark.parametrize(
+    "level", [*(one for one in Sureness if one is not Sureness.CONFIRMED), LOWERS_NOTHING]
+)
 def test_every_say_and_level_a_write_may_carry_is_checked_through(
     say: object, level: object
 ) -> None:
