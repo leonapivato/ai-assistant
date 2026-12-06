@@ -298,11 +298,11 @@ A deliberate repeat asks beside any row (§7:1), so every call it reaches today 
 it. Of the build's rules that ask,
 the register, the policy's rules by risk and by reversibility and `remember` with *confirm* each
 still ask on the first day for every call they ask for today; the disclosure floor's job passes to
-the privacy check (§5:2), and the unknown-cost floor's to a starting row (§5:4). The first day
-asks or refuses less than today in two places: §5:7's message to a household member, which in a
-work carrying Unknown's voice asks today and does not under its starting row; and `spawn_task`
-with a `rule`, which a work whose requester is the hub or an entity passes at weak, where today a
-work that carries no person's authority is refused (§9). A message to an outside
+the privacy check (§5:2), and the unknown-cost floor's to a starting row (§5:4). The one place
+the first day asks less than today is §5:7's message to a household member, which in a work
+carrying Unknown's voice asks today and does not under its starting row. `spawn_task` with a
+`rule` passes its row at weak, but ADR-0340 §4:1 still refuses a rule for a task whose author is
+not the person, so nothing refuses less there (§9). A message to an outside
 contact asks more, since a known speaker at weak falls short where today they did not. An email's
 row changes nothing on the first day: today it asks by the register and the policy. Today the
 household is the owner alone, so a message to a household member is a message to the owner.
@@ -435,11 +435,11 @@ identity (ADR-0414 §3:5), and an outside contact is a person, with a stable ide
   this decision's own, a direction and no rule.
 - **Whose thing a call changes** (§9:2) comes back with powers. The build's split of the task
   calls by whose authority a work carries (a work without it may not set a repeating task or
-  cancel a task it did not set) is covered for its first half only where the work holds Unknown's
-  voice, which falls short on any kind Unknown may not call; a work whose requester is the hub or an
-  entity passes `spawn_task` with a `rule` at weak, where today a work that carries no person's
-  authority is refused (`TaskRefusal.ASSISTANTS_RULE` in `orchestration/task_manager.py`). Its
-  second half waits on powers.
+  cancel a task it did not set) is covered for its first half where the work holds Unknown's
+  voice, which falls short on any kind Unknown may not call; elsewhere the row lets the call pass
+  on permissions, and ADR-0340 §4:1 still refuses a rule for a task whose author is not the person
+  (`TaskRefusal.ASSISTANTS_RULE` in `orchestration/task_manager.py`), so nothing refuses less
+  there. Its second half waits on powers.
 - **One tool with several holders, and a thing held by several people**, are set aside by §6:9.
 - **A speaker's own row.** That a speaker may hold themselves above what Unknown may is the
   owner's (§4:7: "Its my choice to do that"). Open: whether the holder must be the one to make
@@ -514,7 +514,8 @@ This decision is the permissions decision that ADR-0413 §2:3, §2:8, §6:16 and
 | ADR-0414 §10:2's and §11:1's *requires confirmed* | Each kind starts at confirmed, a row like any other: a reading of the owner's "I thought the only thing adjustable is the sureness threshold, no?", told to them in so many words and not ruled; §11:1's *shows the exact text* stands wherever a confirmation request is asked; the widening tool's tickets from holders stand | §5:10, §6:2, §7:3 |
 
 Read through and standing: ADR-0021 §2 and the rest of §5 as ADR-0413 left them; ADR-0321 §6:1,
-a fixed ground (§7:1); ADR-0350 §6:7 and ADR-0361 §6:7, a work's list of places (§5:15);
+a fixed ground (§7:1); ADR-0340 §4:1 and §9:1, a rule only for a task whose author is the
+person; ADR-0350 §6:7 and ADR-0361 §6:7, a work's list of places (§5:15);
 ADR-0361 §2:9, ADR-0364 §7:7 and ADR-0397 §5:4, a request never itself asked about (§2:4);
 ADR-0364 §9:4; ADR-0366 §2:1, a contact a person with an identity; ADR-0367 §3:6 and §3:7 read
 of rows, §4:1, §4:5, §5:1 read of a row's threshold, §6:1, §6:3 and §6:4, §7:1 to §7:5, §7:8 to
@@ -692,9 +693,8 @@ second person is admitted that Consequences states.
   become starting rows at confirmed, and each still asks on the first day for every call it asks
   for today; the disclosure floor retires, its job passing to the privacy check; the unknown-cost
   floor becomes a starting row; and two grounds stay fixed, a shortfall on privacy and a
-  deliberate repeat. The first day asks or refuses less than today in two places: a message to a
-  household member in a work carrying Unknown's voice, and `spawn_task` with a `rule` where the hub
-  or an entity is the requester (§5's note).
+  deliberate repeat. The one place the first day asks less than today is a message to a household
+  member in a work carrying Unknown's voice (§5's note).
 - From a place that already includes them, a page that fools a model can get a message sent to the
   person or a household member with no card. It cannot reach an outside contact that way, and the
   privacy check still applies.
@@ -717,7 +717,9 @@ This decision's own, and not shown to the owner:
 
 - A speaker who lowers their own vouching row lets a model vouch on their voice with no card
   wherever every voice in the score passes its row. Text that holds Unknown's voice still asks,
-  since Unknown may not vouch (§5:10), so taking an outside voice out always shows a card. Lowered
+  since Unknown may not vouch (§5:10), so taking Unknown's voice out always shows a card; a trusted
+  entity's voice, which authority skips (ADR-0413 §6:4), can be vouched out with no card where the
+  vouching row is lowered. Lowered
   to weak, words heard at weak could be vouched up with no card, which is why the row starts at
   confirmed.
 
