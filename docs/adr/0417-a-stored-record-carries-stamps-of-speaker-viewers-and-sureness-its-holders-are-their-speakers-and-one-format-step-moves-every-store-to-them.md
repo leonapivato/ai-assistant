@@ -1,6 +1,6 @@
 # 417. A stored record carries stamps of speaker, viewers and sureness, its holders are their speakers, and one format step moves every store to them
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0419 (§6's table, the `Profile` row's *Carries* and *What goes into it* cells: one score over its parts, each field it sets a part carrying the score of the change that set it)
 - Date: 2026-12-06
 - Scope: the first contract decision of the one build of ADR-0413, ADR-0414 and the permissions
   decision. It fixes the types and stored shapes that build needs and decides nothing about how the
@@ -25,6 +25,7 @@
   and the architecture review. Building it is a breaking contract change under golden rule 5,
   landed by later lanes, each a triad change where it touches a Protocol (§14).
 - **Supersedes and amends nothing.** It writes no header note on any earlier ADR (§13).
+- Partially superseded: 2026-12-06 by [ADR-0419](0419-the-profile-keeps-its-parts-each-field-it-sets-carries-the-score-of-the-change-that-set-it.md) — §6's table, the `Profile` row's *Carries* and *What goes into it* cells: the profile is a combined CUB whose parts are the fields it sets, each carrying the score of the `ProfileChange` that set its value, and its score is theirs with the hub's stamp (ADR-0419 §2). Every other clause, row and cell stands, §8:3 and §12 among them; ADR-0419 §4 also records that §6's rows for learning's records do not settle how a returned job stamps what it writes, and changes no cell of them. This replacement takes effect on ratification of ADR-0419. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
