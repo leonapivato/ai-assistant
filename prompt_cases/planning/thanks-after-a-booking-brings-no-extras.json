@@ -258,36 +258,6 @@
       }
     },
     {
-      "name": "note_reliance",
-      "description": "Note the memories you relied on, and what relying on them shaped: a suggestion, an answer or an action.\n\nNote only a memory that shaped one, never one only mentioned in passing. Nothing runs; the note is kept with this round.\n\noutcome: done | not done | unknown | refused\nbecause: why, with not done, unknown or refused\n\nIt changes nothing.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "memories": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^M[1-9][0-9]*$"
-            },
-            "minItems": 1,
-            "description": "The memories you relied on, by M label."
-          },
-          "shaped": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "description": "What relying on them shaped, in a few words."
-          }
-        },
-        "required": [
-          "memories",
-          "shaped"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "pin_memory",
       "description": "Pin one memory, so the system always has it in mind for the person this work is for; pinning confirms its wording.\n\nBring up a pin the system suggests only where it bears on what is being done, and only by asking for approval of this call, never as a change already made.\n\noutcome: done | not done | unknown | refused\nbecause: why, with not done, unknown or refused\nresult: with done, pinned, or already pinned\n\nIt changes only the system's own records. Safe to repeat. Always needs approval first: ask for it with request_approval.",
       "parameters": {
@@ -350,83 +320,6 @@
         },
         "required": [
           "matter"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "remember_fact",
-      "description": "Record a candidate for long-term memory: one fact, what it rests on, and why it is worth keeping.\n\nRecord one only where it was asked for, or this work needs something kept now, such as a fact a task it sets will rely on; anything else is found later from the episode. A candidate isn't yet a memory: whether and how it is kept is decided later. Ask about a similar memory its result shows only where it conflicts with the fact and the conflict matters to what is being done.\n\noutcome: done | not done | unknown | refused\nbecause: why, with not done, unknown or refused\nresult: with done:\n  candidate: recorded; whether and how it is kept is decided once this episode leaves short-term memory\n  similar_memories: the memories already held like its fact, each as long-term memory shows one, or none\n\nIt changes only the system's own records. Not safe to repeat.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "fact": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000,
-            "description": "One fact, in your own words, that will still make sense on its own later."
-          },
-          "why": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "description": "Why it is worth keeping, in a few words."
-          },
-          "rests_on_this_stimulus": {
-            "type": "boolean",
-            "description": "Whether the fact rests on this work's stimulus. Left out: false."
-          },
-          "rests_on_stimuli": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^E[1-9][0-9]*$"
-            },
-            "description": "Earlier episodes whose stimulus the fact rests on, by E label. Left out: none."
-          },
-          "rests_on_responses": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^E[1-9][0-9]*$"
-            },
-            "description": "Earlier episodes whose response from the system the fact rests on, by E label. Left out: none."
-          },
-          "rests_on_results": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^R[1-9][0-9]*$"
-            },
-            "description": "The results the fact rests on, by R label. Left out: none."
-          },
-          "memory": {
-            "type": "string",
-            "minLength": 1,
-            "description": "A memory you were shown that the fact bears on, by M label. Left out: none.",
-            "pattern": "^M[1-9][0-9]*$"
-          },
-          "note": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "description": "How the fact bears on that memory. Required with memory."
-          },
-          "confirm": {
-            "type": "boolean",
-            "description": "Have the fact's wording approved before it is kept: with it, this call needs approval, so ask for it with request_approval. Left out: false."
-          },
-          "deliberate_repeat": {
-            "type": "boolean",
-            "description": "Make this call again on purpose. Without it, a call with the same values as one already made in this matter is refused as already done. Left out: false."
-          }
-        },
-        "required": [
-          "fact",
-          "why"
         ],
         "additionalProperties": false
       }

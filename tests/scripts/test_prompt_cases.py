@@ -2,19 +2,28 @@
 
 It reads every case under ``prompt_cases/`` and checks its form, its prompt, its flags and
 its code check against what the package and the runner declare, and renders each one's
-instruction from its prompt's default. It sends no model call: nothing here builds a
-model, and no test in the gate sends a case to one (§3:6).
+instruction from its prompt's default. It sends no model call, and no test in the gate
+sends a case to one (§3:6). One case composes the hub over a hashing embedder only to read
+the tools planning is offered, and closes it; its providers resolve no model and call none.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
+import pkgutil
 import re
 import sys
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
 
-from ai_assistant.core.types import parameter_violations
+import ai_assistant
+from ai_assistant.app import build_engine
+from ai_assistant.core.config import EmbedderKind, Settings
+from ai_assistant.core.types import ToolDefinition, parameter_violations
+from ai_assistant.orchestration.phase_path import PhasePath
 
 sys.path.insert(0, str(Path(__file__).parent))
 from _operator_recipes import load
@@ -213,6 +222,64 @@ def test_every_planning_check_is_decidable_on_its_rendered_input() -> None:
             )
             assert entry is not None, case.name
             assert "it takes text messages" in entry.group(1), case.name
+
+
+def _everything() -> Settings:
+    """A deployment configuring every provider whose capability planning may be offered."""
+    return Settings(
+        embedder=EmbedderKind.HASHING,
+        web_search_connection="conn-search-0001",
+        web_search_origin="https://search.example.invalid",
+        forecast_connection="conn-forecast-0001",
+        forecast_origin="https://forecast.example.invalid",
+        forecast_latitude=41.1579,
+        forecast_longitude=-8.6291,
+        send_email_connection="conn-mail-0001",
+        send_email_endpoint="smtps://mail.example.invalid:465",
+        booking_connection="conn-booking-0001",
+        booking_endpoint="https://bookings.example.invalid",
+        booking_available_from=date(2026, 10, 1),
+        booking_available_to=date(2026, 10, 7),
+        booking_price_amount=Decimal("120.00"),
+        booking_price_currency="EUR",
+        booking_billed_amount=Decimal("140.00"),
+        booking_billed_currency="EUR",
+        booking_retained_records=3,
+        person_model=True,
+    )
+
+
+def _declared_capabilities() -> set[str]:
+    """Every capability a module-level declaration under ``ai_assistant`` names."""
+    declared: set[str] = set()
+    for module_info in pkgutil.walk_packages(ai_assistant.__path__, "ai_assistant."):
+        for value in vars(importlib.import_module(module_info.name)).values():
+            held = value if isinstance(value, tuple | list) else (value,)
+            declared |= {str(one.capability) for one in held if isinstance(one, ToolDefinition)}
+    return declared
+
+
+async def test_no_planning_case_offers_a_capability_the_package_declares_and_never_offers(
+    tmp_path: Path,
+) -> None:
+    """A case is sent with the tools it holds (§3:4), so one still offering a capability the
+    hub keeps declared but offers on no deployment tests planning against a tool set it no
+    longer has, as ``remember_fact`` once was (ADR-0416 §6:1). A tool no declaration
+    names is a case's own invention and is not judged here."""
+    engine = build_engine(_everything(), data_dir=tmp_path)
+    try:
+        phases = engine._phases
+        assert isinstance(phases, PhasePath)
+        offered = {str(one.capability) for one in await phases._offered()}
+    finally:
+        await engine.aclose()
+    never_offered = _declared_capabilities() - offered
+    assert "remember_fact" in never_offered, "not vacuous: a declaration kept, not offered"
+    cases = _planning_cases()
+    assert cases
+    for case in cases:
+        stale = {one.name for one in case.tools} & never_offered
+        assert not stale, (case.name, sorted(stale))
 
 
 def test_the_follow_up_has_a_seed_case() -> None:
