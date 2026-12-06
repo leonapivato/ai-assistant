@@ -1,6 +1,6 @@
 # 422. A power is a row in a hub command's kind, whose thing a command acts on sorts its kind, changing the tables is a kind of its own, and deleting removes only one's own hold
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-06
 - Scope: the owner's powers design, settled in a design walk with the coordinator on 2026-12-06,
   the mirror for hub commands of ADR-0415's permissions for tool calls. It states its status and
@@ -142,7 +142,7 @@ holds it; which speaker and sureness a device or connection establishes is as bu
 > **Normative.** Unknown has no row in any kind of command's table.
 
 > **Normative.** A speaker for whom the hub reads no row on a kind of command may not make that
-> kind's commands.
+> kind's commands, save as §3:11 gives.
 
 > **Normative.** A kind may be sorted by whose thing the command acts on: the speaker's own, where
 > the speaker holds it, or where it is held by a person the speaker manages whose stated powers for
@@ -157,7 +157,11 @@ holds it; which speaker and sureness a device or connection establishes is as bu
 > **Normative.** A row on a kind of command holds weak or normal.
 
 > **Normative.** A request whose voice is short of the row the hub reads for it, by sureness or by
-> speaker, is refused, saying why, and no one is asked.
+> speaker, is refused, saying why, and no one is asked, save as §3:11 gives.
+
+> **Normative.** A request the hub's own machine makes, on the local socket with no `acting_for`
+> or from inside the hub's own process, passes outside every row of every kind of command, as it
+> passes every check ADR-0298 §5 lists (ADR-0298 §3:2).
 
 §3:1 to §3:5 are kinds and rows as ADR-0415 §3 and §4 make them for a tool, put to the owner as
 "Commands sort into kinds, with rows, exactly as tools do. A row names a person and the least
@@ -179,6 +183,16 @@ how, is left to a later decision (§13); until then none can, so a row at confir
 every request, which is the "never" ADR-0415 §4:9 rules out of rows. The voice of a command is never
 confirmed (ADR-0413 §2:5), so §3:10 refuses exactly the voices a row's threshold is above and the
 speakers no row names.
+
+§3:11 is the coordinator's ruling of 2026-12-06 on this decision's fifth review, and this
+decision's own: ADR-0298 §3:2 stands as built, as a stated exception and not a supersession. It
+gives the hub's own machine, "as the requesting device of a request on the local socket with no
+`acting_for`, or of a caller inside the hub's own process", that "it passes every check §5 lists,
+every end of every conversation included". Whoever can use the hub's own machine is the person who
+runs it, nothing the owner said removes that door, and it is a second thing, beside the owner's row
+on the top power (§6:6), that keeps the tables from ever being locked. Which speaker and sureness
+the hub's own machine establishes, and what a device is and which roles it holds, are device
+roles' (§13).
 
 ### 4. Whose thing a tool call changes
 
@@ -263,7 +277,8 @@ holds the top power decides access, and a speaker how sure the hub must be that 
 mirrors ADR-0415 §6:6. §6:6 and §6:7 are this decision's own and restate ADR-0365 §4:2 and
 ADR-0367 §7:8: the owner may admit, limit and remove a person, and no power handed on reaches the
 owner's own rows; they also keep the tables from being locked, since the owner always holds the
-top power at normal. §6:9 answers ADR-0415 §6:7, §6:8 and §6:11: a row in a permission table still
+top power at normal; §3:11 keeps them unlocked too, the hub's own machine passing outside every
+row. §6:9 answers ADR-0415 §6:7, §6:8 and §6:11: a row in a permission table still
 changes only by a hub command, and whoever holds a row on that kind of command is who acts for the
 hub. §6:10 is ADR-0415 §6:14 and §6:15 for command tables.
 
@@ -445,7 +460,8 @@ phone stands at normal; a kitchen tablet linked to the owner stands at weak.
 | --- | --- | --- |
 | The owner adds a row from their locked phone | The phone holds the command role: done | The top power's row names the owner at normal; the phone's voice is the owner at normal: done |
 | The same from the kitchen tablet | The tablet holds the command role: done, whoever typed it | The owner at weak is short of the floor's normal: refused, saying why, no one asked (§3:10, §6:8) |
-| A device that establishes no speaker sends a command | Refused unless it holds the command role | Its voice is Unknown, which has no row: refused (§3:4, §3:5) |
+| A device that establishes no speaker, not the hub's own machine, sends a command | Refused unless it holds the command role | Its voice is Unknown, which has no row: refused (§3:4, §3:5) |
+| Whoever is at the hub's own machine runs a command on the local socket | Passes every check (ADR-0298 §3:2) | Passes outside every row, as today (§3:11) |
 | A second person deletes a record that they and the owner hold | Not built | The own kind, its default row at normal: the second person is withdrawn from it; the record stays the owner's, seen as before, no wider; the second person no longer sees it (§9:1 to §9:4) |
 | The owner deletes a record held by the owner and the hub, which a second person who holds no stamp on it may see | Not built | The owner is withdrawn and no longer sees it; its privacy is unchanged and the hub is still its holder, so the second person still sees it (§9:1, §9:2, §9:5) |
 | The owner deletes a record held by the owner and the hub, then withdraws the hub; a second person may see it | Not built | After the first, the second person still sees it; after the second, every holder is withdrawn: nobody may see it, the second person included; it stays stored, its text on disk and in backups (§9:6, §9:10) |
@@ -474,7 +490,7 @@ This decision is the powers decision that ADR-0414 §7:5, §14:2 and §22, ADR-0
 | ADR-0367 §7:1: each power its own grant, scoped to one group or one thing | A row on a kind of command, the sort of §3:6 in place of the thing; answering a group's cards goes with groups and asking someone else | §2:3, §3:6 |
 | ADR-0367 §7:2: the owner every power over every group's things; each person every power over their own save adding and removing people | The starting rows: over one's own things a default row for any known speaker; over anything else the owner alone; groups' things left to groups | §8:1, §8:2 |
 | ADR-0367 §7:4, its *bar* | A threshold is its speaker's own, not bounded by the giver's; the rest of §7:4 stands in rows, a row lapsing as far as its giver stops holding its kind | §6:4, §7:1, §7:6, §7:7 |
-| ADR-0376 §6:2 to §6:5, as ADR-0415 §11 and ADR-0418 §9 read them of rows: the commands admitted by the command role and by no row; made by the owner alone; the local socket past every line | Admitted by their kinds' rows; made by whoever a row on the top power or a permission-table kind names, recorded as the maker | §3:3, §6:3, §6:9 |
+| ADR-0376 §6:2 to §6:5, as ADR-0415 §11 and ADR-0418 §9 read them of rows: the commands admitted by the command role and by no row; made by the owner alone | Admitted by their kinds' rows; made by whoever a row on the top power or a permission-table kind names, recorded as the maker; §6:5's last limb, the hub's own machine on the local socket, stands, outside every row | §3:3, §3:11, §6:3, §6:9 |
 | ADR-0414 §2:3's last sentence, §8:1, §10:3 and §14:1, each in the addition alone | A stored record lists the speakers who withdrew from it by deleting; each stays a speaker of its stamps and is no holder of it, has it in no slice, export or recall, is asked for no widening of it, and cannot see it in any sight or ceiling; a widening that would need their ticket is not done; its privacy is unchanged | §9:1 to §9:5 |
 | ADR-0415 §2:2 and §6:8, *gated as built, by the device's command role* | Admitted by the command kind's rows; no model and no confirmation request stand | §3:3, §3:10 |
 | ADR-0415 §3:6, in the addition alone | A kind may also be sorted by whose thing the call changes | §4:1 |
@@ -491,10 +507,11 @@ line and its powers line's first half.
 
 Read through and standing: ADR-0073 §5 and §7, `forget` destroying a belief, with its ceremony and
 its band's warning, and ADR-0177 §5, that ceremony and warning at a browser, the built erase beside
-§9's withdrawal (§9:14); ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
+§9's withdrawal (§9:14); ADR-0298 §3:2, the hub's own machine, which "passes every check §5
+lists", outside every row of a kind of command (§3:11); ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
 its bar, §7:5, §7:7 to §7:10, §7:11 save its limits and §7:12 read of rows (§7:1 to §7:3, §7:6 to
 §7:8), §8 read of rows, and §6:2 as ADR-0415 left it; ADR-0369 §12 as ADR-0414 left it, §12:4 and
-§12:9 read by slices; ADR-0376 §6:1 and §6:6; ADR-0378 §5:2, the role act that links a device;
+§12:9 read by slices; ADR-0376 §6:1, §6:5's last limb read by §3:11, and §6:6; ADR-0378 §5:2, the role act that links a device;
 ADR-0381, whose each connection is; ADR-0385 §6 as ADR-0414 and ADR-0417 §7:6 left it; ADR-0413
 §2:5, §4:8 and §5:4; ADR-0414 §3:2, §3:3, §3:8, §5:8, §10a:4, §11, §13:1 and §14:2; ADR-0417 §3:4,
 §3:5, §4:1, §4:5 and §4:9; ADR-0415 §2:1, §4, §6:1 to §6:7, §6:9, §6:14 and §6:15; ADR-0418 §2, §3,
@@ -517,8 +534,9 @@ ADR-0418's lists are a separate build (§1:3).
   command's kinds is the contract decision's.
 - **The gate.** `_ROLE_NEEDED` in `wire/routes.py` maps those three rows to `DeviceRole.COMMANDS`,
   checked by the wire server before dispatch (ADR-0298 §5:6). §3 needs the row read for the
-  request's one voice instead, from the speaker and sureness its `RequestingDevice` establishes; the
-  role stays as the act that links a device (ADR-0378 §5:2).
+  request's one voice instead, from the speaker and sureness its `RequestingDevice` establishes,
+  save a request of the hub's own machine, which passes as today (§3:11); the role stays as the act
+  that links a device (ADR-0378 §5:2).
 - **The row commands.** ADR-0418 §9's five members are made with `by` the owner's identity and
   gated as above; §6 needs the speaker as `by`, the floor (§6:8), normal or weak only (§3:9), and the
   owner's rows kept (§6:6, §6:7).
@@ -585,7 +603,9 @@ the owner in the words of §3's note and never objected to through three further
 answers building on them, and not ruled; §3:6's managed limb, the coordinator's ruling (§7's note),
 correcting the brief; §3:7, an Unknown hold counted by ADR-0414 §3:2; §3:9 and §3:10, weak or normal
 only and a short request refused, the coordinator's, of which the refusal was put to the owner as
-left to a later decision; the reason rows keep a sureness (§3's note); §4:2's last limb, any other
+left to a later decision; §3:11, ADR-0298 §3:2's hub's own machine passing outside every row, the
+coordinator's ruling of 2026-12-06 on this decision's fifth review; the reason rows keep a sureness
+(§3's note); §4:2's last limb, any other
 tool that may sort so; §4:3 and §4:4, a tool call sorted once by its requesters and the starting
 rows of a split tool's kinds; §5:2 and §5:3, the two differences kept for entities, put to the owner
 as the real reasons and not objected to; §6:3 and §6:4, the mirror of ADR-0415 §6:1 and §6:2, put to
@@ -622,12 +642,17 @@ holds being holds like any other is the coordinator's ruling of 2026-12-06.
 - The device's command role no longer admits a command: who is using a device, and how sure the
   hub is of them, does. A command from a kitchen tablet at weak is refused on every kind on the first
   day, and on the floor's kinds always.
+- The hub's own machine is outside powers: a request it makes on the local socket, or from inside
+  the hub's own process, passes outside every row, as it passes every check today (ADR-0298 §3:2).
+  What a device is and which roles it holds is device roles'
+  ([#3801](https://github.com/leonapivato/ai-assistant/issues/3801)).
 - A command short of its row is refused, saying why; until confirming a command is decided, nothing
   can lift it, so no row on a kind of command sits at confirmed.
 - "Your own or someone else's" is a fact that sorts a kind, for commands and for tool calls alike.
   A model cannot cancel a task someone else holds, and a person's own-thing commands are open to
   them from the start.
-- The owner holds the top power at normal for good, so the tables can never be locked; anyone else
+- The owner holds the top power at normal for good, and the hub's own machine passes outside every
+  row, so the tables can never be locked; anyone else
   holds it only by the owner's or another holder's row, and nobody gives a row on a kind they cannot
   make themselves.
 - An entity holds powers as a person does, its holder setting how sure the hub must be of it; a
@@ -664,6 +689,8 @@ are decided, and if the owner rules any point §14 lists as this decision's own 
 - **Each power its own grant scoped to one thing** (ADR-0367 §7:1). A row carries no thing
   (ADR-0415 §4:11); whose thing a command acts on sorts its kind instead (§3:6).
 - **Holders as a check of their own.** Put aside for a fact that sorts a kind (§3:8).
+- **Superseding ADR-0298 §3:2 for commands.** Not taken: the hub's own machine is its runner's,
+  and it keeps the tables from ever being locked (§3:11).
 - **The device's command role as the gate.** It cannot tell a locked phone from a kitchen tablet;
   rows with a sureness can (§3's note).
 - **Only people hold powers.** Put to the owner and amended by them: entities are the same as
