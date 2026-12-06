@@ -29213,6 +29213,47 @@ def lowering_level(value: object) -> Sureness | Unknown:
     raise ValueError(msg)
 
 
+def _of_kind(identifier: str, kind: IdentityKind, *, what: str) -> str:
+    """``identifier`` where it names ``kind``.
+
+    Raises:
+        ValueError: If it is not of the scheme, or names another kind.
+    """
+    if identity_kind(identifier) is not kind:
+        msg = f"{what} is a {kind.value}'s identifier (ADR-0417 §3:1), not {identifier!r}"
+        raise ValueError(msg)
+    return identifier
+
+
+def _a_person(identifier: str) -> str:
+    """Refuse an identifier that is not a person's (ADR-0417 §5:6).
+
+    Raises:
+        ValueError: If it is not of the scheme, or names an entity or a group.
+    """
+    return _of_kind(identifier, IdentityKind.PERSON, what="a person")
+
+
+type PersonIdentifier = Annotated[NonBlankEncodableText, AfterValidator(_a_person)]
+"""A person's identifier, held verbatim (ADR-0417 §3:1)."""
+
+
+def _a_linked_identity(identifier: str) -> str:
+    """Refuse an identity no account is linked to: a group's (ADR-0417 §3:2, §5:1).
+
+    Raises:
+        ValueError: If it is not of the scheme, or names a group.
+    """
+    if identity_kind(identifier) is IdentityKind.GROUP:
+        msg = "a link ties an account to a person or an entity, never a group (ADR-0417 §3:2)"
+        raise ValueError(msg)
+    return identifier
+
+
+type LinkedIdentity = Annotated[NonBlankEncodableText, AfterValidator(_a_linked_identity)]
+"""The identity a link ties an account to: a person's or an entity's (ADR-0417 §5:1)."""
+
+
 class Lowering(BaseModel):
     """A lowering of one link's level (ADR-0366 §5:5, ADR-0417 §5:5).
 
@@ -29266,7 +29307,7 @@ class Link(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: NonBlankEncodableText
-    person_id: NonBlankEncodableText
+    person_id: LinkedIdentity
     account: Account
     act: LinkAct
     made_at: UtcInstant
@@ -29335,7 +29376,7 @@ class Identity(BaseModel):
     id: NonBlankEncodableText
     kind: IdentityKind
     created_at: UtcInstant
-    created_by: NonBlankEncodableText | None = None
+    created_by: PersonIdentifier | None = None
     links: tuple[Link, ...] = ()
 
     @model_validator(mode="after")
@@ -29359,18 +29400,6 @@ class Identity(BaseModel):
     def standing_links(self) -> tuple[Link, ...]:
         """The links that stand, in the order made: the linked accounts."""
         return tuple(one for one in self.links if one.standing)
-
-
-def _of_kind(identifier: str, kind: IdentityKind, *, what: str) -> str:
-    """``identifier`` where it names ``kind``.
-
-    Raises:
-        ValueError: If it is not of the scheme, or names another kind.
-    """
-    if identity_kind(identifier) is not kind:
-        msg = f"{what} is a {kind.value}'s identifier (ADR-0417 §3:1), not {identifier!r}"
-        raise ValueError(msg)
-    return identifier
 
 
 def _a_member(identifier: str) -> str:
@@ -29435,7 +29464,7 @@ class GroupChange(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     members: GroupMembers
-    by: NonBlankEncodableText
+    by: PersonIdentifier
     made_at: UtcInstant
 
 
@@ -29480,18 +29509,6 @@ def _a_trusted_entity(identifier: str) -> str:
         raise ValueError(msg)
     return identifier
 
-
-def _a_person(identifier: str) -> str:
-    """Refuse an identifier that is not a person's (ADR-0417 §5:6).
-
-    Raises:
-        ValueError: If it is not of the scheme, or names an entity or a group.
-    """
-    return _of_kind(identifier, IdentityKind.PERSON, what="a person")
-
-
-type PersonIdentifier = Annotated[NonBlankEncodableText, AfterValidator(_a_person)]
-"""A person's identifier, held verbatim (ADR-0417 §3:1)."""
 
 type TrustedEntityIdentifier = Annotated[NonBlankEncodableText, AfterValidator(_a_trusted_entity)]
 """An entity's identifier a trust mark may name: never the hub's (ADR-0417 §5:7)."""
