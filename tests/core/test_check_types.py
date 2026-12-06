@@ -106,7 +106,7 @@ def test_whom_the_check_runs_for() -> None:
     assert CheckedFor.no_one().level is Sureness.NONE
 
 
-@pytest.mark.parametrize("level", list(Sureness))
+@pytest.mark.parametrize("level", [one for one in Sureness if one is not Sureness.CONFIRMED])
 def test_a_member_of_anyone_is_admitted_at_every_level(level: Sureness) -> None:
     """ADR-0397 §2:2, §10: the check runs for a stranger in a work's say at the level of
     the work's context, so a member of anyone is admitted above none."""

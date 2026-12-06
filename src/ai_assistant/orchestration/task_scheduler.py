@@ -75,6 +75,7 @@ from ai_assistant.core.types import (
     TaskRuleKind,
     ToolCost,
     ToolDefinition,
+    sureness_level,
 )
 from ai_assistant.orchestration.channel_kinds import (
     Audience,
@@ -913,7 +914,7 @@ def _said_of(held: Mapping[str, object]) -> Said:
         msg = "a listing entry's level is text"
         raise TypeError(msg)
     level: LevelField = (
-        LOWERS_NOTHING if level_held == LOWERS_NOTHING.value else Sureness(level_held)
+        LOWERS_NOTHING if level_held == LOWERS_NOTHING.value else sureness_level(level_held)
     )
     return Said(say=say, level=level)
 

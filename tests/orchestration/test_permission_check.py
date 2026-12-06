@@ -56,7 +56,11 @@ _A: Final = "account:conn-a"
 _B: Final = "account:conn-b"
 _LINE: Final = "telegram:line"
 
-_OWNER_AT: Final = {level: CheckedFor.for_person(OWNER_PERSON_ID, level) for level in Sureness}
+_OWNER_AT: Final = {
+    level: CheckedFor.for_person(OWNER_PERSON_ID, level)
+    for level in Sureness
+    if level is not Sureness.CONFIRMED
+}
 _NORMAL: Final = _OWNER_AT[Sureness.NORMAL]
 _WEAK: Final = _OWNER_AT[Sureness.WEAK]
 

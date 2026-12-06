@@ -3159,12 +3159,19 @@ def _mixes_person_and_assistant(parties: Sequence[SupportHolder]) -> bool:
 class Sureness(StrEnum):
     """How sure the hub is of who something comes from (ADR-0366 §5:1).
 
-    Four levels, closed, and **ordered** from least to most in the order declared:
-    ``none``, ``weak``, ``normal``, ``strong``. Two levels compare by that order with
-    ``<``, ``<=``, ``>`` and ``>=``, so ``min`` gives the lowest of several, as a link's
-    level (§5:3) and a work's (ADR-0368 §4:1) are read; never by their values'
+    Five levels, closed, and **ordered** from least to most in the order declared:
+    ``none``, ``weak``, ``normal``, ``strong``, ``confirmed``. Two levels compare by that
+    order with ``<``, ``<=``, ``>`` and ``>=``, so ``min`` gives the lowest of several, as a
+    link's level (§5:3) and a work's (ADR-0368 §4:1) are read; never by their values'
     alphabetical order. A level compares only with a level: comparing one with anything
     else is a ``TypeError``.
+
+    **The build's three** (ADR-0417 §2:1): at the build's end the values are ``weak``,
+    ``normal`` and ``confirmed``. ``confirmed`` is declared after ``strong``, so it ranks
+    highest while both stand (§2:6); ``none`` and ``strong`` stay until the last lane so
+    that the built fields keep reading (§2:5), and no stamp holds either. No stored field
+    that says at what sureness a speaker spoke or a connection stands holds ``confirmed``
+    (§2:2): every built field holds a :data:`BuiltSureness`, which refuses it.
 
     What a level permits, and what a shortfall does, are not here (§5:8).
     """
@@ -3181,10 +3188,14 @@ class Sureness(StrEnum):
     STRONG = "strong"
     """Several independent signals at once, or a fresh check, such as a home device with
     voice and face, or a fingerprint just now."""
+    CONFIRMED = "confirmed"
+    """What a check reads where a person has just confirmed, and never stored as a voice's
+    (ADR-0413 §2:2, §2:6; ADR-0417 §2:2): what a check reads it from is the check
+    decision's."""
 
     @property
     def rank(self) -> int:
-        """The level's place in the order, from ``0`` for ``none`` to ``3`` for ``strong``."""
+        """The level's place in the order, from ``0`` for ``none`` to ``4`` for ``confirmed``."""
         return _SURENESS_ORDER.index(self)
 
     def _ranks(self, other: object) -> tuple[int, int]:
@@ -3214,8 +3225,32 @@ class Sureness(StrEnum):
         return mine >= theirs
 
 
-#: The four levels, least to most (ADR-0366 §5:1): :attr:`Sureness.rank`'s order.
+#: The five levels, least to most (ADR-0366 §5:1, ADR-0417 §2:6): :attr:`Sureness.rank`'s
+#: order.
 _SURENESS_ORDER: Final[tuple[Sureness, ...]] = tuple(Sureness)
+
+
+def _not_confirmed(level: Sureness) -> Sureness:
+    """Refuse ``confirmed`` in a built field (ADR-0417 §2:2).
+
+    Raises:
+        ValueError: If the level is ``confirmed``.
+    """
+    if level is Sureness.CONFIRMED:
+        msg = "no stored or sent level holds confirmed (ADR-0417 §2:2)"
+        raise ValueError(msg)
+    return level
+
+
+type BuiltSureness = Annotated[Sureness, AfterValidator(_not_confirmed)]
+"""A level as every built field holds it: any member of :class:`Sureness` but
+``confirmed`` (ADR-0417 §2:2, §6's note).
+
+Each built field that says at what sureness someone spoke, a connection stands or a line
+asks keeps the four levels it held before ``confirmed`` was added, until the check
+decision or the permissions decision moves it in its own schema change; so no record, no
+store and no frame carries ``confirmed`` meanwhile.
+"""
 
 
 class InputSender(BaseModel):
@@ -3254,7 +3289,7 @@ class InputSender(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     person: NonBlankEncodableText | None
-    level: Sureness
+    level: BuiltSureness
     links_unread: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
@@ -4244,8 +4279,9 @@ LOWERS_NOTHING: Final = LowersNothing.LOWERS_NOTHING
 type SayField = Say | AddsNoOne
 """What a field holding a text's say holds (ADR-0395 §2:4): a say, or adds no one."""
 
-type LevelField = Sureness | LowersNothing
-"""What a field holding a text's level holds (ADR-0395 §2:4): a level, or lowers nothing."""
+type LevelField = BuiltSureness | LowersNothing
+"""What a field holding a text's level holds (ADR-0395 §2:4): a level, never ``confirmed``
+(ADR-0417 §2:2), or lowers nothing."""
 
 
 def say_of(values: Iterable[SayField]) -> Say:
@@ -4426,7 +4462,7 @@ def level_field_may_be_written(value: object) -> bool:
     and exact type, so text spelling a level, or a value built round validation, is
     refused.
     """
-    return value is LOWERS_NOTHING or type(value) is Sureness
+    return value is LOWERS_NOTHING or (type(value) is Sureness and value is not Sureness.CONFIRMED)
 
 
 def checked_said(say: object, level: object) -> tuple[SayField, LevelField]:
@@ -4459,7 +4495,7 @@ def checked_said(say: object, level: object) -> tuple[SayField, LevelField]:
     held_level: LevelField
     if level is LOWERS_NOTHING:
         held_level = LOWERS_NOTHING
-    elif type(level) is Sureness:
+    elif type(level) is Sureness and level is not Sureness.CONFIRMED:
         held_level = level
     else:
         msg = "a level no write may carry: a level, or lowers nothing (ADR-0395 §2:3, §2:4)"
@@ -4702,7 +4738,7 @@ class WorkFacts(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     for_whom: WorkFor
     authority: WorkAuthority
-    level: Sureness
+    level: BuiltSureness
 
     @model_validator(mode="after")
     def _the_level_fits_the_senders(self) -> Self:
@@ -7707,7 +7743,7 @@ class CheckOutcome(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     kind: CheckOutcomeKind
     line: NonBlankEncodableText | None = None
-    bar: Sureness | None = None
+    bar: BuiltSureness | None = None
 
     @model_validator(mode="after")
     def _carries_what_its_kind_carries(self) -> Self:
@@ -7767,7 +7803,7 @@ class CheckedFor(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     kind: CheckedForKind
     person: NonBlankEncodableText | None = None
-    level: Sureness = Sureness.NONE
+    level: BuiltSureness = Sureness.NONE
 
     @model_validator(mode="after")
     def _a_person_exactly_where_one_is_named(self) -> Self:
@@ -14696,7 +14732,7 @@ class ScheduledTask(BaseModel):
     person: NonBlankEncodableText
     author: ScheduledTaskAuthor
     author_person: NonBlankEncodableText | None
-    setting_level: Sureness
+    setting_level: BuiltSureness
     setting_connection: LineConnection | None
     placement: Placement = Field(
         description=(
@@ -14901,7 +14937,7 @@ class TaskSpawn(BaseModel):
     person: NonBlankEncodableText
     author: ScheduledTaskAuthor
     author_person: NonBlankEncodableText | None
-    setting_level: Sureness
+    setting_level: BuiltSureness
     setting_connection: LineConnection | None
     placement: Placement = Field(
         description="The task's score (ADR-0393 §4:1, §4:2). Required, with no default.",
@@ -18000,7 +18036,7 @@ class DefaultGrant(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     how: GrantHow
-    bar: Sureness
+    bar: BuiltSureness
 
 
 class ToolDefinition(BaseModel):
@@ -20512,7 +20548,7 @@ class ApprovalTap(BaseModel):
     who: ApprovalGiver
     at: UtcInstant
     person: NonBlankEncodableText | None = None
-    level: Sureness | None = None
+    level: BuiltSureness | None = None
 
     @property
     def level_read(self) -> Sureness:
@@ -29050,7 +29086,7 @@ class Lowering(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: NonBlankEncodableText
-    level: Sureness
+    level: BuiltSureness
     by: NonBlankEncodableText
     made_at: UtcInstant
     withdrawn_at: UtcInstant | None = None
@@ -29243,7 +29279,7 @@ class StandingLowering(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: NonBlankEncodableText
-    level: Sureness
+    level: BuiltSureness
     by: NonBlankEncodableText
 
 
@@ -29275,9 +29311,9 @@ class LinkedAccount(BaseModel):
     link_id: NonBlankEncodableText
     person_id: NonBlankEncodableText
     account: Account
-    most: Sureness
+    most: BuiltSureness
     lowerings: tuple[StandingLowering, ...] = ()
-    level: Sureness
+    level: BuiltSureness
 
     @model_validator(mode="after")
     def _each_lowering_once(self) -> Self:
@@ -29388,11 +29424,12 @@ def sureness_level(value: object) -> Sureness:
         The level.
 
     Raises:
-        ValueError: If it names none of the four (ADR-0366 §5:1).
+        ValueError: If it names none of the four (ADR-0366 §5:1), ``confirmed`` among
+            what it may name, which no lowering or line holds (ADR-0417 §2:2).
     """
-    if isinstance(value, Sureness):
+    if isinstance(value, Sureness) and value is not Sureness.CONFIRMED:
         return value
-    if isinstance(value, str):
+    if isinstance(value, str) and value != Sureness.CONFIRMED.value:
         try:
             return Sureness(value)
         except ValueError:
@@ -29482,7 +29519,7 @@ class LineParts(BaseModel):
     action: VisibleIdentifier
     thing: LineConnection | None = None
     how: GrantHow | None = None
-    bar: Sureness | None = None
+    bar: BuiltSureness | None = None
     condition: LineConnection | None = None
 
     @model_validator(mode="after")
@@ -29546,7 +29583,7 @@ class PermissionLine(BaseModel):
     action: VisibleIdentifier
     thing: LineConnection | None = None
     how: GrantHow | None = None
-    bar: Sureness | None = None
+    bar: BuiltSureness | None = None
     condition: LineConnection | None = None
     made_by: NonBlankEncodableText
     made_at: UtcInstant
@@ -29738,7 +29775,7 @@ class PermissionLineEntry(BaseModel):
     action: VisibleIdentifier
     thing: LineConnection | None = None
     how: GrantHow | None = None
-    bar: Sureness | None = None
+    bar: BuiltSureness | None = None
     condition: LineConnection | None = None
     line_id: NonBlankEncodableText | None = None
     made_by: NonBlankEncodableText | None = None
@@ -30811,3 +30848,813 @@ class DomainExportResult(BaseModel):
     def not_offered(cls) -> DomainExportResult:
         """A domain no owner's act may name, refused from the value alone (§2:2)."""
         return cls(outcome=DomainExportOutcome.REFUSED, refusal=DomainExportRefusal.NOT_OFFERED)
+
+
+# --- stamps, scores and viewers (ADR-0417 §2 to §4, §9, §10) ---------------------------
+#
+# A stored record that is a CUB, a block a model is shown, carries a **score**: a set of
+# **stamps**, each a speaker, the viewers it was fixed with and, where the speaker is not
+# Unknown, a sureness (ADR-0414 §2; ADR-0417 §4). A record's holders are its stamps'
+# speakers and its privacy the meet of their viewers. These are the values and functions
+# alone: no record carries a score yet, no store holds one, and no Protocol names one.
+# The format step's lane gives records their scores (ADR-0417 §8); until the build's last
+# lane the built say, level, placement and home are derived from a score by the
+# derivations below, and the built fields are converted to a score by the conversion
+# (§9). Nothing here resolves a group: that needs the identity store, and is the code's
+# that fixes a stamp (§3's note).
+
+
+class Unknown(Enum):
+    """Unknown: the speaker of what no connection establishes as anyone's (ADR-0417 §2:4).
+
+    A voice (ADR-0413 §2:1) and a holder the same as anyone (ADR-0414 §3:2). It is a
+    speaker and **never a sureness**: a stamp whose speaker is Unknown holds no sureness
+    (ADR-0414 §2:2). Said by one value, :data:`UNKNOWN`, as :data:`ADDS_NO_ONE` is said.
+    It is no text, so no identifier is ever read as it.
+    """
+
+    UNKNOWN = "unknown"
+    """Unknown, the one value."""
+
+
+#: Unknown, the speaker no connection establishes (ADR-0417 §2:4).
+UNKNOWN: Final = Unknown.UNKNOWN
+
+
+class IdentityKind(StrEnum):
+    """The kind an identifier names (ADR-0417 §3:1). Closed.
+
+    Every person, entity and group is named by one scheme, a text ``<kind>:<name>``, as
+    :data:`OWNER_PERSON_ID` and :data:`ANYONE_GROUP_ID` are spelled and the identity store
+    mints (:func:`identity_kind`).
+    """
+
+    PERSON = "person"
+    """A person (ADR-0366 §2:1)."""
+    ENTITY = "entity"
+    """An entity: a speaker that is not a person, with its own stable identity (ADR-0413
+    §6:1, ADR-0414 §3:5), the hub among them (ADR-0414 §3:6)."""
+    GROUP = "group"
+    """A group, which may be among viewers and is never a speaker (ADR-0417 §3:2)."""
+
+
+def identity_kind(identifier: str) -> IdentityKind:
+    """The kind ``identifier`` names, read from its text ``<kind>:<name>`` (ADR-0417 §3:1).
+
+    The kind is the text before the first ``:``, exactly one of :class:`IdentityKind`'s
+    values, and the name the rest, which is not blank.
+
+    Args:
+        identifier: A person's, an entity's or a group's identifier.
+
+    Returns:
+        Its kind.
+
+    Raises:
+        TypeError: If it is not text.
+        ValueError: If it is not of the scheme.
+    """
+    given: object = identifier
+    if type(given) is not str:
+        msg = f"an identifier is text, not {describe_untrusted(given)}"
+        raise TypeError(msg)
+    kind, colon, name = identifier.partition(":")
+    if not colon or not name.strip() or kind not in _IDENTITY_KINDS:
+        msg = (
+            "an identifier is <kind>:<name>, the kind person, entity or group "
+            f"(ADR-0417 §3:1), not {describe_untrusted(identifier)}"
+        )
+        raise ValueError(msg)
+    return IdentityKind(kind)
+
+
+#: The kinds an identifier may name, by their text (ADR-0417 §3:1).
+_IDENTITY_KINDS: Final = frozenset(one.value for one in IdentityKind)
+
+#: The hub's entity (ADR-0417 §3:3, ADR-0414 §3:6): an entity like any other.
+HUB_ENTITY_ID: Final = "entity:hub"
+
+
+def _speaker_identifier(value: str) -> str:
+    """Refuse an identifier that names no speaker (ADR-0417 §3:2).
+
+    Raises:
+        ValueError: If it is not of the scheme, or names a group.
+    """
+    if identity_kind(value) is IdentityKind.GROUP:
+        msg = "no group is a speaker (ADR-0417 §3:2)"
+        raise ValueError(msg)
+    return value
+
+
+type SpeakerIdentifier = Annotated[NonBlankEncodableText, AfterValidator(_speaker_identifier)]
+"""A person's or an entity's identifier, held verbatim (ADR-0417 §3:1, §3:2)."""
+
+type Speaker = SpeakerIdentifier | Unknown
+"""A speaker: a person's or an entity's identifier, or :data:`UNKNOWN` (ADR-0417 §3:2).
+
+No group is a speaker. It is not :class:`Viewers` (§3:6): a speaker is text or Unknown and
+viewers a value of their own, and no function reads one as the other.
+"""
+
+
+def _a_speaker(value: object) -> Speaker:
+    """``value`` where it is a speaker.
+
+    Raises:
+        TypeError: If it is neither text nor :data:`UNKNOWN`, viewers among it (§3:6).
+        ValueError: If it is text naming no person or entity.
+    """
+    if value is UNKNOWN:
+        return UNKNOWN
+    if type(value) is not str:
+        msg = (
+            "a speaker is a person's or an entity's identifier, or Unknown "
+            f"(ADR-0417 §3:2, §3:6), not {describe_untrusted(value)}"
+        )
+        raise TypeError(msg)
+    return _speaker_identifier(value)
+
+
+def _is_person(speaker: Speaker) -> bool:
+    """Whether ``speaker`` is a person's identifier."""
+    return not isinstance(speaker, Unknown) and identity_kind(speaker) is IdentityKind.PERSON
+
+
+class ViewersKind(StrEnum):
+    """Which form viewers take (ADR-0417 §3:4). Closed."""
+
+    ANYONE = "anyone"
+    """Anyone: the value's own form, naming no one (§3:5)."""
+    NAMED = "named"
+    """The persons, entities and groups it names, by identifier: none, one or several."""
+
+
+def _viewer_names(value: tuple[str, ...]) -> tuple[str, ...]:
+    """The identifiers viewers name, each once and in code-point order (ADR-0417 §3:4).
+
+    Each is held verbatim and must be of the scheme. ``group:anyone`` is refused: anyone
+    is the value's own form (§3:5), so naming it would be a second spelling of anyone.
+
+    Raises:
+        ValueError: If one is not of the scheme, or one is :data:`ANYONE_GROUP_ID`.
+    """
+    for one in value:
+        identity_kind(one)
+    if ANYONE_GROUP_ID in value:
+        msg = "viewers are anyone by their own form, never by naming group:anyone (ADR-0417 §3:5)"
+        raise ValueError(msg)
+    return tuple(sorted(set(value)))
+
+
+type _ViewerNames = Annotated[tuple[NonBlankEncodableText, ...], AfterValidator(_viewer_names)]
+
+
+class Viewers(BaseModel):
+    """Who may view: anyone, or named persons, entities and groups (ADR-0417 §3:4, §3:5).
+
+    One value, which replaces :class:`PeopleSet` and adds entities (ADR-0414 §3:1).
+    **Anyone** names no one. **Named** names each person, entity and group by its
+    identifier (:func:`identity_kind`), each once in code-point order, so two viewers
+    naming the same are equal and store alike; naming no one is a value, **no one**. It
+    never names ``group:anyone``. A group named here denotes its members as the code that
+    reads it resolves them; a stamp's viewers name no group (§3:7, :class:`Stamp`).
+
+    It is not a :data:`Speaker` (§3:6). Viewers meet by :func:`viewers_meet` alone.
+
+    Attributes:
+        kind: Whether it is anyone or the ones it names.
+        names: The persons, entities and groups it names, by identifier; none for anyone.
+
+    Raises:
+        ValueError: If anyone names someone, or a name is not of the scheme or is
+            ``group:anyone``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: ViewersKind
+    names: _ViewerNames = ()
+
+    @model_validator(mode="after")
+    def _anyone_names_no_one(self) -> Self:
+        if self.kind is ViewersKind.ANYONE and self.names:
+            msg = "viewers that are anyone name no one (ADR-0417 §3:5)"
+            raise ValueError(msg)
+        return self
+
+    @classmethod
+    def anyone(cls) -> Viewers:
+        """Anyone."""
+        return cls(kind=ViewersKind.ANYONE)
+
+    @classmethod
+    def named(cls, names: Iterable[str]) -> Viewers:
+        """The persons, entities and groups named, by identifier; no one where none is.
+
+        Raises:
+            ValueError: If ``names`` is one text rather than identifiers, which would
+                otherwise name each of its characters.
+        """
+        if isinstance(names, str):
+            msg = "viewers name identifiers, each its own text, never one text's characters"
+            raise ValueError(msg)  # a malformed argument is a ValueError here
+        return cls(kind=ViewersKind.NAMED, names=tuple(names))
+
+    @classmethod
+    def no_one(cls) -> Viewers:
+        """No one: viewers naming no one."""
+        return cls(kind=ViewersKind.NAMED)
+
+    @property
+    def is_anyone(self) -> bool:
+        """Whether it is anyone."""
+        return self.kind is ViewersKind.ANYONE
+
+    @property
+    def persons(self) -> tuple[str, ...]:
+        """The persons it names, in its order."""
+        return self._of(IdentityKind.PERSON)
+
+    @property
+    def entities(self) -> tuple[str, ...]:
+        """The entities it names, in its order."""
+        return self._of(IdentityKind.ENTITY)
+
+    @property
+    def groups(self) -> tuple[str, ...]:
+        """The groups it names, in its order."""
+        return self._of(IdentityKind.GROUP)
+
+    def _of(self, kind: IdentityKind) -> tuple[str, ...]:
+        return tuple(one for one in self.names if identity_kind(one) is kind)
+
+
+def _a_viewers(value: object) -> Viewers:
+    """``value`` where it is viewers.
+
+    Raises:
+        TypeError: If it is not, a speaker among what it is not (§3:6).
+    """
+    if not isinstance(value, Viewers):
+        msg = f"viewers meet only viewers (ADR-0417 §3:6), not {describe_untrusted(value)}"
+        raise TypeError(msg)
+    return value
+
+
+def viewers_meet(first: Viewers, second: Viewers) -> Viewers:
+    """The meet of two viewers (ADR-0417 §4:7).
+
+    Anyone met with any viewers is those viewers; otherwise the meet names each person,
+    entity and group both name, by identifier, and is no one where they name none in
+    common. Commutative, associative and idempotent, with anyone as its identity, and it
+    never names what either side does not. Viewers that name a group meet by identifier,
+    so the meet may be narrower than who both denote and is never wider; a stamp's viewers
+    name no group, so a meet of stamps' viewers is exact (§4's note).
+
+    Args:
+        first: One viewers.
+        second: The other.
+
+    Returns:
+        Their meet.
+
+    Raises:
+        TypeError: If either is not :class:`Viewers`, a speaker among them (§3:6).
+    """
+    one, other = _a_viewers(first), _a_viewers(second)
+    if one.is_anyone:
+        return other
+    if other.is_anyone:
+        return one
+    return Viewers.named(set(one.names) & set(other.names))
+
+
+#: The surenesses a stamp may hold (ADR-0417 §4:2).
+_STAMP_SURENESSES: Final = frozenset({Sureness.WEAK, Sureness.NORMAL})
+
+
+class Stamp(BaseModel):
+    """A stamp: a speaker, viewers and a sureness (ADR-0417 §4:1 to §4:3, ADR-0414 §2).
+
+    The sureness is absent exactly where the speaker is :data:`UNKNOWN` (§4:1), and is
+    otherwise ``weak`` or ``normal``: never ``none``, ``strong`` or ``confirmed`` (§4:2,
+    §2:2, §2:5). Viewers that are named name the speaker, where it is not Unknown (§4:3),
+    and name no group: the code that fixes a stamp from viewers naming a group names that
+    group's members at that moment in its place (§3:7), so a later change of membership
+    re-labels no stamp.
+
+    Attributes:
+        speaker: Who spoke: a person's or an entity's identifier, or Unknown.
+        viewers: Who may view what it stamps.
+        sureness: How sure the hub is of the speaker; ``None`` for Unknown.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    speaker: Speaker
+    viewers: Viewers
+    sureness: Sureness | None = None
+
+    @model_validator(mode="after")
+    def _a_stamp_as_section_4_states_it(self) -> Self:
+        unknown = isinstance(self.speaker, Unknown)
+        if unknown != (self.sureness is None):
+            msg = "a stamp holds a sureness exactly where its speaker is not Unknown (§4:1)"
+            raise ValueError(msg)
+        if self.sureness is not None and self.sureness not in _STAMP_SURENESSES:
+            msg = f"a stamp's sureness is weak or normal (ADR-0417 §4:2), not {self.sureness}"
+            raise ValueError(msg)
+        if self.viewers.groups:
+            msg = "a stamp's viewers name no group, but its members when fixed (§3:7)"
+            raise ValueError(msg)
+        if not unknown and not self.viewers.is_anyone and self.speaker not in self.viewers.names:
+            msg = "a stamp's named viewers name its speaker (ADR-0417 §4:3)"
+            raise ValueError(msg)
+        return self
+
+
+def _stamp_order(
+    stamp: Stamp,
+) -> tuple[tuple[int, str], tuple[int, tuple[str, ...]], int]:
+    """A stamp's place in a score's one order: by speaker, then viewers, then sureness."""
+    speaker = (0, "") if isinstance(stamp.speaker, Unknown) else (1, stamp.speaker)
+    viewers = (0, ()) if stamp.viewers.is_anyone else (1, stamp.viewers.names)
+    sureness = -1 if stamp.sureness is None else stamp.sureness.rank
+    return speaker, viewers, sureness
+
+
+def _score_stamps(value: tuple[Stamp, ...]) -> tuple[Stamp, ...]:
+    """A score's stamps, each once and in the one order (ADR-0417 §4:4).
+
+    Raises:
+        ValueError: If there is none.
+    """
+    if not value:
+        msg = "a score is never empty (ADR-0417 §4:4)"
+        raise ValueError(msg)
+    return tuple(sorted(set(value), key=_stamp_order))
+
+
+type _ScoreStamps = Annotated[tuple[Stamp, ...], AfterValidator(_score_stamps)]
+
+
+class Score(BaseModel):
+    """A score: a non-empty set of stamps (ADR-0417 §4:4, ADR-0414 §2:1, §2:2).
+
+    Each stamp is held once, in one canonical order, so two scores of the same stamps are
+    equal and store alike. Scores combine by :func:`scores_together` alone.
+
+    Attributes:
+        stamps: Its stamps.
+
+    Raises:
+        ValueError: If it holds no stamp.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    stamps: _ScoreStamps
+
+    @classmethod
+    def of(cls, *stamps: Stamp) -> Score:
+        """The score of ``stamps``."""
+        return cls(stamps=stamps)
+
+
+def _a_score(value: object) -> Score:
+    """``value`` where it is a score.
+
+    Raises:
+        TypeError: If it is not.
+    """
+    if not isinstance(value, Score):
+        msg = f"a score is expected, not {describe_untrusted(value)}"
+        raise TypeError(msg)
+    return value
+
+
+def scores_together(first: Score, second: Score) -> Score:
+    """Two scores combined: their union (ADR-0417 §4:5, ADR-0414 §2:2, §2:4).
+
+    For authority and privacy at once. It keeps every stamp of each side, and is
+    commutative, associative and idempotent.
+
+    Args:
+        first: One score.
+        second: The other.
+
+    Returns:
+        Their union.
+
+    Raises:
+        TypeError: If either is not a :class:`Score`.
+    """
+    return Score(stamps=(*_a_score(first).stamps, *_a_score(second).stamps))
+
+
+def _stamps_of(score: Score, speaker: Speaker) -> tuple[Stamp, ...]:
+    """The stamps of ``speaker`` in ``score``.
+
+    Raises:
+        TypeError: If ``score`` is not a score, or ``speaker`` not a speaker.
+        ValueError: If ``speaker`` is malformed, or holds no stamp in ``score``.
+    """
+    held, who = _a_score(score), _a_speaker(speaker)
+    stamps = tuple(one for one in held.stamps if one.speaker == who)
+    if not stamps:
+        msg = f"{describe_untrusted(who)} holds no stamp in the score"
+        raise ValueError(msg)
+    return stamps
+
+
+def lowest_sureness(score: Score, speaker: Speaker) -> Sureness | None:
+    """A speaker's sureness in a score: the lowest among its stamps (ADR-0417 §4:6).
+
+    ADR-0414 §2:5, ADR-0413 §2:4. ``None`` for :data:`UNKNOWN`, which holds no sureness.
+    Of a union it is the lower of the two sides' for a speaker both hold.
+
+    Args:
+        score: The score.
+        speaker: A speaker holding a stamp in it.
+
+    Returns:
+        The lowest sureness among that speaker's stamps, or ``None`` for Unknown.
+
+    Raises:
+        TypeError: If ``score`` is not a score, or ``speaker`` not a speaker (§3:6).
+        ValueError: If ``speaker`` holds no stamp in ``score``: it has no sureness there.
+    """
+    stamps = _stamps_of(score, speaker)
+    surenesses = [one.sureness for one in stamps if one.sureness is not None]
+    return min(surenesses) if surenesses else None
+
+
+def narrowest_viewers(score: Score, speaker: Speaker) -> Viewers:
+    """A speaker's hold in a score: the meet of its stamps' viewers (ADR-0417 §4:8).
+
+    ADR-0414 §2:5. Of a union it is the meet of the two sides'.
+
+    Args:
+        score: The score.
+        speaker: A speaker holding a stamp in it.
+
+    Returns:
+        The meet of the viewers of that speaker's stamps.
+
+    Raises:
+        TypeError: If ``score`` is not a score, or ``speaker`` not a speaker (§3:6).
+        ValueError: If ``speaker`` holds no stamp in ``score``: it has no hold there.
+    """
+    held = Viewers.anyone()
+    for one in _stamps_of(score, speaker):
+        held = viewers_meet(held, one.viewers)
+    return held
+
+
+def privacy_of(score: Score) -> Viewers:
+    """A block's privacy: the meet of the viewers of every stamp in its score (§4:9).
+
+    ADR-0414 §3:3, §3:9: a trusted entity's stamp is met like any other. Of a union it is
+    the meet of the two sides'.
+
+    Args:
+        score: The block's score.
+
+    Returns:
+        The meet of its stamps' viewers.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    held = Viewers.anyone()
+    for one in _a_score(score).stamps:
+        held = viewers_meet(held, one.viewers)
+    return held
+
+
+def holders_of(score: Score) -> frozenset[Speaker]:
+    """A score's holders: the speakers of its stamps (ADR-0417 §4:10, §7:1).
+
+    ADR-0414 §2:3. Of a union it is the union of the two sides'.
+
+    Args:
+        score: The score.
+
+    Returns:
+        Its stamps' speakers.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    return frozenset(one.speaker for one in _a_score(score).stamps)
+
+
+#: The hub's stamp (ADR-0417 §4:11): ``entity:hub``, anyone, ``normal``. What code alone
+#: writes, in place of :data:`ADDS_NO_ONE` and :data:`LOWERS_NOTHING` (ADR-0414 §3:6).
+HUB_STAMP: Final = Stamp(speaker=HUB_ENTITY_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+
+
+# --- the built fields, from and to a score (ADR-0417 §9) --------------------------------
+#
+# For the length of the build: each built field derived from a score, and a score
+# converted from the built fields, exactly as §9's two notes state them, with the owner
+# the one person admitted. The last lane removes both (§9:6).
+
+
+def _persons_of(score: Score) -> tuple[str, ...]:
+    """The persons among a score's speakers, in code-point order."""
+    return tuple(
+        sorted(one for one in holders_of(score) if isinstance(one, str) and _is_person(one))
+    )
+
+
+def _the_hub_alone(score: Score) -> bool:
+    """Whether the hub alone speaks in ``score``."""
+    return holders_of(score) == {HUB_ENTITY_ID}
+
+
+def derived_say(score: Score) -> SayField:
+    """The say a score gives (ADR-0417 §9, the derivations).
+
+    The persons among its speakers as the say's people, with a stranger where Unknown or
+    an entity other than the hub speaks; :data:`ADDS_NO_ONE` where the hub alone speaks.
+
+    Args:
+        score: The score.
+
+    Returns:
+        The say, or :data:`ADDS_NO_ONE`.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    if _the_hub_alone(score):
+        return ADDS_NO_ONE
+    stranger = any(
+        isinstance(one, Unknown) or (not _is_person(one) and one != HUB_ENTITY_ID)
+        for one in holders_of(score)
+    )
+    return Say(people=_persons_of(score), stranger=stranger)
+
+
+def derived_level(score: Score) -> LevelField:
+    """The level a score gives (ADR-0417 §9, the derivations).
+
+    The lowest sureness of the persons' stamps; ``none`` where Unknown or an entity other
+    than the hub speaks and no person does; :data:`LOWERS_NOTHING` where the hub alone
+    speaks. This is :func:`said_taken_together`'s reading of the same texts.
+
+    Args:
+        score: The score.
+
+    Returns:
+        The level, or :data:`LOWERS_NOTHING`.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    persons = _persons_of(score)
+    lowest = [lowest_sureness(score, one) for one in persons]
+    if persons:
+        return min(one for one in lowest if one is not None)
+    if _the_hub_alone(score):
+        return LOWERS_NOTHING
+    return Sureness.NONE
+
+
+def derived_reach(score: Score) -> PeopleSet:
+    """The reach a score gives (ADR-0417 §9, the derivations).
+
+    The persons :func:`privacy_of` names, or anyone where it is anyone, entities left out.
+    A built ``mark``, ``floor``, ``labels`` and ``shown`` are each derived so, from the
+    score of the record or element that held it.
+
+    Args:
+        score: The score.
+
+    Returns:
+        The reach.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    privacy = privacy_of(score)
+    if privacy.is_anyone:
+        return PeopleSet.anyone()
+    return PeopleSet.named(people=privacy.persons)
+
+
+def derived_placement(score: Score) -> Placement:
+    """The placement a score gives (ADR-0417 §9, the derivations).
+
+    :func:`derived_reach` as its reach; setter ``DERIVED`` where narrower than anyone,
+    and no setter and no instant otherwise.
+
+    Args:
+        score: The score.
+
+    Returns:
+        The placement.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    reach = derived_reach(score)
+    if reach.is_anyone:
+        return Placement()
+    return Placement(reach=reach, set_by=PlacementSetter.DERIVED)
+
+
+def derived_home(score: Score) -> RecordHome:
+    """The home a score gives (ADR-0417 §9, the derivations).
+
+    The owner's domain where the owner holds a stamp, and the shared things otherwise. Not
+    total: where two or more persons speak, a home being single-valued, there is no home
+    to derive, which cannot arise while one person is admitted.
+
+    Args:
+        score: The score.
+
+    Returns:
+        The home.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+        ValueError: If two or more persons speak in it.
+    """
+    persons = _persons_of(score)
+    if len(persons) > 1:
+        msg = "a score two or more persons speak in has no home to derive (ADR-0417 §9)"
+        raise ValueError(msg)
+    return RecordHome.owners() if OWNER_PERSON_ID in persons else RecordHome.shared()
+
+
+def _converted_sureness(level: object) -> Sureness | None:
+    """A built level as a stamp's sureness (ADR-0417 §9, the conversion).
+
+    ``strong`` and :data:`LOWERS_NOTHING` read as ``normal`` (§2:3, ADR-0414 §2:8); ``none``
+    as Unknown, given as ``None`` (§2:3).
+
+    Raises:
+        TypeError: If it is neither a level nor :data:`LOWERS_NOTHING`.
+        ValueError: If it is ``confirmed``, which no built field holds (§2:2).
+    """
+    if level is LOWERS_NOTHING:
+        return Sureness.NORMAL
+    if type(level) is not Sureness:
+        msg = f"a level field holds a level or lowers nothing, not {describe_untrusted(level)}"
+        raise TypeError(msg)
+    if level is Sureness.CONFIRMED:
+        msg = "no built field holds confirmed (ADR-0417 §2:2)"
+        raise ValueError(msg)
+    if level is Sureness.NONE:
+        return None
+    return Sureness.NORMAL if level is Sureness.STRONG else level
+
+
+def _naming(viewers: Viewers, speaker: str) -> Viewers:
+    """``viewers`` with ``speaker`` added where they are named and lack it (§4:3)."""
+    if viewers.is_anyone:
+        return viewers
+    return Viewers.named((*viewers.names, speaker))
+
+
+def converted_score(say: SayField, level: LevelField, placement: Placement) -> Score:
+    """The score a record's built say, level and placement convert to (ADR-0417 §9).
+
+    For each person the say names, a stamp of that person, the placement's reach as
+    viewers with that person added where the reach is named and lacks them (§4:3), at the
+    level, ``strong`` and :data:`LOWERS_NOTHING` read as ``normal``; a person at ``none``
+    as Unknown (§2:3), with the reach as viewers; a stranger as Unknown with the reach as
+    viewers; :data:`ADDS_NO_ONE` as the hub, at ``normal`` as :data:`HUB_STAMP` stands,
+    with the reach as viewers and ``entity:hub`` added where named. The placement's setter
+    and instant are not converted, nor is a home, holders being the speakers (§7:1).
+
+    Values that do not come back unchanged through :func:`derived_say`,
+    :func:`derived_level`, :func:`derived_placement` and :func:`derived_home` are §9's note
+    "Where it is total, and where not" lists, and :data:`LOWERS_NOTHING` beside a person,
+    which comes back ``normal``.
+
+    Args:
+        say: The built say field.
+        level: The built level field.
+        placement: The built placement.
+
+    Returns:
+        The score.
+
+    Raises:
+        TypeError: If a value is of none of the types its field holds.
+        ValueError: If the level is ``confirmed``; if the reach names a group, whose
+            members only the identity store can name (§3:7); or if the say or the reach
+            names someone other than a person by the scheme.
+    """
+    given: object = placement
+    if not isinstance(given, Placement):
+        msg = f"a placement is expected, not {describe_untrusted(given)}"
+        raise TypeError(msg)
+    sureness = _converted_sureness(level)
+    reach = placement.reach
+    if reach.groups:
+        msg = "a reach naming a group converts to no stamp: only its members may be (§3:7)"
+        raise ValueError(msg)
+    viewers = Viewers.anyone() if reach.is_anyone else Viewers.named(reach.people)
+    if viewers.persons != viewers.names:
+        msg = "a reach's people convert to persons' identifiers alone (ADR-0417 §3:1)"
+        raise ValueError(msg)
+    if say is ADDS_NO_ONE:
+        hub = Stamp(
+            speaker=HUB_ENTITY_ID, viewers=_naming(viewers, HUB_ENTITY_ID), sureness=Sureness.NORMAL
+        )
+        return Score.of(hub)
+    said: object = say
+    if not isinstance(said, Say):
+        msg = f"a say field holds a say or adds no one, not {describe_untrusted(said)}"
+        raise TypeError(msg)
+    stamps: list[Stamp] = []
+    for person in said.people:
+        if identity_kind(person) is not IdentityKind.PERSON:
+            msg = "a say's people convert to persons' identifiers alone (ADR-0417 §3:1)"
+            raise ValueError(msg)
+        if sureness is None:
+            stamps.append(Stamp(speaker=UNKNOWN, viewers=viewers))
+        else:
+            stamps.append(
+                Stamp(speaker=person, viewers=_naming(viewers, person), sureness=sureness)
+            )
+    if said.stranger:
+        stamps.append(Stamp(speaker=UNKNOWN, viewers=viewers))
+    return Score(stamps=tuple(stamps))
+
+
+# --- ADR-0393 §2:3's refusals, on stamps and viewers (ADR-0417 §10) ----------------------
+
+
+def stamp_may_be_stored(value: Stamp | Viewers) -> bool:
+    """Whether a writer may store ``value``, a stamp or viewers (ADR-0417 §10:1, §10:2).
+
+    The one place that decides it from the format step on. It admits any entity, anyone,
+    and any group in viewers that are not a stamp's (a stamp's name none, §3:7), and
+    refuses a stamp or viewers naming a person other than the owner, as ADR-0393 §2:3
+    refuses a people set and ADR-0395 §2:5 a say, until a later act or build gives a
+    person other than the owner an identity. The value is judged by its stored fields
+    alone, each of exactly the type a valid value holds and valid as that value, so a
+    value built round its type's validation is refused rather than read.
+
+    Args:
+        value: The stamp or viewers a write would store.
+
+    Returns:
+        Whether the write may store it.
+    """
+    if type(value) is Viewers:
+        viewers = _viewers_exactly(value)
+        return viewers is not None and set(viewers.persons) <= {OWNER_PERSON_ID}
+    if type(value) is Stamp:
+        stamp = _stamp_exactly(value)
+        if stamp is None:
+            return False
+        persons = set(stamp.viewers.persons)
+        if not isinstance(stamp.speaker, Unknown) and _is_person(stamp.speaker):
+            persons.add(stamp.speaker)
+        return persons <= {OWNER_PERSON_ID}
+    return False
+
+
+def _viewers_exactly(value: Viewers) -> Viewers | None:
+    """``value`` rebuilt from its stored fields, each of exactly its type, or ``None``."""
+    fields = getattr(value, "__dict__", None)
+    if type(fields) is not dict or set(fields) != {"kind", "names"}:
+        return None
+    kind, names = fields["kind"], fields["names"]
+    if type(kind) is not ViewersKind or type(names) is not tuple:
+        return None
+    if not all(type(one) is str for one in names):
+        return None
+    try:
+        rebuilt = Viewers(kind=kind, names=names)
+    except ValueError:
+        return None
+    return rebuilt if rebuilt.names == names else None
+
+
+def _stamp_exactly(value: Stamp) -> Stamp | None:
+    """``value`` rebuilt from its stored fields, each of exactly its type, or ``None``."""
+    fields = getattr(value, "__dict__", None)
+    if type(fields) is not dict or set(fields) != {"speaker", "viewers", "sureness"}:
+        return None
+    speaker, viewers, sureness = fields["speaker"], fields["viewers"], fields["sureness"]
+    if speaker is not UNKNOWN and type(speaker) is not str:
+        return None
+    if sureness is not None and type(sureness) is not Sureness:
+        return None
+    held = _viewers_exactly(viewers) if type(viewers) is Viewers else None
+    if held is None:
+        return None
+    try:
+        rebuilt = Stamp(speaker=speaker, viewers=held, sureness=sureness)
+    except ValueError:
+        return None
+    # Text spelling Unknown is coerced to it on validation; held as text, it is no speaker.
+    return rebuilt if type(rebuilt.speaker) is type(speaker) else None

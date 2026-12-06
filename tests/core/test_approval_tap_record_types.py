@@ -29,7 +29,7 @@ _AT: Final = datetime(2026, 11, 24, 12, tzinfo=UTC)
 _LINE: Final = ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD
 
 
-@pytest.mark.parametrize("level", list(Sureness))
+@pytest.mark.parametrize("level", [one for one in Sureness if one is not Sureness.CONFIRMED])
 def test_a_tap_records_who_tapped_and_the_level_and_round_trips(level: Sureness) -> None:
     """§4:1: the person and the level §2 read, beside the surface's giver and its instant."""
     tap = ApprovalTap(who=_LINE, at=_AT, person=OWNER_PERSON_ID, level=level)

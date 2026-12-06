@@ -279,7 +279,7 @@ class PermissionLinesContract:
     ) -> None:
         """§4:2: never truncated; refused with ``OversizedValueError``."""
         subject = permission_lines_subject
-        for bar in Sureness:
+        for bar in (one for one in Sureness if one is not Sureness.CONFIRMED):
             for how in GrantHow:
                 for thing in (None, OWN_CHAT_CONNECTION, LINE_PLACE, MAIL):
                     await _grant(subject.engine, how=how, bar=bar, thing=thing)

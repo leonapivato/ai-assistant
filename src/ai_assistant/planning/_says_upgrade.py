@@ -62,6 +62,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    BuiltSureness,
     LevelField,
     ObservationRecord,
     RecordHome,
@@ -287,8 +288,8 @@ TAPPERS_LEVEL: Final = Sureness.NORMAL
 #: decoder reads each, from its JSON, so a value no build wrote does not read.
 _SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
 _LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
-_SETTING: Final[TypeAdapter[Sureness]] = TypeAdapter(Sureness)
-_TAP_LEVEL: Final[TypeAdapter[Sureness | None]] = TypeAdapter(Sureness | None)
+_SETTING: Final[TypeAdapter[Sureness]] = TypeAdapter(BuiltSureness)
+_TAP_LEVEL: Final[TypeAdapter[Sureness | None]] = TypeAdapter(BuiltSureness | None)
 
 type Said = tuple[SayField, LevelField]
 """A text's say field and level field."""
