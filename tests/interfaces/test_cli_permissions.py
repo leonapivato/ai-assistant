@@ -247,6 +247,7 @@ def test_a_refused_making_says_why_and_exits_non_zero(
         ("grant", "send_text", "--how", "allowed", "--bar", "weak"),
         ("grant", "send_text", "--who", "me", "--how", "sometimes", "--bar", "weak"),
         ("grant", "send_text", "--who", "me", "--how", "allowed", "--bar", "medium"),
+        ("grant", "send_text", "--who", "me", "--how", "allowed", "--bar", "confirmed"),
         ("grant", "  ", "--who", "me", "--how", "allowed", "--bar", "weak"),
         ("limit", "send_text", "--who", " "),
         ("limit", "send_text", "--who", "me", "--on", " "),

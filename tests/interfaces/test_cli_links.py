@@ -161,7 +161,14 @@ def test_a_refused_lowering_says_why_and_exits_non_zero(
     assert output.getvalue().strip() == said
 
 
-@pytest.mark.parametrize("args", [["lower", "link:2"], ["lower", "link:2", "--level", "low"]])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["lower", "link:2"],
+        ["lower", "link:2", "--level", "low"],
+        ["lower", "link:2", "--level", "confirmed"],
+    ],
+)
 def test_a_level_is_required_and_one_of_the_four(
     monkeypatch: pytest.MonkeyPatch, output: StringIO, args: list[str]
 ) -> None:
