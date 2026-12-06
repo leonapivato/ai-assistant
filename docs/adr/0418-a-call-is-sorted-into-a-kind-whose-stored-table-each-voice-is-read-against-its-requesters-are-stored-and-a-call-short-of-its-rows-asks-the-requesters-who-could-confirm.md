@@ -365,10 +365,13 @@ decision does not make (ADR-0415 §13).
 > **Normative.** ADR-0340 §4:1's "its author is the person" reads, from Q, that a person is among
 > the task's requesters.
 
-> **Normative.** Q's upgrade of the plan store converts each stored task's `author` of `person`,
-> with its `author_person`, to that person as its requesters and its `author` of `assistant` to
-> Unknown, and each stored processing record's facts to the requesters its authority names, a
-> person at `none` read as Unknown (ADR-0417 §2:3).
+> **Normative.** Q's upgrades convert every record Q reshapes, each with ADR-0326 §4:2's test
+> exercising its conversion: in the plan store, each stored task's `author` of `person`, with its
+> `author_person`, to that person as its requesters, and its `author` of `assistant` to Unknown;
+> and in the memory store, each stored processing record's facts to the requesters its authority
+> names, an unidentified sender's as Unknown and an authority of none, or no facts, as Unknown,
+> and each stored `InputSender`'s `person` and `level` to its `speaker`, a person at `none` read as
+> Unknown (ADR-0417 §2:3).
 
 The derivations, with the owner the one person admitted (ADR-0417 §9's manner), each a value the
 built validators admit: `for_whom` is the owner, every work being the owner's while one person is
@@ -391,8 +394,10 @@ ADR-0368 §2:4 would record again at a join are the ones already stored. `Joined
 no successor field. A standing rule set up with requesters other than its setter's needs an act no
 build has; until one exists every stored task is a task under ADR-0413 §5:6. §5:6 is ADR-0417 §3's
 note: `InputSender` moves with this decision's lane because its `links_unread` mark is no stamp's.
-§5:9 converts every stored value whole: `assistant` meant no person's authority, and Unknown, the
-lowest voice, lets a converted task do no more than Unknown may (ADR-0413 §2:3); the plan store and
+§5:9 converts every stored value whole: `assistant`, an authority of none and no recorded facts
+each meant no person's authority, and Unknown, the lowest voice, lets a converted task or work do no
+more than Unknown may (ADR-0413 §2:3); a joined input's facts repeat the record's (ADR-0368 §2:5),
+so the record's requesters carry them; the plan store and
 the episodes the format step leaves hold only records no person's hub has opened (ADR-0417 §9:5),
 and Q's step still ships its upgrade and test (ADR-0417 §8:9). A task's `setting_connection`, read
 by nothing once a row carries no condition (ADR-0415 §4:11), stays stored as built.
@@ -577,7 +582,7 @@ and never renamed, so a later decision may add a ground on which a call asks wha
 without changing `AuthorityCheck`'s shape.
 
 §6:16 adds a field, as ADR-0379 added `RecordedCall.check`, so every entry recorded before reads
-unchanged and Q's memory change owes an upgrade that is empty and a test (ADR-0326 §4:2). §6:17 to
+unchanged and the field asks nothing of Q's memory upgrade, which converts what §5:9 names. §6:17 to
 §6:20 are what ADR-0413 §11 meant by "retiring the outcome changes a Protocol's meaning and ADR-0021
 §5's conformance obligations": the two obligations are ADR-0021 §5's disclosure floor and
 unknown-cost floor, which ADR-0415 superseded; monotonicity stays. `PermissionOutcome` keeps
