@@ -19,15 +19,20 @@
   slice and every sight are once a speaker withdraws from a record (§9), so it takes the
   adversarial and the architecture review. Building it is a breaking change under golden rule 5, through the changes
   §12 names.
-- **Partially supersedes** ADR-0296 (§2:1's command role, §2:2, and §2:4 as it reaches a command, as
-  what admits one), ADR-0298 (§5:1's table, in the command role three of its rows require, and
-  §5:6's command-role limb), ADR-0367 (§7:1, §7:2 and §7:4's bar limb), ADR-0376 (§6:2 to §6:5, as
-  ADR-0415 and ADR-0418 read them of rows: the gate and the maker), ADR-0414 (§2:3's last sentence,
-  §8:1, §10:3 and §14:1, each in the addition alone: a speaker withdrawn from a record by deleting),
-  ADR-0415 (§2:2's and §6:8's gate, §3:6 in the addition alone, and §6:11), ADR-0417 (§4:10's *which
-  are its holders*, §7:1 and §7:5, each in the addition alone: a speaker withdrawn from a record by
-  deleting) and ADR-0418 (§4:5 in the addition alone, §9:3's *the owner's identity*, and §9:4), each
-  in the scope §11 gives.
+- **Partially supersedes** ADR-0292 (§12:5's *on a device that may send commands*, as what admits a
+  command), ADR-0295 (§1:4, as what admits a stop), ADR-0296 (§2:1's command role, §2:2, and §2:4 as
+  it reaches a command, as what admits one), ADR-0298 (§5:1's table, in the command role three of
+  its rows require, and §5:6's command-role limb), ADR-0302 (§9:1, as what admits a request),
+  ADR-0367 (§7:1, §7:2 and §7:4's bar limb), ADR-0373 (§4:2 to §4:5, as what admits a request and
+  who makes it), ADR-0376 (§6:2 to §6:5, as ADR-0415 and ADR-0418 read them of rows: the gate and
+  the maker), ADR-0377 (§6:1, as what admits a stop), ADR-0385 (§7:2 and §7:3, as what admits a
+  request and who makes it), ADR-0393 (§3:7's *owner's acts*, as who makes them), ADR-0414 (§2:3's
+  last sentence, §8:1, §10:3 and §14:1, each in the addition alone: a speaker withdrawn from a
+  record by deleting), ADR-0415 (§2:2's and §6:8's gate, §3:6 in the addition alone, and §6:11),
+  ADR-0417 (§4:10's *which are its holders*, §7:1 and §7:5, each in the addition alone: a speaker
+  withdrawn from a record by deleting), ADR-0418 (§4:5 in the addition alone, §9:3's *the owner's
+  identity*, and §9:4) and ADR-0420 (§3:9's, §8:1's, §8:8's and §8:12's gate and maker, and §9:1's
+  maker and sureness), each in the scope §11 gives.
 
 ## Context
 
@@ -88,9 +93,10 @@ and erase nothing.
 > the coordinator's planning, and nothing in it changes what the running hub reads, shows, offers,
 > allows, asks, sends or writes before that build is deployed.
 
-> **Normative.** The one build of ADR-0413 to ADR-0418 lands ADR-0418 §9 as written, its row
-> commands admitted by the device's command role; a build of this decision replaces that gate
-> with §3's.
+> **Normative.** The one build of ADR-0413 to ADR-0418 and ADR-0420 lands ADR-0418 §9 and
+> ADR-0420's commands as written, admitted by the device's command role and their records stamped
+> as ADR-0420 §9:1 has it; a build of this decision replaces that gate with §3's, and that stamp
+> as §11 gives.
 
 > **Normative.** This decision wipes, migrates and re-labels no stored record, line or row.
 
@@ -126,6 +132,12 @@ no score of several voices arises, since a command carries no text a model wrote
 holds it; which speaker and sureness a device or connection establishes is as built (ADR-0413 §2:5,
 §6:1, ADR-0414 §7:1), and what links a device is device roles'
 ([#3801](https://github.com/leonapivato/ai-assistant/issues/3801)).
+
+A query, a request in ADR-0298 §5:1's command-or-query row that only reads, is a command under
+§2:1, as §11 reads that whole row: it is a direct act on the hub with no model, and ADR-0292 §1:3
+and ADR-0350 §10:1 already class commands and queries together. What a device reads by that
+table's other rows, a conversation by its ends, many conversations and the notification poll, is
+no command, and those rows stand as built (§11). That reading is this decision's own.
 
 ### 3. Kinds, rows and tables
 
@@ -351,6 +363,10 @@ or records.
 > **Normative.** A kind of command's first values are what ships with the hub, held in its table
 > and not in the command's code.
 
+> **Normative.** The kinds of command that stop an activation start at weak, the one exception to
+> §8:4: the kind over the speaker's own things with its default row at weak, and the kind over
+> anything else with the owner's row at weak.
+
 §8:1 and §8:2 are the coordinator's starting rows as the owner's word on entities amended them:
 "Each kind of command over your own things ships with a default row for any known speaker, person
 or entity alike. Kinds over someone else's things or the hub's ship with a row for the owner only."
@@ -358,6 +374,11 @@ The owner asked only that entities be the same as people. §8:3 to §8:5 are thi
 a catch-all with no rows mirrors ADR-0415 §5:13; and normal, which the floor's kinds need anyway, admits on the first day a command
 from a device the hub is sure of, and refuses one from a device it is unsure of, at weak (§10). A
 speaker may then lower the threshold in a row naming them, outside the floor, to weak (§6:4).
+
+§8:6 is the coordinator's ruling of 2026-12-06 on this decision's sixth review, and this
+decision's own: a stop must stay easy. On the first day any known speaker at weak stops what is
+theirs, and the owner at weak stops anything else. What changes from ADR-0377 §6:1 as built is only
+that a device which establishes no speaker cannot stop, save the hub's own machine (§3:11).
 
 ### 9. Records and places
 
@@ -462,6 +483,9 @@ phone stands at normal; a kitchen tablet linked to the owner stands at weak.
 | The same from the kitchen tablet | The tablet holds the command role: done, whoever typed it | The owner at weak is short of the floor's normal: refused, saying why, no one asked (§3:10, §6:8) |
 | A device that establishes no speaker, not the hub's own machine, sends a command | Refused unless it holds the command role | Its voice is Unknown, which has no row: refused (§3:4, §3:5) |
 | Whoever is at the hub's own machine runs a command on the local socket | Passes every check (ADR-0298 §3:2) | Passes outside every row, as today (§3:11) |
+| The owner stops their own activation from the kitchen tablet | The tablet holds the command role: done | The owner at weak meets the stop kind's default row at weak: done (§8:6) |
+| A device that establishes no speaker, not the hub's own machine, stops an activation | Done if it holds the command role (ADR-0377 §6:1) | Its voice is Unknown, which has no row: refused; the hub's own machine still stops anything (§3:11, §8:6) |
+| The owner, whose phone's link they lowered to weak, withdraws the lowering from that phone | Done: no level gates it (ADR-0373 §4:5) | The owner at weak is short of the floor's normal: refused, saying why; done from the hub's own machine or a device at normal (§3:11, §6:8) |
 | A second person deletes a record that they and the owner hold | Not built | The own kind, its default row at normal: the second person is withdrawn from it; the record stays the owner's, seen as before, no wider; the second person no longer sees it (§9:1 to §9:4) |
 | The owner deletes a record held by the owner and the hub, which a second person who holds no stamp on it may see | Not built | The owner is withdrawn and no longer sees it; its privacy is unchanged and the hub is still its holder, so the second person still sees it (§9:1, §9:2, §9:5) |
 | The owner deletes a record held by the owner and the hub, then withdraws the hub; a second person may see it | Not built | After the first, the second person still sees it; after the second, every holder is withdrawn: nobody may see it, the second person included; it stays stored, its text on disk and in backups (§9:6, §9:10) |
@@ -475,8 +499,9 @@ phone stands at normal; a kitchen tablet linked to the owner stands at weak.
 
 ### 11. Relationship to earlier decisions
 
-> **Normative.** This numbered draft records its replacements on the status lines of ADR-0296,
-> ADR-0298, ADR-0367, ADR-0376, ADR-0414, ADR-0415, ADR-0417 and ADR-0418 and in a dated header
+> **Normative.** This numbered draft records its replacements on the status lines of ADR-0292,
+> ADR-0295, ADR-0296, ADR-0298, ADR-0302, ADR-0367, ADR-0373, ADR-0376, ADR-0377, ADR-0385,
+> ADR-0393, ADR-0414, ADR-0415, ADR-0417, ADR-0418 and ADR-0420 and in a dated header
 > note on each, atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified
 > bodies; the replacements take effect on this ADR's ratification.
 
@@ -499,6 +524,13 @@ This decision is the powers decision that ADR-0414 §7:5, §14:2 and §22, ADR-0
 | ADR-0418 §4:5, in the addition alone | A call is also sorted by whose thing it changes, by its requesters | §4:1, §4:3 |
 | ADR-0418 §9:3's *with `by` the owner's identity* | `by` is the command's speaker | §2:4, §6:10 |
 | ADR-0418 §9:4: the five row members gated by the device's command role and by no row | Admitted by their kinds' rows, the floor's among them | §3:3, §6:8 |
+| ADR-0292 §12:5's *on a device that may send commands*, and ADR-0295 §1:4: a stop accepted only from a device that may send commands, as what admits a command | Admitted by its kind's rows for its one voice; the structured act naming one operation, never words a model interprets, stands | §2:4, §3:3, §3:10, §3:11 |
+| ADR-0302 §9:1, ADR-0373 §4:2 and ADR-0385 §7:2, each as what admits a request: the requesting device must hold the command role | Admitted by their kinds' rows for the one voice; each method's place in ADR-0298 §5:1's command-or-query row stands | §3:3, §3:10, §3:11 |
+| ADR-0373 §4:3 to §4:5: the owner's own act, the owner recorded as the maker of a lowering, no one else, and no level, lowering or link gating the three members | Admitted by their kinds' rows for the one voice, its sureness read; made by whoever a row names, recorded as the maker; lowering a link and withdrawing a lowering are kinds that link an account, under the floor; §5:1, the hub's own machine reaching `linked_accounts` and `withdraw_lowering` whatever any level, stands | §3:3, §3:10, §3:11, §6:8 |
+| ADR-0377 §6:1: every stop a device reaches through the command-or-query row, the row alone admitting it and no level or link gating it | Admitted by its kind's rows for its one voice, which start at weak; the hub's own machine outside them | §3:3, §3:11, §8:6 |
+| ADR-0385 §7:3 and ADR-0393 §3:7's *owner's acts*, as who makes them: `export_domain`, each member ADR-0385 §4 and §5 name, `places` and `set_start_level` | Made by whoever a row on their kinds names; what each reads, exports and erases stands as §9:11 and §9:14 leave it | §3:3, §9:11, §9:14 |
+| ADR-0420 §3:9's *with `by` the owner's identity, is gated as the row commands are*; §8:1's *gated as `set_start_level` is today, by the device's command role*; §8:8's and §8:12's *gated as §8:1's are*, *recording the owner as its maker* and *`by` the owner's identity* | Admitted by their kinds' rows for the one voice; `by` and the maker are the command's speaker, so a trust mark is its maker's own, as ADR-0417 §5 holds a mark per person | §2:4, §3:3, §6:10 |
+| ADR-0420 §9:1's *its maker, the owner as built (ADR-0376 §6:3), at `normal`, the sureness of a command arriving by the wire from a device with the command role* | The command's own stamp is its one voice: its speaker at the sureness its device or connection establishes; a command of the hub's own machine keeps the stamp as built until device roles decide | §2:4, §3:11 |
 
 Answered, with no clause amended: ADR-0414 §7:5 (§9:12), §14:2 (§9:1, §9:9, §9:11) and §22's powers
 line; ADR-0415 §6:13 (§9:12, §9:13), §9:2 (§3:6 to §3:8, §4:1) and §13's first three powers items;
@@ -508,7 +540,10 @@ line and its powers line's first half.
 Read through and standing: ADR-0073 §5 and §7, `forget` destroying a belief, with its ceremony and
 its band's warning, and ADR-0177 §5, that ceremony and warning at a browser, the built erase beside
 §9's withdrawal (§9:14); ADR-0298 §3:2, the hub's own machine, which "passes every check §5
-lists", outside every row of a kind of command (§3:11); ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
+lists", outside every row of a kind of command (§3:11), and ADR-0373 §5:1 with it;
+ADR-0292 §1:3 and ADR-0350 §10:1, commands and queries one surface (§2's note), and ADR-0292 §4:1,
+a device's roles assigned by the user, the command role now linking a device and admitting no
+command; ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
 its bar, §7:5, §7:7 to §7:10, §7:11 save its limits and §7:12 read of rows (§7:1 to §7:3, §7:6 to
 §7:8), §8 read of rows, and §6:2 as ADR-0415 left it; ADR-0369 §12 as ADR-0414 left it, §12:4 and
 §12:9 read by slices; ADR-0376 §6:1, §6:5's last limb read by §3:11, and §6:6; ADR-0378 §5:2, the role act that links a device;
@@ -540,6 +575,12 @@ ADR-0418's lists are a separate build (§1:3).
 - **The row commands.** ADR-0418 §9's five members are made with `by` the owner's identity and
   gated as above; §6 needs the speaker as `by`, the floor (§6:8), normal or weak only (§3:9), and the
   owner's rows kept (§6:6, §6:7).
+- **ADR-0420's commands and stamp.** Once ADR-0420's build lands them, its members that set a
+  place's starting viewers and audience, a kind's audience, a provider's identity and a trust mark
+  need §3's gate and the speaker as `by`, and a record a command writes needs the command's voice
+  as its stamp (§11).
+- **The stop kinds.** `stop_activation` and every other stop need their kinds' starting rows at weak
+  (§8:6).
 - **A record's withdrawn speakers.** No record stores one: a record's holders are its stamps'
   speakers (`holders_of`, ADR-0417 §4:10). §9 needs each stored record to keep the list of
   speakers who withdrew from it, and slices, recall, export, widening, an activation's ceiling and
@@ -618,7 +659,13 @@ coordinator's ruling of 2026-12-06 on this decision's first review, correcting t
 brief, which had them as rows named when a person is added; §7:5, ADR-0365 §4:2 kept above the
 starting rows; §8:1 and §8:2's wording, put to the owner as quoted in §8's note and amended by the
 owner only in that entities are the same as people; §8:3 to §8:5, of which every starting row
-holding normal is this decision's pick; §9:1's mechanism and §9:2 to §9:7, the withdrawal listed on
+holding normal is this decision's pick; §8:6, a stop's kinds starting at weak, the coordinator's
+ruling of 2026-12-06 on this decision's sixth review; the reading of a query in the command-or-query
+row as a command (§2's note); the sweep of §11's rows for ADR-0292, ADR-0295, ADR-0302, ADR-0373,
+ADR-0377, ADR-0385, ADR-0393 and ADR-0420, the coordinator's ruling of 2026-12-06 on the sixth
+review, and within it, as this decision's readings, lowering a link and withdrawing a lowering as
+kinds that link an account under the floor, a trust mark as its maker's own, and a command's stamp
+as its one voice; §9:1's mechanism and §9:2 to §9:7, the withdrawal listed on
 the stored record, its stamps and privacy untouched, a withdrawer no holder and no viewer, no
 widening past them, a record every holder has withdrawn from shown to no one, and a vouch's new
 record without the list, the coordinator's rulings of 2026-12-06 on this decision's first and second
@@ -640,8 +687,18 @@ holds being holds like any other is the coordinator's ruling of 2026-12-06.
 - One shape for every power: a row, one speaker's least sureness, in the table of a kind of
   command, read as a tool kind's row is read. A command has one voice, so no score arises.
 - The device's command role no longer admits a command: who is using a device, and how sure the
-  hub is of them, does. A command from a kitchen tablet at weak is refused on every kind on the first
-  day, and on the floor's kinds always.
+  hub is of them, does. A command from a kitchen tablet at weak is refused on every kind but a
+  stop's on the first day, and on the floor's kinds always; a query is a command, so the same holds
+  for what such a device may read outside a conversation's own rows.
+- A stop stays easy: its kinds start at weak, so any known speaker stops what is theirs from any
+  device on the first day, and the owner anything. A device that establishes no speaker can no
+  longer stop, save the hub's own machine.
+- Every command, a link's lowering and its withdrawal and a stop among them, is gated by its kind's
+  rows and the sureness of its one voice, where some were gated by no level before (ADR-0373 §4:5,
+  ADR-0377 §6:1). A device at weak cannot raise its own link back: withdrawing a lowering is under
+  the floor, and is done from a device at normal or from the hub's own machine.
+- A record a command writes is stamped with the command's one voice, its speaker at its device's
+  sureness, not the owner at normal whoever sent it (ADR-0420 §9:1).
 - The hub's own machine is outside powers: a request it makes on the local socket, or from inside
   the hub's own process, passes outside every row, as it passes every check today (ADR-0298 §3:2).
   What a device is and which roles it holds is device roles'

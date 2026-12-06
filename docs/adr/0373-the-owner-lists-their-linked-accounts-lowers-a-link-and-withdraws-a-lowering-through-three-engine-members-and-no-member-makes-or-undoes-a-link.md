@@ -1,6 +1,6 @@
 # 373. The owner lists their linked accounts, lowers a link and withdraws a lowering through three engine members, and no member makes or undoes a link
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0422 (§4:2 to §4:5, as what admits a request and who makes it: the three members are admitted by their kinds' rows read for the one voice, and made by whoever a row names)
 - Date: 2026-11-23
 - Scope: the contract lane of milestone 20, "The hub knows who is speaking" (acceptance
   [#3642](https://github.com/leonapivato/ai-assistant/issues/3642), lanes
@@ -30,6 +30,7 @@
   [ADR-0298](0298-the-gateway-names-a-browser-device-on-each-request-and-the-hub-checks-every-request-by-one-table.md)
   (§5:1's table, in the addition alone: the three members in the command-or-query row), as §8
   records.
+- Partially superseded: 2026-12-06 by [ADR-0422](0422-a-power-is-a-row-in-a-hub-commands-kind-whose-thing-a-command-acts-on-sorts-its-kind-changing-the-tables-is-a-kind-of-its-own-and-deleting-removes-only-ones-own-hold.md) — §4:2 to §4:5, as what admits a request and who makes it: the three members are admitted by the rows of their kinds read for the one voice, its sureness among what is read, and by no role; whoever a row names makes the act and is recorded as its maker; lowering a link and withdrawing a lowering are kinds that link an account, under ADR-0422's floor (ADR-0422 §3:3, §3:10, §6:8). §4:1, §4:6 and §5:1 stand, §5:1 through ADR-0422 §3:11, the hub's own machine passing outside every row. Every other clause stands. This replacement takes effect on ratification of ADR-0422. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 385. The owner's acts read through a sight of their own: seeing and deleting keep their members, and one new member exports one named domain whole
 
-- Status: Partially superseded by ADR-0414 (§2:1 to §2:3, §5:4, §6:1 and §6:2, whole, and what §1:2, §3:1, §3:3, §5:2, §6:3, §6:4 and §6:8 rule by a domain: deleting and exporting are a holder's powers, left to the powers decision)
+- Status: Partially superseded by ADR-0414 (§2:1 to §2:3, §5:4, §6:1 and §6:2, whole, and what §1:2, §3:1, §3:3, §5:2, §6:3, §6:4 and §6:8 rule by a domain: deleting and exporting are a holder's powers, left to the powers decision) and ADR-0422 (§7:2 and §7:3, as what admits a request and who makes it: `export_domain` and the members §4 and §5 name are admitted by their kinds' rows and made by whoever a row names)
 - Date: 2026-11-26
 - Scope: decision D3 of milestone 22, "Every record has a home" (acceptance
   [#3709](https://github.com/leonapivato/ai-assistant/issues/3709), batch
@@ -34,6 +34,7 @@
   and the engine's members as the place that makes it; §7:10, in its reach: a store bound for an
   owner's act withholds from the build that binds it), as §10 records.
 - Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §2:1 to §2:3, §5:4, §6:1 and §6:2, whole, and §1:2, §3:1, §3:3, §5:2, §6:3, §6:4 and §6:8 in what they rule by a domain: deleting and exporting are powers only a holder can have, left to the powers decision, and a record has holders in place of a domain (ADR-0414 §14:1, §14:2). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-06 by [ADR-0422](0422-a-power-is-a-row-in-a-hub-commands-kind-whose-thing-a-command-acts-on-sorts-its-kind-changing-the-tables-is-a-kind-of-its-own-and-deleting-removes-only-ones-own-hold.md) — §7:2 and §7:3, as what admits a request and who makes it: `export_domain` and the members §4 and §5 name are admitted by the rows of their kinds read for the one voice, and by no role, save the hub's own machine, and made by whoever a row names (ADR-0422 §3:3, §3:10, §3:11). What each reads, exports and erases stands as ADR-0422 §9:11 and §9:14 leave it. Every other clause stands. This replacement takes effect on ratification of ADR-0422. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
