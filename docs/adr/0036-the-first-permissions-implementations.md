@@ -1,6 +1,6 @@
 # 36. The first `permissions` implementations: a rule table and a durable trail
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0423 (§1's two `DENY` rows, `risk >= deny_at_risk` and `reversibility >= deny_at_reversibility`, and the two deny thresholds among its four: retired)
 - Date: 2026-07-22
 - **Not a contract change.** `ActionPolicy` and `AuditTrail` are ratified by
   ADR-0021 and unchanged here; no Protocol moves and no `core` type or
@@ -9,6 +9,7 @@
 - **No ratified text changes here.** Everything below chooses among options
   ADR-0021 left open to implementations; where it settled something, this
   follows it.
+- Partially superseded: 2026-12-06 by [ADR-0423](0423-three-rules-go-authority-reads-the-activations-score-alone-every-call-falls-into-one-of-its-tools-kinds-and-the-policys-two-refusal-settings-retire.md) — §1's two `DENY` rows of `ThresholdActionPolicy`'s table, `risk >= deny_at_risk -> DENY` and `reversibility >= deny_at_reversibility -> DENY`, and the `deny_at_risk` and `deny_at_reversibility` thresholds among the four §1 names: both settings and both rules are retired, and a configuration still naming either loads as if it did not (ADR-0423 §4:1, §4:2). Every other clause stands. This replacement takes effect on ratification of ADR-0423. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

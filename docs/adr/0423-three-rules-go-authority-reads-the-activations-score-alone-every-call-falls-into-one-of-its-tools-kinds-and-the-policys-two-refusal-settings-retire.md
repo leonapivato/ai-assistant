@@ -15,7 +15,8 @@
   code. It decides that a `core` constant is renamed (§3:7), what `ToolDefinition.kinds` holds
   (§3:1), what `check_authority` is given (§2:1) and that two `Settings` fields go (§4:1), so it
   takes the adversarial and the architecture review. Its lanes are ADR-0418's R and Q (§6).
-- **Partially supersedes** ADR-0415 (§3:4; §5:11's *a catch-all save as §5:13 gives*; §5:13; its
+- **Partially supersedes** ADR-0036 (§1's two `DENY` rows, `risk >= deny_at_risk` and
+  `reversibility >= deny_at_reversibility`, and those two thresholds among its four), ADR-0415 (§3:4; §5:11's *a catch-all save as §5:13 gives*; §5:13; its
   starting-rows table's row for `send_text`'s catch-all; the *a catch-all among them* of §11's
   row on ADR-0380 §4:1 and §4:2 and of §12), ADR-0418 (§2:2; §4:1's *`CATCH_ALL_KIND` among
   them*; §4:5's *and into `CATCH_ALL_KIND` where it cannot be sorted*; §4:8's last limb; the
@@ -175,8 +176,9 @@ ADR-0415 §5:13. The owner's answer was about a tool's kinds (§7).
 ### 4. The policy's two refusal settings retire
 
 > **Normative.** The default policy's `deny_at_risk` and `deny_at_reversibility` settings, and the
-> rules of `ThresholdActionPolicy` that read them, are retired, in place of ADR-0418 §6:19's
-> *and its `deny_at_risk` and `deny_at_reversibility` rules stay as built*.
+> rules of `ThresholdActionPolicy` that read them, are retired, in place of ADR-0036 §1's two `DENY`
+> rows and of ADR-0418 §6:19's *and its `deny_at_risk` and `deny_at_reversibility` rules stay as
+> built*.
 
 > **Normative.** A configuration that still names either setting loads as if it did not, with no
 > refusal at start and nothing kept, as ADR-0416's lane did for the producer's two settings
@@ -188,18 +190,25 @@ ADR-0415 §5:13. The owner's answer was about a tool's kinds (§7).
 `Settings` ignores a name it does not know (`extra="ignore"` in `core/config.py`), which is how
 PR #4013 kept a configuration naming `calendar_upcoming_interval` loading, pinned by
 `test_a_configuration_still_naming_the_producers_settings_loads` in `tests/core/test_config.py`.
-ADR-0418 §16's question 3 is answered by §4:1. The canonical fake's `deny_at` in
+ADR-0036 §1 put the two rows in the table, `risk >= deny_at_risk -> DENY` and `reversibility >=
+deny_at_reversibility -> DENY`, beside the two `CONFIRM` thresholds; §4:1 takes out those two rows
+and their thresholds, and the table's shape, monotone clauses combined by maximum, stands.
+ADR-0236 §4:1's and §4:2's limbs on a deployment that "has configured `deny_at_risk` at or below
+`LOW`" describe what a setting does; with neither setting left, they reach no deployment, and the
+clauses are otherwise untouched here. ADR-0418 §16's question 3 is answered by §4:1. The
+canonical fake's `deny_at` in
 `testing/permissions.py` is a knob for the Protocol's `DENY`, which stays, and no setting.
 
 ### 5. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0415, ADR-0418 and ADR-0420 and in a dated header note on each, atomically with this ADR
+> ADR-0036, ADR-0415, ADR-0418 and ADR-0420 and in a dated header note on each, atomically with this ADR
 > under ADR-0070 and ADR-0082, preserving their ratified bodies; the replacements take effect on
 > this ADR's ratification.
 
 | Clause | Becomes | By |
 | --- | --- | --- |
+| ADR-0036 §1's two `DENY` rows and their two thresholds | Retired | §4:1, §4:2 |
 | ADR-0415 §3:4, every tool's catch-all kind | Gone: a tool's kinds cover its calls | §3:1 |
 | ADR-0415 §5:11's *a catch-all save as §5:13 gives* | Gone; the rest of §5:11 stands | §3:5 |
 | ADR-0415 §5:13, and its table's row "`send_text`: its catch-all" | Gone | §3:5 |
@@ -215,7 +224,8 @@ ADR-0418 §16's question 3 is answered by §4:1. The canonical fake's `deny_at` 
 | ADR-0418 §16, questions 3 and 4 | Answered (§4:1; §8's note) | §4:1 |
 | ADR-0420 §3:6's *and a target it cannot read ... stand as they are* | A broken call | §3:2 |
 
-Read through and standing: ADR-0307 §5; ADR-0364 §6:2; ADR-0414 §2:1, §2:2, §5:3, §10:5 and
+Read through and standing: ADR-0036 §1's table shape and its other rows; ADR-0236 §4:1 and §4:2,
+whose deny limbs reach no deployment (§4's note); ADR-0307 §5; ADR-0364 §6:2; ADR-0414 §2:1, §2:2, §5:3, §10:5 and
 §11:1; ADR-0415 §3:1 to §3:3, §3:5, §5:10 and its Consequences on vouching; ADR-0418 §3:2,
 §3:9, §3:15, §3:16, §4:2, §4:3, §6:1, §6:2, §6:7, §6:17, §6:18 and §6:23; ADR-0420 §3:5, §4:1,
 §4:2, §4:12, §11:1, §11:2, §11:5, §11:6 and §11:9, its citations of ADR-0418 §6:22 read as §2
@@ -289,8 +299,8 @@ PR #4013 handled the producer's (§4:2); `ActionPolicy` staying (§4:3); and whi
 
 **This decision's own:** the name `SOLE_KIND` (§3:7); a hole in the sorting read as a broken call
 rather than `kind_not_held` (§3:3); the ground and the vouching reading of §2's notes; the reading
-of ADR-0420 §3:6, §4:2, §4:12, its notes and its Consequence (§2, §3); §5's table; and every
-wording.
+of ADR-0420 §3:6, §4:2, §4:12, its notes and its Consequence (§2, §3); the record on ADR-0036 and
+the reading of ADR-0236 §4 (§4's note); §5's table; and every wording.
 
 ## Consequences
 
