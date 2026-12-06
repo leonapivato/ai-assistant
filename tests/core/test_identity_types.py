@@ -61,10 +61,17 @@ def _link(kind: str, *lowerings: Lowering) -> Link:
 # --- the four levels (§5:1) -----------------------------------------------------------
 
 
-def test_the_levels_are_four_from_least_to_most() -> None:
-    assert list(Sureness) == [Sureness.NONE, Sureness.WEAK, Sureness.NORMAL, Sureness.STRONG]
-    assert [one.value for one in Sureness] == ["none", "weak", "normal", "strong"]
-    assert [one.rank for one in Sureness] == [0, 1, 2, 3]
+def test_the_levels_are_five_from_least_to_most_confirmed_last() -> None:
+    """ADR-0417 §2:5, §2:6: ``confirmed`` added after ``strong``, ``none`` and ``strong`` kept."""
+    assert list(Sureness) == [
+        Sureness.NONE,
+        Sureness.WEAK,
+        Sureness.NORMAL,
+        Sureness.STRONG,
+        Sureness.CONFIRMED,
+    ]
+    assert [one.value for one in Sureness] == ["none", "weak", "normal", "strong", "confirmed"]
+    assert [one.rank for one in Sureness] == [0, 1, 2, 3, 4]
 
 
 def test_levels_compare_by_their_order_and_not_their_spelling() -> None:

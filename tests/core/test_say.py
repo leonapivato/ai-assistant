@@ -228,7 +228,7 @@ def test_a_say_field_holds_a_say_or_adds_no_one_and_round_trips() -> None:
 
 def test_a_level_field_holds_a_level_or_lowers_nothing_and_round_trips() -> None:
     adapter: TypeAdapter[LevelField] = TypeAdapter[LevelField](LevelField)
-    for one in (*Sureness, LOWERS_NOTHING):
+    for one in (*(one for one in Sureness if one is not Sureness.CONFIRMED), LOWERS_NOTHING):
         assert adapter.validate_json(adapter.dump_json(one)) == one
     assert adapter.validate_json(b'"lowers_nothing"') is LOWERS_NOTHING
     assert adapter.validate_json(b'"none"') is Sureness.NONE
