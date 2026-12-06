@@ -19,7 +19,7 @@ import sqlite3
 import stat
 import threading
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from identity_store_contract import (
@@ -641,4 +641,80 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
         assert [one.id for one in owner.links] == ["link:slow", "link:second"]
     finally:
         release.set()
+        store.close()
+
+
+@pytest.mark.parametrize(
+    "minted",
+    ["entity:\ud800", "  ", "person:minted", "entity"],
+    ids=["unencodable", "blank", "a-persons", "not-of-the-scheme"],
+)
+async def test_an_entity_minted_that_is_no_entitys_id_changes_nothing(
+    tmp_path: Path, minted: str
+) -> None:
+    store = _open(tmp_path / "identities.db", new_id=lambda _kind: minted)
+    try:
+        before = await store.export()
+
+        with pytest.raises(IdentityStoreError, match="minted"):
+            await store.create_entity(by=OWNER_PERSON_ID)
+
+        assert await store.export() == before
+    finally:
+        store.close()
+
+
+#: Removes the minted entity's identity row, the one entity besides the hub's.
+_DROP_THE_ENTITY: Final = "DELETE FROM identities WHERE id LIKE 'entity:%' AND id != 'entity:hub'"
+
+
+async def _an_entity_grouped_and_trusted(path: Path) -> str:
+    store = _open(path)
+    try:
+        made = await store.create_entity(by=OWNER_PERSON_ID)
+        assert made.record_id is not None
+        grouped = await store.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, (made.record_id,), by=OWNER_PERSON_ID
+        )
+        assert grouped.kind is LinkWriteKind.WRITTEN
+        assert (await store.mark_trusted(made.record_id, by=OWNER_PERSON_ID)).kind is (
+            LinkWriteKind.WRITTEN
+        )
+        return made.record_id
+    finally:
+        store.close()
+
+
+async def test_a_member_or_a_trusted_entity_no_identity_holds_is_corrupt(tmp_path: Path) -> None:
+    """A group or a trust mark naming an identity the file does not hold is no record any
+    write made: every read refuses it, never reading it as a member or as trust."""
+    path = tmp_path / "identities.db"
+    await _an_entity_grouped_and_trusted(path)
+    _sql(path, _DROP_THE_ENTITY)
+
+    store = _open(path)
+    try:
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.group(COMMON_PROVIDERS_GROUP_ID)
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.trusted_by(OWNER_PERSON_ID)
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.export()
+    finally:
+        store.close()
+
+
+async def test_a_member_no_identity_holds_is_corrupt_with_no_mark_beside_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "identities.db"
+    await _an_entity_grouped_and_trusted(path)
+    _sql(path, "DELETE FROM trust_marks", _DROP_THE_ENTITY)
+
+    store = _open(path)
+    try:
+        assert await store.trusted_by(OWNER_PERSON_ID) == ()
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.export()
+    finally:
         store.close()
