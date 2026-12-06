@@ -202,7 +202,7 @@ and at every sureness above; and `confirmed` meets every row read.
 > **Normative.** `set_default_rows` sets a kind's default row's threshold or none, and whether
 > Unknown may, together, refusing a pair §2:9 refuses.
 
-> **Normative.** Each writing member takes `by`, the identifier of whoever made the change, records
+> **Normative.** Each writing member other than `write_starting_tables` takes `by`, the identifier of whoever made the change, records
 > it with the store's clock's reading on every row it makes or removes, and answers one `core`
 > value, `RowChange`: a `RowChangeKind` of `changed`, `unchanged` or `refused`, a `RowRefusal`
 > exactly where refused, and the rows it made and removed.
@@ -401,8 +401,8 @@ author exactly where a person is among them. While one person is admitted that p
 ### 6. The check
 
 > **Normative.** From Q, a call's authority is decided by one function, `check_authority`, in
-> `orchestration/`, of the call's kind's `KindTable` or none, the activation's score, its
-> requesters, each person requester's trusted entities as `IdentityStore.trusted_by` reads them,
+> `orchestration/`, of the call's `CallKind`, that kind's `KindTable` or none, the activation's
+> score, its requesters, each person requester's trusted entities as `IdentityStore.trusted_by` reads them,
 > and the fixed grounds found for the call, with no store, clock or model of its own.
 
 > **Normative.** `check_authority` checks one voice for each speaker of the score's stamps, at that
@@ -432,19 +432,24 @@ author exactly where a person is among them. While one person is admitted that p
 > serves the hub, an entity or Unknown.
 
 > **Normative.** A call run under a ticket is checked by one function, `check_confirmed`, of its
-> kind's table and the ticket's confirmer alone, for the one voice (the confirmer, `confirmed`):
+> `CallKind`, that kind's `KindTable` or none and the ticket's confirmer alone, for the one voice
+> (the confirmer, `confirmed`):
 > it passes where `read_row` gives the confirmer a row, and is refused, with the ground
 > `short_under_a_ticket`, where it gives none, the fixed grounds being answered by the ticket.
 
 > **Normative.** `confirmed` is read nowhere but in §6:9's voice, built by the check from the
-> ticket's confirmer and stored by no record.
+> ticket's confirmer and stored by no record, the outcome of §6:9 recording its confirmer and
+> no voice.
 
-> **Normative.** The outcome is one `core` record, `AuthorityCheck`: the `kind`; a `CheckVerdict`
-> of `passes`, `asks` or `refuses`; one `VoiceCheck` per voice; the fixed grounds found; the
-> `addressees`, not empty exactly where it asks; a `RefusalGround` exactly where it refuses; and
-> `rests_on`, a row's identifier or none.
+> **Normative.** The outcome is one `core` record, `AuthorityCheck`: the `kind`, the `CallKind` the
+> function was given, of which any `KindTable` given with it is; a `CheckVerdict`
+> of `passes`, `asks` or `refuses`; one `VoiceCheck` per voice §6:2 checks, none for a call
+> under a ticket; `confirmer`, the ticket's confirmer exactly for a call under a ticket; the fixed
+> grounds found; the `addressees`, not empty exactly where it asks; a `RefusalGround` exactly where
+> it refuses; and `rests_on`, a row's identifier or none.
 
-> **Normative.** A `VoiceCheck` holds the `speaker`, its `sureness` or none for Unknown, a
+> **Normative.** A `VoiceCheck` holds the `speaker`, its `sureness`, `weak` or `normal`, or none
+> for Unknown, a
 > `VoiceOutcome` of `allowed_on_no_row`, `allowed_on_a_speakers_row`, `short_by_sureness`,
 > `short_by_speaker` or `skipped`, the identifier of the row read where one was, and the threshold
 > it falls short of where it falls short by sureness.
