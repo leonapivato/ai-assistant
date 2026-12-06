@@ -25,6 +25,7 @@ from ai_assistant.core.errors import IdentityStoreError, OversizedValueError
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     LinkActHow,
     LinkedAccount,
@@ -32,6 +33,7 @@ from ai_assistant.core.types import (
     LowerLinkRefusal,
     StandingLowering,
     Sureness,
+    Unknown,
     WithdrawLoweringOutcome,
 )
 from ai_assistant.core.types import LinkAct as _LinkAct
@@ -201,35 +203,36 @@ class LinkedAccountsContract:
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
 
-        result = await subject.engine.lower_link(line, level=Sureness.NONE)
+        result = await subject.engine.lower_link(line, level=UNKNOWN)
 
         assert result.outcome is LowerLinkOutcome.LOWERED
         assert result.refusal is None
         assert result.lowering is not None
-        assert result.lowering.level is Sureness.NONE
+        assert result.lowering.level is UNKNOWN
         assert result.lowering.by == OWNER_PERSON_ID
         assert result.entry is not None
         assert result.entry.link_id == line
         assert result.entry.most is Sureness.NORMAL
-        assert result.entry.level is Sureness.NONE
+        assert result.entry.level is UNKNOWN
         assert result.entry.lowerings == (result.lowering,)
         held = await _owners_link(subject, line)
         assert [(one.id, one.by, one.level) for one in held.standing_lowerings] == [
-            (result.lowering.id, OWNER_PERSON_ID, Sureness.NONE)
+            (result.lowering.id, OWNER_PERSON_ID, UNKNOWN)
         ]
         listed = {one.link_id: one for one in await subject.engine.linked_accounts()}
         assert listed[line] == result.entry
 
+    @pytest.mark.parametrize(("given", "taken"), [("weak", Sureness.WEAK), ("unknown", UNKNOWN)])
     async def test_a_level_given_by_its_value_is_the_level(
-        self, linked_accounts_subject: LinkedAccountsSubject
+        self, linked_accounts_subject: LinkedAccountsSubject, given: str, taken: object
     ) -> None:
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
 
-        result = await subject.engine.lower_link(line, level="weak")  # type: ignore[arg-type]
+        result = await subject.engine.lower_link(line, level=given)  # type: ignore[arg-type]
 
         assert result.lowering is not None
-        assert result.lowering.level is Sureness.WEAK
+        assert result.lowering.level is taken
 
     async def test_a_repeated_lowering_is_unchanged_and_makes_no_second(
         self, linked_accounts_subject: LinkedAccountsSubject
@@ -255,20 +258,30 @@ class LinkedAccountsContract:
         line = await _link_id(subject, LINE)
         await subject.engine.lower_link(line, level=Sureness.WEAK)
 
-        result = await subject.engine.lower_link(line, level=Sureness.NONE)
+        result = await subject.engine.lower_link(line, level=UNKNOWN)
 
         assert result.outcome is LowerLinkOutcome.LOWERED
         assert result.entry is not None
-        assert [one.level for one in result.entry.lowerings] == [Sureness.WEAK, Sureness.NONE]
-        assert result.entry.level is Sureness.NONE
+        assert [one.level for one in result.entry.lowerings] == [Sureness.WEAK, UNKNOWN]
+        assert result.entry.level is UNKNOWN
 
-    @pytest.mark.parametrize("level", [Sureness.NORMAL, Sureness.STRONG])
+    @pytest.mark.parametrize("level", [Sureness.WEAK, UNKNOWN])
     async def test_a_level_not_below_the_kinds_most_is_not_a_lowering(
-        self, linked_accounts_subject: LinkedAccountsSubject, level: Sureness
+        self,
+        linked_accounts_subject: LinkedAccountsSubject,
+        monkeypatch: pytest.MonkeyPatch,
+        level: Sureness | Unknown,
     ) -> None:
-        """§2:4's third step: refused, nothing written."""
+        """§2:4's third step: refused, nothing written. A kind declaring none is stood in
+        for by moving the declaration the running process reads: Unknown lowers a link at
+        none no further (ADR-0417 §2:3)."""
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
+        monkeypatch.setattr(
+            channel_validation,
+            "_MOST_SURENESS",
+            MappingProxyType({"conversation": Sureness.NORMAL, "telegram": Sureness.NONE}),
+        )
 
         result = await subject.engine.lower_link(line, level=level)
 
@@ -283,7 +296,7 @@ class LinkedAccountsContract:
         """§2:4's first step, ahead of ``not_a_lowering``: a level that lowers nothing."""
         subject = linked_accounts_subject
 
-        result = await subject.engine.lower_link("link:nowhere", level=Sureness.STRONG)
+        result = await subject.engine.lower_link("link:nowhere", level=Sureness.WEAK)
 
         assert result.outcome is LowerLinkOutcome.REFUSED
         assert result.refusal is LowerLinkRefusal.UNKNOWN_LINK
@@ -296,7 +309,7 @@ class LinkedAccountsContract:
         line = await _link_id(subject, LINE)
         await subject.identities.end_link(line)
 
-        result = await subject.engine.lower_link(line, level=Sureness.NONE)
+        result = await subject.engine.lower_link(line, level=UNKNOWN)
 
         assert result.refusal is LowerLinkRefusal.UNKNOWN_LINK
         assert (await _owners_link(subject, line)).lowerings == ()
@@ -313,7 +326,7 @@ class LinkedAccountsContract:
         )
         assert made.record_id is not None
 
-        result = await subject.engine.lower_link(made.record_id, level=Sureness.NONE)
+        result = await subject.engine.lower_link(made.record_id, level=UNKNOWN)
 
         assert result.refusal is LowerLinkRefusal.UNKNOWN_LINK
         assert all(one.link_id != made.record_id for one in await subject.engine.linked_accounts())
@@ -333,7 +346,7 @@ class LinkedAccountsContract:
         monkeypatch.setattr(
             channel_validation,
             "_MOST_SURENESS",
-            MappingProxyType({"conversation": Sureness.NORMAL, "telegram": Sureness.WEAK}),
+            MappingProxyType({"conversation": Sureness.NONE, "telegram": Sureness.WEAK}),
         )
 
         again = await subject.engine.lower_link(line, level=Sureness.WEAK)
@@ -344,14 +357,14 @@ class LinkedAccountsContract:
         assert listed[line].most is Sureness.WEAK
         assert listed[line].lowerings == (first.lowering,)
         refused = await subject.engine.lower_link(
-            await _link_id(subject, HUB_CHAT), level=Sureness.NORMAL
+            await _link_id(subject, HUB_CHAT), level=Sureness.WEAK
         )
         assert refused.refusal is LowerLinkRefusal.NOT_A_LOWERING
 
     async def test_a_storeless_hub_names_no_link(
         self, linked_accounts_storeless: AssistantEngine
     ) -> None:
-        result = await linked_accounts_storeless.lower_link("link:1", level=Sureness.NONE)
+        result = await linked_accounts_storeless.lower_link("link:1", level=UNKNOWN)
 
         assert result.refusal is LowerLinkRefusal.UNKNOWN_LINK
 
@@ -364,10 +377,23 @@ class LinkedAccountsContract:
         subject.identities.fail_next()
 
         with pytest.raises(ValueError, match="link_id"):
-            await subject.engine.lower_link(link_id, level=Sureness.NONE)
+            await subject.engine.lower_link(link_id, level=UNKNOWN)
 
-    @pytest.mark.parametrize("level", ["lowest", "", 0, None])
-    async def test_a_level_not_one_of_the_four_is_refused_before_any_io(
+    @pytest.mark.parametrize(
+        "level",
+        [
+            "lowest",
+            "",
+            0,
+            None,
+            "none",
+            Sureness.NONE,
+            Sureness.NORMAL,
+            Sureness.STRONG,
+            Sureness.CONFIRMED,
+        ],
+    )
+    async def test_a_level_neither_weak_nor_unknown_is_refused_before_any_io(
         self, linked_accounts_subject: LinkedAccountsSubject, level: object
     ) -> None:
         subject = linked_accounts_subject
@@ -384,7 +410,7 @@ class LinkedAccountsContract:
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
 
-        result = await subject.engine.lower_link(f"  {line} ", level=Sureness.NONE)
+        result = await subject.engine.lower_link(f"  {line} ", level=UNKNOWN)
 
         assert result.outcome is LowerLinkOutcome.LOWERED
 
@@ -396,7 +422,7 @@ class LinkedAccountsContract:
         subject.identities.fail_next()
 
         with pytest.raises(IdentityStoreError):
-            await subject.engine.lower_link(line, level=Sureness.NONE)
+            await subject.engine.lower_link(line, level=UNKNOWN)
 
     # --- withdrawing (§2:6, §5) ------------------------------------------------
 
@@ -406,7 +432,7 @@ class LinkedAccountsContract:
         """§2:6: ``withdrawn`` with the entry after the act; the lowering no longer shown."""
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
-        lowered = await subject.engine.lower_link(line, level=Sureness.NONE)
+        lowered = await subject.engine.lower_link(line, level=UNKNOWN)
         assert lowered.lowering is not None
 
         result = await subject.engine.withdraw_lowering(lowered.lowering.id)
@@ -448,7 +474,7 @@ class LinkedAccountsContract:
         """§6:3: once its link ends, a lowering stands on no link, and nothing is written."""
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
-        lowered = await subject.engine.lower_link(line, level=Sureness.NONE)
+        lowered = await subject.engine.lower_link(line, level=UNKNOWN)
         assert lowered.lowering is not None
         await subject.identities.end_link(line)
 
@@ -464,28 +490,28 @@ class LinkedAccountsContract:
         subject = linked_accounts_subject
         line = await _link_id(subject, LINE)
         weak = await subject.engine.lower_link(line, level=Sureness.WEAK)
-        none = await subject.engine.lower_link(line, level=Sureness.NONE)
+        unknown = await subject.engine.lower_link(line, level=UNKNOWN)
         assert weak.lowering is not None
-        assert none.lowering is not None
+        assert unknown.lowering is not None
 
-        result = await subject.engine.withdraw_lowering(none.lowering.id)
+        result = await subject.engine.withdraw_lowering(unknown.lowering.id)
 
         assert result.entry is not None
         assert result.entry.lowerings == (weak.lowering,)
         assert result.entry.level is Sureness.WEAK
 
-    async def test_every_link_lowered_to_none_is_still_listed_and_restored(
+    async def test_every_link_lowered_to_unknown_is_still_listed_and_restored(
         self, linked_accounts_subject: LinkedAccountsSubject
     ) -> None:
         """§4:5, §5:1: no level gates the members, whatever level every link stands at."""
         subject = linked_accounts_subject
         made = [
-            await subject.engine.lower_link(await _link_id(subject, one), level=Sureness.NONE)
+            await subject.engine.lower_link(await _link_id(subject, one), level=UNKNOWN)
             for one in CONFIGURED
         ]
 
         listed = await subject.engine.linked_accounts()
-        assert {one.level for one in listed} == {Sureness.NONE}
+        assert {one.level for one in listed} == {UNKNOWN}
         for one in made:
             assert one.lowering is not None
             restored = await subject.engine.withdraw_lowering(one.lowering.id)

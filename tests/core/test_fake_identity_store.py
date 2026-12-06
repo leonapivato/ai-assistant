@@ -26,7 +26,10 @@ from identity_store_contract import (
 
 from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     LinkAct,
     LinkActHow,
@@ -98,7 +101,7 @@ async def test_an_id_a_held_record_carries_is_never_minted_again() -> None:
     before = await store.export()
 
     with pytest.raises(IdentityStoreError, match="already carries"):
-        await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID)
+        await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID)
     with pytest.raises(IdentityStoreError, match="already carries"):
         await store.link(OWNER_PERSON_ID, PHONE, act=BY_THE_OWNER)
 
@@ -119,7 +122,7 @@ async def test_the_person_a_link_identifies_may_lower_it_and_so_may_the_owner() 
     store, _, sams = await _with_sam()
 
     by_sam = await store.lower(sams, Sureness.WEAK, by=SAM)
-    by_the_owner = await store.lower(sams, Sureness.NONE, by=OWNER_PERSON_ID)
+    by_the_owner = await store.lower(sams, UNKNOWN, by=OWNER_PERSON_ID)
 
     assert by_sam.kind is LinkWriteKind.WRITTEN
     assert by_the_owner.kind is LinkWriteKind.WRITTEN
@@ -129,7 +132,7 @@ async def test_a_lowering_by_someone_neither_the_owner_nor_the_links_person_is_r
     store, owners, _ = await _with_sam()
     before = await store.export()
 
-    refused = await store.lower(owners, Sureness.NONE, by=SAM)
+    refused = await store.lower(owners, UNKNOWN, by=SAM)
 
     assert refused == LinkWrite(kind=LinkWriteKind.REFUSED, refusal=LinkRefusal.NOT_ALLOWED)
     assert await store.export() == before
@@ -139,7 +142,7 @@ async def test_a_lowering_is_withdrawn_only_by_whoever_made_it() -> None:
     """§5:5: "Each lowering stands until whoever made it withdraws it" — the owner too."""
     store, _, sams = await _with_sam()
     sams_lowering = written_id(await store.lower(sams, Sureness.WEAK, by=SAM))
-    owners_lowering = written_id(await store.lower(sams, Sureness.NONE, by=OWNER_PERSON_ID))
+    owners_lowering = written_id(await store.lower(sams, UNKNOWN, by=OWNER_PERSON_ID))
     before = await store.export()
 
     by_the_owner = await store.withdraw_lowering(sams_lowering, by=OWNER_PERSON_ID)
@@ -174,7 +177,12 @@ async def test_holding_an_identity_twice_changes_nothing() -> None:
     store.hold_identity(SAM)
 
     assert await store.export() == before
-    assert [one.id for one in before.identities] == [OWNER_PERSON_ID, SAM]
+    assert [one.id for one in before.identities] == [
+        OWNER_PERSON_ID,
+        HUB_ENTITY_ID,
+        COMMON_PROVIDERS_GROUP_ID,
+        SAM,
+    ]
 
 
 async def test_a_reopen_that_fails_part_way_changes_nothing() -> None:

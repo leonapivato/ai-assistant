@@ -9,7 +9,7 @@ authority it carries (``persons_authority``). An owner's message on the hub chat
 the line is the owner's work carrying their authority, as before; a forward, an event a
 connected source pushes, a task's occurrence and an approval's outcome are the owner's
 work carrying none, as before; a message by an account no link ties, or by a link the
-owner lowered to none, is no person's work and carries no one's authority. Nothing a
+owner lowered to Unknown, is no person's work and carries no one's authority. Nothing a
 message says counts (ADR-0366 §4:2), and no channel type decides any of it. The values
 no input of today's hub produces, a group, several senders and no one, are held
 expressible, by the rule that would record them.
@@ -28,6 +28,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     AuthorityKind,
     ChannelIdentity,
@@ -353,14 +354,16 @@ async def test_a_message_from_an_account_no_link_ties_is_an_unidentified_senders
     assert _reads(state) == _NO_ONES
 
 
-async def test_a_link_lowered_to_none_makes_its_messages_an_unidentified_senders() -> None:
+async def test_a_link_lowered_to_unknown_makes_its_messages_an_unidentified_senders() -> None:
     """#3642: "a link lowered to none makes its messages count as an unidentified
-    sender's". The sender still names whom the link names, and the work is no person's,
-    carrying no one's authority, its words nobody identified."""
+    sender's", a lowering to none being one to Unknown since ADR-0417 §5:5, a link that
+    establishes no speaker. The sender is held as the built record holds a person at none
+    (§2:3): it still names whom the link names, and the work is no person's, carrying no
+    one's authority, its words nobody identified."""
     store = _identities()
     link = await store.find_link(Account(kind="telegram", identifier=str(_TELEGRAM_ID)))
     assert link is not None
-    await store.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+    await store.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
     state = await _line(identities=store)
     assert state.trigger.senders == (InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE),)
     assert _facts(state).authority == WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True)
@@ -999,7 +1002,7 @@ async def test_a_lowering_on_the_hubs_link_stands_only_while_the_links_can_be_re
     store = FakeIdentityStore(configured=[HUB_MACHINE], now=lambda: _AT)
     link = await store.find_link(HUB_MACHINE)
     assert link is not None
-    await store.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+    await store.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
     lowered = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
 
     assert await sender_of(store, HUB_MACHINE, stage="t") == lowered

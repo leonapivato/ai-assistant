@@ -3048,7 +3048,15 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``unguard`` stands as built (§17:2). A peer at 156 may send a ``guard`` a hub at
 #:     157 no longer serves. ``Placement`` still crosses, on ``unguard``'s answer and on
 #:     every memory record, and no type a frame carries changes.
-PROTOCOL_VERSION: Final[int] = 157
+#: 158: ADR-0124 §9:2 advances the version, as ADR-0417 §8:10 has each lane of its build
+#:     do, in the change that lands ADR-0417 §5 on the identity store: ``lower_link``'s
+#:     ``level`` is ``weak`` or ``unknown`` (§5:5), which a hub at 157 refuses as no level,
+#:     while one at 158 refuses ``none``, ``normal`` and ``strong``; and a
+#:     ``StandingLowering``'s and a ``LinkedAccount``'s ``level``, on every
+#:     ``linked_accounts``, ``lower_link`` and ``withdraw_lowering`` answer, may be
+#:     ``unknown``, which a peer at 157 refuses, and never ``none`` for a lowering. So a
+#:     frame carrying either is invalid for the other. The method set does not move.
+PROTOCOL_VERSION: Final[int] = 158
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

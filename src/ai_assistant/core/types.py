@@ -29000,6 +29000,84 @@ class PersonModelWrite(BaseModel):
         return self
 
 
+# --- Unknown, the identifier scheme and the hub's entity (ADR-0417 §2:4, §3:1, §3:3) -----
+#
+# Declared ahead of the identities below, whose lowerings lower a link to Unknown and
+# whose identities each name their kind (ADR-0417 §5), and of the stamps further down,
+# which use them as a speaker's values.
+
+
+class Unknown(Enum):
+    """Unknown: the speaker of what no connection establishes as anyone's (ADR-0417 §2:4).
+
+    A voice (ADR-0413 §2:1) and a holder the same as anyone (ADR-0414 §3:2). It is a
+    speaker and **never a sureness**: a stamp whose speaker is Unknown holds no sureness
+    (ADR-0414 §2:2). Said by one value, :data:`UNKNOWN`, as :data:`ADDS_NO_ONE` is said.
+    It is no text, so no identifier is ever read as it.
+    """
+
+    UNKNOWN = "unknown"
+    """Unknown, the one value."""
+
+
+#: Unknown, the speaker no connection establishes (ADR-0417 §2:4).
+UNKNOWN: Final = Unknown.UNKNOWN
+
+
+class IdentityKind(StrEnum):
+    """The kind an identifier names (ADR-0417 §3:1). Closed.
+
+    Every person, entity and group is named by one scheme, a text ``<kind>:<name>``, as
+    :data:`OWNER_PERSON_ID` and :data:`ANYONE_GROUP_ID` are spelled and the identity store
+    mints (:func:`identity_kind`).
+    """
+
+    PERSON = "person"
+    """A person (ADR-0366 §2:1)."""
+    ENTITY = "entity"
+    """An entity: a speaker that is not a person, with its own stable identity (ADR-0413
+    §6:1, ADR-0414 §3:5), the hub among them (ADR-0414 §3:6)."""
+    GROUP = "group"
+    """A group, which may be among viewers and is never a speaker (ADR-0417 §3:2)."""
+
+
+def identity_kind(identifier: str) -> IdentityKind:
+    """The kind ``identifier`` names, read from its text ``<kind>:<name>`` (ADR-0417 §3:1).
+
+    The kind is the text before the first ``:``, exactly one of :class:`IdentityKind`'s
+    values, and the name the rest, which is not blank.
+
+    Args:
+        identifier: A person's, an entity's or a group's identifier.
+
+    Returns:
+        Its kind.
+
+    Raises:
+        TypeError: If it is not text.
+        ValueError: If it is not of the scheme.
+    """
+    given: object = identifier
+    if type(given) is not str:
+        msg = f"an identifier is text, not {describe_untrusted(given)}"
+        raise TypeError(msg)
+    kind, colon, name = identifier.partition(":")
+    if not colon or not name.strip() or kind not in _IDENTITY_KINDS:
+        msg = (
+            "an identifier is <kind>:<name>, the kind person, entity or group "
+            f"(ADR-0417 §3:1), not {describe_untrusted(identifier)}"
+        )
+        raise ValueError(msg)
+    return IdentityKind(kind)
+
+
+#: The kinds an identifier may name, by their text (ADR-0417 §3:1).
+_IDENTITY_KINDS: Final = frozenset(one.value for one in IdentityKind)
+
+#: The hub's entity (ADR-0417 §3:3, ADR-0414 §3:6): an entity like any other.
+HUB_ENTITY_ID: Final = "entity:hub"
+
+
 # --- identities, links and sureness (ADR-0366 §2, §3, §5, §11) ----------------------
 #
 # Who a person is to the hub: an **identity**, a stable identifier that holds no fact
@@ -29068,16 +29146,83 @@ class LinkAct(BaseModel):
     by: NonBlankEncodableText
 
 
+#: The common providers (ADR-0417 §5:4, ADR-0414 §6:7): the group a default chat's
+#: starting viewers hold, stored by the identity store from when it is first created,
+#: with no member until the owner rules who they are.
+COMMON_PROVIDERS_GROUP_ID: Final = "group:common-providers"
+
+
+def _weak_or_unknown(value: Sureness | Unknown) -> Sureness | Unknown:
+    """Refuse a lowering to anything but ``weak`` or Unknown (ADR-0417 §5:5).
+
+    Raises:
+        ValueError: If it is another level, ``none`` among them.
+    """
+    if value is UNKNOWN or value is Sureness.WEAK:
+        return value
+    msg = "a link is lowered to weak or to Unknown, never to another level (ADR-0417 §5:5)"
+    raise ValueError(msg)
+
+
+type LoweredTo = Annotated[Sureness | Unknown, AfterValidator(_weak_or_unknown)]
+"""What a lowering lowers a link to: ``weak``, or :data:`UNKNOWN`, a link that then
+establishes no speaker (ADR-0417 §5:5, ADR-0413 §2:2, §2:5). Never ``none``: a person at
+none is held as Unknown (ADR-0417 §2:3), and the identity store's upgrade carries every
+lowering to none stored before as a lowering to Unknown (§8:5)."""
+
+
+def _a_link_level(value: Sureness | Unknown) -> Sureness | Unknown:
+    """Refuse ``confirmed`` as a link's level, which no connection stands at (ADR-0417 §2:2).
+
+    Raises:
+        ValueError: If it is ``confirmed``.
+    """
+    if value is Sureness.CONFIRMED:
+        msg = "a link's level is never confirmed (ADR-0417 §2:2)"
+        raise ValueError(msg)
+    return value
+
+
+type LinkLevel = Annotated[Sureness | Unknown, AfterValidator(_a_link_level)]
+"""A link's level: a built level, or :data:`UNKNOWN` where a lowering to Unknown stands
+on it (ADR-0366 §5:3, ADR-0417 §5:5)."""
+
+
+def lowering_level(value: object) -> Sureness | Unknown:
+    """``weak`` or :data:`UNKNOWN`, from ``lower_link``'s ``level`` argument (ADR-0417 §5:5).
+
+    Refused locally, before any I/O, by every implementation of
+    ``AssistantEngine.lower_link``, the wire client included (ADR-0085 §9).
+
+    Args:
+        value: The argument as the caller passed it: ``Sureness.WEAK`` or :data:`UNKNOWN`,
+            or the text of either, ``weak`` or ``unknown``.
+
+    Returns:
+        ``Sureness.WEAK`` or :data:`UNKNOWN`.
+
+    Raises:
+        ValueError: If it names neither: a link is lowered to weak or to Unknown, never
+            to ``none`` or another level (ADR-0417 §5:5).
+    """
+    if value is UNKNOWN or (type(value) is str and value == UNKNOWN.value):
+        return UNKNOWN
+    if value is Sureness.WEAK or (type(value) is str and value == Sureness.WEAK.value):
+        return Sureness.WEAK
+    msg = "level must be weak or unknown: a link is lowered to weak or to Unknown (ADR-0417 §5:5)"
+    raise ValueError(msg)
+
+
 class Lowering(BaseModel):
-    """A lowering of one link's level (ADR-0366 §5:5).
+    """A lowering of one link's level (ADR-0366 §5:5, ADR-0417 §5:5).
 
     It stands from when it is made until whoever made it withdraws it, and is kept,
     withdrawn, afterwards.
 
     Attributes:
         id: Its id.
-        level: The level it lowers the link to: the link is at this level or below while
-            it stands (§5:3).
+        level: What it lowers the link to: ``weak``, or :data:`UNKNOWN`, under which the
+            link establishes no speaker (ADR-0417 §5:5). Never ``none``.
         by: The person who made it, by their identity's id: the owner, or the person the
             link identifies.
         made_at: When it was made.
@@ -29086,7 +29231,7 @@ class Lowering(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: NonBlankEncodableText
-    level: BuiltSureness
+    level: LoweredTo
     by: NonBlankEncodableText
     made_at: UtcInstant
     withdrawn_at: UtcInstant | None = None
@@ -29100,15 +29245,17 @@ class Lowering(BaseModel):
 class Link(BaseModel):
     """One account tied to one identity (ADR-0366 §3), and its lowerings (§5:5).
 
-    While it stands, what arrives by the account is from the person the identity is
-    (§4:1). It stands only while the act it was recorded from stands; once ended it is
-    kept, with its lowerings, and ties nothing: a later act naming the account again is
-    a new link, with an id of its own. Its level is :meth:`level`, read with the kind's
-    declared most, which :func:`ai_assistant.core.channel_validation.link_level` supplies.
+    While it stands, what arrives by the account is from the person or the entity the
+    identity is (§4:1; ADR-0417 §5:1). It stands only while the act it was recorded from
+    stands; once ended it is kept, with its lowerings, and ties nothing: a later act naming
+    the account again is a new link, with an id of its own. Its level is :meth:`level`,
+    read with the kind's declared most, which
+    :func:`ai_assistant.core.channel_validation.link_level` supplies.
 
     Attributes:
         id: Its id, never reused.
-        person_id: The identity it ties the account to.
+        person_id: The identity it ties the account to: a person's or an entity's
+            (ADR-0417 §5:1), never a group's.
         account: The account.
         act: The act it was recorded from: whose, and which.
         made_at: When it was made.
@@ -29136,41 +29283,70 @@ class Link(BaseModel):
         """The lowerings that stand, in the order made."""
         return tuple(one for one in self.lowerings if one.standing)
 
-    def level(self, most: Sureness) -> Sureness:
+    def level(self, most: Sureness) -> Sureness | Unknown:
         """The link's level: ``most``, or the lowest standing lowering, whichever is lower.
 
         ADR-0366 §5:3. Nothing raises it above ``most``: a lowering to a level at or above
-        it leaves the link at ``most``.
+        it leaves the link at ``most``. A lowering to Unknown stands below every level, so
+        a link it stands on is at :data:`UNKNOWN` and establishes no speaker (ADR-0417
+        §5:5).
 
         Args:
             most: The most the link's kind declares (§5:2).
 
         Returns:
-            The level.
+            The level, or :data:`UNKNOWN`.
         """
-        return min((most, *(one.level for one in self.standing_lowerings)))
+        lowered: list[Sureness] = []
+        for one in self.standing_lowerings:
+            if isinstance(one.level, Unknown):
+                return UNKNOWN
+            lowered.append(one.level)
+        return min((most, *lowered))
 
 
 class Identity(BaseModel):
-    """One person, to the hub: a stable identifier and the accounts linked to it.
+    """One person, entity or group, to the hub (ADR-0366 §2:1, ADR-0417 §5).
 
-    ADR-0366 §2:1. It holds no name, relation or other fact about its person and belongs
-    to no one's domain (§2:2); its identifier never changes and is never reused (§2:3).
-    The owner's is :data:`OWNER_PERSON_ID` (§2:5).
+    A stable identifier of the scheme ``<kind>:<name>`` (ADR-0417 §3:1), its kind, and, for
+    a person or an entity, the accounts linked to it. It holds no name, relation or other
+    fact about who it is and belongs to no one's domain (ADR-0366 §2:2); its identifier
+    never changes and is never reused (§2:3). The owner's is :data:`OWNER_PERSON_ID`
+    (§2:5), the hub's entity's :data:`HUB_ENTITY_ID` and the common providers'
+    :data:`COMMON_PROVIDERS_GROUP_ID` (ADR-0417 §5:2, §5:4). A group's members are its
+    :class:`Group` record's; an identity of kind ``group`` holds no link.
 
     Attributes:
         id: The identity's stable identifier.
+        kind: The kind its identifier names (ADR-0417 §5:1, §5:3).
         created_at: When the store created it.
+        created_by: The person whose act created it, by their identity's id; ``None``
+            for one the store holds from when it is first created, the owner's, the hub's
+            and the common providers' (ADR-0417 §5's note: every writing member records
+            who made the act).
         links: Every link tied to it, ended ones included, in the order made.
 
     Raises:
-        ValueError: If a link ties its account to another identity.
+        ValueError: If its kind is not the one its identifier names, a link ties its
+            account to another identity, or a group holds a link.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: NonBlankEncodableText
+    kind: IdentityKind
     created_at: UtcInstant
+    created_by: NonBlankEncodableText | None = None
     links: tuple[Link, ...] = ()
+
+    @model_validator(mode="after")
+    def _of_its_kind(self) -> Self:
+        if identity_kind(self.id) is not self.kind:
+            msg = "an identity's kind is the one its identifier names (ADR-0417 §3:1)"
+            raise ValueError(msg)
+        if self.kind is IdentityKind.GROUP and self.links:
+            msg = "a group is no speaker, so no account is linked to it (ADR-0417 §3:2)"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _its_links_are_its_own(self) -> Self:
@@ -29181,20 +29357,203 @@ class Identity(BaseModel):
 
     @property
     def standing_links(self) -> tuple[Link, ...]:
-        """The links that stand, in the order made: the person's linked accounts."""
+        """The links that stand, in the order made: the linked accounts."""
         return tuple(one for one in self.links if one.standing)
 
 
-class IdentityExport(BaseModel):
-    """Every record the identity store holds, for its export (ADR-0004 §6).
+def _of_kind(identifier: str, kind: IdentityKind, *, what: str) -> str:
+    """``identifier`` where it names ``kind``.
+
+    Raises:
+        ValueError: If it is not of the scheme, or names another kind.
+    """
+    if identity_kind(identifier) is not kind:
+        msg = f"{what} is a {kind.value}'s identifier (ADR-0417 §3:1), not {identifier!r}"
+        raise ValueError(msg)
+    return identifier
+
+
+def _a_member(identifier: str) -> str:
+    """Refuse a member that is neither a person nor an entity (ADR-0417 §5:3).
+
+    Raises:
+        ValueError: If it is not of the scheme, or names a group.
+    """
+    if identity_kind(identifier) is IdentityKind.GROUP:
+        msg = "a group's members are persons and entities, never a group (ADR-0417 §5:3)"
+        raise ValueError(msg)
+    return identifier
+
+
+def _members(value: tuple[str, ...]) -> tuple[str, ...]:
+    """A group's members, each once and in code-point order (ADR-0417 §5:3).
+
+    Raises:
+        ValueError: If one is named twice.
+    """
+    if len(set(value)) != len(value):
+        msg = "a group names each member once"
+        raise ValueError(msg)
+    return tuple(sorted(value))
+
+
+type GroupMember = Annotated[NonBlankEncodableText, AfterValidator(_a_member)]
+"""A group's member: a person's or an entity's identifier, held verbatim (ADR-0417 §5:3)."""
+
+type GroupMembers = Annotated[tuple[GroupMember, ...], AfterValidator(_members)]
+"""A group's members: persons and entities, each once, in code-point order."""
+
+
+def _a_stored_group(identifier: str) -> str:
+    """Refuse an identifier that names no group the store may hold (ADR-0417 §5:3, §5:8).
+
+    Raises:
+        ValueError: If it is not a group's, or is ``group:anyone``, which is not stored.
+    """
+    _of_kind(identifier, IdentityKind.GROUP, what="a group")
+    if identifier == ANYONE_GROUP_ID:
+        msg = "group:anyone is not stored: anyone is a form of viewers (ADR-0417 §5:8)"
+        raise ValueError(msg)
+    return identifier
+
+
+type StoredGroupId = Annotated[NonBlankEncodableText, AfterValidator(_a_stored_group)]
+"""A group's identifier, never ``group:anyone`` (ADR-0417 §5:8)."""
+
+
+class GroupChange(BaseModel):
+    """One change of a group's membership: who it set, who made it and when (ADR-0417 §5:3).
+
+    A change sets the group's members whole. It re-labels no stamp already fixed: a stamp
+    names the members a group had when it was fixed (ADR-0417 §3:7, ADR-0414 §10:9).
 
     Attributes:
-        identities: Every identity, in the order created, each with every link and every
-            lowering, withdrawn ones included.
+        members: The members it set, persons and entities, each once.
+        by: The person whose act made it, by their identity's id.
+        made_at: When it was made.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    members: GroupMembers
+    by: NonBlankEncodableText
+    made_at: UtcInstant
+
+
+class Group(BaseModel):
+    """A group's present members and every change of them (ADR-0417 §5:3).
+
+    The group is itself an :class:`Identity` of kind ``group``; this is its membership.
+
+    Attributes:
+        id: The group's identifier.
+        members: Its present members: the last change's, or none before any change.
+        changes: Every change of its membership, in the order made.
+
+    Raises:
+        ValueError: If its members are not its last change's.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    id: StoredGroupId
+    members: GroupMembers = ()
+    changes: tuple[GroupChange, ...] = ()
+
+    @model_validator(mode="after")
+    def _members_are_the_last_changes(self) -> Self:
+        last = self.changes[-1].members if self.changes else ()
+        if self.members != last:
+            msg = "a group's members are those its last change set"
+            raise ValueError(msg)
+        return self
+
+
+def _a_trusted_entity(identifier: str) -> str:
+    """Refuse an identifier no trust mark may name (ADR-0417 §5:6, §5:7).
+
+    Raises:
+        ValueError: If it is not an entity's, or is the hub's, which every requester
+            trusts without a mark.
+    """
+    _of_kind(identifier, IdentityKind.ENTITY, what="a trusted entity")
+    if identifier == HUB_ENTITY_ID:
+        msg = "no trust mark is stored for the hub, which every requester trusts (ADR-0417 §5:7)"
+        raise ValueError(msg)
+    return identifier
+
+
+def _a_person(identifier: str) -> str:
+    """Refuse an identifier that is not a person's (ADR-0417 §5:6).
+
+    Raises:
+        ValueError: If it is not of the scheme, or names an entity or a group.
+    """
+    return _of_kind(identifier, IdentityKind.PERSON, what="a person")
+
+
+type PersonIdentifier = Annotated[NonBlankEncodableText, AfterValidator(_a_person)]
+"""A person's identifier, held verbatim (ADR-0417 §3:1)."""
+
+type TrustedEntityIdentifier = Annotated[NonBlankEncodableText, AfterValidator(_a_trusted_entity)]
+"""An entity's identifier a trust mark may name: never the hub's (ADR-0417 §5:7)."""
+
+
+class TrustMark(BaseModel):
+    """A person's mark that they trust an entity (ADR-0417 §5:6, ADR-0413 §6:4, §6:8).
+
+    Only a person makes one, and it is that person's: who made it is ``person``. It
+    stands from when it is made until that person withdraws it, and is kept, withdrawn,
+    afterwards. No mark names the hub (§5:7). Nothing reads one yet: whose voice a check
+    skips is the check decision's.
+
+    Attributes:
+        person: The person whose mark it is, who made it.
+        entity: The entity they trust.
+        made_at: When it was made.
+        withdrawn_at: When it was withdrawn, or ``None`` while it stands.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    person: PersonIdentifier
+    entity: TrustedEntityIdentifier
+    made_at: UtcInstant
+    withdrawn_at: UtcInstant | None = None
+
+    @property
+    def standing(self) -> bool:
+        """Whether it stands: made and not withdrawn."""
+        return self.withdrawn_at is None
+
+
+class IdentityExport(BaseModel):
+    """Every record the identity store holds, for its export (ADR-0004 §6, ADR-0417 §5).
+
+    Attributes:
+        identities: Every identity, persons, entities and groups, in the order created,
+            each with every link and every lowering, withdrawn ones included.
+        groups: Each group's members and every change of them, in the order the groups
+            were created: one for each identity of kind ``group``.
+        trust_marks: Every trust mark, withdrawn ones included, in the order made.
+
+    Raises:
+        ValueError: If an identity is held twice, or the groups are not one for each
+            identity of kind ``group``, in that order.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     identities: tuple[Identity, ...] = ()
+    groups: tuple[Group, ...] = ()
+    trust_marks: tuple[TrustMark, ...] = ()
+
+    @model_validator(mode="after")
+    def _one_group_for_each(self) -> Self:
+        if len({one.id for one in self.identities}) != len(self.identities):
+            msg = "an export holds each identity once"
+            raise ValueError(msg)
+        held = [one.id for one in self.identities if one.kind is IdentityKind.GROUP]
+        if [one.id for one in self.groups] != held:
+            msg = "an export holds one group record for each group's identity, in order"
+            raise ValueError(msg)
+        return self
 
 
 class LinkWriteKind(StrEnum):
@@ -29205,7 +29564,8 @@ class LinkWriteKind(StrEnum):
     UNCHANGED = "unchanged"
     """It changed nothing, as the contract says such a write does: an account already
     linked to the identity named, a lowering already standing by the same maker at the
-    same level, a lowering already withdrawn, or a link already ended."""
+    same level, a lowering already withdrawn, a link already ended, a group's members set
+    to those it already has, a trust mark already standing, or one already withdrawn."""
     REFUSED = "refused"
     """It was refused, and nothing was written."""
 
@@ -29219,10 +29579,11 @@ class LinkRefusal(StrEnum):
     """
 
     UNKNOWN_PERSON = "unknown_person"
-    """The store holds no identity of that id: the one a link would tie to, or the
-    person's whose act it is."""
+    """The store holds no identity of that id: the one a link would tie to, a group's
+    member, an entity to mark trusted, or the person's whose act it is."""
     UNKNOWN_RECORD = "unknown_record"
-    """The link or the lowering named is not held, or a link to lower does not stand."""
+    """The link, the lowering, the group or the trust mark named is not held, or a link
+    to lower does not stand."""
     ALREADY_LINKED = "already_linked"
     """The account is linked to another identity: a standing link ties an account to one
     at most."""
@@ -29240,7 +29601,9 @@ class LinkWrite(BaseModel):
 
     Attributes:
         kind: What it did.
-        record_id: The link or lowering it wrote or found, where it names one.
+        record_id: The link, the lowering, the entity or the group it wrote or found,
+            where it names one; a trust mark has no id of its own, so a write of one
+            names none.
         refusal: Why it was refused; set exactly where ``kind`` is ``refused``.
     """
 
@@ -29273,13 +29636,13 @@ class StandingLowering(BaseModel):
 
     Attributes:
         id: The lowering's id, never reused: what ``withdraw_lowering`` names it by.
-        level: The level it lowers the link to.
+        level: What it lowers the link to: ``weak`` or :data:`UNKNOWN` (ADR-0417 §5:5).
         by: Who made it, by their identity's id: the owner, on today's hub (§4:3).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: NonBlankEncodableText
-    level: BuiltSureness
+    level: LoweredTo
     by: NonBlankEncodableText
 
 
@@ -29301,7 +29664,8 @@ class LinkedAccount(BaseModel):
         lowerings: Each lowering standing on the link, in the order made. Only the
             standing ones (§3:4).
         level: The link's level: ``most``, or the lowest standing lowering, whichever is
-            lower, as the hub computed it.
+            lower, as the hub computed it; :data:`UNKNOWN` where a lowering to Unknown
+            stands on it (ADR-0417 §5:5).
 
     Raises:
         ValueError: If a lowering is shown twice.
@@ -29313,7 +29677,7 @@ class LinkedAccount(BaseModel):
     account: Account
     most: BuiltSureness
     lowerings: tuple[StandingLowering, ...] = ()
-    level: BuiltSureness
+    level: LinkLevel
 
     @model_validator(mode="after")
     def _each_lowering_once(self) -> Self:
@@ -29412,10 +29776,10 @@ class WithdrawLoweringResult(BaseModel):
 
 
 def sureness_level(value: object) -> Sureness:
-    """One of the four levels, from ``lower_link``'s ``level`` argument (ADR-0373 §2:7).
+    """One of the four levels, from a caller's argument (ADR-0373 §2:7).
 
-    Refused locally, before any I/O, by every implementation of
-    ``AssistantEngine.lower_link``, the wire client included (ADR-0085 §9).
+    Refused locally, before any I/O. ``lower_link``'s ``level`` is no longer one of the
+    four: it is :func:`lowering_level`'s (ADR-0417 §5:5).
 
     Args:
         value: The argument as the caller passed it: a :class:`Sureness`, or its value.
@@ -30862,77 +31226,6 @@ class DomainExportResult(BaseModel):
 # derivations below, and the built fields are converted to a score by the conversion
 # (§9). Nothing here resolves a group: that needs the identity store, and is the code's
 # that fixes a stamp (§3's note).
-
-
-class Unknown(Enum):
-    """Unknown: the speaker of what no connection establishes as anyone's (ADR-0417 §2:4).
-
-    A voice (ADR-0413 §2:1) and a holder the same as anyone (ADR-0414 §3:2). It is a
-    speaker and **never a sureness**: a stamp whose speaker is Unknown holds no sureness
-    (ADR-0414 §2:2). Said by one value, :data:`UNKNOWN`, as :data:`ADDS_NO_ONE` is said.
-    It is no text, so no identifier is ever read as it.
-    """
-
-    UNKNOWN = "unknown"
-    """Unknown, the one value."""
-
-
-#: Unknown, the speaker no connection establishes (ADR-0417 §2:4).
-UNKNOWN: Final = Unknown.UNKNOWN
-
-
-class IdentityKind(StrEnum):
-    """The kind an identifier names (ADR-0417 §3:1). Closed.
-
-    Every person, entity and group is named by one scheme, a text ``<kind>:<name>``, as
-    :data:`OWNER_PERSON_ID` and :data:`ANYONE_GROUP_ID` are spelled and the identity store
-    mints (:func:`identity_kind`).
-    """
-
-    PERSON = "person"
-    """A person (ADR-0366 §2:1)."""
-    ENTITY = "entity"
-    """An entity: a speaker that is not a person, with its own stable identity (ADR-0413
-    §6:1, ADR-0414 §3:5), the hub among them (ADR-0414 §3:6)."""
-    GROUP = "group"
-    """A group, which may be among viewers and is never a speaker (ADR-0417 §3:2)."""
-
-
-def identity_kind(identifier: str) -> IdentityKind:
-    """The kind ``identifier`` names, read from its text ``<kind>:<name>`` (ADR-0417 §3:1).
-
-    The kind is the text before the first ``:``, exactly one of :class:`IdentityKind`'s
-    values, and the name the rest, which is not blank.
-
-    Args:
-        identifier: A person's, an entity's or a group's identifier.
-
-    Returns:
-        Its kind.
-
-    Raises:
-        TypeError: If it is not text.
-        ValueError: If it is not of the scheme.
-    """
-    given: object = identifier
-    if type(given) is not str:
-        msg = f"an identifier is text, not {describe_untrusted(given)}"
-        raise TypeError(msg)
-    kind, colon, name = identifier.partition(":")
-    if not colon or not name.strip() or kind not in _IDENTITY_KINDS:
-        msg = (
-            "an identifier is <kind>:<name>, the kind person, entity or group "
-            f"(ADR-0417 §3:1), not {describe_untrusted(identifier)}"
-        )
-        raise ValueError(msg)
-    return IdentityKind(kind)
-
-
-#: The kinds an identifier may name, by their text (ADR-0417 §3:1).
-_IDENTITY_KINDS: Final = frozenset(one.value for one in IdentityKind)
-
-#: The hub's entity (ADR-0417 §3:3, ADR-0414 §3:6): an entity like any other.
-HUB_ENTITY_ID: Final = "entity:hub"
 
 
 def _speaker_identifier(value: str) -> str:

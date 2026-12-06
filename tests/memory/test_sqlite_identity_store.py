@@ -37,7 +37,10 @@ from identity_store_contract import (
 
 from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     LinkAct,
     LinkActHow,
@@ -141,7 +144,7 @@ async def test_a_configured_account_already_linked_keeps_its_link_and_lowerings(
     first = _open(path)
     try:
         link_id = written_id(await first.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        written_id(await first.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        written_id(await first.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
         before = await first.export()
     finally:
         first.close()
@@ -178,7 +181,11 @@ async def test_the_owner_is_created_once_when_the_store_is_first_created(tmp_pat
     finally:
         later.close()
 
-    assert [(one.id, one.created_at) for one in exported.identities] == [(OWNER_PERSON_ID, START)]
+    assert [(one.id, one.created_at) for one in exported.identities] == [
+        (OWNER_PERSON_ID, START),
+        (HUB_ENTITY_ID, START),
+        (COMMON_PROVIDERS_GROUP_ID, START),
+    ]
 
 
 async def test_a_creation_whose_clock_reading_fails_leaves_no_store(tmp_path: Path) -> None:
@@ -263,7 +270,7 @@ async def test_everything_survives_a_reopen(tmp_path: Path) -> None:
     first = _open(path, configured=(PHONE,))
     try:
         link_id = written_id(await first.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        withdrawn = written_id(await first.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        withdrawn = written_id(await first.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
         written_id(await first.withdraw_lowering(withdrawn, by=OWNER_PERSON_ID))
         written_id(await first.lower(link_id, Sureness.WEAK, by=OWNER_PERSON_ID))
         before = await first.export()
@@ -318,7 +325,7 @@ async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, ver
         assert conn.execute("PRAGMA user_version").fetchone()[0] == version
 
 
-@pytest.mark.parametrize("version", [1, IDENTITY_SCHEMA_VERSION + 1, 7])
+@pytest.mark.parametrize("version", [1, IDENTITY_SCHEMA_VERSION, IDENTITY_SCHEMA_VERSION + 1, 7])
 def test_a_labelled_file_with_no_tables_is_refused_untouched(tmp_path: Path, version: int) -> None:
     """ADR-0326 §5:3: a newer label is refused whether or not the file holds a table."""
     path = tmp_path / "identities.db"
@@ -337,7 +344,7 @@ def test_a_new_store_writes_its_schema_version(tmp_path: Path) -> None:
     _open(path).close()
 
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == IDENTITY_SCHEMA_VERSION == 1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == IDENTITY_SCHEMA_VERSION == 2
 
 
 def test_a_path_that_cannot_be_opened_is_the_seams_error(tmp_path: Path) -> None:
@@ -440,7 +447,7 @@ async def test_a_lowering_row_of_no_level_is_the_seams_error(tmp_path: Path, lev
     store = _open(path)
     try:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
     finally:
         store.close()
     _sql(path, f"UPDATE lowerings SET level = {level}")  # noqa: S608 — the test's own constant
@@ -482,7 +489,7 @@ async def test_the_person_a_link_identifies_may_lower_it_and_so_may_the_owner(
     store = _open(path)
     try:
         assert (await store.lower(sams, Sureness.WEAK, by=sam)).kind is LinkWriteKind.WRITTEN
-        by_owner = await store.lower(sams, Sureness.NONE, by=OWNER_PERSON_ID)
+        by_owner = await store.lower(sams, UNKNOWN, by=OWNER_PERSON_ID)
         assert by_owner.kind is LinkWriteKind.WRITTEN
     finally:
         store.close()
@@ -497,10 +504,10 @@ async def test_only_the_owner_or_the_links_person_lowers_and_only_the_maker_with
     try:
         owners = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
         sams_lowering = written_id(await store.lower(sams, Sureness.WEAK, by=sam))
-        owners_lowering = written_id(await store.lower(sams, Sureness.NONE, by=OWNER_PERSON_ID))
+        owners_lowering = written_id(await store.lower(sams, UNKNOWN, by=OWNER_PERSON_ID))
         before = await store.export()
 
-        lowering_the_owners = await store.lower(owners, Sureness.NONE, by=sam)
+        lowering_the_owners = await store.lower(owners, UNKNOWN, by=sam)
         owner_withdrawing_sams = await store.withdraw_lowering(sams_lowering, by=OWNER_PERSON_ID)
         sam_withdrawing_the_owners = await store.withdraw_lowering(owners_lowering, by=sam)
 
@@ -576,7 +583,7 @@ async def test_an_id_a_held_record_carries_is_minted_again(tmp_path: Path) -> No
     store = _open(tmp_path / "identities.db", new_id=_Minting("record:one", "record:one"))
     try:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        lowering_id = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        lowering_id = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
     finally:
         store.close()
 
@@ -595,7 +602,7 @@ async def test_a_factory_that_keeps_minting_a_held_id_fails_the_write_untouched(
         with pytest.raises(IdentityStoreError, match="minted"):
             await store.link(OWNER_PERSON_ID, PHONE, act=BY_THE_OWNER)
         with pytest.raises(IdentityStoreError, match="minted"):
-            await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID)
+            await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID)
 
         assert await store.export() == before
     finally:

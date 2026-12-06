@@ -40,6 +40,7 @@ from test_composition_audience_switch import understood_as
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     InputPart,
     PeopleSet,
@@ -244,7 +245,7 @@ async def stranger_in_the_owners_own_chat(
         if how == "no-link":
             await identities.end_link(link.id)
         elif how == "link-lowered-to-none":
-            await identities.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+            await identities.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
         models, rounds = len(phased.model.calls), len(phased.completer.calls)
         with capture_logs() as logs:
             turn = await phased.say(ASKED, chat)

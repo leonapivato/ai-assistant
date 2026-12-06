@@ -77,6 +77,7 @@ from ai_assistant.core.types import (
     checked_chat_devices,
     grant_bar,
     grant_how,
+    lowering_level,
     named_domain,
     person_model_lists,
     profile_field,
@@ -87,7 +88,6 @@ from ai_assistant.core.types import (
     story_move_members,
     story_note_ids,
     story_note_text,
-    sureness_level,
     user_message,
 )
 from ai_assistant.wire import envelope as env
@@ -186,6 +186,7 @@ if TYPE_CHECKING:
         StoryView,
         Sureness,
         TranscriptPage,
+        Unknown,
         UserMessage,
         WithdrawLoweringResult,
     )
@@ -735,9 +736,10 @@ class HubClient:
     #
     # The client relays and decides nothing: which links stand, each one's level, and
     # every outcome are the hub's (§3:2). Each id is refused blank or unwritable here and
-    # stripped, and a level that is not one of the four refused, before the socket is
-    # opened (ADR-0085 §9, ADR-0373 §2:7). Each sits in the route table's command row,
-    # so a device without the command role is refused by the hub before dispatch (§4:2).
+    # stripped, and a level that is neither weak nor Unknown refused (ADR-0417 §5:5),
+    # before the socket is opened (ADR-0085 §9, ADR-0373 §2:7). Each sits in the route
+    # table's command row, so a device without the command role is refused by the hub
+    # before dispatch (§4:2).
 
     async def linked_accounts(self) -> tuple[LinkedAccount, ...]:
         """Every link to the owner's identity, with its level (ADR-0373 §2:2, §3).
@@ -747,22 +749,26 @@ class HubClient:
         """
         return await self._call("linked_accounts")  # type: ignore[no-any-return]
 
-    async def lower_link(self, link_id: Identifier, *, level: Sureness) -> LowerLinkResult:
-        """Lower one of the owner's links, by the owner's act (ADR-0373 §2:3, §2:4).
+    async def lower_link(
+        self, link_id: Identifier, *, level: Sureness | Unknown
+    ) -> LowerLinkResult:
+        """Lower one of the owner's links to weak or Unknown, by the owner's act.
+
+        ADR-0373 §2:3, §2:4; ADR-0417 §5:5.
 
         Args:
             link_id: The link, by the id :meth:`linked_accounts` shows.
-            level: The level to lower it to.
+            level: What to lower it to: ``Sureness.WEAK`` or ``UNKNOWN``.
 
         Returns:
             What the hub did.
 
         Raises:
-            ValueError: If ``link_id`` is not an identifier, or ``level`` is not one of
-                the four, refused here before anything is sent.
+            ValueError: If ``link_id`` is not an identifier, or ``level`` is neither
+                ``weak`` nor Unknown, refused here before anything is sent.
         """
         named = identifier(link_id, name="link_id")
-        lowered = sureness_level(level)
+        lowered = lowering_level(level)
         return await self._call(  # type: ignore[no-any-return]
             "lower_link", link_id=named, level=lowered
         )

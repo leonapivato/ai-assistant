@@ -107,7 +107,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from ai_assistant.core.types import DEFAULT_PAGE_SIZE, StoryDecision
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Collection, Mapping, Sequence
     from datetime import datetime, timedelta
 
     from pydantic import BaseModel
@@ -172,6 +172,7 @@ if TYPE_CHECKING:
         GrantableSource,
         GrantHow,
         GrantScope,
+        Group,
         HeldNotification,
         Identifier,
         Identity,
@@ -308,6 +309,7 @@ if TYPE_CHECKING:
         TranscriptMessage,
         TranscriptPage,
         TransportEndpoint,
+        Unknown,
         UserMessage,
         UtcInstant,
         WalkPosition,
@@ -11605,31 +11607,36 @@ class AssistantEngine(Protocol):
         """
         ...
 
-    async def lower_link(self, link_id: Identifier, *, level: Sureness) -> LowerLinkResult:
-        """Lower one of the owner's links to ``level``, by the owner's act (ADR-0373 §2:3).
+    async def lower_link(
+        self, link_id: Identifier, *, level: Sureness | Unknown
+    ) -> LowerLinkResult:
+        """Lower one of the owner's links to ``weak`` or to Unknown, by the owner's act.
 
-        The outcome is decided in this order, writing nothing in the first three
-        (§2:4): ``refused`` with ``unknown_link`` where no link to the owner's identity
-        has that id; ``unchanged``, with the lowering that stands and the link's entry,
-        where a lowering the owner made at that level already stands on it, so a
-        repeated call makes no second; ``refused`` with ``not_a_lowering`` where
-        ``level`` is not below the link's kind's declared most (ADR-0366 §5:2, §5:3);
-        and otherwise ``lowered``, with the lowering it recorded, made by the owner
-        (§4:3), and the link's entry as it stands after the act. A lowering stands until
-        it is withdrawn, whatever a later build declares as its kind's most (§2:5), and
-        bears only on inputs that arrive by the link after it (§2:9).
+        ADR-0373 §2:3; ADR-0417 §5:5: a link is lowered to ``weak`` or to Unknown, a
+        link that then establishes no speaker, and never to a sureness of none. The
+        outcome is decided in this order, writing nothing in the first three (§2:4):
+        ``refused`` with ``unknown_link`` where no link to the owner's identity has that
+        id; ``unchanged``, with the lowering that stands and the link's entry, where a
+        lowering the owner made to that level already stands on it, so a repeated call
+        makes no second; ``refused`` with ``not_a_lowering`` where ``level`` is not below
+        the link's kind's declared most (ADR-0366 §5:2, §5:3); and otherwise ``lowered``,
+        with the lowering it recorded, made by the owner (§4:3), and the link's entry as
+        it stands after the act. A lowering stands until it is withdrawn, whatever a
+        later build declares as its kind's most (§2:5), and bears only on inputs that
+        arrive by the link after it (§2:9).
 
         Args:
             link_id: The link, by the id :meth:`linked_accounts` shows.
-            level: The level to lower it to, one of the four (ADR-0366 §5:1). No
-                default.
+            level: What to lower it to: ``Sureness.WEAK`` or
+                :data:`~ai_assistant.core.types.UNKNOWN`, or the text of either
+                (:func:`~ai_assistant.core.types.lowering_level`). No default.
 
         Returns:
             What it did.
 
         Raises:
-            ValueError: If ``link_id`` is blank or unwritable, or ``level`` is not one of
-                the four. Refused locally.
+            ValueError: If ``link_id`` is blank or unwritable, or ``level`` is neither
+                ``weak`` nor Unknown. Refused locally.
             IdentityStoreError: If the identity store cannot be read or written.
         """
         ...
@@ -16270,28 +16277,41 @@ class PersonModelStore(Protocol):
 
 @runtime_checkable
 class IdentityStore(Protocol):
-    """The hub's identities and the accounts linked to them (ADR-0366 §2, §3, §5:5).
+    """The hub's identities, the accounts linked to them, its groups and trust marks.
 
-    **What it holds**: each identity, a stable identifier holding no name, relation or
-    other fact about its person and belonging to no one's domain (§2:1, §2:2); each
-    link, tying one account (a kind and an account identifier) to one identity, with
-    the owner's act it was recorded from (§3:1); and each lowering of a link's level,
-    with who made it and whether it was withdrawn (§5:5). Every link and every lowering
-    has an id of its own, never reused. Nothing here is a person model (§2:6), a view
-    (§7) or a grant, and nothing here decides who sent an input: that is code reading a
-    link (§4:1), which no caller does yet.
+    ADR-0366 §2, §3, §5:5; ADR-0417 §5. **What it holds**: each identity, a stable
+    identifier of the scheme ``<kind>:<name>`` holding no name, relation or other fact
+    about who it is and belonging to no one's domain (ADR-0366 §2:1, §2:2; ADR-0417 §3:1),
+    of one of three kinds: a **person**, an **entity** (a speaker that is not a person,
+    ADR-0417 §5:1) or a **group** (§5:3); each link, tying one account (a kind and an
+    account identifier) to one person's or entity's identity, with the act it was
+    recorded from (ADR-0366 §3:1); each lowering of a link, to ``weak`` or to Unknown,
+    with who made it and whether it was withdrawn (§5:5, ADR-0417 §5:5); each group's
+    present members, persons and entities, and every change of them, with who made it and
+    when (ADR-0417 §5:3); and each **trust mark**, a person's that they trust an entity,
+    with when it was made and when withdrawn (§5:6). Every link and every lowering has an
+    id of its own, never reused, and so does every identity. Nothing here is a person
+    model (ADR-0366 §2:6), a view (§7) or a grant, and nothing here decides who sent an
+    input: that is code reading a link (§4:1). No check reads a trust mark and no place
+    reads a group yet: whose voice a check skips is the check decision's, and resolving a
+    group's members into a stamp is the code's that fixes a stamp (ADR-0417 §3:7).
 
-    **One identity, the owner's**, created when the store is first created and named by
-    :data:`~ai_assistant.core.types.OWNER_PERSON_ID` (§2:5). No member adds another
-    before a later decision provides for one (§2:4, §1:3), so every link is the owner's
-    act tying an account to the owner's identity, which is §3:3. Every member is keyed by
-    an identity's id all the same, and one naming an identity the store does not hold is
-    refused ``unknown_person``.
+    **What it holds from when it is first created** (ADR-0366 §2:5; ADR-0417 §5:2, §5:4):
+    the owner's identity, :data:`~ai_assistant.core.types.OWNER_PERSON_ID`; the hub's
+    entity, :data:`~ai_assistant.core.types.HUB_ENTITY_ID`; and the common providers'
+    group, :data:`~ai_assistant.core.types.COMMON_PROVIDERS_GROUP_ID`, **with no member**
+    until the owner rules who they are. All three are created at one reading of the
+    store's clock, in that order, by no one's act. ``group:anyone`` is never stored:
+    anyone is a form of viewers, whose membership cannot change (§5:8). No member adds a
+    person before a later decision provides for one (ADR-0366 §2:4), and no member adds a
+    group. **Who may make each write is not decided here** (ADR-0417 §5's note, §15,
+    §16): every writing member records who made the act, a person's identifier, and
+    refuses only an act its rules below refuse.
 
     **A link stands only while the act it was recorded from stands.** An ended link is
     kept, with its lowerings, and ties nothing: :meth:`find_link` no longer finds it, and
     a later act naming the account again makes a new link with an id of its own. A
-    standing link ties an account to one identity at most.
+    standing link ties an account to one identity at most, and never to a group's (§3:2).
 
     **The owner's configured accounts are followed at every start.** Every implementation
     takes them when the hub's start builds or opens it and, in the step that opens it, ends
@@ -16302,9 +16322,11 @@ class IdentityStore(Protocol):
     named. A link recorded from any other act is left as it is.
 
     **A link's level** is its kind's declared most or the lowest lowering that stands on
-    it, whichever is lower (§5:3): :func:`~ai_assistant.core.channel_validation.link_level`
-    reads it from a :class:`~ai_assistant.core.types.Link`. A lowering stands until its
-    maker withdraws it, whatever a later build declares as its kind's most.
+    it, whichever is lower (ADR-0366 §5:3), and :data:`~ai_assistant.core.types.UNKNOWN`
+    where a lowering to Unknown stands on it, a link that then establishes no speaker
+    (ADR-0417 §5:5): :func:`~ai_assistant.core.channel_validation.link_level` reads it
+    from a :class:`~ai_assistant.core.types.Link`. A lowering stands until its maker
+    withdraws it, whatever a later build declares as its kind's most.
 
     **Each member that writes does so in one atomic step**, observing the store,
     deciding and writing against every other member, across processes as well as
@@ -16312,37 +16334,40 @@ class IdentityStore(Protocol):
     detached snapshot**: the exchanged types are frozen pydantic models.
 
     Every member raises :class:`~ai_assistant.core.errors.IdentityStoreError` for a store
-    fault. A malformed argument is a ``ValueError``, raised before anything is read; a
-    model argument is validated again whole, since ``model_copy`` and
-    ``model_construct`` skip validation. Cancelling any member is governed by this
-    module's cancellation clause (ADR-0060). Every argument is immutable, so input
-    observation (ADR-0065) asks nothing further of it.
+    fault. A malformed argument is a ``ValueError``, raised before anything is read: an
+    identifier not of the scheme, or of a kind the member does not take, such as a group
+    to link an account to, an act by anyone but a person, or ``group:anyone`` or the
+    hub's entity where neither may be named, among them. A model argument is validated
+    again whole, since ``model_copy`` and ``model_construct`` skip validation. Cancelling
+    any member is governed by this module's cancellation clause (ADR-0060). Every
+    argument is immutable, so input observation (ADR-0065) asks nothing further of it.
 
     A store under ADR-0326 in the hub's data directory, whose export carries every
     record it holds (ADR-0004 §6).
 
     **A BREAKING contract change under golden rule 5**, named by ADR-0366 §11 and made
-    under it, landing with its conformance suite, its canonical fake in
-    :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` → "Adding a
-    Protocol", ADR-0137 §2).
+    under it, and changed by ADR-0417 §5 and §12, each landing with its conformance suite,
+    its canonical fake in :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` →
+    "Adding a Protocol", ADR-0137 §2).
     """
 
-    async def identity(self, person_id: str) -> Identity | None:
-        """Read one identity, with every link tied to it and every lowering of each.
+    async def identity(self, identity_id: str) -> Identity | None:
+        """Read one identity of any kind, with every link tied to it and every lowering of each.
 
-        How a person's links are listed (#3642): in the order made, ended ones included,
-        each with its lowerings in the order made, withdrawn ones included;
+        How a person's or an entity's links are listed (#3642): in the order made, ended
+        ones included, each with its lowerings in the order made, withdrawn ones included;
         :attr:`~ai_assistant.core.types.Identity.standing_links` and
-        :attr:`~ai_assistant.core.types.Link.standing_lowerings` read the standing ones.
+        :attr:`~ai_assistant.core.types.Link.standing_lowerings` read the standing ones. A
+        group's identity holds no link; its members are :meth:`group`'s.
 
         Args:
-            person_id: The identity, by id.
+            identity_id: The identity, by id: a person's, an entity's or a group's.
 
         Returns:
             The identity, or ``None`` where the store holds none of that id.
 
         Raises:
-            ValueError: If ``person_id`` is not a non-blank ``str``.
+            ValueError: If ``identity_id`` is not a non-blank ``str`` of the scheme.
             IdentityStoreError: If the store cannot be read, or a stored row is corrupt.
         """
         ...
@@ -16365,28 +16390,29 @@ class IdentityStore(Protocol):
         """
         ...
 
-    async def link(self, person_id: str, account: Account, *, act: LinkAct) -> LinkWrite:
-        """Tie ``account`` to the identity ``person_id`` names, from ``act`` (ADR-0366 §3:1).
+    async def link(self, identity_id: str, account: Account, *, act: LinkAct) -> LinkWrite:
+        """Tie ``account`` to the person or entity ``identity_id`` names, from ``act``.
 
-        The caller records a link from an owner's act that names the account as the
-        owner's, at the moment that act is made. The link is made at the store's clock's
-        reading, standing, with no lowering.
+        ADR-0366 §3:1, ADR-0417 §5:1. The caller records a link from an act that names
+        the account as that identity's, at the moment that act is made. The link is made
+        at the store's clock's reading, standing, with no lowering.
 
         Args:
-            person_id: The identity to tie it to.
+            identity_id: The identity to tie it to: a person's or an entity's.
             account: The account.
-            act: The act it is recorded from: whose, and which.
+            act: The act it is recorded from: whose, a person's, and which.
 
         Returns:
             ``written`` with the new link's id; ``unchanged`` with the standing link's
             id where the account is already tied to that identity; or ``refused`` with
-            ``unknown_person`` where the store holds no identity ``person_id`` or
+            ``unknown_person`` where the store holds no identity ``identity_id`` or
             ``act.by`` names, or ``already_linked`` where a standing link ties it to
             another identity.
 
         Raises:
-            ValueError: If ``person_id`` is not a non-blank ``str``, or ``account`` or
-                ``act`` is not a valid one of its type.
+            ValueError: If ``identity_id`` is not a person's or an entity's identifier,
+                ``account`` or ``act`` is not a valid one of its type, or ``act.by`` is
+                not a person's identifier.
             IdentityStoreError: If the store cannot be read or written.
         """
         ...
@@ -16412,16 +16438,19 @@ class IdentityStore(Protocol):
         """
         ...
 
-    async def lower(self, link_id: str, level: Sureness, *, by: str) -> LinkWrite:
-        """Lower a standing link's level to ``level``, by ``by``'s act (ADR-0366 §5:5).
+    async def lower(self, link_id: str, level: Sureness | Unknown, *, by: str) -> LinkWrite:
+        """Lower a standing link to ``weak`` or to Unknown, by ``by``'s act.
 
-        The lowering stands until its maker withdraws it. The outcome is decided in this
-        order, writing nothing but in the last: ``unknown_record``, ``unknown_person``,
-        ``not_allowed``, ``unchanged``, ``not_a_lowering``, and then ``written``.
+        ADR-0366 §5:5, ADR-0417 §5:5: a link is lowered to ``weak`` or to Unknown, a link
+        that then establishes no speaker, and never to a sureness of none. The lowering
+        stands until its maker withdraws it. The outcome is decided in this order, writing
+        nothing but in the last: ``unknown_record``, ``unknown_person``, ``not_allowed``,
+        ``unchanged``, ``not_a_lowering``, and then ``written``.
 
         Args:
             link_id: The link.
-            level: The level it lowers the link to.
+            level: What it lowers the link to: ``Sureness.WEAK`` or
+                :data:`~ai_assistant.core.types.UNKNOWN`.
             by: The person making it: the owner, or the person the link identifies.
 
         Returns:
@@ -16429,14 +16458,16 @@ class IdentityStore(Protocol):
             ``link_id``, ``unknown_person`` where the store holds no identity ``by``,
             or ``not_allowed`` where ``by`` is neither the owner nor the person the link
             identifies; ``unchanged`` with that lowering's id where a lowering ``by``
-            made at ``level`` already stands on the link, so a repeated call makes no
+            made to ``level`` already stands on the link, so a repeated call makes no
             second; ``refused`` with ``not_a_lowering`` where ``level`` is not below the
-            most the link's kind declares (§5:2); and otherwise ``written`` with the new
-            lowering's id.
+            most the link's kind declares (§5:2), Unknown being below every level but
+            ``none``, at which a person is Unknown already (ADR-0417 §2:3); and
+            otherwise ``written`` with the new lowering's id.
 
         Raises:
-            ValueError: If ``link_id`` or ``by`` is not a non-blank ``str``, or
-                ``level`` is not a ``Sureness``.
+            ValueError: If ``link_id`` is not a non-blank ``str``, ``by`` is not a
+                person's identifier, or ``level`` is neither ``Sureness.WEAK`` nor
+                ``UNKNOWN``.
             IdentityStoreError: If the store cannot be read or written.
         """
         ...
@@ -16457,13 +16488,155 @@ class IdentityStore(Protocol):
             ``not_allowed`` where ``by`` is not who made it.
 
         Raises:
-            ValueError: If ``lowering_id`` or ``by`` is not a non-blank ``str``.
+            ValueError: If ``lowering_id`` is not a non-blank ``str``, or ``by`` is not
+                a person's identifier.
             IdentityStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def create_entity(self, *, by: str) -> LinkWrite:
+        """Mint an entity's identity, by ``by``'s act (ADR-0417 §5:1).
+
+        The entity is created at the store's clock's reading, under an identifier
+        ``entity:<name>`` no identity the store holds carries, with no link; its
+        :attr:`~ai_assistant.core.types.Identity.created_by` is ``by``. Which act creates
+        an entity, and for which connection, are not decided here (ADR-0417 §15): this
+        only makes the act possible.
+
+        Args:
+            by: The person whose act creates it.
+
+        Returns:
+            ``written`` with the new entity's identifier; or ``refused`` with
+            ``unknown_person`` where the store holds no identity ``by``.
+
+        Raises:
+            ValueError: If ``by`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def group(self, group_id: str) -> Group | None:
+        """Read one group's present members and every change of them (ADR-0417 §5:3).
+
+        Args:
+            group_id: The group, by id.
+
+        Returns:
+            The group, or ``None`` where the store holds none of that id,
+            ``group:anyone`` among them (§5:8).
+
+        Raises:
+            ValueError: If ``group_id`` is not a group's identifier.
+            IdentityStoreError: If the store cannot be read, or a stored row is corrupt.
+        """
+        ...
+
+    async def set_group_members(
+        self, group_id: str, members: Collection[str], *, by: str
+    ) -> LinkWrite:
+        """Set a group's members to ``members``, by ``by``'s act (ADR-0417 §5:3).
+
+        The change is recorded with ``by`` and the store's clock's reading, and the
+        group's members are ``members`` from then on. It re-labels no stamp already
+        fixed: a stamp names the members a group had when it was fixed (§3:7, ADR-0414
+        §10:9). Which acts change a group, and who may, are not decided here (§15, §16).
+        The outcome is decided in this order, writing nothing but in the last:
+        ``unknown_record``, ``unknown_person``, ``unchanged``, and then ``written``.
+
+        Args:
+            group_id: The group.
+            members: Its members from now on, persons and entities, each named once at
+                least; none empties it.
+            by: The person making the change.
+
+        Returns:
+            ``refused`` with ``unknown_record`` where the store holds no group
+            ``group_id``, or ``unknown_person`` where it holds no identity ``by`` or a
+            member names; ``unchanged`` with the group's id where its members are
+            ``members`` already; and otherwise ``written`` with the group's id.
+
+        Raises:
+            ValueError: If ``group_id`` is not a group's identifier or is
+                ``group:anyone``, whose membership cannot change (§5:8); ``members`` is
+                not a collection of persons' and entities' identifiers, or is a ``str``;
+                or ``by`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def mark_trusted(self, entity_id: str, *, by: str) -> LinkWrite:
+        """Record ``by``'s trust mark on the entity ``entity_id``, by ``by``'s act.
+
+        ADR-0417 §5:6, ADR-0413 §6:4: only a person makes a trust mark, and it is that
+        person's. It is made at the store's clock's reading and stands until that person
+        withdraws it. No mark names the hub, which every requester trusts without one
+        (§5:7). Nothing reads a mark yet (§14).
+
+        Args:
+            entity_id: The entity.
+            by: The person whose mark it is.
+
+        Returns:
+            ``refused`` with ``unknown_person`` where the store holds no identity ``by``
+            or ``entity_id`` names; ``unchanged`` where ``by``'s mark on the entity
+            already stands; and otherwise ``written``. A trust mark has no id of its own,
+            so neither names a record.
+
+        Raises:
+            ValueError: If ``entity_id`` is not an entity's identifier or is the hub's,
+                or ``by`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def withdraw_trust(self, entity_id: str, *, by: str) -> LinkWrite:
+        """Withdraw ``by``'s standing trust mark on the entity ``entity_id``, by ``by``.
+
+        ADR-0417 §5:6. The mark is kept, withdrawn at the store's clock's reading, and
+        stands no more; marking the entity again makes a new mark.
+
+        Args:
+            entity_id: The entity.
+            by: The person whose mark it is.
+
+        Returns:
+            ``refused`` with ``unknown_person`` where the store holds no identity ``by``,
+            or ``unknown_record`` where ``by`` never marked the entity; ``unchanged``
+            where every mark ``by`` made on it is withdrawn already; and otherwise
+            ``written``. Neither names a record.
+
+        Raises:
+            ValueError: If ``entity_id`` is not an entity's identifier or is the hub's,
+                or ``by`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def trusted_by(self, person_id: str) -> tuple[str, ...]:
+        """The entities ``person_id`` has marked trusted and not withdrawn (ADR-0417 §5:6).
+
+        The hub is never among them: every requester trusts it without a mark (§5:7).
+
+        Args:
+            person_id: The person.
+
+        Returns:
+            Each entity's identifier once, in the order its standing mark was made; none
+            where the person made none, or the store holds no such person.
+
+        Raises:
+            ValueError: If ``person_id`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read, or a stored row is corrupt.
         """
         ...
 
     async def export(self) -> IdentityExport:
         """Return every record the store holds, from one consistent reading (ADR-0004 §6).
+
+        Every identity, persons, entities and groups, with every link and lowering; each
+        group's members and every change of them; and every trust mark, withdrawn ones
+        included (ADR-0417 §5's note).
 
         Raises:
             IdentityStoreError: If the store cannot be read, or a stored row is corrupt.
