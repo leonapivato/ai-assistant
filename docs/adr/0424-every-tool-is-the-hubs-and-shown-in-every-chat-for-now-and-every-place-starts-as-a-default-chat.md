@@ -349,10 +349,14 @@ wording.
   checked as any call is.
 - A text sent from a narrower chat into a default chat is posted unasked where it covers that
   place's audience, and is not read there by a later turn (§4).
-- A place with no record whose audience is one person is no person's own (ADR-0411 §2:2), so a
-  `send_text` into it sorts `to_household`; the two kinds start with the same rows (§3's note).
-- The deploy's step 6 keeps only making sensitive the places the owner names, and, on a carried
-  data directory, making default any converted place the owner wants default (§3's note).
+- A default chat whose audience is one person is not that person's own place (ADR-0411 §2:2), since
+  it starts wider than its audience. So a `send_text` into the owner's own default chat is sorted
+  as `to_household`, not `to_self` (ADR-0418 §4:8). The two kinds start with the same rows, anyone,
+  so nothing changes at the start; they would part only if the owner changed one kind's rows (§7).
+- §3:1 reaches only a place with no settings record: a place the owner had already set keeps what
+  was set, a place whose record ADR-0417's format step converted among them. The deploy's step 6
+  keeps only making sensitive the places the owner names and, on a carried data directory, making
+  a default chat of any converted place the owner wants one (§3's note).
 - Nothing changes on `main` until PA and PT land.
 - **Revisit** when a tool reads a person's account (§7), when a second person is admitted, and if
   the owner rules otherwise a point §8 lists as the coordinator's or this decision's own.
