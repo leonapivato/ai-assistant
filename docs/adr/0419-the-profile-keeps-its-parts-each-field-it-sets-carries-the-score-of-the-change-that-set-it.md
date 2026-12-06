@@ -1,6 +1,6 @@
 # 419. The profile keeps its parts: each field it sets carries the score of the change that set it
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: a short amending decision of the one build of ADR-0413, ADR-0414 and the permissions
   decision. It replaces one row's two cells of ADR-0417 §6's table before any lane has built that
