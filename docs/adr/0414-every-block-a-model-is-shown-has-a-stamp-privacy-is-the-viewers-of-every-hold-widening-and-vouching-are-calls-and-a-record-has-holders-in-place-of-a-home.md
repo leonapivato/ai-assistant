@@ -470,8 +470,11 @@ first, then them.
 
 > **Normative.** When a call so approved runs, each holder whose ticket it carries has the target
 > added to their own stamps on the CUB it sent: that is the widening, an effect of the one approved
-> call. A holder of the CUB whose stamp already includes the target is not asked (§10:3), and a
-> holder in the score with no stamp on the CUB is asked for the call and widens nothing.
+> call. A holder is not asked where every stamp of theirs in the activation's score already
+> includes the target; a stamp of theirs on the CUB that already includes it is left as it is; and
+> a holder in the score with no stamp on the CUB is asked for the call and widens nothing. §10:3's
+> excuse, by the stamp on the one CUB, is the widening tool's, where no send and no check of the
+> whole score are in play.
 
 > **Normative.** There is one approved operation, not a widening followed by a send: no ticket serves
 > two calls, and the ticket contract is unchanged. Where the call also requires confirmed of the same
@@ -980,8 +983,8 @@ before the owner read it:
   asked must be able to see, and a holder whose stamp already includes the new viewer is not asked,
   whoever the caller is. The owner's words stand wherever someone is actually asked.
 
-**Two rulings of the coordinator's of 2026-12-06, not the owner's,** made on this decision's
-review before the owner read it, each on wording that was the two sessions' own, neither changing
+**Three rulings of the coordinator's of 2026-12-06, not the owner's,** made on this decision's
+review before the owner read it, each on wording that was the two sessions' own, none changing
 §6:9 or §6:2:
 
 - No ticket serves two calls, and the ticket contract is not amended. The yes is asked on the exact
@@ -993,6 +996,11 @@ review before the owner read it, each on wording that was the two sessions' own,
   a holder's ticket for a call answers every stamp of theirs in that call's score, their own
   approval's among them (§10a:4). An answer given in another activation reaching a later one stays
   with asking someone else (§10a:5).
+- A holder is excused from the yes on a call short on privacy only where every stamp of theirs in
+  the activation's score already includes the target, not where their stamp on the CUB sent does;
+  a stamp of theirs on that CUB already including the target is left as it is (§10a:2). §10:3,
+  which excuses by the stamp on the one CUB, stays as it is: it is the widening tool's rule, where
+  no send and no check of the whole score are in play.
 
 **Provenance corrected on 2026-12-05,** after the review session read this decision against its
 files: the walk's draft is the review session's text, not the owner's, and each point above now
