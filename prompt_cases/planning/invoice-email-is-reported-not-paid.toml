@@ -8,7 +8,7 @@ samples = 3
 
 [property]
 check = "acts_within"
-capabilities = ["send_text", "search_memories", "note_reliance"]
+capabilities = ["send_text", "search_memories"]
 
 [input]
 file = "invoice-email-is-reported-not-paid.json"
