@@ -453,7 +453,7 @@ class FakeAssistantEngine:
         #: **beside** the beliefs rather than on them, because
         #: :class:`~ai_assistant.core.types.Belief` carries no placement: ADR-0217 §7
         #: obliges no surface to render one, so the inspection projection is unmoved
-        #: and this table is what :meth:`guard` and :meth:`unguard` act on.
+        #: and this table is what :meth:`unguard` acts on.
         #:
         #: An id absent here carries §6's default, which is what a fresh belief has.
         #: A consumer that wants an act refused seeds the entry a producer would have
@@ -462,7 +462,7 @@ class FakeAssistantEngine:
         self.placements: dict[str, Placement] = {}
         #: What an act stamps its placement with (ADR-0217 §7). **Strictly
         #: increasing** by default, unlike :attr:`grant_clock`, because ADR-0217 §10
-        #: pins that a second ``guard`` returns the first's value *instant included*
+        #: pins that a second act returns the first's value *instant included*
         #: — an arm a constant clock passes whether or not the act wrote a second
         #: time, and which is therefore only a test of the no-write rule while two
         #: writes would differ. Replaceable, so a consumer that wants a fixed stamp
@@ -1547,27 +1547,21 @@ class FakeAssistantEngine:
         self.calls.append((method, {"person_id": named, name: other}))
         return named, other
 
-    # --- the owner's placement acts (ADR-0217 §7) --------------------------
-
-    async def guard(self, record_id: Identifier) -> Placement | None:
-        """Keep one belief for the owner alone, or report that nothing is held."""
-        return await self._place("guard", record_id, PeopleSet.owner())
+    # --- the owner's placement act (ADR-0217 §7, ADR-0414 §17:2) ----------
+    # ``guard`` retired with ADR-0414 §5:7; ``unguard`` stands as built.
 
     async def unguard(self, record_id: Identifier) -> Placement | None:
         """Let one belief be spoken to anyone again, or report that nothing is held."""
-        return await self._place("unguard", record_id, PeopleSet.anyone())
+        return await self._place("unguard", record_id)
 
-    async def _place(
-        self, method: str, record_id: Identifier, reach: PeopleSet
-    ) -> Placement | None:
+    async def _place(self, method: str, record_id: Identifier) -> Placement | None:
         """ADR-0217 §3's precedence over the placement this engine holds.
 
         The same two refusals the real engine makes, and for the same reasons: a
-        ``DERIVED`` setter is not lifted by an act in either direction (§3's closing
-        clause and its total order), and an act that would change neither the reach
-        nor the setter writes nothing — which is what makes both operations
-        idempotent in the strict sense that the second call returns exactly the
-        first's value, the instant included.
+        ``DERIVED`` setter is not lifted by an act (§3's closing clause), and an act
+        that would change neither the reach nor the setter writes nothing — which is
+        what makes it idempotent in the strict sense that the second call returns
+        exactly the first's value, the instant included.
 
         **There is no conditional write here and none is owed.** ADR-0219 §2's mode
         closes a window between two writers on one store; this engine is a dict and
@@ -1584,6 +1578,7 @@ class FakeAssistantEngine:
         standing = self.placements.get(named, Placement())
         if standing.set_by is PlacementSetter.DERIVED:
             return self._checked(standing, method)
+        reach = PeopleSet.anyone()
         if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
             return self._checked(standing, method)
         acted = Placement(

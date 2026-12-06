@@ -1,10 +1,11 @@
-"""The engine performing ADR-0217 §7's two acts against a real store.
+"""The engine performing ADR-0217 §7's ``unguard`` against a real store.
 
 What is only true of a **whole act over a store**, and so cannot be pinned in the
-shared ``AssistantEngineContract``: the conditional write §7 gates these acts on, the
-window it closes, the bound on the retry, the read discipline, and the one stamping
-case the shared suite cannot reach because no call on the promoted surface writes a
-``PROPOSED`` placement.
+shared ``AssistantEngineContract``: the conditional write §7 gates the act on, the
+window it closes, the bound on the retry, the read discipline, and the lifting of a
+``PROPOSED`` placement, which the shared suite cannot reach because no call on the
+promoted surface writes one. ``guard``, the narrowing act beside it, retired with
+ADR-0414 §5:7, and ``unguard`` stands as built (§17:2).
 
 **The cases here are written against the implementations that would pass a weaker
 suite.** An act that read, decided and wrote *unconditionally* passes every arm of the
@@ -51,10 +52,9 @@ _CONTENT = "the user's consultant said the merger is off"
 #: decode alone, and a producer that narrowed stamps one.
 _DERIVED = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
 
-#: A model's proposal, which the shared suite cannot reach: ADR-0217 §4's proposer is
-#: ``learning/observer.py``'s and lands in a later change, so the only way to hold an
-#: act to §7's "a ``guard`` on a placement whose setter is ``PROPOSED`` … **does**
-#: write" today is to seed the store a real producer would have written to.
+#: A model's proposal, which the shared suite cannot reach: no call on the promoted
+#: surface writes one, so the only way to hold the act to §3's "may widen one whose
+#: setter is ``PROPOSED``" is to seed the store a real producer would have written to.
 _PROPOSED = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=AT)
 
 
@@ -213,31 +213,7 @@ async def plain() -> AsyncIterator[tuple[Harness, FakeMemoryStore]]:
         yield harness, store
 
 
-# --- §7's stamping case the shared suite cannot reach ------------------------
-
-
-async def test_a_guard_on_a_proposed_placement_writes_the_owner_s_own_setter(
-    plain: tuple[Harness, FakeMemoryStore],
-) -> None:
-    """§7's second consequence, stated so no implementation has to derive it.
-
-    "A ``guard`` on a record whose placement is reach ``OWNER`` with setter
-    ``PROPOSED`` … **does** write, because it changes the setter from one the owner may
-    lift to one this ADR calls final, which is a difference §3 acts on." The **reach
-    does not move** — it is ``OWNER`` on both sides — so an implementation that decided
-    whether to write by comparing reaches alone would write nothing here and pass every
-    arm of the shared suite, leaving a model's guess standing as something the owner
-    could not later lift in one act.
-    """
-    harness, store = plain
-    await _seed(store, _PROPOSED)
-
-    placed = await harness.engine.guard(_RECORD)
-
-    assert placed is not None
-    assert placed.reach == PeopleSet.owner()
-    assert placed.set_by is PlacementSetter.OWNER_ACT
-    assert await _standing(store) == placed
+# --- what the act writes, read at the store ------------------------------------
 
 
 async def test_an_unguard_lifts_a_model_s_proposal_in_one_act(
@@ -300,7 +276,7 @@ async def test_an_act_that_writes_nothing_leaves_the_stored_revision_alone(
     """§7's "neither does an act whose whole effect would be to rewrite a placement it
     does not change", read at the store rather than at the return value.
 
-    The shared suite pins that a second ``guard`` *returns* the first's value; only the
+    The shared suite pins that a second ``unguard`` *returns* the first's value; only the
     store can say whether anything was written. An implementation that rewrote the
     identical placement would return the right value and still stamp a fresh
     ``revision`` (ADR-0219 §1) — which is not cosmetic: it would invalidate a
@@ -309,11 +285,11 @@ async def test_an_act_that_writes_nothing_leaves_the_stored_revision_alone(
     """
     harness, store = plain
     await _seed(store, Placement())
-    await harness.engine.guard(_RECORD)
+    await harness.engine.unguard(_RECORD)
     settled = await store.get(_RECORD)
     assert settled is not None
 
-    again = await harness.engine.guard(_RECORD)
+    again = await harness.engine.unguard(_RECORD)
 
     after = await store.get(_RECORD)
     assert after is not None
@@ -345,31 +321,12 @@ async def test_a_derivation_landing_inside_the_window_refuses_the_widening() -> 
 
         answered = await harness.engine.unguard(_RECORD)
 
+        # The act re-read and **re-decided**: one that re-submitted the payload it
+        # computed over the rejected snapshot would write ``ANYONE`` over ``DERIVED``.
         assert store.raced == 1
         assert answered is not None
         assert answered.reach == PeopleSet.owner()
         assert answered.set_by is PlacementSetter.DERIVED
-        assert await _standing(store) == _DERIVED
-
-
-async def test_a_guard_racing_a_derivation_lands_on_the_value_it_re_read() -> None:
-    """The other half of §7's conflict clause: the act re-reads and **re-decides**.
-
-    "Where the conditional write finds the record changed since the read, the act reads
-    it again and applies §3's precedence to the value it now carries." Here the value it
-    now carries is a ``DERIVED`` narrowing, so the re-decision is a refusal — and the
-    point of the case beside the one above is that the act reaches that refusal by
-    *reading*, not by remembering: an implementation that re-submitted the payload it
-    computed over the rejected snapshot would write ``OWNER_ACT`` over ``DERIVED``,
-    which is the lost update wearing a conditional write's clothes.
-    """
-    store = _RacingStore(lands=_DERIVED, races=1)
-    async for harness in _engine(store):
-        await _seed(store, Placement())
-
-        answered = await harness.engine.guard(_RECORD)
-
-        assert answered == _DERIVED
         assert await _standing(store) == _DERIVED
 
 
@@ -379,9 +336,9 @@ async def test_the_retry_is_bounded_at_two_attempts_and_then_raises() -> None:
 
     "With a writer changing the record before each of the act's two attempts, the act
     raises ``MemoryStoreError`` and the record is left exactly as the other writer left
-    it, with nothing of the act's written." ``MemoryStoreError`` is the error **both
-    members already declare**, so §7's exhaustive ``Raises`` list is unmoved and neither
-    operation gains an error.
+    it, with nothing of the act's written." ``MemoryStoreError`` is the error the member
+    **already declares**, so §7's exhaustive ``Raises`` list is unmoved and the act gains
+    no error.
 
     Livelock is refused rather than made improbable: an act that cannot land while
     another writer rewrites the same record in a tight loop is a failure the caller can
@@ -421,11 +378,11 @@ async def test_a_racing_writer_that_is_not_a_derivation_still_costs_only_one_ret
     async for harness in _engine(store):
         await _seed(store, Placement())
 
-        lifted = await harness.engine.guard(_RECORD)
+        lifted = await harness.engine.unguard(_RECORD)
 
         assert store.raced == 1
         assert lifted is not None
-        assert lifted.reach == PeopleSet.owner()
+        assert lifted.reach == PeopleSet.anyone()
         assert lifted.set_by is PlacementSetter.OWNER_ACT
         assert await _standing(store) == lifted
 
@@ -440,7 +397,7 @@ async def test_an_act_follows_the_stored_placement_and_not_a_rendered_one(
     record it read in the call that writes it, never over one read earlier".
 
     The sequence is the one a surface actually produces: a listing shows the record
-    carrying a ``PROPOSED`` placement, the owner is offered a ``guard`` against that,
+    carrying a ``PROPOSED`` placement, the owner is offered an ``unguard`` against that,
     the derivation lands while they are reading, and the act is then performed. It
     leaves ``DERIVED`` and writes nothing. ``AssistantEngine.forget`` carries the same
     ruling for its own window over the same store, and ADR-0197 §7's confirmation is
@@ -454,7 +411,7 @@ async def test_an_act_follows_the_stored_placement_and_not_a_rendered_one(
     # The derivation lands between the render and the answer.
     await store.write_atomic([MemoryWrite(record=_record(_DERIVED), mode=MemoryWriteMode.UPSERT)])
 
-    answered = await harness.engine.guard(_RECORD)
+    answered = await harness.engine.unguard(_RECORD)
 
     assert answered == _DERIVED
     assert await _standing(store) == _DERIVED
@@ -487,10 +444,7 @@ async def test_a_record_recreated_inside_the_window_is_re_decided_on_what_is_the
         assert await _standing(store) == _DERIVED
 
 
-@pytest.mark.parametrize("method", ["guard", "unguard"])
-async def test_a_record_destroyed_inside_the_window_answers_none_after_the_retry(
-    method: str,
-) -> None:
+async def test_a_record_destroyed_inside_the_window_answers_none_after_the_retry() -> None:
     """The retry's other ending, which the case below cannot reach.
 
     That case deletes **before** the act runs, so the act's *first* read finds nothing
@@ -509,7 +463,7 @@ async def test_a_record_destroyed_inside_the_window_answers_none_after_the_retry
     async for harness in _engine(store):
         await _seed(store, Placement())
 
-        answered = await getattr(harness.engine, method)(_RECORD)
+        answered = await harness.engine.unguard(_RECORD)
 
         assert store.reads == 2, "the act must re-read before it answers, never guess"
         assert answered is None
@@ -529,5 +483,4 @@ async def test_an_act_on_a_record_the_store_no_longer_holds_answers_none(
     await _seed(store, Placement())
     assert await store.delete(_RECORD) is True
 
-    assert await harness.engine.guard(_RECORD) is None
     assert await harness.engine.unguard(_RECORD) is None

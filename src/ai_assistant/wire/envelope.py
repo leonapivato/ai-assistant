@@ -3042,7 +3042,13 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     extra, and an ``ActivationEffect`` that is a message may carry ``ticket``, which a
 #:     peer at 155 refuses; so a frame carrying either is invalid for the older peer, though
 #:     no build writes one until ADR-0408's lane C. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 156
+#: 157: ADR-0124 §9:2 advances the version, on the method-set limb, in the change that
+#:     removes ``guard`` from the promoted ``AssistantEngine`` method set: ADR-0414 §5:7
+#:     retires it, a hold on a stored record being narrowed afterwards by no one, and
+#:     ``unguard`` stands as built (§17:2). A peer at 156 may send a ``guard`` a hub at
+#:     157 no longer serves. ``Placement`` still crosses, on ``unguard``'s answer and on
+#:     every memory record, and no type a frame carries changes.
+PROTOCOL_VERSION: Final[int] = 157
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

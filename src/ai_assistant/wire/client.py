@@ -1048,19 +1048,6 @@ class HubClient:
             "dismiss_person_suggestion", person_id=named, suggestion_id=other
         )
 
-    async def guard(self, record_id: Identifier) -> Placement | None:
-        """Keep one belief for the owner alone (ADR-0217 §7).
-
-        Args:
-            record_id: Which record.
-
-        Returns:
-            The placement it carries after the act, or ``None`` if nothing is held
-            under that id.
-        """
-        named = identifier(record_id, name="record_id")
-        return await self._call("guard", record_id=named)  # type: ignore[no-any-return]
-
     async def unguard(self, record_id: Identifier) -> Placement | None:
         """Let one belief be spoken to anyone again (ADR-0217 §7).
 

@@ -163,7 +163,6 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "forget_notification",
             "grant",
             "grantable_sources",
-            "guard",
             "link_story",
             "linked_accounts",
             "lower_link",

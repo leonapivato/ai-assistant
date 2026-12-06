@@ -977,8 +977,11 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
     **ADR-0393 §3:6 adds two**, the owner's acts on a place, ``places`` and
     ``set_start_level`` — so the count rises to eighty-one. ADR-0177 §1:1's enumeration
     gains neither: in this milestone only the command line calls them (§3:7).
+
+    **ADR-0414 §5:7 removes one**, ``guard``, the owner's narrowing of a stored record
+    after the fact, and ``unguard`` stays (§17:2) — so the count falls to eighty.
     """
-    assert len(_method_names()) == 81
+    assert len(_method_names()) == 80
     assert "converse_spoken" not in _method_names()
     for retired in (
         "converse",
@@ -1002,6 +1005,7 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
         "establish_destination_trust",
         "standing_destination_trust",
         "revoke_destination_trust",
+        "guard",
     ):
         assert retired not in _method_names()
 
@@ -2160,6 +2164,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     effect record its ticket, each of which a peer at 155 refuses (ADR-0124 §9:2). **The
     method set does not move and stays at 81.**
 
+    **157 is ADR-0414 §5:7, on the method set.** ``AssistantEngine`` loses ``guard``, so
+    **the method set falls to 80**; ``unguard`` stays (§17:2), and no type a frame
+    carries changes. A peer at 156 may call a method a hub at 157 no longer answers.
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2168,7 +2176,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 156), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (80, 157), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

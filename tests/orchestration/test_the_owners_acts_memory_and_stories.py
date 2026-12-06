@@ -630,9 +630,7 @@ async def _writes(world: _World) -> list[object]:
         await engine.split_story(trip, [activation(_OPEN)]),
         await engine.move_story_members(trip, around, [activation(_OWN)]),
         await engine.merge_stories(around, trip),
-        await engine.guard("m-own"),
         await engine.unguard("m-shared"),
-        await engine.guard("m-own"),
         await engine.forget("m-placed"),
         await engine.forget(_NEVER_MEMORY),
         await engine.stop_activation(_OWN),
@@ -659,8 +657,8 @@ async def test_every_write_act_writes_what_it_wrote_over_the_stores_unbound(
     assert bound.rows() == today.rows()
     assert await _reads(bound) == await _reads(today)
     assert _counted(logs) == []
-    assert answers[13] is True, "the owner's memory is forgotten"
-    assert answers[15] is ActivationStop.ALREADY_ENDED
+    assert answers[11] is True, "the owner's memory is forgotten"
+    assert answers[13] is ActivationStop.ALREADY_ENDED
 
 
 def _as_never(value: object, *named: str) -> str:
@@ -690,7 +688,7 @@ async def test_a_write_naming_a_record_of_another_home_changes_nothing_and_answe
             unseen = world.named[name]
             assert await engine.forget(f"m-{name}") is False
             assert await engine.forget(_address(one)) is False
-            assert await engine.guard(f"m-{name}") is None
+            assert await engine.unguard(f"m-{name}") is None
             assert await engine.unguard(_address(one)) is None
             assert await engine.stop_activation(one) is ActivationStop.NO_SUCH_ACTIVATION
             for act in (
