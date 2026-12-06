@@ -617,8 +617,9 @@ async def test_a_replacement_that_fails_after_its_removal_keeps_the_row_standing
     [
         "UPDATE rows SET capability = '' WHERE seq = 2",
         "UPDATE rows SET name = 'other' WHERE seq = 2",
+        "DELETE FROM kinds",
     ],
-    ids=["blank-capability", "unheld-kind"],
+    ids=["blank-capability", "unheld-kind", "kind-record-gone"],
 )
 async def test_a_row_of_no_held_kind_fails_the_read_rather_than_hide(
     tmp_path: Path, damage: str
@@ -639,7 +640,11 @@ async def test_a_row_of_no_held_kind_fails_the_read_rather_than_hide(
         for member in (
             store.tables,
             lambda: store.table(SEARCH),
+            lambda: store.history(SEARCH),
+            lambda: store.write_starting_tables([SEARCH_START]),
             lambda: store.add_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID),
+            lambda: store.set_threshold(SEARCH, SOMEONE, Sureness.WEAK, by=OWNER_PERSON_ID),
+            lambda: store.remove_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID),
             lambda: store.set_default_rows(SEARCH, None, unknown_may=False, by=OWNER_PERSON_ID),
         ):
             with pytest.raises(PermissionTableStoreError, match="corrupt"):
