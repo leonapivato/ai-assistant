@@ -128,7 +128,6 @@ from ai_assistant.orchestration import (
     ConversationLifecycle,
     Engine,
     GrantOperations,
-    UpcomingEventStage,
 )
 from ai_assistant.orchestration import traces as operation_traces
 from ai_assistant.orchestration.acting import ActingStage, AuthorizedCall, AuthorizedRound
@@ -155,11 +154,6 @@ from ai_assistant.orchestration.planning import (
     PlanningStage,
 )
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
-from ai_assistant.orchestration.story_tidy_up import (
-    STORY_TIDY_UP_PROMPT,
-    ScheduledTidyUp,
-    StoryTidyUp,
-)
 from ai_assistant.orchestration.traces import OperationTraces
 from ai_assistant.permissions import (
     SqliteAuditTrail,
@@ -188,16 +182,11 @@ from ai_assistant.testing import (
     FakeMemoryWriter,
     FakeModelProvider,
     FakeNotificationOutbox,
-    FakeNotificationPolicy,
     FakeNotificationStore,
-    FakeNotificationWriter,
     FakePermissionLineStore,
     FakePersonModelStore,
     FakePlanStore,
-    FakeReader,
-    FakeSourceGrants,
     FakeSourceGrantStore,
-    FakeSourceReadRecorder,
     FakeSourceReadTrail,
     FakeStoryStore,
     FakeThingRecordStore,
@@ -206,7 +195,6 @@ from ai_assistant.testing import (
     FakeTraceRetention,
     FakeTraceSink,
     default_prompt,
-    source_grant,
 )
 from ai_assistant.testing.memories import HELD_EPISODE, memory
 from ai_assistant.testing.scores import OWNERS_SAY
@@ -614,39 +602,6 @@ async def _local_file_fetcher(now: Clock) -> None:
             fetcher.close()
 
 
-async def _scheduled_tidy_up(now: Clock) -> None:
-    """ADR-0358 §4:2's quiet period, measured from the clock as a run finds what is due.
-
-    Driven through ``run``, over the canonical fakes on a conforming clock, so the reading
-    under test is the run's own: it is the first thing a run reads, store or no story.
-    """
-
-    def conforming() -> datetime:
-        return _AWARE
-
-    stores = BoundStores(
-        memory=FakeMemoryStore(now=conforming), stories=FakeStoryStore(now=conforming)
-    )
-    await ScheduledTidyUp(
-        tidy_up=StoryTidyUp(
-            model=structured(FakeModelProvider()),
-            stores=stores,
-            excerpt_chars=10,
-            other_stories=0,
-            decisions=0,
-            budget=timedelta(minutes=1),
-            threshold=0.0,
-            prompt=default_prompt(STORY_TIDY_UP_PROMPT),
-        ),
-        stores=stores,
-        threshold=1,
-        quiet=timedelta(hours=1),
-        per_run=1,
-        budget=timedelta(minutes=1),
-        now=now,
-    ).run()
-
-
 async def _fake_plan_store(now: Clock) -> None:
     await FakePlanStore(now=now).export()
 
@@ -965,20 +920,6 @@ async def _store_health(now: Clock) -> None:
         StoreHealthReader(store=store, now=now).report()
 
 
-async def _upcoming(now: Clock) -> None:
-    """The stage reads the clock to place the lead window it notices within."""
-    await UpcomingEventStage(
-        reader=FakeReader(),
-        grants=FakeSourceGrants([source_grant()]),
-        writer=FakeNotificationWriter(
-            store=FakeNotificationStore(now=lambda: _AWARE), policy=FakeNotificationPolicy()
-        ),
-        reads=FakeSourceReadRecorder(),
-        now=now,
-        lead=timedelta(hours=1),
-    ).notice()
-
-
 #: Every seam that answers a refused reading by *raising*, verified against the
 #: code rather than against ADR-0026's own table — which predates most of them.
 #: ``FakeMemoryWriter`` was the first of those (ADR-0028), in scope for §7's
@@ -1008,7 +949,6 @@ SEAMS = [
     Seam("PhasePath", _phase_path, ClockReadingError),
     # ADR-0358 §4:2's quiet period, propagating for `ActingStage`'s reason: the
     # scheduled tidy-up adds no error class either.
-    Seam("ScheduledTidyUp", _scheduled_tidy_up, ClockReadingError),
     Seam("FakeMemoryStore", _fake_store, MemoryStoreError),
     Seam("FakeMemoryWriter", _fake_writer, MemoryStoreError),
     Seam("FakePlanStore", _fake_plan_store, PlanningError),
@@ -1041,7 +981,6 @@ SEAMS = [
     Seam("SqliteNotificationStore", _sqlite_notification_store, NotificationStoreError),
     Seam("SqlitePlanStore", _sqlite_plan_store, PlanningError),
     Seam("StoreHealthReader", _store_health, ClockReadingError),
-    Seam("UpcomingEventStage", _upcoming, ClockReadingError),
 ]
 
 
@@ -1330,14 +1269,8 @@ PROPAGATED: Final[dict[str, str]] = {
         "ADR-0309 adds **no** error class to `core.errors`, and a clock this process "
         "cannot read is not a round's outcome: no call ran and no message was claimed"
     ),
-    "ScheduledTidyUp": (
-        "ADR-0358 adds **no** error class to `core.errors`, and a clock this process "
-        "cannot read is not a failed tidy-up: no story was read as due, no model was "
-        "asked and nothing was written"
-    ),
     "CurrentTime": ("documented at ``tools/builtin.py:148``, and `tools` is not in §4's list"),
     "StoreHealthReader": _UNDECLARED,
-    "UpcomingEventStage": _UNDECLARED,
 }
 
 

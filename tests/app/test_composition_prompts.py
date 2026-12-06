@@ -26,7 +26,6 @@ from ai_assistant.core.prompts import PromptDeclaration, PromptOrigin
 from ai_assistant.memory._reconciler import MEMORY_RECONCILER_PROMPT
 from ai_assistant.models.follow_up import FOLLOW_UP_PROMPT
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
-from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT
 from ai_assistant.orchestration.planning import PLANNING_PROMPT
 from ai_assistant.orchestration.story_tidy_up import STORY_TIDY_UP_PROMPT
 from ai_assistant.orchestration.understanding import UNDERSTANDING_PROMPT
@@ -98,14 +97,14 @@ def test_each_default_ships_in_the_wheel_beside_its_module() -> None:
         assert f"{declaration.package.replace('.', '/')}/{declaration.filename}" in shipped
 
 
-def test_the_seven_prompts_carry_their_flags_and_values() -> None:
-    """§2:1: every prompt; the observer's three are removed with it (ADR-0416 §5:1)."""
+def test_the_six_prompts_carry_their_flags_and_values() -> None:
+    """§2:1: every prompt; the observer's three and the matters pass's are removed with
+    them (ADR-0416 §5:1)."""
     assert PROMPTS == (
         UNDERSTANDING_PROMPT,
         PLANNING_PROMPT,
         DIGESTING_PROMPT,
         STORY_TIDY_UP_PROMPT,
-        MATTERS_PASS_PROMPT,
         MEMORY_RECONCILER_PROMPT,
         FOLLOW_UP_PROMPT,
     )
@@ -119,9 +118,9 @@ def test_the_seven_prompts_carry_their_flags_and_values() -> None:
     for declaration in PROMPTS[2:]:
         assert declaration.flags == frozenset()
     assert not [one.name for one in PROMPTS if one.name.startswith("observer")]
+    assert "matters_pass" not in {one.name for one in PROMPTS}
     for declaration in (
         DIGESTING_PROMPT,
-        MATTERS_PASS_PROMPT,
         MEMORY_RECONCILER_PROMPT,
         FOLLOW_UP_PROMPT,
     ):

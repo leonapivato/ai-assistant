@@ -16,7 +16,7 @@ what it built.
 from __future__ import annotations
 
 import stat
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
@@ -28,37 +28,24 @@ from ai_assistant.app import build_engine
 from ai_assistant.app.composition import (
     PERSON_MODEL_FILENAME,
     PROFILE_FIELD_CHARS,
-    _policy_for_zone,
     seeded_time_zone,
 )
 from ai_assistant.core.config import EmbedderKind, Settings, load_settings
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    ClassReach,
-    DataTier,
-    NotificationCandidate,
-    NotificationCondition,
-    NotificationDispositionKind,
-    NotificationPreferences,
-    NotificationReach,
     PersonActHow,
     PersonModelAct,
     PersonModelWriteKind,
     ProfileField,
-    QuietWindow,
-    RecordHome,
     SightMode,
 )
-from ai_assistant.memory import DefaultNotificationPolicy
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
-from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.person_block import (
     KEPT_IN_MIND_CHARS,
     PLANNING_SUGGESTIONS,
     PersonBlocks,
 )
-from ai_assistant.orchestration.upkeep import RECONSIDERED, upkeep_run
 from ai_assistant.service.purge import _destroy
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY
@@ -68,7 +55,6 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import PersonModel
     from ai_assistant.orchestration.engine import Engine
-    from ai_assistant.orchestration.notifications import RulingPolicy
 
 pytestmark = pytest.mark.anyio
 
@@ -278,141 +264,23 @@ def test_the_seed_reads_the_variable_through_settings(monkeypatch: pytest.Monkey
 
 
 # --- the quiet windows in the owner's zone (§3:6) ------------------------------------
+# Both ruling paths the owner's zone was read for, the reconsideration and the
+# upcoming-event producer's write stage, are removed while ADR-0416 stands (§3:1, §5:1),
+# so the root composes neither and their cases went with them (§7:3).
 
 
-def _writer(engine: Engine) -> NotificationWriteStage:
-    """The producer's write stage: a deliberate reach-in."""
-    stage = engine._upcoming
-    assert stage is not None, "a configured calendar builds the producer"
-    writer = stage._writer
-    assert isinstance(writer, NotificationWriteStage)
-    return writer
-
-
-def _writer_pick(engine: Engine) -> RulingPolicy:
-    """The live path's pick, inside the producer's write stage: a deliberate reach-in."""
-    return _writer(engine)._policies
-
-
-def _engine_pick(engine: Engine) -> RulingPolicy:
-    pick = engine._notification_policies
-    assert pick is not None
-    return pick
-
-
-@pytest.mark.parametrize("on", [True, False], ids=["switch_on", "switch_off"])
-async def test_both_ruling_paths_pick_from_the_one_store_with_the_one_factory(
-    tmp_path: Path, *, on: bool
-) -> None:
+async def test_the_root_composes_no_ruling_path_for_the_owners_zone(tmp_path: Path) -> None:
+    """ADR-0416 §3:1, §5:1: neither ruling path is built, with the person model on or off."""
     settings = Settings(
         embedder=EmbedderKind.HASHING,
-        person_model=on,
+        person_model=True,
         calendar_reader_path=tmp_path / "calendar.ics",
     )
     engine = build_engine(settings, data_dir=tmp_path)
     try:
-        default = engine._notification_policy
-        picks = (_engine_pick(engine), _writer_pick(engine))
-        for pick in picks:
-            assert pick.default is default, "one hub policy, held twice"
-            assert pick._policy_for is _policy_for_zone
-        # Neither pick holds a store: each reads the zone through the person-model store
-        # the one holder binds to its run's sight (ADR-0384 §7:1, ADR-0388 §7:1).
-        writer = _writer(engine)
-        assert writer._stores is engine._stores, "the producer reads through the one holder"
-        assert writer._read_zone is on
-        if not on:
-            assert engine._stores._people is None
-            assert [await pick.pick_through(None) for pick in picks] == [default, default]
-            return
-        store = _store(engine)
-        assert engine._stores._people is store
-        await store.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.TIME_ZONE,
-            "Asia/Kolkata",
-            act=_PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        )
-        through = engine._stores.people(upkeep_run(RECONSIDERED).sight)
-        for picked in (await picks[0].pick_through(through), await picks[1].pick_through(through)):
-            assert isinstance(picked, DefaultNotificationPolicy)
-            assert picked._zone == ZoneInfo("Asia/Kolkata")
-    finally:
-        await engine.aclose()
-
-
-@pytest.mark.parametrize("on", [True, False], ids=["switch_on", "switch_off"])
-async def test_a_held_record_is_reconsidered_in_the_owners_quiet_window(
-    tmp_path: Path, *, on: bool
-) -> None:
-    """End to end over the real stores, on the hub's own clock.
-
-    The quiet window is the hour around now in Kolkata, five and a half hours from the
-    hub's UTC: quiet for the owner, and not for the hub. With the switch off, the
-    owner's zone is nowhere to be read, and the record interrupts as it did before.
-    """
-    kolkata = ZoneInfo("Asia/Kolkata")
-    local = datetime.now(UTC).astimezone(kolkata)
-    window = QuietWindow.between(
-        (local - timedelta(minutes=30)).time(), (local + timedelta(minutes=30)).time()
-    )
-    engine = build_engine(
-        Settings(embedder=EmbedderKind.HASHING, person_model=on), data_dir=tmp_path
-    )
-    try:
-        if on:
-            await _store(engine).set_field(
-                OWNER_PERSON_ID,
-                ProfileField.TIME_ZONE,
-                "Asia/Kolkata",
-                act=_PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-            )
-        notifications = engine._notifications
-        assert notifications is not None
-        noticed = datetime.now(UTC)
-        held = await notifications.admit(
-            NotificationCandidate(
-                candidate_key="k1",
-                producer="a-producer",
-                notification_class="calendar",
-                summary="something the user did not ask for",
-                noticed_at=noticed,
-                expires_at=noticed + timedelta(days=1),
-                confidence=0.5,
-                sensitivity=DataTier.PERSONAL,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-            ),
-            home=RecordHome.owners(),
-            policy=DefaultNotificationPolicy(),
-            placement=OWNERS_SCORE,
-        )
-        assert held.kind is NotificationDispositionKind.HOLD, "every class holds by default"
-        await engine.set_notification_preferences(
-            NotificationPreferences(
-                reaches=(
-                    ClassReach(notification_class="calendar", reach=NotificationReach.INTERRUPT),
-                ),
-                quiet_windows=(window,),
-            )
-        )
-
-        assert await engine.reconsider_notifications() == 1
-
-        assert held.notification_id is not None
-        ruled = await notifications.get(held.notification_id)
-        assert ruled is not None
-        if on:
-            assert ruled.kind is NotificationDispositionKind.HOLD
-            assert ruled.reason is NotificationCondition.QUIET_WINDOW
-        else:
-            assert ruled.kind is NotificationDispositionKind.INTERRUPT
+        assert not hasattr(engine, "reconsider_notifications")
+        assert not hasattr(engine, "_upcoming")
+        assert not hasattr(engine, "_notification_policies")
     finally:
         await engine.aclose()
 

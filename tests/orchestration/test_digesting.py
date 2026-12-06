@@ -39,7 +39,7 @@ from ai_assistant.orchestration.digesting import (
     DigestReply,
 )
 from ai_assistant.orchestration.held_results import HeldResult
-from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT
+from ai_assistant.orchestration.story_tidy_up import STORY_TIDY_UP_PROMPT
 from ai_assistant.testing import FakeModelProvider, default_prompt, prompt_from
 from ai_assistant.testing.memories import memory, sourced_support
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
@@ -232,7 +232,7 @@ def test_the_stage_refuses_another_prompts_template() -> None:
             provider=structured(_Provider(lambda _: _reply())),
             recorder=_Recorder(),
             part_chars=10_000,
-            prompt=default_prompt(MATTERS_PASS_PROMPT),
+            prompt=default_prompt(STORY_TIDY_UP_PROMPT),
         )
 
 

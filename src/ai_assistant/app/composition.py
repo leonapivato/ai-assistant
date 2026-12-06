@@ -88,8 +88,6 @@ from ai_assistant.orchestration import (
     Engine,
     GrantOperations,
     HeldSource,
-    NotificationWriteStage,
-    UpcomingEventStage,
 )
 from ai_assistant.orchestration.acting import ActingStage, OwnRecordsByCapability
 from ai_assistant.orchestration.approval_calls import ApprovalsSeams
@@ -114,7 +112,6 @@ from ai_assistant.orchestration.lookups import (
     ConnectionSearch,
     LookUps,
 )
-from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT, MattersPass
 from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS
 from ai_assistant.orchestration.payloads import ENVELOPE_RESERVE_BYTES
 from ai_assistant.orchestration.person_block import (
@@ -137,7 +134,6 @@ from ai_assistant.orchestration.story_calls import (
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_tidy_up import (
     STORY_TIDY_UP_PROMPT,
-    ScheduledTidyUp,
     StoryTidyUp,
 )
 from ai_assistant.orchestration.task_manager import TaskManagerLimits, TaskSchedulerSeams
@@ -197,7 +193,6 @@ from ai_assistant.tools.web_search import WEB_SEARCH_ID
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
     from pathlib import Path
-    from zoneinfo import ZoneInfo
 
     from ai_assistant.core.config import Settings
     from ai_assistant.core.prompts import PromptDeclaration
@@ -211,7 +206,6 @@ if TYPE_CHECKING:
         Forecaster,
         IdentityStore,
         MemoryStore,
-        NotificationPolicy,
         OutboundTransport,
         PermissionLineStore,
         PlanStore,
@@ -241,7 +235,6 @@ PROMPTS: Final[tuple[PromptDeclaration, ...]] = (
     PLANNING_PROMPT,
     DIGESTING_PROMPT,
     STORY_TIDY_UP_PROMPT,
-    MATTERS_PASS_PROMPT,
     MEMORY_RECONCILER_PROMPT,
     FOLLOW_UP_PROMPT,
 )
@@ -395,45 +388,10 @@ STORY_TIDY_UP_BUDGET: Final = timedelta(minutes=2)
 #: fits, and a story with fewer decisions than that shows them all.
 STORY_TIDY_UP_DECISIONS: Final = STORY_TIDY_UP_OTHER_STORIES
 
-#: ADR-0358 §4:2-§4:3's scheduled tidy-up: **tunable defaults**, ADR-0358's lane's choice
-#: set beside the matters pass's figures, not owner rulings; a hub changes them by a
-#: change here. A story is due once its notes and episodes pending, the count planning
-#: is shown (ADR-0307 §6:3), reach **5**, so a matter is tidied while it is moving; or
-#: once anything is pending and the newest of it came over **24 hours** ago, so a matter
-#: with one misfiled episode is tidied once it settles and its flag can be raised. A
-#: run starts at most **10** tidy-ups, the matters pass's completions per run, each a
-#: completion on consolidation's route; a run's time is bounded by
-#: ``scheduler_run_budget``, and it runs at ``consolidation_interval``.
-SCHEDULED_TIDY_UP_THRESHOLD: Final = 5
-
 #: ADR-0361 §3:5: how long an approval request waits on its person before it ends
 #: expired, its ticket expiring with it: **24 hours**, a constant of the composition
 #: root and not a setting, handed to the engine's Approvals channel.
 APPROVAL_EXPIRY: Final = timedelta(hours=24)
-SCHEDULED_TIDY_UP_QUIET: Final = timedelta(hours=24)
-SCHEDULED_TIDY_UP_PER_RUN: Final = 10
-
-#: The matters pass's bounds (ADR-0300 §9:3, ADR-0302 §5), chosen here as §5:4 has the
-#: building lane choose them; none is measured yet, and the test hub is where to.
-#:
-#: **Decisions shown: 5** (§5:4), the tidy-up's figure: those on the same stories come
-#: first, and a pair of stories decided on more than a few times is the case the bound
-#: is there to cut. **Completions per run: 10**, so a backlog after a quiet spell
-#: drains over a few runs rather than in one long one; a flag decided by rule needs no
-#: completion and is not counted. **Episodes per story: 6**, its latest links, so a
-#: split or a move can name what came to the story most recently, which is where a
-#: summary starts to look like two matters. **Notes per story: 5**, its newest, pending or
-#: not, each under a label a split or a move may name so that it goes too (ADR-0303
-#: §8:7), on the episodes' reasoning: the notes about the matter that moves are mostly
-#: the recent ones. **Excerpt: 1,000 characters**, half the
-#: tidy-up's, because a completion here is shown two or more stories' episodes and
-#: decides what they are about rather than folding in what was settled. A run's time
-#: is bounded by ``scheduler_run_budget``, and it runs at ``consolidation_interval``.
-MATTERS_PASS_DECISIONS: Final = 5
-MATTERS_PASS_FLAGS_PER_RUN: Final = 10
-MATTERS_PASS_EPISODES: Final = 6
-MATTERS_PASS_NOTES: Final = 5
-MATTERS_PASS_EXCERPT_CHARS: Final = 1000
 
 #: How many long-term memories recall keeps for one activation at most (ADR-0281 §3).
 #: Thin on purpose: recall leaves the story-following and the understanding-cued
@@ -753,22 +711,6 @@ def configured_accounts(settings: Settings) -> tuple[Account, ...]:
     return tuple(accounts)
 
 
-def _policy_for_zone(zone: ZoneInfo) -> NotificationPolicy:
-    """The policy whose quiet windows are read in a person's zone (ADR-0338 §3:6).
-
-    The factory both notification ruling paths hold, so each ruling is handed a policy
-    built over the zone it is for, which stays that instance's construction-time input
-    (ADR-0130 §6).
-
-    Args:
-        zone: The person's zone, as their profile sets it.
-
-    Returns:
-        The concrete policy over that zone.
-    """
-    return DefaultNotificationPolicy(timezone=zone)
-
-
 def _configured_telegram_relay(settings: Settings) -> TelegramRelay | None:
     """The relay a relayed Telegram line reaches, or ``None`` in direct mode (ADR-0330 §3).
 
@@ -1081,9 +1023,10 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
       driver cannot do is *name* ``record``, because ``mypy --strict`` runs over
       ``src`` and ``tests`` and the attribute is not on the annotated type
       (ADR-0097 §3);
-    * the **upcoming-event producer** is wired whenever a calendar source is
-      configured (ADR-0093 §7's disabled default), over its **own** reader instance
-      (ADR-0096 §5), and no stage ingests what a reader reads (ADR-0294 §1) — and
+    * the **calendar reader** is built whenever a calendar source is configured
+      (ADR-0093 §7's disabled default), for its identity and location alone: no stage
+      ingests what a reader reads (ADR-0294 §1), and the upcoming-event producer that
+      read it is removed (ADR-0416 §3:1, §5:1) — and
       this is the one place a
       concrete :class:`~ai_assistant.core.protocols.Reader` may be
       constructed at all, because ``lint-imports`` forbids ``ai_assistant.readers``
@@ -1199,9 +1142,10 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
     model = _build_model_provider(settings, _model_specs(settings))
     # Consolidation's route, built here and separately: it is one route and it never
     # falls back (ADR-0285 §5). The consolidation stage retired, and the route stays
-    # for the background work that rides it, the story tidy-up and the matters pass
-    # (ADR-0328 §14:4). Above the data directory with the rest, so a spec naming an
-    # uninstalled vendor fails the build rather than the first background run.
+    # for the background work that rides it, the story tidy-up (ADR-0328 §14:4), the
+    # matters pass that also rode it being removed (ADR-0416 §3:1, §5:1). Above the data
+    # directory with the rest, so a spec naming an uninstalled vendor fails the build
+    # rather than the first background run.
     consolidation_model = _build_consolidation_provider(settings, _consolidation_spec(settings))
     # The reconciler's route, on consolidation's shape and for its reasons
     # (ADR-0159 §3, ADR-0285 §5): one route, named rather than inherited, and no
@@ -1218,10 +1162,9 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
     # its own failure.
     #
     # **The calendar had two consumers: the request-path facet, retired with the
-    # old path's context provider (ADR-0309 §5), and ADR-0132's producer**, and
-    # ADR-0132 §3 requires the producer's read to be its own — "The
-    # producer performs its own ``Reader.read()`` on its own schedule, and derives
-    # nothing from the facet path's reading". It has no ingestion consumer, because
+    # old path's context provider (ADR-0309 §5), and ADR-0132's producer**, which
+    # read through its own instance (ADR-0132 §3) and is removed (ADR-0416 §3:1,
+    # §5:1), its instance with it. It has no ingestion consumer, because
     # scheduled ingestion into memory is retired (ADR-0294 §1); the count follows
     # the consumers. **Email has no reader at all**: it is not a grantable source
     # (ADR-0320 §3), and returns only through the channel model's design of an
@@ -1232,17 +1175,16 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
     # the grant operations list it as a grantable source, and ADR-0199 §3 reads the
     # calendar's name below. Whether the facet goes too is its own decision.
     #
-    # Both are built above the data directory, and they belong there for
+    # It is built above the data directory, and it belongs there for
     # #372's reason rather than by association: constructing a reader opens nothing
     # — it validates its figures (ADR-0093 §7a) and names a daemon
     # thread it has not started — so a window or cap outside its range fails the
     # build before any store is written.
     facet_reader = _build_calendar_reader(settings)
-    upcoming_reader = _build_calendar_reader(settings)
     # Every thing this hub holds, as the start records it (ADR-0381 §4:1): derived here,
     # above the data directory, so a thing no record can name fails the build before any
     # store is written (#372).
-    held = held_things(settings, sources=(facet_reader, upcoming_reader))
+    held = held_things(settings, sources=(facet_reader,))
     # Construct the embedder here too — above the data directory — so a missing or
     # unbuildable model fails as a ConfigurationError before any disk is touched
     # (ADR-0006 §2 default, #372's above-disk contract; see :func:`_build_embedder`).
@@ -1528,9 +1470,11 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
         # instance lock already covers, opened by the same process, and closed in the
         # same ordered shutdown.
         #
-        # **One object, passed twice** (ADR-0185 §4, ADR-0186 §10): as a
-        # `SourceReadRecorder` to the one driver left, the upcoming-event stage, and
-        # **whole, as the `SourceReadTrail`, to the engine**. Structural typing is what makes that
+        # **One object, for a driver and for the engine** (ADR-0185 §4, ADR-0186 §10): as
+        # a `SourceReadRecorder` to a driver, and **whole, as the `SourceReadTrail`, to the
+        # engine**. No driver is left since the upcoming-event producer was removed
+        # (ADR-0416 §3:1, §5:1), so it goes to the engine alone, which reads the rows a
+        # driver recorded before. Structural typing is what makes the two positions
         # sound, and the narrowing is the *annotation on the driver's constructor*
         # rather than anything done here — what a driver cannot do is name `recent`,
         # which is what keeps ADR-0093 §5's forbidden cursor out of a sensor's reach.
@@ -1582,7 +1526,9 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
         # ``RETRIEVAL`` emitter is wired on. The conditions §4 records exist only
         # inside ADR-0130 §3's atomic act, and the reconsideration path does not
         # reach the writer stage at all, so an emitter one layer up would miss
-        # every ruling that is not a first offer. The sink is the *same* trace
+        # every ruling that is not a first offer. Neither path runs while ADR-0416
+        # stands (its §3:1, §5:1): the store receives nothing new, and a person still
+        # reads and dismisses what it holds. The sink is the *same* trace
         # store the engine boundary and the memory seams append to, so one stream
         # carries every kind. It is a required argument with no default (§10), so
         # a composition that omitted it would not type-check.
@@ -1631,15 +1577,11 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             directory, opened=opened
         )
 
-        # ADR-0130 §4 and §5's deterministic ruling, built once and held twice: the
-        # engine hands it to the store on the reconsideration path, and the write
-        # stage below hands it to the same store on the live path. One object over
-        # `Settings.timezone`, the hub's default, and beside it one factory for a
-        # person's zone (ADR-0338 §3:6): both paths read the owner's zone from the
-        # one person-model store just before each ruling and hand the store the
-        # policy for it, so the two cannot disagree about the person's night. Each
-        # policy's zone stays its construction-time input (§6). Where the person
-        # model is off, both hand every ruling this one policy, as before.
+        # ADR-0130 §4 and §5's deterministic ruling, over `Settings.timezone`, the hub's
+        # default, and wired beside the store as §3 pairs them. Its two ruling paths, the
+        # reconsideration and the upcoming-event producer's write stage, are removed
+        # (ADR-0416 §3:1, §5:1), so nothing hands it to the store while that decision
+        # stands.
         notification_policy = DefaultNotificationPolicy(timezone=settings.timezone)
 
         # **The one registered egress integration, where a deployment configured
@@ -2016,9 +1958,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
         # withholds or counts is each store's construction (§7:10), not the holder's. The
         # person-model store is in it where the switch is on, and the writer persisting to
         # that memory store, which a producer writes by bound to its sight (§7:6). The
-        # channels' readers read a work's window through it (§7:9), and the upkeep runs
-        # read and write through it by each run's sight (ADR-0384 §7:1), the notification
-        # store the reconsideration's.
+        # channels' readers read a work's window through it (§7:9).
         pass_stores = BoundStores(
             memory=memory,
             stories=stories,
@@ -2027,33 +1967,6 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             plans=plans,
             writer=writer,
             notifications=notifications,
-        )
-        # **ADR-0130 §3's producer seam, concrete at last** (#964). Until leg 10's
-        # first producer existed there was nothing to hold it and this root said so;
-        # ADR-0132's producer is that holder, so the seam is composed here, over the
-        # *same* store the engine's surface reads and the *same* outbox the engine
-        # serves polls from. A second store would let a ruled notification be
-        # unreadable and undismissable through the surfaces the user has (ADR-0028
-        # §4), and a second outbox would break ADR-0131 §3b's invariant outright.
-        #
-        # **The outbox is what makes the live handoff exist** (ADR-0131 §3b): "When
-        # a ``NotificationWriter`` call returns an actionable ``INTERRUPT``
-        # disposition, the same call path calls ``NotificationOutbox.offer`` with
-        # that candidate before it returns to the producer", and §3b's startup
-        # reconciliation is a repair for a handoff that did not happen rather than
-        # the trigger a notification relies on. It is passed explicitly rather than
-        # defaulted, so a root that meant "there is nowhere to deliver" would have
-        # to say so.
-        #
-        # **Over the holder** (ADR-0388 §7:1): the upcoming-event producer reads the
-        # owner's zone and rules into the notification store through the stores the
-        # holder binds to its run's sight, the zone read where the person model is on.
-        notification_writer = NotificationWriteStage(
-            stores=pass_stores,
-            policy=notification_policy,
-            outbox=outbox,
-            policy_for=_policy_for_zone,
-            read_zone=person_model is not None,
         )
         # ADR-0300 §5's tidy-up, **one operation** for planning's tidy-up call (ADR-0300 §10:4), so
         # at most one run is on a story at a time (§5:10). Its lookalike search keeps what recall
@@ -2202,8 +2115,8 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # reads and the ceiling the seam enforces cannot disagree — while an
             # adapter reaching this member acquires no route to an admission.
             spend=trail,
-            # The very trail the upcoming-event driver records into, handed over
-            # **whole** here and narrowed to `SourceReadRecorder` there (ADR-0185 §4,
+            # The very trail a driver records into, handed over **whole** here, where a
+            # driver is handed it narrowed to `SourceReadRecorder` (ADR-0185 §4,
             # ADR-0186 §10). This is the only position that names the wide seam, and
             # it is what makes `recent_reads` and `export_reads` answer about the
             # reads that actually happened rather than about an empty second store.
@@ -2261,39 +2174,6 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 episodes=STORY_SHORT_VIEW_EPISODES,
             ),
             story_links=StoryLinksStage(stores=pass_stores),
-            # ADR-0300 §9:3's matters pass, as ADR-0302 §5 builds it, which the
-            # scheduler's `matters_pass` row runs on consolidation's interval. On
-            # **consolidation's route**, for the tidy-up's reason: background work over
-            # the assistant's own records that nobody waits on, and a flag whose
-            # completion fails is decided on a later run, so it needs no fallback. Over
-            # the same story store and memory store as every other story reader.
-            matters_pass=MattersPass(
-                # ADR-0354 §6:2: consolidation's route, as its `StructuredCompleter`.
-                model=consolidation_model,
-                # ADR-0384 §7:1: through the one holder, by each run's sight.
-                stores=pass_stores,
-                excerpt_chars=MATTERS_PASS_EXCERPT_CHARS,
-                flags_per_run=MATTERS_PASS_FLAGS_PER_RUN,
-                decisions=MATTERS_PASS_DECISIONS,
-                episodes=MATTERS_PASS_EPISODES,
-                notes=MATTERS_PASS_NOTES,
-                budget=settings.scheduler_run_budget,
-                # ADR-0334 §3:5: its instruction, as read at start, default or override.
-                prompt=prompts[MATTERS_PASS_PROMPT.name],
-            ),
-            # ADR-0358 §4's scheduled tidy-up, which the scheduler's `scheduled_tidy_up`
-            # row runs just before the matters pass, on consolidation's interval: over
-            # the one tidy-up planning's call runs, so a story is tidied by one run at a
-            # time whoever started it (ADR-0300 §5:10), and the same story store.
-            scheduled_tidy_up=ScheduledTidyUp(
-                tidy_up=tidy_up,
-                stores=pass_stores,
-                threshold=SCHEDULED_TIDY_UP_THRESHOLD,
-                quiet=SCHEDULED_TIDY_UP_QUIET,
-                per_run=SCHEDULED_TIDY_UP_PER_RUN,
-                budget=settings.scheduler_run_budget,
-                now=_utcnow,
-            ),
             # The two speech seams, each under the deadline decorator ADR-0200 §1
             # puts on the *wrapper* rather than in the seam, "so that it composes
             # over every implementation" (ADR-0118 §2). Wired **together**: half a
@@ -2439,41 +2319,6 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 # written, bound to its sight; the turn it records is ADR-0387 §3:1's.
                 stores=pass_stores,
             ),
-            # Leg 10's upcoming-event producer (ADR-0132). **The first holder of
-            # ADR-0130 §3's seam**, and the reason `notification_writer` above
-            # exists at all.
-            #
-            # **Its own reader, its own grant scope, its own cadence** — three
-            # independences ADR-0132 states separately because each is a different
-            # ADR's rule. The reader is not shared (§3, ADR-0096 §5); the read is
-            # gated on `NOTIFY` and on nothing else, so a live `INGEST`
-            # grant on this calendar authorises it not at all (§2, ADR-0133 §2);
-            # and its interval is its own field (§4).
-            #
-            # **Built whenever a source is configured, and armed only by its own
-            # interval.** The stage's presence answers "is there anything to read";
-            # the scheduler's row answers "should it be read on a timer"; and the
-            # grant answers "may it be read for this". None of the three stands in
-            # for another (ADR-0097 §8), which is why the stage is wired here even
-            # when `calendar_upcoming_interval` is `None`.
-            upcoming=(
-                None
-                if upcoming_reader is None
-                else UpcomingEventStage(
-                    reader=upcoming_reader,
-                    grants=grants,
-                    writer=notification_writer,
-                    reads=reads,
-                    # §1 enumerates a clock among the producer's collaborators, so
-                    # it is injected here rather than reached for — the same seam
-                    # the grant operations above take, and for ADR-0026's reason.
-                    # §4 then anchors every instant the producer uses on the
-                    # reading's own `read_at`, so nothing in the stage reads it and
-                    # a test pins that it never does.
-                    now=_utcnow,
-                    lead=settings.calendar_upcoming_lead,
-                )
-            ),
             # Leg 10's notification chassis (ADR-0130 §3, §9). **The two are wired
             # together or not at all**, which the ``Engine`` refuses to be built
             # without: a store with no policy could hold records nothing rules, and
@@ -2496,25 +2341,20 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # person a notification is for, and in this value where theirs is empty
             # (ADR-0338 §3:6, superseding §6:4's single source). A zone is never an
             # argument to a ruling, because a caller free to vary it could move the
-            # user's night: the engine picks, per ruling, which policy to hand over,
-            # this one or one `_policy_for_zone` built for the person's zone. And
-            # `Settings` has already refused an unknown IANA zone at load, as the
-            # person-model store refuses one on every write (§3:2).
+            # user's night. And `Settings` has already refused an unknown IANA zone at
+            # load, as the person-model store refuses one on every write (§3:2).
             #
-            # **The `NotificationWriter` is composed above rather than here**, and
-            # that placement is §1's: the seam belongs to the *producer*, not to
-            # this façade — "A producer holds no channel, no delivery seam and no
-            # client connection", and the converse is that the engine holds no
-            # producer seam. It is built beside the store it writes through and
-            # handed to `upcoming` above. The store's `purge` needs no wiring
-            # either — the engine calls it behind ADR-0083 §7's existing
-            # retention-purge operation, as `PurgeReport.notifications`, exactly as
-            # ADR-0130 §7 requires and as the trace store's sweep already does.
+            # **No `NotificationWriter` is composed**: the seam belongs to the
+            # *producer* (§1), and the one producer, the upcoming-event producer, is
+            # removed (ADR-0416 §3:1, §5:1), as is the reconsideration. So nothing is
+            # ruled into the store while that decision stands, and the surfaces a
+            # person reads and dismisses held notifications through are unchanged.
+            # The store's `purge` needs no wiring either — the engine calls it behind
+            # ADR-0083 §7's existing retention-purge operation, as
+            # `PurgeReport.notifications`, exactly as ADR-0130 §7 requires and as the
+            # trace store's sweep already does.
             notifications=notifications,
             notification_policy=notification_policy,
-            # ADR-0338 §3:6: the same factory the write stage holds; the engine reads
-            # the owner's zone from the store its person block reads, where it is on.
-            notification_policy_for=_policy_for_zone,
             # ADR-0131's delivery seam. The outbox reaches the engine as
             # ``orchestration``'s own ``DeliveryOutbox`` rather than as ``core``'s
             # ``NotificationOutbox``, because §3b gives the latter "exactly one
@@ -2554,7 +2394,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 store=grants,
                 sources=_held_sources(
                     settings,
-                    calendar=(facet_reader, upcoming_reader),
+                    calendar=(facet_reader,),
                 ),
                 id_factory=_uuid,
                 clock=_utcnow,
@@ -2607,7 +2447,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 # And the notification store, on the same ordering and for the
                 # same reason (ADR-0130 §9). It is closed **before** the trace
                 # store because it emits nothing into one; what it must outlive is
-                # the drain of the reconsideration job, which the façade has
+                # the drain of the façade's own calls on it, which the façade has
                 # already waited on by the time any of these run.
                 _as_async(notifications.close),
                 # The connection store, on the same ordering as the other Tier 1
@@ -3570,8 +3410,8 @@ def _build_model_provider(settings: Settings, specs: Sequence[str]) -> RoutingPr
 def _consolidation_spec(settings: Settings) -> str:
     """The one ``"provider:model"`` spec of consolidation's route (ADR-0285 §5).
 
-    The consolidation stage retired; the route stays, and the story tidy-up and the
-    matters pass ride it (ADR-0328 §14:4).
+    The consolidation stage retired; the route stays, and the story tidy-up rides it
+    (ADR-0328 §14:4), the matters pass that also rode it being removed (ADR-0416 §3:1).
 
     ``consolidation_model`` when the operator named one; otherwise ``default_model``
     — **the route already configured for conversation**, and deliberately not the
@@ -3604,8 +3444,8 @@ def _build_consolidation_provider(settings: Settings, spec: str) -> RetryingProv
 
     The deliberate difference from :func:`_build_model_provider`: **a call on this
     route is never re-sent to a second provider.** The route outlived the stage it is
-    named for (ADR-0328 §14:4); the story tidy-up and the matters pass ride it, and
-    what follows was argued for consolidation and holds for both: each is
+    named for (ADR-0328 §14:4); the story tidy-up rides it, and
+    what follows was argued for consolidation and holds for it: it is
     background work over the assistant's own records that nobody waits on.
     ADR-0013 §4 already rules the mechanism — "a caller who names a model has
     already chosen" — and its own Consequences decide the case:

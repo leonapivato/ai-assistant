@@ -538,17 +538,13 @@ def test_the_write_stage_holds_no_store() -> None:
 
 
 def test_the_upkeep_runs_and_a_works_tidy_up_hold_no_store() -> None:
-    """The matters pass, the scheduled tidy-up, the tidy-up itself, the readers of
-    ``story_flags`` and the story calls (milestone 22's B9b) take the holder or a store it
-    bound to a run's or a work's sight alone; the reconsideration reads through the engine's
-    holder, as ``RulingPolicy`` picks through the store bound to its run's sight."""
+    """The tidy-up itself, the readers of ``story_flags`` and the story calls (milestone
+    22's B9b) take the holder or a store it bound to a run's or a work's sight alone, as
+    ``RulingPolicy`` picks through the store bound to its run's sight. The matters pass, the
+    scheduled tidy-up and the reconsideration, which did too, are removed while ADR-0416
+    stands (§3:1, §5:1)."""
     held = unbound_holders()
     for converted in (
-        "matters_pass.py:MattersPass",
-        "matters_pass.py:_apply",
-        "matters_pass.py:_held_notes",
-        "matters_pass.py:_members",
-        "matters_pass.py:_settled",
         "story_calls.py:StoryCalls",
         "story_flags.py:read_headers",
         "story_flags.py:read_log",
@@ -556,9 +552,7 @@ def test_the_upkeep_runs_and_a_works_tidy_up_hold_no_store() -> None:
         "story_flags.py:read_versions",
         "story_flags.py:recorded_decisions",
         "story_flags.py:reread",
-        "story_tidy_up.py:ScheduledTidyUp",
         "story_tidy_up.py:StoryTidyUp",
-        "story_tidy_up.py:_linked_at",
         "upkeep.py:UpkeepRun",
         "upkeep.py:upkeep_run",
     ):
@@ -568,9 +562,10 @@ def test_the_upkeep_runs_and_a_works_tidy_up_hold_no_store() -> None:
 
 
 def test_the_pin_pass_and_the_upcoming_event_producer_hold_no_store() -> None:
-    """The pin pass and the upcoming-event producer's reads and writes are a run's
-    (ADR-0388 §4, §7, milestone 22's B11e): each takes the holder or a store it bound to
-    a run's or an episode's sight alone, so neither is listed. No holder is left to B9."""
+    """The pin pass and the upcoming-event producer's reads and writes were a run's
+    (ADR-0388 §4, §7, milestone 22's B11e). Both are removed while ADR-0416 stands (§3:1,
+    §5:1); the write stage the producer held stays, and takes the holder alone, so it is
+    not listed. No holder is left to B9."""
     held = unbound_holders()
     for converted in (
         "notifications.py:NotificationWriteStage",

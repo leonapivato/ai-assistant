@@ -29,7 +29,6 @@ from ai_assistant.core.reply_shapes import read_reply, reply_shape_version
 from ai_assistant.core.types import ProposedActivationUnderstanding, ReplyFailure
 from ai_assistant.orchestration import planning
 from ai_assistant.orchestration.digesting import DigestReply
-from ai_assistant.orchestration.matters_pass import MattersPassReply
 from ai_assistant.orchestration.story_tidy_up import TidyUpReply
 from ai_assistant.service.lock import InstanceLock
 
@@ -921,7 +920,6 @@ def test_every_moved_consumers_shape_is_one_a_recording_can_name() -> None:
     """§8:7, §9:8: each shape a moved stage records is found by its recorded name."""
     for shape in (
         DigestReply,
-        MattersPassReply,
         TidyUpReply,
     ):
         assert replay_tool.REPLY_SHAPES_BY_NAME[shape.__name__] is shape
@@ -935,6 +933,7 @@ def test_a_suite_case_is_sent_with_the_shape_its_stage_sends() -> None:
     assert shape("understanding") is ProposedActivationUnderstanding
     assert shape("planning") is None
     assert shape("observer_scout") is None
+    assert shape("matters_pass") is None
 
 
 def test_the_suites_reader_and_the_stage_read_one_reply_alike() -> None:

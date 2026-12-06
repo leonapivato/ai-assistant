@@ -1,8 +1,10 @@
 """The domains the upkeep runs tend, and the budget one firing shares (ADR-0384 §1:3, §3:4, §10).
 
-What each job does with its domain is in its own module's tests: the scheduled tidy-up's
-in ``test_scheduled_tidy_up.py`` and ``test_story_tidy_up.py``, the matters pass's in
-``test_matters_pass.py``, and the reconsideration's in ``test_engine_notifications.py``.
+The jobs that tended a domain, the scheduled tidy-up, the matters pass and the
+reconsideration, are removed while ADR-0416 stands (§3:1, §5:1), their cases with them.
+What a tidy-up does with the domain it is handed is in ``test_story_tidy_up.py`` and
+``test_upkeep_sight.py``. The constants and the budget stay in ``upkeep.py``, for the later
+lane ADR-0416 §10 leaves them to, and keep their cases here.
 """
 
 from __future__ import annotations

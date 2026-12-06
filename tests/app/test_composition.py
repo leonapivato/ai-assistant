@@ -42,8 +42,6 @@ from ai_assistant.core.errors import (
     ConfigurationError,
     ConnectionStoreError,
     ModelError,
-    ReaderError,
-    SourceNotGrantedError,
     TraceStoreError,
 )
 from ai_assistant.core.protocols import (
@@ -56,7 +54,6 @@ from ai_assistant.core.protocols import (
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     BeliefBand,
-    ClassReach,
     DataTier,
     EpisodicMemory,
     GrantScope,
@@ -65,7 +62,6 @@ from ai_assistant.core.types import (
     MemorySource,
     MemoryUpdateProposal,
     NotificationCandidate,
-    NotificationPreferences,
     NotificationReach,
     Placement,
     Provenance,
@@ -90,12 +86,6 @@ from ai_assistant.memory import (
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.models import BoundedEmbedder, HashingEmbedder
 from ai_assistant.orchestration import Engine
-from ai_assistant.orchestration.upcoming import (
-    NOTIFICATION_CLASS as UPCOMING_NOTIFICATION_CLASS,
-)
-from ai_assistant.orchestration.upcoming import (
-    PRODUCER as UPCOMING_PRODUCER,
-)
 from ai_assistant.permissions import (
     SqliteAuditTrail,
     SqliteSourceReadTrail,
@@ -167,30 +157,16 @@ async def test_build_engine_wires_the_durable_plan_store_as_one_shared_instance(
         await engine.aclose()
 
 
-async def test_build_engine_wires_one_read_trail_into_every_driver_and_the_facade(
+async def test_build_engine_hands_the_facade_the_read_trail_and_wires_no_driver(
     tmp_path: Path,
 ) -> None:
-    """The trail the drivers record into is the trail the engine reads (ADR-0186 §10).
+    """The façade reads the one durable trail (ADR-0186 §10), and no driver writes it.
 
-    **The single-instance obligation with the most ways to get it wrong**, because
-    this object is passed to every driver and to the façade, under two different
-    types: narrowed to ``SourceReadRecorder`` at each driver, and whole as a
-    ``SourceReadTrail`` at the façade (ADR-0185 §4). Structural typing is what makes
-    that sound, and it is also what makes the mistake invisible — a *second*
-    ``SqliteSourceReadTrail`` satisfies both seams just as well, so nothing but
-    identity distinguishes the right wiring from a façade reading an empty store
-    while the drivers write to a full one.
-
-    Nothing catches that but this assertion. It type-checks, every unit test passes
-    against a harness that wires itself correctly, and the deployed failure is the
-    quietest one available: ``recent_reads`` answers ``()``, which is also the
-    truthful answer for a hub that has genuinely read nothing. It is the shape
-    #1485 records for the audit trail one store over — a correct value with no
-    reader — arriving as a wiring slip rather than as a missing surface.
-
-    The calendar source is configured so that its driver exists: with it unset the
-    upcoming stage is ``None``, and the case would assert only the façade's half, which
-    is the half that cannot be wrong on its own.
+    The one driver ADR-0185 §5 wired a recorder into, the upcoming-event producer, is
+    removed while ADR-0416 stands (§3:1, §5:1), so a configured calendar source builds
+    no stage, and asking the engine to notice is no operation it has. The façade still
+    holds the trail, so ``recent_reads`` answers about the reads a driver recorded
+    before.
     """
     settings = Settings(
         embedder=EmbedderKind.HASHING,
@@ -199,13 +175,10 @@ async def test_build_engine_wires_one_read_trail_into_every_driver_and_the_facad
     )
     engine = build_engine(settings, data_dir=tmp_path)
     try:
-        trail = engine._reads
-        assert isinstance(trail, SqliteSourceReadTrail)
-
-        # Every driver ADR-0185 §5 wires a recorder into, reached through the engine
-        # rather than rebuilt — so this asserts the object the façade actually holds.
-        assert engine._upcoming is not None
-        assert engine._upcoming._reads is trail
+        assert isinstance(engine._reads, SqliteSourceReadTrail)
+        assert not hasattr(engine, "_upcoming")
+        assert not hasattr(engine, "notice_upcoming_events")
+        assert await engine.recent_reads() == ()
     finally:
         await engine.aclose()
 
@@ -1178,33 +1151,6 @@ async def _grant_the_calendar(engine: Engine) -> None:
     await engine.grant(CALENDAR_READER_NAME, scope=[GrantScope.NOTIFY])
 
 
-async def test_build_engine_wires_the_upcoming_driver_on_a_configured_path(
-    tmp_path: Path,
-) -> None:
-    """A configured source is now enough to *wire*, and never enough to *read*.
-
-    Until ADR-0102 §7 this needed two conditions: a path, and a ``SourceGrants``
-    the composition root was handed — which nothing in production ever handed it,
-    so ``build_engine`` wired no driver and no deployment read a calendar (#684).
-    The store is opened here now, so the seam is always present and only the
-    *grant* decides whether anything is read: the upcoming-event stage exists and
-    refuses.
-    """
-    settings = Settings(
-        embedder=EmbedderKind.HASHING,
-        calendar_reader_path=_one_event_calendar(tmp_path),
-    )
-    engine = build_engine(settings, data_dir=tmp_path)
-    try:
-        assert engine._upcoming is not None
-        # ADR-0097 §8: an installation that has been reading a source stops
-        # reading it until the user grants. Nothing is minted from configuration.
-        with pytest.raises(SourceNotGrantedError):
-            await engine.notice_upcoming_events()
-    finally:
-        await engine.aclose()
-
-
 async def test_build_engine_offers_the_configured_source_with_its_location(
     tmp_path: Path,
 ) -> None:
@@ -1212,9 +1158,9 @@ async def test_build_engine_offers_the_configured_source_with_its_location(
 
     The identity comes from the reader object rather than from a setting (§7's
     clause), and the location is the configured path — carried by this response and
-    by no durable record anywhere (§6, ADR-0097 §9a). The two ``CalendarReader``
-    instances ADR-0096 §5 requires deduplicate to **one** entry, which is the other
-    half of §7's rule.
+    by no durable record anywhere (§6, ADR-0097 §9a). One ``CalendarReader`` is
+    built, the upcoming-event producer's own instance having gone with it (ADR-0416
+    §5:1), and it is offered as **one** entry.
     """
     source = _one_event_calendar(tmp_path)
     settings = Settings(embedder=EmbedderKind.HASHING, calendar_reader_path=source)
@@ -1606,9 +1552,9 @@ async def test_the_notification_surface_answers_instead_of_refusing(
     Until this wiring existed every one of them raised ``ConfigurationError`` in
     ``Engine.notice_upcoming_events``'s shape — and "no store is composed" and "nothing is held"
     are different facts, so answering an empty page would have reported the second
-    while the first was true. The read, the preferences and the maintenance drain
-    are asserted together because it is exactly the *pairing* the engine refuses
-    to be built without: a store with no policy could hold records nothing rules.
+    while the first was true. The read and the preferences are asserted together
+    because it is exactly the *pairing* the engine refuses to be built without: a
+    store with no policy could hold records nothing rules.
     """
     engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
     try:
@@ -1620,9 +1566,8 @@ async def test_the_notification_surface_answers_instead_of_refusing(
         assert preferences.reach_for("a-class-nobody-has-named") is NotificationReach.HOLD
         assert preferences.interruption_budget == 3
         assert preferences.quiet_windows == ()
-        # The maintenance drain runs rather than refusing, and rules nothing:
-        # with no producers there is nothing due (ADR-0130 §5).
-        assert await engine.reconsider_notifications() == 0
+        # No reconsideration runs while ADR-0416 stands (§3:1, §5:1).
+        assert not hasattr(engine, "reconsider_notifications")
     finally:
         await engine.aclose()
 
@@ -1842,8 +1787,8 @@ async def test_only_the_maintenance_operation_is_handed_the_trace_store(
         holders = _holders_of(engine, built[0])
         # The memory store is the engine's own; the writer's sink and the notification
         # store's are reached through the one holder (ADR-0383 §7:6), first through the
-        # activation writer that holds it, which the reconsideration reads and re-rules
-        # through too (ADR-0384 §7:1). The observer, which reached them first before, is
+        # activation writer that holds it. The observer, which reached them first before,
+        # and the reconsideration, which read and re-ruled through the holder too, are
         # removed while ADR-0416 stands (§3:1, §5:1).
         assert sorted(holders) == [
             "engine._conversations.activation_writer._stores._notifications._traces._sink",
@@ -1972,30 +1917,6 @@ def _holders_of(root: object, target: object, *, depth: int = 7) -> list[str]:
     return found
 
 
-async def test_the_drivers_and_the_grant_operations_share_one_store(
-    tmp_path: Path,
-) -> None:
-    """ADR-0102 §7: the *same object*, passed twice.
-
-    A second store would let a user grant a source the gate then reads a different
-    answer about — the failure mode that looks like nothing at all, because both
-    halves work and disagree. Structural typing is what makes one object serve
-    both seams (ADR-0097 §3), and the narrowing is the annotation on the driver's
-    constructor rather than anything the composition root does.
-    """
-    settings = Settings(
-        embedder=EmbedderKind.HASHING,
-        calendar_reader_path=_one_event_calendar(tmp_path),
-    )
-    engine = build_engine(settings, data_dir=tmp_path)
-    try:
-        stage = engine._upcoming
-        assert stage is not None
-        assert stage._grants is engine._grants._store
-    finally:
-        await engine.aclose()
-
-
 async def test_email_is_not_offered_even_where_its_old_store_is_configured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2024,27 +1945,7 @@ async def test_email_is_not_offered_even_where_its_old_store_is_configured(
         await engine.aclose()
 
 
-async def test_build_engine_wires_no_reader_when_no_source_is_configured(
-    tmp_path: Path,
-) -> None:
-    """The shipping default, and the refusal that keeps it honest (ADR-0093 §7).
-
-    "Every reader ships **disabled by default**, and the reason is that nothing may
-    read a user's personal files because a default said so." So the ordinary
-    deployment builds no stage — and asking it to notice upcoming events is a wiring
-    fault it refuses, rather than an empty count indistinguishable from a source
-    that had nothing to say (§8).
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        assert engine._upcoming is None
-        with pytest.raises(ConfigurationError):
-            await engine.notice_upcoming_events()
-    finally:
-        await engine.aclose()
-
-
-async def test_a_configured_but_missing_source_fails_at_run_time_and_not_at_build(
+async def test_a_configured_but_missing_source_does_not_fail_the_build(
     tmp_path: Path,
 ) -> None:
     """The split ADR-0093 §7 draws, honoured by the layer that could break it.
@@ -2054,7 +1955,9 @@ async def test_a_configured_but_missing_source_fails_at_run_time_and_not_at_buil
     time, "where it degrades under §6 rather than refusing to start". A hub that
     would not boot because a calendar file sat on an unmounted volume would turn an
     advisory source into a boot dependency, which is the coupling ADR-0008 §4
-    declined for the whole context subsystem.
+    declined for the whole context subsystem. Nothing reads the source while ADR-0416
+    stands (its upcoming-event producer is removed, §3:1, §5:1), so the run-time half
+    has no reader to fail; the source is still offered and granted.
     """
     settings = Settings(
         embedder=EmbedderKind.HASHING,
@@ -2062,14 +1965,8 @@ async def test_a_configured_but_missing_source_fails_at_run_time_and_not_at_buil
     )
     engine = build_engine(settings, data_dir=tmp_path)
     try:
-        assert engine._upcoming is not None
-        # Granted first, so the failure this reaches is the *read* rather than the
-        # gate: ADR-0097 §5 refuses before the source is resolved, so an ungranted
-        # engine would raise ``SourceNotGrantedError`` and prove nothing about a
-        # missing file.
+        assert [one.source for one in await engine.grantable_sources()] == [CALENDAR_READER_NAME]
         await engine.grant(CALENDAR_READER_NAME, scope=[GrantScope.NOTIFY])
-        with pytest.raises(ReaderError):
-            await engine.notice_upcoming_events()
     finally:
         await engine.aclose()
 
@@ -2630,151 +2527,6 @@ class TestBuildMeasureReader:
         )
 
         assert "empty" in report.render()
-
-
-# --- ADR-0132's producer, and the seam it is the first holder of -------------
-
-
-def _imminent_event_calendar(directory: Path) -> Path:
-    """A minimal ``.ics`` with one event ten minutes from now, and its path.
-
-    ``_one_event_calendar``'s shape with a nearer start: an hour ahead sits inside
-    the reader's seven-day window but *outside* the producer's thirty-minute lead,
-    so a case about noticing needs an occurrence the lead window actually reaches.
-    Written against the real clock for that helper's reason — the composition root
-    deliberately leaves the reader's clock at its default, and inventing a second
-    one here would be the second timezone source ADR-0093 §7b refuses.
-    """
-    begins = datetime.now(UTC) + timedelta(minutes=10)
-    ends = begins + timedelta(minutes=30)
-    stamp = "%Y%m%dT%H%M%SZ"
-    path = directory / "calendar.ics"
-    path.write_bytes(
-        (
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ai-assistant tests//EN\r\n"
-            "BEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20260101T000000Z\r\n"
-            f"DTSTART:{begins.strftime(stamp)}\r\nDTEND:{ends.strftime(stamp)}\r\n"
-            "SUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-        ).encode()
-    )
-    return path
-
-
-async def test_build_engine_wires_no_producer_when_no_source_is_configured(
-    tmp_path: Path,
-) -> None:
-    """The shipping default, and the refusal that keeps it honest (ADR-0132 §4).
-
-    The ordinary deployment builds no producer stage — and asking it to notice is a
-    wiring fault it refuses, rather than a zero count indistinguishable from a
-    calendar with nothing starting soon. A deployment whose stage failed to wire
-    would otherwise look healthy forever while noticing nothing, which is the shape
-    ADR-0022 §4a refuses.
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        assert engine._upcoming is None
-        with pytest.raises(ConfigurationError):
-            await engine.notice_upcoming_events()
-    finally:
-        await engine.aclose()
-
-
-async def test_the_producer_reads_only_on_a_notify_grant(tmp_path: Path) -> None:
-    """ADR-0132 §2 and ADR-0133 §2, over the surface a person actually uses.
-
-    The uses are independent: "a live ``INGEST`` grant on this calendar authorises
-    this read no more than a ``FACET`` one does", and ADR-0133 §3 rules that no grant
-    recorded before the member existed acquires it. ``INGEST`` can no longer be
-    granted through the surface (ADR-0294 §4) and ``FACET`` has left (ADR-0318 §6:2),
-    so the stage's own cases carry that half; here, no grant refuses the read and a
-    ``NOTIFY`` grant lets it run.
-    """
-    settings = Settings(
-        embedder=EmbedderKind.HASHING, calendar_reader_path=_imminent_event_calendar(tmp_path)
-    )
-    engine = build_engine(settings, data_dir=tmp_path)
-    try:
-        with pytest.raises(SourceNotGrantedError):
-            await engine.notice_upcoming_events()
-
-        await _grant_the_calendar(engine)
-        assert await engine.notice_upcoming_events() == 1
-    finally:
-        await engine.aclose()
-
-
-async def test_a_noticed_occurrence_is_held_and_reachable_through_the_user_s_surface(
-    tmp_path: Path,
-) -> None:
-    """The composed path, end to end: a file on disk becomes a held notification.
-
-    **Held rather than delivered, because every class defaults to ``hold``**
-    (ADR-0130 §6): "a producer cannot interrupt on the day it ships, however sure
-    its author is; raising a class is an act the user performs". So the untuned
-    deployment's outcome is a record the user can enumerate — which is also the
-    assertion that the composed ``NotificationWriter`` writes through the *same*
-    store the façade's surface reads (ADR-0028 §4). Wired to a second store this
-    would be a notification nobody could see or dismiss.
-    """
-    settings = Settings(
-        embedder=EmbedderKind.HASHING, calendar_reader_path=_imminent_event_calendar(tmp_path)
-    )
-    engine = build_engine(settings, data_dir=tmp_path)
-    try:
-        await engine.grant(CALENDAR_READER_NAME, scope=[GrantScope.NOTIFY])
-
-        assert await engine.notice_upcoming_events() == 1
-
-        (held,) = await engine.notifications()
-        assert "Dentist" in held.candidate.summary
-        assert held.candidate.expires_at is not None
-        assert held.candidate.references == ()
-    finally:
-        await engine.aclose()
-
-
-async def test_a_raised_class_reaches_a_polling_device_on_the_live_handoff(
-    tmp_path: Path,
-) -> None:
-    """ADR-0131 §3b's live handoff, over real concretes and with nothing restarted.
-
-    This is the clause #964 recorded as unimplementable until a producer existed:
-    "a hub that committed a disposition, spent its budget and simply never called
-    ``offer`` broke no rule here, while a device sat on an outstanding long poll
-    receiving nothing". §3b's startup reconciliation is a **repair**, not the
-    trigger, so the assertion has to be a delivery available *now* — a restart
-    between the ruling and the poll would prove the opposite of what is wanted.
-
-    The user's two acts are both here and both are the ones a person takes: they
-    grant the source for this use, and they raise the class's reach. Nothing else
-    changes.
-    """
-    settings = Settings(
-        embedder=EmbedderKind.HASHING, calendar_reader_path=_imminent_event_calendar(tmp_path)
-    )
-    engine = build_engine(settings, data_dir=tmp_path)
-    try:
-        await engine.grant(CALENDAR_READER_NAME, scope=[GrantScope.NOTIFY])
-        await engine.set_notification_preferences(
-            NotificationPreferences(
-                reaches=(
-                    ClassReach(
-                        notification_class=UPCOMING_NOTIFICATION_CLASS,
-                        reach=NotificationReach.INTERRUPT,
-                    ),
-                )
-            )
-        )
-
-        assert await engine.notice_upcoming_events() == 1
-
-        delivery = await engine.next_notification(budget=timedelta(seconds=1))
-        assert delivery is not None
-        assert "Dentist" in delivery.notification.summary
-        assert delivery.notification.producer == UPCOMING_PRODUCER
-    finally:
-        await engine.aclose()
 
 
 class TestBuildConnectionPurger:

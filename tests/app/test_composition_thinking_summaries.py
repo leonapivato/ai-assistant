@@ -1,10 +1,10 @@
 """ADR-0355 §2:3-§2:5, §8:2: which routes the root builds to keep a thinking summary.
 
 The routed provider understanding and the digest reach through keeps a structured call's
-summary exactly where the record is on; consolidation's route, which the matters pass and
-the tidy-up ride, and the reconciler's keep none either way, because none of those
-consumers writes a returned entry. The observer's two routes are built for no stage while
-ADR-0416 stands (§3:1, §5:1).
+summary exactly where the record is on; consolidation's route, which the tidy-up rides,
+and the reconciler's keep none either way, because none of those consumers writes a
+returned entry. The observer's two routes are built for no stage while ADR-0416 stands
+(§3:1, §5:1), and the matters pass that also rode consolidation's route is removed.
 
 None of these calls a model: ``PydanticAIProvider`` defers model resolution to the
 first completion. The reach-ins are this directory's deliberate idiom (see
@@ -47,10 +47,8 @@ def _keeps(engine: Engine) -> dict[str, list[bool]]:
     """Whether each consumer's providers keep a structured call's summary, by consumer."""
     understanding = engine._understanding
     phases = engine._phases
-    matters_pass = engine._matters_pass
     assert understanding is not None
     assert phases is not None
-    assert matters_pass is not None
     story_calls = phases._story_calls
     assert story_calls is not None
     assert story_calls._tidy_up is not None
@@ -61,7 +59,6 @@ def _keeps(engine: Engine) -> dict[str, list[bool]]:
     held = {
         "understanding": _routes(understanding._model),
         "digesting": _routes(phases._digesting._provider),
-        "matters_pass": [_inner(matters_pass._model)],
         "story_tidy_up": [_inner(story_calls._tidy_up._model)],
         "reconciler": [_inner(reconciler._completer)],
     }
@@ -96,7 +93,6 @@ async def test_only_the_routes_whose_consumers_write_entries_keep_a_summary_wher
     assert keeps == {
         "understanding": [record, record],
         "digesting": [record, record],
-        "matters_pass": [False],
         "story_tidy_up": [False],
         "reconciler": [False],
     }
@@ -109,7 +105,7 @@ async def test_no_consumer_writing_no_entry_is_handed_a_route_that_keeps_one(
 
     Consolidation's and the reconciler's routes both name the default model when unset,
     so a root that shared one provider object between them would hand a summaries-on
-    route to the matters pass, the tidy-up or the reconciler.
+    route to the tidy-up or the reconciler.
     """
     settings = Settings(embedder=EmbedderKind.HASHING, diagnostic_record=True)
     engine = build_engine(settings, data_dir=tmp_path)

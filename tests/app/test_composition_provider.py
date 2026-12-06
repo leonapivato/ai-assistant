@@ -281,15 +281,19 @@ def test_every_spec_is_checked_not_merely_the_first() -> None:
 def _consolidation_provider(engine: Engine) -> RetryingProvider:
     """The provider consolidation's route builds, as the composed engine holds it.
 
-    Reached through the matters pass, which rides the route with the story tidy-up
-    since the consolidation stage retired (ADR-0328 §14:4). The same deliberate
-    reach-in ``_routed_model`` uses: the composition root's obligations are about
-    *which object ends up where*, and no public surface exposes that — the pass
-    holds its provider and shows nobody.
+    Reached through planning's story tidy-up, which rides the route since the
+    consolidation stage retired (ADR-0328 §14:4), the matters pass that also rode it
+    being removed (ADR-0416 §3:1, §5:1). The same deliberate reach-in ``_routed_model``
+    uses: the composition root's obligations are about *which object ends up where*,
+    and no public surface exposes that — the tidy-up holds its provider and shows
+    nobody.
     """
-    matters_pass = engine._matters_pass
-    assert matters_pass is not None, "the matters pass is always wired"
-    model = matters_pass._model
+    phases = engine._phases
+    assert phases is not None
+    story_calls = phases._story_calls
+    assert story_calls is not None, "planning's story calls are always wired"
+    assert story_calls._tidy_up is not None
+    model = story_calls._tidy_up._model
     # A retrying wrapper and never a router: the no-fallback property (ADR-0285 §5).
     assert isinstance(model, RetryingProvider)
     return model
@@ -507,8 +511,8 @@ async def test_each_moved_consumer_is_handed_its_route_as_a_structured_completer
 ) -> None:
     """ADR-0354 §6:2, §12:3: the object each held as its ``ModelProvider``, as its completer.
 
-    The digest rides the routed provider understanding rides; the matters pass and the
-    tidy-up the one consolidation route, which cannot fall back. Each is the same
+    The digest rides the routed provider understanding rides; the tidy-up the one
+    consolidation route, which cannot fall back. Each is the same
     composed object as before the move, and each implements ``StructuredCompleter``
     beside ``complete``. The observer's two routes are built for no stage while ADR-0416
     stands (§3:1, §5:1).

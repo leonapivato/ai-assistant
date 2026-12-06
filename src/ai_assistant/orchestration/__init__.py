@@ -72,12 +72,9 @@ nothing in the build hands it a proposal; it stays for the observer's return (§
 the deterministic policy and hands it to the store, so the duplicate lookup, the
 cap check, the budget read, the ruling and the write stay one atomic act *in the
 store* — and then it runs ADR-0131 §3b's live handoff on the way out, which is the
-clause that keeps a ruled interruption from waiting for a restart.
-``UpcomingEventStage`` is ADR-0132's **upcoming-event producer** and the seam's
-first holder: one bounded calendar read per tick, gated on a live ``NOTIFY`` grant
-(ADR-0133 §5), one candidate per occurrence starting inside the lead window, and
-an expiry at the start instant — which is the only route ADR-0130 §5 offers to an
-interruption.
+clause that keeps a ruled interruption from waiting for a restart. Its one holder
+was ADR-0132's upcoming-event producer, which is removed while ADR-0416 stands
+(§3:1, §5:1), so nothing in the build holds it; it stays as ADR-0130 §3's seam.
 """
 
 from ai_assistant.orchestration.connections import ConnectionOperations
@@ -94,7 +91,6 @@ from ai_assistant.orchestration.payloads import (
     MIN_FRAME_BYTES,
     canonical_payload,
 )
-from ai_assistant.orchestration.upcoming import UpcomingEventStage
 from ai_assistant.orchestration.writes import MemoryWriteStage, WriteOutcome
 
 __all__ = [
@@ -108,7 +104,6 @@ __all__ = [
     "HeldSource",
     "MemoryWriteStage",
     "NotificationWriteStage",
-    "UpcomingEventStage",
     "WriteOutcome",
     "canonical_payload",
     "conversation_summary",

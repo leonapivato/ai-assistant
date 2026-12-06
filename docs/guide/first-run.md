@@ -101,8 +101,7 @@ worth reading are the first two:
 ```text
 hub_listening   socket=/home/you/.ai-assistant/hub.sock max_connections=64 ...
 hub_ready       data_dir=/home/you/.ai-assistant pid=3941190 remote=None
-                jobs=['retention_purge', 'conversation_sweep',
-                'notification_reconsider']
+                jobs=['retention_purge', 'conversation_sweep']
 ```
 
 `remote=None` means it is listening on its local socket only — no network

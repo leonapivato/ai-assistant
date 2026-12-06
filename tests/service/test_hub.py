@@ -99,10 +99,6 @@ class FakeEngine:
         self.started = 0
         self.closed = 0
         self.purged = 0
-        self.decided_flags = 0
-        self.tidied_stories = 0
-        self.reconsidered = 0
-        self.noticed = 0
         self.removed: list[str] = []
         #: Run inside ``start()``. Tests use it to signal the process at a point
         #: where the hub's own handlers are certainly installed.
@@ -132,41 +128,6 @@ class FakeEngine:
         # ``traces=None`` is "the horizon is keep-forever, so no trace sweep ran"
         # (ADR-0119 §10) — the honest report for a stand-in that holds no store.
         return PurgeReport(records=0, traces=None)
-
-    async def decide_story_flags(self) -> None:
-        # ADR-0300 §9:3's matters pass, at `consolidation_interval` (ADR-0328
-        # §14:3). Present whether or not a deployment arms the job, because
-        # `jobs_for` builds §7's whole table before filtering it by interval, so a
-        # stand-in missing a method the real façade carries fails the hub's
-        # *startup* rather than only the job it would have armed.
-        self.decided_flags += 1
-        _marker.info("fake_engine_decided_story_flags")
-
-    async def tidy_stories(self) -> None:
-        # ADR-0358 §4's scheduled tidy-up, at `consolidation_interval` just before the
-        # matters pass. Present for `decide_story_flags`'s reason exactly.
-        self.tidied_stories += 1
-        _marker.info("fake_engine_tidied_stories")
-
-    async def notice_upcoming_events(self) -> int:
-        # ADR-0132's upcoming-event producer. Present for ``decide_story_flags``'s reason
-        # exactly — ``jobs_for`` builds §7's whole table before filtering it by
-        # interval — and disabled because nothing may read a user's personal files
-        # because a default said so (ADR-0093 §7, ADR-0132 §4), so
-        # ``calendar_upcoming_interval`` is ``None`` until an operator sets it and
-        # this method exists only so the table can be built.
-        self.noticed += 1
-        _marker.info("fake_engine_noticed")
-        return 0
-
-    async def reconsider_notifications(self) -> int:
-        # Leg 10's reconsideration drain (ADR-0130 §5), and the one job on §7's
-        # table that ships **enabled** — so unlike `decide_story_flags` this
-        # stand-in is actually driven by the default table rather than merely
-        # required to exist for it to be built.
-        self.reconsidered += 1
-        _marker.info("fake_engine_reconsidered")
-        return 0
 
     async def remove_device(self, device_id: str) -> bool:
         # ADR-0298 §4:10's removal from every set, which the control socket's
@@ -442,11 +403,7 @@ async def test_the_readiness_event_names_the_pid_the_directory_and_the_job_set(
     ready = _only(captured, "hub_ready")
     assert ready["pid"] == os.getpid()
     assert ready["data_dir"] == str(settings.data_dir)
-    assert ready["jobs"] == [
-        "retention_purge",
-        "conversation_sweep",
-        "notification_reconsider",
-    ]
+    assert ready["jobs"] == ["retention_purge", "conversation_sweep"]
 
 
 async def test_the_configuration_is_stamped_before_the_first_operation_runs(
@@ -754,11 +711,7 @@ async def test_shutdown_reports_its_completion_its_phase_and_what_it_cost(
     assert names.index("hub_shutdown_requested") < names.index("hub_shutdown_completed")
     assert done["exit_code"] == EXIT_OK
     assert done["drain_phase"] == "phase_a_quiesced"
-    assert done["jobs"] == [
-        "retention_purge",
-        "conversation_sweep",
-        "notification_reconsider",
-    ]
+    assert done["jobs"] == ["retention_purge", "conversation_sweep"]
     for field in ("drain_seconds", "scheduler_join_seconds", "elapsed_seconds"):
         assert isinstance(done[field], float), field
         assert done[field] >= 0

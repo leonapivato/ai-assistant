@@ -1501,10 +1501,12 @@ class Settings(BaseSettings):
             "job; never 0."
         ),
     )
-    # **The consolidation stage this was written for retired; the setting stays as
-    # the schedule of the background memory work, and the scheduler's `matters_pass`
-    # row runs at it, disabled by default (ADR-0328 §14:2-§14:3).** What follows is
-    # the record of why it was admitted.
+    # **The consolidation stage this was written for retired; the setting stayed as
+    # the schedule of the background memory work, the scheduled tidy-up's and the
+    # matters pass's rows (ADR-0328 §14:2-§14:3). Both rows are removed while
+    # ADR-0416 stands (§3:1, §5:1), so the setting arms nothing.** It stays because
+    # the startup configuration stamp records it (`service.configuration`, ADR-0119
+    # §9). What follows is the record of why it was admitted.
     #
     # **Leg 7's consolidation job, and the precondition its absence used to
     # enforce.** ADR-0111 §4's second clause makes a per-operation deadline "a
@@ -1539,9 +1541,9 @@ class Settings(BaseSettings):
         default=None,
         gt=timedelta(0),
         description=(
-            "How often the hub runs its background memory work, the matters pass, one "
-            "bounded run per tick (ADR-0083 §7, ADR-0300 §9:3). Disabled by default; set "
-            "a duration to enable it, and 'none' to disable it again. Never 0."
+            "The schedule of the hub's background memory work (ADR-0083 §7, ADR-0300 §9:3). "
+            "Arms nothing while ADR-0416 stands: the jobs it armed are removed (§3:1, "
+            "§5:1). Recorded in the startup configuration stamp. Never 0."
         ),
     )
 
@@ -3297,6 +3299,11 @@ class Settings(BaseSettings):
     # `retention_purge_interval`'s shape: finite and strictly positive, or `None`
     # for disabled and never `0`.
     #
+    # **The job is removed while ADR-0416 stands (§3:1, §5:1), so the setting arms
+    # nothing.** It stays because the startup configuration stamp records it
+    # (`service.configuration`, ADR-0141 §10). What follows is the record of why it
+    # shipped as it did.
+    #
     # **It ships enabled, and at minutes rather than hours.** With no producers it
     # rules nothing, and a held record whose quiet window has passed is the one
     # thing ADR-0130 cannot leave to a later act — a user who raises a class's
@@ -3310,8 +3317,9 @@ class Settings(BaseSettings):
         default=timedelta(minutes=5),
         gt=timedelta(0),
         description=(
-            "How often the hub re-rules held notifications whose reconsideration instant "
-            "has arrived (ADR-0130 §5). Set it to 'none' to disable the job; never 0."
+            "How often the hub re-ruled held notifications whose reconsideration instant "
+            "had arrived (ADR-0130 §5). Arms nothing while ADR-0416 stands: the job is "
+            "removed (§3:1, §5:1). Recorded in the startup configuration stamp. Never 0."
         ),
     )
 

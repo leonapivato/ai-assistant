@@ -27,10 +27,10 @@ of the test while the commands come and go on theirs. Which is also what the
 deployment does: the hub is a resident process and the CLI is a visitor
 (ADR-0084 §6).
 
-There is no ``notice_upcoming_events`` on the wire, deliberately — the
-upcoming-event producer is the hub's scheduled job (ADR-0132 §1), not a request a
-client makes — so it is driven on the hub's own loop, where the scheduler drives
-it.
+What the store holds is read on the hub's own loop, through the engine's
+``grantable_sources``, whose ``live`` field the hub computes from the store
+(ADR-0139 §3). The upcoming-event producer, whose gate read it before, is removed
+while ADR-0416 stands (§3:1, §5:1).
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ from typer.testing import CliRunner
 
 from ai_assistant.app import build_engine
 from ai_assistant.core.config import EmbedderKind, Settings
-from ai_assistant.core.errors import SourceNotGrantedError
+from ai_assistant.core.types import GrantScope
 from ai_assistant.interfaces import cli
 from ai_assistant.readers import CALENDAR_READER_NAME
 from ai_assistant.service.transport import Listener
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterator
     from pathlib import Path
 
+    from ai_assistant.core.types import SourceGrant
     from ai_assistant.orchestration import Engine
 
 #: Relays whatever the submitted coroutine returns, so a caller keeps its type.
@@ -284,14 +285,13 @@ def test_sources_reads_the_real_readers_and_their_real_locations(
     assert "not granted" in rendered
 
 
-def test_a_typed_grant_is_what_the_producer_gate_reads(hub: _Hub, console_output: StringIO) -> None:
-    """The join, in one test: the command a user types, the store the gate reads.
+def test_a_typed_grant_is_what_the_store_holds(hub: _Hub, console_output: StringIO) -> None:
+    """The join, in one test: the command a user types, the store the hub reads.
 
     Leg 6's exit test asserts this loop over the engine's own methods (#684); this
     asserts it over the *commands*, which is the surface a person has. The
-    discriminating step is the upcoming-event producer's pass between them — it
-    runs on the hub's loop, where the scheduler runs it, and it consults
-    ``SqliteSourceGrantStore``. A
+    discriminating step is the hub's own read between them — on the hub's loop, of
+    the grant ``SqliteSourceGrantStore`` holds live for the source. A
     ``grant`` that rendered "Granted" without reaching that store passes every
     assertion in the fake-backed suite and fails here.
 
@@ -304,8 +304,9 @@ def test_a_typed_grant_is_what_the_producer_gate_reads(hub: _Hub, console_output
     enumeration precedes the grant, and ADR-0102 §4's revocation enumerates nothing
     at all. Neither is visible in the output or in the store; both are visible here.
     """
-    with pytest.raises(SourceNotGrantedError):
-        hub.run(hub.engine.notice_upcoming_events())
+    assert _live(hub) is None
+    # The read above is the hub's own call; only the commands' calls are asserted below.
+    hub.received.clear()
 
     granted = CliRunner().invoke(
         cli.app, ["grant", CALENDAR_READER_NAME, "--scope", "notify", "--yes"]
@@ -313,9 +314,9 @@ def test_a_typed_grant_is_what_the_producer_gate_reads(hub: _Hub, console_output
     assert granted.exit_code == 0
     assert "Granted" in console_output.getvalue()
     assert hub.received == ["grantable_sources", "grant"]
-    # A successful pass: the event is an hour out, beyond the thirty-minute lead, so
-    # nothing is offered — and zero is a success, never a refusal (ADR-0093 §8).
-    assert hub.run(hub.engine.notice_upcoming_events()) == 0
+    live = _live(hub)
+    assert live is not None
+    assert GrantScope.NOTIFY in live.scope
 
     # No `--yes`, and none is accepted: ADR-0102 §4 puts nothing between a user and
     # their remedy, so a revocation that prompted would hang here rather than pass.
@@ -327,8 +328,14 @@ def test_a_typed_grant_is_what_the_producer_gate_reads(hub: _Hub, console_output
     # check the clause removed, and would fail for a grant whose reader has since
     # been unconfigured.
     assert hub.received == ["revoke"]
-    with pytest.raises(SourceNotGrantedError):
-        hub.run(hub.engine.notice_upcoming_events())
+    assert _live(hub) is None
+
+
+def _live(hub: _Hub) -> SourceGrant | None:
+    """The calendar's live grant, as the hub computes it from its store (ADR-0139 §3)."""
+    (offered,) = hub.run(hub.engine.grantable_sources())
+    assert offered.source == CALENDAR_READER_NAME
+    return offered.live
 
 
 def test_the_grant_record_holds_both_acts_after_the_commands_run(

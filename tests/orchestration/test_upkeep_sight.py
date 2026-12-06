@@ -1,21 +1,24 @@
-"""The upkeep runs and a tidy-up a work asks for read through a sight (milestone 22's B9b).
+"""The tidy-up reads through a sight (milestone 22's B9b).
 
-ADR-0383 §6:8, §7:7 and ADR-0384 §3, §5, §6, §7: each run of the scheduled tidy-up, the
-matters pass and the notification reconsideration reads and writes through the stores
-:class:`~ai_assistant.orchestration.bound_stores.BoundStores` binds to the run's sight,
-made once for the run from the domain it tends
-(:func:`~ai_assistant.orchestration.upkeep.upkeep_run`), its finding of what is due
-included; and a tidy-up a work asks for reads by that work's sight with the story's
-domain's bound (:meth:`~ai_assistant.core.types.Sight.of_tidy_up`).
+ADR-0383 §6:8, §7:7 and ADR-0384 §5, §6, §7: a tidy-up reads and writes through the stores
+:class:`~ai_assistant.orchestration.bound_stores.BoundStores` binds to the sight it is
+handed: a run's, made from the domain it tends
+(:func:`~ai_assistant.orchestration.upkeep.upkeep_run`), or, for the tidy-up a work asks
+for, that work's sight with the story's domain's bound
+(:meth:`~ai_assistant.core.types.Sight.of_tidy_up`).
 
-With stores built to withhold, a run for the owner's domain reads, shows its model and
+The scheduled tidy-up, the matters pass and the notification reconsideration, whose runs
+these cases also drove, are removed while ADR-0416 stands (§3:1, §5:1), and their cases
+went with them (§7:3). What stays is the tidy-up's own reads by a sight, which planning's
+call reaches (ADR-0416 §4:5).
+
+With stores built to withhold, a tidy-up for the owner's domain reads, shows its model and
 writes as the counting build does where every record is the owner's; with records of the
-shared things beside them, the owner's run reads none of them and the shared things' run
-none of the owner's. The four reads lane B5e left are pinned: the tidy-up's look-alike
-stories, the matters pass's episodes, the stories a recorded decision concerns, and the
-finding of what is due. In the counting build every run answers as today, each read
-writing its count with the reader ``run`` (``work`` for a work's tidy-up), counting what
-a withholding store would have kept back.
+shared things beside them, the owner's reads none of them and the shared things' none of
+the owner's. Two of the reads lane B5e left are pinned here: the tidy-up's look-alike
+stories and the stories a recorded decision concerns. In the counting build every read
+writes its count with the reader ``run`` (``work`` for a work's tidy-up), counting what a
+withholding store would have kept back.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
-from datetime import datetime, timedelta
+from datetime import timedelta
 from itertools import count
 from typing import TYPE_CHECKING, Any, Final
 
@@ -31,21 +34,14 @@ import pytest
 from story_support import AT, WORK_ACTIVATION, activation, address, episode, work_of
 from structlog.testing import capture_logs
 from structured_support import structured
-from test_engine import AT as ENGINE_AT
-from test_engine import Harness
-from test_notification_person_zone import _TOKYO, _engine, _Factory, _people
-from test_notification_person_zone import _candidate as _notification
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActionRequest,
-    ClassReach,
     InputSender,
     MemoryWrite,
     MemoryWriteMode,
-    NotificationPreferences,
-    NotificationReach,
     PermissionDecision,
     PermissionOutcome,
     PermissionRuling,
@@ -66,7 +62,6 @@ from ai_assistant.core.types import (
     ToolOutcome,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
-from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT, MattersPass
 from ai_assistant.orchestration.remembering import EPISODE_ARGUMENT
 from ai_assistant.orchestration.story_calls import (
     STORY_ARGUMENT,
@@ -76,8 +71,8 @@ from ai_assistant.orchestration.story_calls import (
 )
 from ai_assistant.orchestration.story_tidy_up import (
     STORY_TIDY_UP_PROMPT,
-    ScheduledTidyUp,
     StoryTidyUp,
+    TidyUpResult,
 )
 from ai_assistant.orchestration.upkeep import UPKEEP_DOMAINS, upkeep_run
 from ai_assistant.testing import (
@@ -85,8 +80,6 @@ from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
-    FakeNotificationPolicy,
-    FakeNotificationStore,
     FakeStoryStore,
     default_prompt,
 )
@@ -94,7 +87,7 @@ from ai_assistant.testing import (
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
 
-    from ai_assistant.core.types import EpisodicMemory, HeldNotification, Message, ToolResult
+    from ai_assistant.core.types import EpisodicMemory, Message, ToolResult
 
 _OWNERS: Final = RecordHome.owners()
 _SHARED: Final = RecordHome.shared()
@@ -208,39 +201,19 @@ class _World:
             prompt=default_prompt(STORY_TIDY_UP_PROMPT),
         )
 
-    def scheduled(
-        self, model: _Model, *, threshold: int = 1, now: datetime = AT
-    ) -> ScheduledTidyUp:
-        return ScheduledTidyUp(
-            tidy_up=self.tidy_up(model),
-            stores=self.stores,
-            threshold=threshold,
-            quiet=_QUIET,
-            per_run=10,
-            budget=_BUDGET,
-            now=lambda: now,
-        )
-
-    def matters(self, model: _Model) -> MattersPass:
-        return MattersPass(
-            model=structured(model.provider),
-            stores=self.stores,
-            excerpt_chars=1000,
-            flags_per_run=10,
-            decisions=5,
-            episodes=6,
-            notes=5,
-            budget=_BUDGET,
-            prompt=default_prompt(MATTERS_PASS_PROMPT),
-        )
-
 
 def _counted(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
     return [one for one in logs if one["event"] == "sight_counted"]
 
 
 _TIDIED: Final = json.dumps({"lines": ["Tidied."], "flags": []})
-_LEAVE: Final = json.dumps({"decision": "leave"})
+
+
+async def _tidy(world: _World, model: _Model, story_id: str, home: RecordHome) -> bool:
+    """Tidy ``story_id`` by the run's sight of ``home``; whether a summary was written."""
+    run = upkeep_run(home)
+    outcome = await world.tidy_up(model).run(story_id, sight=run.sight, tends=run.tends)
+    return outcome.result is TidyUpResult.WRITTEN
 
 
 # --- a run's sight --------------------------------------------------------------------
@@ -282,25 +255,19 @@ async def test_where_every_record_is_the_owners_a_withholding_run_is_as_the_coun
     for mode in SightMode:
         world, trip = await _owners_only(mode)
         tidying = _Model(_TIDIED, key="note")
-        deciding = _Model(_LEAVE, key="story")
 
-        tidied = await world.scheduled(tidying).run()
-        decided = await world.matters(deciding).run()
+        written = await _tidy(world, tidying, trip, _OWNERS)
 
         state = await world.stories.current_summary(trip)
         assert state is not None
         seen[mode] = (
-            tidied,
-            decided,
+            written,
             [[message.content for message in one] for one in tidying.messages],
-            [[message.content for message in one] for one in deciding.messages],
             state.summary,
         )
 
     assert seen[SightMode.WITHHOLD] == seen[SightMode.COUNT]
-    tidied_report, decided_report = seen[SightMode.COUNT][:2]
-    assert tidied_report.written == 2  # type: ignore[attr-defined]
-    assert decided_report.decided == 1  # type: ignore[attr-defined]
+    assert seen[SightMode.COUNT][0] is True
 
 
 # --- the shared things beside the owner's -----------------------------------------------
@@ -343,7 +310,7 @@ def _decisions(shown: dict[str, Any]) -> list[tuple[str, list[str], int]]:
 
 
 @_MODES
-async def test_each_scheduled_run_reads_its_own_domain_alone(mode: SightMode) -> None:
+async def test_each_run_reads_its_own_domain_alone(mode: SightMode) -> None:
     """The look-alike stories (read 1), the stories a decision concerns (read 3) and the
     episodes: where the stores withhold, the owner's run is shown nothing of the shared
     things and the shared things' run nothing of the owner's; the counting build shows
@@ -351,9 +318,9 @@ async def test_each_scheduled_run_reads_its_own_domain_alone(mode: SightMode) ->
     world, named = await _beside(mode)
     model = _Model(_TIDIED, key="note")
 
-    report = await world.scheduled(model).run()
+    assert await _tidy(world, model, named["trip"], _OWNERS)
+    assert await _tidy(world, model, named["boiler"], _SHARED)
 
-    assert report.written == 3
     trip, boiler = model.shown["trip"], model.shown["boiler"]
     withholding = mode is SightMode.WITHHOLD
     assert _episodes(trip) == ["Plan the camping trip."]
@@ -371,144 +338,17 @@ async def test_each_scheduled_run_reads_its_own_domain_alone(mode: SightMode) ->
 
 async def test_the_counting_build_counts_what_a_withholding_store_would_keep_back() -> None:
     """§11:1: every run's read writes its event as the run's, by its bounds."""
-    world, _named = await _beside(SightMode.COUNT)
+    world, named = await _beside(SightMode.COUNT)
 
     with capture_logs() as logs:
-        await world.scheduled(_Model(_TIDIED, key="note")).run()
+        await _tidy(world, _Model(_TIDIED, key="note"), named["trip"], _OWNERS)
+        await _tidy(world, _Model(_TIDIED, key="note"), named["boiler"], _SHARED)
 
     counted = _counted(logs)
     assert counted
     assert {one["reader"] for one in counted} == {"run"}
     assert {tuple(one["bounds"]) for one in counted} == {("domain", "person_owner")}
-    # The finding of what is due (read 4): each run's read of every story's header counts
-    # the stories of the other domain as another home's.
-    headers = [one for one in counted if (one["store"], one["member"]) == ("stories", "stories")]
-    assert {(one["given"], one["other_home"]) for one in headers} == {(3, 2), (3, 1)}
-    assert sum(one["other_home"] for one in counted) > len(headers)
-
-
-@_MODES
-async def test_the_matters_pass_shows_its_domain_s_episodes_and_decisions_alone(
-    mode: SightMode,
-) -> None:
-    """The episodes it shows (read 2) and the stories a decision concerns (read 3)."""
-    world, named = await _beside(mode)
-    await world.summarise(
-        named["trip"], "A trip, again.", StoryFlag(kind=StoryFlagKind.TWO_MATTERS)
-    )
-    await world.summarise(named["boiler"], "A boiler.", StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-    model = _Model(_LEAVE, key="story")
-
-    report = await world.matters(model).run()
-
-    assert report.decided == 2
-    trip, boiler = model.shown["A trip, again."], model.shown["A boiler."]
-    withholding = mode is SightMode.WITHHOLD
-    shown = [one["the_users_own_input"] for one in trip["episodes"]]
-    assert shown == (
-        ["Plan the camping trip."]
-        if withholding
-        else ["Plan the camping trip.", "The boiler service."]
-    )
-    shown = [one["the_users_own_input"] for one in boiler["episodes"]]
-    assert shown == (
-        ["The boiler service."]
-        if withholding
-        else ["The boiler service.", "Plan the camping trip."]
-    )
-    assert _decisions(trip) == [("like_another", ["S1"], 0 if withholding else 1)]
-    assert _decisions(boiler) == []
-
-
-@_MODES
-async def test_no_run_decides_a_flag_one_of_whose_stories_is_of_another_domain(
-    mode: SightMode,
-) -> None:
-    """§5:3: where the stores withhold, the other story is absent to the run; where they
-    count, it is of another domain. Either way no completion and nothing written."""
-    world = _World(mode)
-    await world.hold(episode("a-1"), _of(_SHARED, episode("s-1")))
-    trip = await world.story(_OWNERS, "a-1")
-    other = await world.story(_OWNERS, "s-1")
-    await world.summarise(trip, "A trip.", StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=other))
-    world.stories.set_story_home(other, _SHARED)
-    model = _Model(_LEAVE, key="story")
-
-    report = await world.matters(model).run()
-
-    assert (report.flags, report.decided, report.left_by_rule) == (0, 0, 0)
-    assert model.messages == []
-
-
-# --- the reconsideration ------------------------------------------------------------------
-
-
-class _Seen(FakeNotificationStore):
-    """Keeps the home of every record a read of the due set gave back."""
-
-    seen: list[RecordHome]
-
-    async def due(self, *, limit: int = 50, offset: int = 0) -> list[HeldNotification]:
-        page = await super().due(limit=limit, offset=offset)
-        self.seen.extend(record.home for record in page)
-        return page
-
-
-@_MODES
-async def test_the_reconsideration_pages_through_the_owners_records_alone(
-    mode: SightMode,
-) -> None:
-    """§3:4 and read 4: where the stores withhold, its finding of what is due gives back
-    no notification of another domain, so it pages past none; counting, it reads them as
-    before and leaves them as they are."""
-    store = _Seen(now=lambda: ENGINE_AT, sight_mode=mode)
-    store.seen = []
-    policy = FakeNotificationPolicy()
-    for key, home in (("k1", _SHARED), ("k2", _SHARED), ("k3", _OWNERS), ("k4", _OWNERS)):
-        await store.admit(_notification(key), home=home, policy=policy, placement=OWNERS_SCORE)
-    engine = _engine(Harness(), store, people=None, factory=None)
-    await engine.set_notification_preferences(
-        NotificationPreferences(
-            reaches=(ClassReach(notification_class="calendar", reach=NotificationReach.INTERRUPT),)
-        )
-    )
-
-    with capture_logs() as logs:
-        ruled = await engine.reconsider_notifications(page=1)
-    read = list(store.seen)
-
-    assert ruled == 2
-    assert [record.home for record in await store.due()] == [_SHARED, _SHARED]
-    if mode is SightMode.WITHHOLD:
-        assert set(read) == {_OWNERS}
-    else:
-        assert _SHARED in read
-        counted = [one for one in _counted(logs) if one["store"] == "notifications"]
-        assert {one["reader"] for one in counted} == {"run"}
-        assert sum(one["other_home"] for one in counted if one["member"] == "due") >= 2
-
-
-async def test_the_reconsideration_reads_the_owners_zone_through_its_run_s_sight() -> None:
-    """ADR-0338 §3:6 through the holder: the zone read is counted as the run's."""
-    store = FakeNotificationStore(now=lambda: ENGINE_AT)
-    await store.admit(
-        _notification("k1"), home=_OWNERS, policy=FakeNotificationPolicy(), placement=OWNERS_SCORE
-    )
-    factory = _Factory()
-    engine = _engine(Harness(), store, people=await _people(_TOKYO), factory=factory)
-    await engine.set_notification_preferences(
-        NotificationPreferences(
-            reaches=(ClassReach(notification_class="calendar", reach=NotificationReach.INTERRUPT),)
-        )
-    )
-
-    with capture_logs() as logs:
-        await engine.reconsider_notifications()
-
-    assert factory.zones == [_TOKYO]
-    reads = [one for one in _counted(logs) if one["store"] == "person_model"]
-    assert reads
-    assert {(one["member"], one["reader"]) for one in reads} == {("read", "run")}
+    assert sum(one["other_home"] for one in counted) > 0
 
 
 # --- a tidy-up a work asks for (ADR-0384 §6) ---------------------------------------------
@@ -625,111 +465,6 @@ async def test_a_work_s_tidy_up_of_a_story_of_the_shared_things_is_not_done() ->
         ToolFailureKind.REFUSED,
         "the tidy-up wrote nothing: no_story",
     )
-    assert model.messages == []
-
-
-# --- the matters pass's episodes: from the members the bound store gives back -------------
-
-
-@_MODES
-async def test_withheld_members_take_no_episode_slot_and_are_not_counted(mode: SightMode) -> None:
-    """ADR-0384 §5:2 (round 2's regression): one owner episode, then six of the shared
-    things linked in error, with six slots. Where the stores withhold, the owner's episode
-    is shown and nothing of the six is shown or counted; the counting build shows the six
-    as before, the oldest link left over and counted."""
-    world = _World(mode)
-    shared = [f"s-{index}" for index in range(1, 7)]
-    await world.hold(
-        episode("a-1", text="Plan the camping trip."),
-        *(_of(_SHARED, episode(one, text=f"Shared {one}.")) for one in shared),
-    )
-    trip = await world.story(_OWNERS, "a-1", *shared)
-    await world.summarise(trip, "A trip.", StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-    model = _Model(_LEAVE, key="story")
-
-    await world.matters(model).run()
-
-    (story,) = model.shown["A trip."]["stories"]
-    shown = [one["the_users_own_input"] for one in model.shown["A trip."]["episodes"]]
-    if mode is SightMode.WITHHOLD:
-        assert shown == ["Plan the camping trip."]
-        assert (len(story["episodes"]), story["episodes_not_shown"]) == (1, 0)
-    else:
-        assert shown == [f"Shared {one}." for one in shared]
-        assert (len(story["episodes"]), story["episodes_not_shown"]) == (6, 1)
-
-
-async def test_forgotten_members_take_no_slot_and_are_not_counted() -> None:
-    """Where every record is the owner's: a story whose latest links name episodes the
-    memory store no longer holds shows its older held episodes in their place, and counts
-    nothing of the forgotten ones (ADR-0384 §5's paragraph under §5:3, ADR-0383 §8:2)."""
-    world = _World(SightMode.WITHHOLD)
-    held = [f"a-{index}" for index in range(1, 4)]
-    forgotten = [f"gone-{index}" for index in range(1, 7)]
-    await world.hold(*(episode(one, text=f"Held {one}.") for one in held))
-    trip = await world.story(_OWNERS, *held, *forgotten)
-    await world.summarise(trip, "A trip.", StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-    model = _Model(_LEAVE, key="story")
-
-    await world.matters(model).run()
-
-    (story,) = model.shown["A trip."]["stories"]
-    shown = [one["the_users_own_input"] for one in model.shown["A trip."]["episodes"]]
-    assert shown == [f"Held {one}." for one in held]
-    assert (len(story["episodes"]), story["episodes_not_shown"]) == (3, 0)
-
-
-# --- the scheduled tidy-up's finding of what is due: from what the store gives back -----
-
-
-@_MODES
-async def test_a_withheld_pending_episode_does_not_reach_the_threshold(mode: SightMode) -> None:
-    """Round 3's regression (ADR-0384 §5:2): a note and an episode of the owner's are two
-    pending, under a threshold of three; a shared episode linked in error is a third only
-    where the stores count, as before."""
-    world = _World(mode)
-    await world.hold(episode("a-1"), _of(_SHARED, episode("s-1")))
-    await world.story(_OWNERS, "a-1", "s-1", note="trip")
-    model = _Model(_TIDIED, key="note")
-
-    report = await world.scheduled(model, threshold=3).run()
-
-    assert report.due == (0 if mode is SightMode.WITHHOLD else 1)
-    assert list(model.shown) == ([] if mode is SightMode.WITHHOLD else ["trip"])
-
-
-@_MODES
-async def test_a_withheld_pending_episode_does_not_keep_a_story_from_going_quiet(
-    mode: SightMode,
-) -> None:
-    """The quiet period counts from the newest of what is pending that the store gives
-    back: a shared episode linked in error an hour ago delays the story only where the
-    stores count, as before."""
-    world = _World(mode)
-    await world.hold(episode("a-1"), _of(_SHARED, episode("s-1")))
-    trip = await world.story(_OWNERS, "a-1", note="trip")
-    later = AT + _QUIET
-    world.at = later
-    assert (
-        await world.stories.link(trip, [activation("s-1")], actor=StoryActor.UNDERSTANDING)
-    ).refusal is None
-    model = _Model(_TIDIED, key="note")
-
-    report = await world.scheduled(model, threshold=10, now=later + timedelta(hours=1)).run()
-
-    assert report.due == (1 if mode is SightMode.WITHHOLD else 0)
-
-
-async def test_a_story_pending_only_an_episode_no_longer_held_is_not_due() -> None:
-    """Where every record is the owner's: a member the memory store no longer holds is
-    not taken in, so it makes nothing due (ADR-0384 §5's paragraph under §5:3)."""
-    world = _World(SightMode.COUNT)
-    await world.story(_OWNERS, "gone")
-    model = _Model(_TIDIED, key="note")
-
-    report = await world.scheduled(model, threshold=1).run()
-
-    assert (report.due, report.passed_over) == (0, 0)
     assert model.messages == []
 
 

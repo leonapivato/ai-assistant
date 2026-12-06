@@ -25,18 +25,18 @@ into its band is ADR-0072 §1's projection, and an adapter doing it would put th
 projection in `interfaces/` (ADR-0073 §7).
 
 Beside those sits the **maintenance surface** ADR-0083 §8 adds for that scheduler:
-:meth:`Engine.start`'s sweeps, :meth:`Engine.purge_expired`,
-:meth:`Engine.notice_upcoming_events`, :meth:`Engine.tidy_stories`,
-:meth:`Engine.decide_story_flags` and :attr:`Engine.drain_phase`. New *concrete* surface on
+:meth:`Engine.start`'s sweeps, :meth:`Engine.purge_expired` and
+:attr:`Engine.drain_phase`. New *concrete* surface on
 this class rather than ``core`` contract surface — the scheduler holds this object from
 inside the hub, not the ``AssistantEngine`` Protocol a client sees, which names none of
 these.
 
 **No operation here reads a source to propose what it read into memory**
 (ADR-0294 §1). The calendar's and the email source's scheduled ingestion are
-retired; what a reader still feeds is the upcoming-event producer, over its own
-reader instance and under its own grant use (ADR-0294 §2). The request-path facet
-it also fed left with the old path (ADR-0318 §6:2).
+retired, the request-path facet left with the old path (ADR-0318 §6:2), and the
+upcoming-event producer, the last thing a reader fed, is removed (ADR-0416 §3:1, §5:1).
+So are the hub's other scheduled operations that read content: the notification
+reconsideration, the scheduled story tidy-up and the matters pass.
 
 Nothing concrete is imported: every collaborator arrives by injection and is seen
 only through its Protocol or through this package's own stage objects (CLAUDE.md
@@ -301,7 +301,6 @@ from ai_assistant.orchestration.matters import (
     Matters,
     input_standing,
 )
-from ai_assistant.orchestration.notifications import RulingPolicy, hand_off
 from ai_assistant.orchestration.outside_content import relayed_by
 from ai_assistant.orchestration.payloads import (
     DEFAULT_MAX_PAYLOAD_BYTES,
@@ -389,7 +388,6 @@ from ai_assistant.orchestration.understanding import (
     recall_kept_from,
     understanding_blocks,
 )
-from ai_assistant.orchestration.upkeep import RECONSIDERED, upkeep_run
 from ai_assistant.orchestration.work_facts import (
     chat_sender_of,
     chat_senders_of,
@@ -449,8 +447,6 @@ if TYPE_CHECKING:
         MakeLineResult,
         MessageReceipt,
         NonBlankEncodableText,
-        NotificationCandidate,
-        NotificationDisposition,
         NotificationPreferences,
         PermissionDecision,
         PermissionLineEntry,
@@ -491,8 +487,6 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.delivery import DeliveryOutbox
     from ai_assistant.orchestration.grants import GrantOperations
     from ai_assistant.orchestration.matters import InProgressEntry
-    from ai_assistant.orchestration.matters_pass import MattersPass, MattersPassReport
-    from ai_assistant.orchestration.notifications import PolicyForZone
     from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
     from ai_assistant.orchestration.phase_path import PhasePath, PhaseWorking
     from ai_assistant.orchestration.recall import RecallStage
@@ -501,7 +495,6 @@ if TYPE_CHECKING:
         StoryCandidates,
         StoryLinksStage,
     )
-    from ai_assistant.orchestration.story_tidy_up import ScheduledTidyUp, ScheduledTidyUpReport
     from ai_assistant.orchestration.telegram import TelegramInput, TelegramLineSeams
     from ai_assistant.orchestration.understanding import (
         Fetched,
@@ -509,7 +502,6 @@ if TYPE_CHECKING:
         Windows,
         WindowsStage,
     )
-    from ai_assistant.orchestration.upcoming import UpcomingEventStage
 
 _log = structlog.get_logger(__name__)
 
@@ -828,82 +820,6 @@ def _purged(report: PurgeReport) -> Observation:
     if report.diagnostics is not None:
         metrics["diagnostics"] = report.diagnostics
     return Observation(metrics=metrics)
-
-
-def _noticed(count: int) -> Observation:
-    """Read one producer run onto its own ``OPERATION`` trace (ADR-0119 §8).
-
-    **The count and nothing else.** ADR-0004 §5 keeps Tier 1 content out of the
-    operational record, and a producer's candidates are free text drawn from the
-    user's calendar — the summary is literally the entry's own rendered line.
-
-    Args:
-        count: How many candidates were offered.
-
-    Returns:
-        The count, keyed by a literal written here (§2's second clause).
-    """
-    return Observation(metrics={"noticed": count})
-
-
-def _matters_decided(report: MattersPassReport) -> Observation:
-    """Read one matters-pass run onto its own ``OPERATION`` trace (ADR-0119 §8).
-
-    Code-owned counts only: no story id and nothing of any summary (ADR-0004 §5).
-
-    Args:
-        report: What the run found and decided.
-
-    Returns:
-        The run's counters, keyed by literals written here (§2's second clause).
-    """
-    return Observation(
-        metrics={
-            "flags": report.flags,
-            "waiting": report.waiting,
-            "left_by_rule": report.left_by_rule,
-            "decided": report.decided,
-            "left_after_refusal": report.left_after_refusal,
-            "refused": report.refused,
-            "raced": report.raced,
-            "exhausted": report.exhausted,
-        }
-    )
-
-
-def _stories_tidied(report: ScheduledTidyUpReport) -> Observation:
-    """Read one scheduled tidy-up run onto its own ``OPERATION`` trace (ADR-0119 §8).
-
-    Code-owned counts only: no story id and nothing of any summary (ADR-0004 §5).
-
-    Args:
-        report: What the run found and tidied.
-
-    Returns:
-        The run's counters, keyed by literals written here (§2's second clause).
-    """
-    return Observation(
-        metrics={
-            "due": report.due,
-            "tidied": report.tidied,
-            "written": report.written,
-            "not_written": report.not_written,
-            "passed_over": report.passed_over,
-            "exhausted": report.exhausted,
-        }
-    )
-
-
-def _ruled(count: int) -> Observation:
-    """Read one reconsideration run onto its own ``OPERATION`` trace (ADR-0119 §8).
-
-    Args:
-        count: How many held records were re-ruled.
-
-    Returns:
-        The count, keyed by a literal written here (§2's second clause).
-    """
-    return Observation(metrics={"reconsidered": count})
 
 
 async def _as_tuple[T](page: Awaitable[list[T]]) -> tuple[T, ...]:
@@ -1485,38 +1401,14 @@ def _wired_phases(  # noqa: PLR0913 — the path, the two wirings it needs besid
     return phases
 
 
-def _check_story_wiring(  # noqa: PLR0913 — one flag per piece wired
-    *,
-    candidates: bool,
-    links: bool,
-    understanding: bool,
-    matters_pass: bool,
-    scheduled_tidy_up: bool,
-    stories: bool,
-) -> None:
+def _check_story_wiring(*, candidates: bool, links: bool, understanding: bool) -> None:
     """ADR-0300 §6's two pieces are wired together or not at all, and only beside understanding.
-
-    And §9:3's matters pass, and ADR-0358 §4's scheduled tidy-up, only beside the story
-    store whose records they decide and tidy.
 
     Raises:
         ConfigurationError: If one is wired without the other — links proposed against
             no candidates, or candidates whose links nothing records — or either without
-            the understanding stage whose links they are; or the matters pass or the
-            scheduled tidy-up without the story store.
+            the understanding stage whose links they are.
     """
-    if matters_pass and not stories:
-        msg = (
-            "the matters pass decides flags on the story store's records, so it is wired "
-            "only beside that store (ADR-0300 §9:3)"
-        )
-        raise ConfigurationError(msg)
-    if scheduled_tidy_up and not stories:
-        msg = (
-            "the scheduled tidy-up tidies the story store's stories, so it is wired only "
-            "beside that store (ADR-0358 §4)"
-        )
-        raise ConfigurationError(msg)
     if candidates != links:
         msg = (
             "the story candidates and the story-links stage are wired together or not "
@@ -1698,39 +1590,6 @@ def _check_chat_waits(start_wait: timedelta, lapse: timedelta, cap: timedelta) -
         raise ConfigurationError(msg)
 
 
-def _ruling_policy(
-    policy: NotificationPolicy | None, policy_for: PolicyForZone | None
-) -> RulingPolicy | None:
-    """The pick each reconsideration's policy comes from (ADR-0338 §3:6).
-
-    The owner's zone where their profile sets one, and the hub's policy otherwise;
-    ``None`` where no policy is wired. It holds no person-model store: each
-    reconsideration reads the zone through the one bound to its run's sight
-    (:meth:`~ai_assistant.orchestration.notifications.RulingPolicy.pick_through`,
-    ADR-0384 §7:1), where the person model is on.
-
-    Args:
-        policy: The policy over ``Settings.timezone``, or ``None``.
-        policy_for: Builds the policy for a person's zone, or ``None``.
-
-    Returns:
-        The pick, or ``None`` where there is no policy to hand over.
-
-    Raises:
-        ConfigurationError: If a factory is wired with no policy beside it.
-    """
-    if policy is None:
-        if policy_for is not None:
-            msg = (
-                "a policy for a person's zone is wired only beside the hub's policy: with "
-                "no notification store and policy there is nothing to rule (ADR-0130 §3, "
-                "ADR-0338 §3:6)"
-            )
-            raise ConfigurationError(msg)
-        return None
-    return RulingPolicy(default=policy, policy_for=policy_for)
-
-
 @dataclass(frozen=True, slots=True)
 class _OccurrencePush:
     """What a push of one due occurrence states, read before its pushed mark (§7:5).
@@ -1823,10 +1682,8 @@ class Engine:
         conversations: ConversationLifecycle,
         grant_operations: GrantOperations,
         connection_operations: ConnectionOperations,
-        upcoming: UpcomingEventStage | None = None,
         notifications: NotificationStore | None = None,
         notification_policy: NotificationPolicy | None = None,
-        notification_policy_for: PolicyForZone | None = None,
         notification_outbox: DeliveryOutbox | None = None,
         understanding: UnderstandingStage | None = None,
         understanding_version_limit: int | None = None,
@@ -1839,8 +1696,6 @@ class Engine:
         story_summary_notes: int = DEFAULT_STORY_SUMMARY_VIEW_NOTES,
         story_candidates: StoryCandidates | None = None,
         story_links: StoryLinksStage | None = None,
-        matters_pass: MattersPass | None = None,
-        scheduled_tidy_up: ScheduledTidyUp | None = None,
         transcriber: SpeechTranscriber | None = None,
         synthesizer: SpeechSynthesizer | None = None,
         speakable_attested_sources: frozenset[str] = frozenset(),
@@ -1896,10 +1751,12 @@ class Engine:
                 a total. It is the ledger face and **never** the gate: an adapter
                 able to call the admission has acquired the ability to spend a
                 budget, which is ADR-0029 §1's argument one seam over.
-            reads: The source-read trail — the **same instance** the one driver left,
-                the upcoming-event stage, records into (a composition-root
-                single-instance obligation of the same shape as ``plans`` and ``trail``;
-                ADR-0185 §4). The façade reads it **query-only**, for
+            reads: The source-read trail — the **same instance** a driver records into
+                (a composition-root single-instance obligation of the same shape as
+                ``plans`` and ``trail``; ADR-0185 §4). No driver is left since the
+                upcoming-event producer was removed (ADR-0416 §3:1, §5:1), so nothing
+                writes to it; the rows it holds stay readable. The façade reads it
+                **query-only**, for
                 :meth:`recent_reads` and :meth:`export_reads`, and records nothing:
                 authoring a row stays the driver's, on the seam that gated the read
                 (ADR-0185 §5).
@@ -1989,8 +1846,7 @@ class Engine:
                 argument validation, the size measurement and the drain-tracking
                 every other method on the surface gets.
 
-                **Required, where ``upcoming`` below is optional, and the
-                asymmetry is the Protocol.** These four are ``AssistantEngine``
+                **Required, and the reason is the Protocol.** These four are ``AssistantEngine``
                 methods and the shared conformance suite runs against this class,
                 so an engine that could be built without them is one whose surface
                 is conditionally present — which is what ADR-0102 §7's "no
@@ -2028,37 +1884,13 @@ class Engine:
                 :class:`~ai_assistant.core.protocols.Secrets` or
                 :class:`~ai_assistant.core.protocols.SecretStore` — so ADR-0125 §8's
                 fourth clause stays true of `orchestration` word for word.
-            upcoming: ADR-0132's upcoming-event producer, or ``None`` where this
-                deployment configured no calendar source. **Its own reader
-                instance, and not the facet's** (ADR-0132 §3): the two consumers
-                read at their own cadence and neither derives its answer from the
-                other's reading, and ADR-0093 §7's one-outstanding-worker
-                reservation is per instance, so a shared reader would let one
-                consumer's read suppress the other's.
-
-                **It holds the notification seam this engine does not hand it.**
-                The stage is given a ``NotificationWriter`` by the composition
-                root — over the *same* store ``notifications`` names, or a ruled
-                notification would be unreadable through the surfaces the user has
-                (ADR-0028 §4) — because ADR-0130 §1 puts the seam with the producer
-                and this façade is not one.
-
-                **Optional, where the stages above are required, and the asymmetry
-                is ADR-0093 §7 rather than laxity.** Every reader ships **disabled
-                by default**, "and the reason is that nothing may read a user's
-                personal files because a default said so" — so an engine with no
-                reader is not a half-built engine, it is the default deployment.
-                What is *not* optional is what :meth:`notice_upcoming_events` does
-                about it: it refuses rather than reporting an empty success,
-                because a job that reports health while doing nothing is the
-                failure mode this corpus keeps naming (ADR-0022 §4a).
             notifications: The durable home of held notifications and the user's
                 standing settings (ADR-0130 §9), or ``None`` where this deployment
                 wires none — which every deployment does today, the ADR ratifying
                 the contract surface ahead of a store to serve it. The five
                 ``AssistantEngine`` methods behind it refuse with
                 :class:`~ai_assistant.core.errors.ConfigurationError` in that
-                state, on :meth:`notice_upcoming_events`'s shape: "no store is wired" and "no
+                state: "no store is wired" and "no
                 notifications are held" are different facts, and answering an
                 empty page would report the second while the first is true.
             notification_outbox: ADR-0131 §3's durable delivery queue, or ``None``
@@ -2111,12 +1943,6 @@ class Engine:
             story_links: ADR-0300 §6's story-links stage, which records the latest
                 recorded understanding's links in the story store — or ``None``, and
                 then the ``story_links_unrecorded`` rule never answers.
-            matters_pass: ADR-0300 §9:3's matters pass, which
-                :meth:`decide_story_flags` runs — or ``None``, and then that operation
-                refuses. Only beside ``stories``, the store it reads and writes.
-            scheduled_tidy_up: ADR-0358 §4's scheduled tidy-up, over the one tidy-up
-                planning's call runs, which :meth:`tidy_stories` runs — or ``None``,
-                and then that operation refuses. Only beside ``stories``.
             transcriber: The speech-recognition seam (ADR-0200 §1, §2), already
                 wrapped in whatever deadline decorator the composition root wired
                 (ADR-0118 §2), or ``None`` on a deployment with no speech engines.
@@ -2149,13 +1975,10 @@ class Engine:
                 the ruling inside the store's critical section, so this façade
                 only ever hands it over — it never rules anything itself, and a
                 policy without a store would have nothing to rule about. Its zone
-                is ``Settings.timezone``, the hub's default.
-            notification_policy_for: Builds the policy whose quiet windows are read
-                in a person's zone (ADR-0338 §3:6), or ``None``. With it and
-                ``person_blocks`` both wired, each reconsideration is handed the
-                policy of the owner's zone where their profile sets one, read just
-                before it rules (:class:`~ai_assistant.orchestration.notifications.RulingPolicy`);
-                with either ``None``, every one is handed ``notification_policy``.
+                is ``Settings.timezone``, the hub's default. Held and handed to
+                nothing while no notification is ruled here: its one ruling path,
+                the reconsideration, is removed (ADR-0416 §3:1, §5:1), and the pair
+                rule stands as ADR-0130 §3 has it.
             closers: The resources the façade owns, as async close callables, in
                 the order :meth:`aclose` must run them. The composition root hands
                 these over so the façade is the defined owner that releases every
@@ -2295,8 +2118,7 @@ class Engine:
                 running-work coordinator reads the peer view and writes a merge's stop
                 record through, and the channels' readers read a work's window through
                 once its sight is made (§7:7, §7:9), bound to the sight of the work that
-                makes each, and the notification reconsideration reads and re-rules
-                through, bound to its run's sight (ADR-0384 §7:1). ``None`` builds one
+                makes each. ``None`` builds one
                 over ``memory``, ``stories``, ``plans``, the person block's store, the
                 chat space and ``notifications``, which binds them alike.
             cut_mode: Whether ADR-0394's reads decide or only count (§6:1), fixed here
@@ -2379,7 +2201,6 @@ class Engine:
         )
         self._grants = grant_operations
         self._connections = connection_operations
-        self._upcoming = upcoming
         if (notifications is None) != (notification_policy is None):
             msg = (
                 "a notification store and a notification policy are wired together or "
@@ -2390,10 +2211,6 @@ class Engine:
             raise ConfigurationError(msg)
         self._notifications = notifications
         self._notification_policy = notification_policy
-        self._notification_policies = _ruling_policy(notification_policy, notification_policy_for)
-        # ADR-0338 §3:6: the owner's zone is read from the person-model store the person
-        # block reads, where it is on, through the holder bound to the run's sight.
-        self._zone_read = person_blocks is not None
         self._notification_outbox = notification_outbox
         #: Whether this engine has already closed the open episodes a dead process
         #: left (ADR-0286 §7). Guarded because ``start`` is also the scheduler's
@@ -2456,9 +2273,6 @@ class Engine:
             candidates=story_candidates is not None,
             links=story_links is not None,
             understanding=understanding is not None,
-            matters_pass=matters_pass is not None,
-            scheduled_tidy_up=scheduled_tidy_up is not None,
-            stories=stories is not None,
         )
         self._understanding = understanding
         self._understanding_version_limit = understanding_version_limit or 2
@@ -2467,8 +2281,6 @@ class Engine:
         self._story_candidates = story_candidates
         self._story_links = story_links
         self._story_summary_notes = _story_summary_bound(story_summary_notes)
-        self._matters_pass = matters_pass
-        self._scheduled_tidy_up = scheduled_tidy_up
         if stage_record_limit < 2:  # noqa: PLR2004 — the first entry and the end entry
             msg = "a stage record keeps its first entry and its end entry (ADR-0280 §6)"
             raise ConfigurationError(msg)
@@ -2494,9 +2306,7 @@ class Engine:
         #: The one holder, which the place lists and the Connections section read a place
         #: that is not one of the work's own through, bound to its sight (ADR-0387 §4:3),
         #: and the stages wired below read through: the Task Manager, the person's zone,
-        #: ``request_approval``'s runner and a task's lineage (ADR-0383 §9:1); and the
-        #: notification reconsideration reads and re-rules through, bound to its run's
-        #: sight (ADR-0383 §7:7, ADR-0384 §7:1).
+        #: ``request_approval``'s runner and a task's lineage (ADR-0383 §9:1).
         self._stores = held
         self._cut_mode = cut_mode
         #: ADR-0393 §4:4's end, answered once as the engine is built from the cut's mode and
@@ -3034,174 +2844,6 @@ class Engine:
             return self._clock()
         except ClockReadingError as exc:
             raise TraceStoreError(str(exc)) from exc
-
-    async def notice_upcoming_events(self) -> int:
-        """Notice what is about to start, and offer a candidate for each (ADR-0132).
-
-        The **maintenance surface**'s fourth scheduled operation, and ADR-0132 §1's
-        own shape: "a stage in ``orchestration`` driven by a public operation on the
-        concrete engine, which is in turn driven by a job on ADR-0083 §7's
-        scheduler whose body is that bound method and which holds no store, no
-        reader and no subsystem import". §8 already settled that a maintenance
-        surface belongs "on a class in ``orchestration``, not ``core`` contract
-        surface", so this is not a member of ``AssistantEngine``: no client asks for
-        it and no interface adapter may drive it.
-
-        **Takes no argument, deliberately**: the reader is given its own source and
-        its own bound, so a caller able to widen the read is a caller able to defeat
-        the bound. It is also what makes this a
-        legal ``JobBody``.
-
-        **The engine concludes nothing itself.** It delegates to
-        :class:`~ai_assistant.orchestration.upcoming.UpcomingEventStage`, which
-        gates the read on a live ``NOTIFY`` grant (ADR-0133 §5), walks the
-        reading's per-occurrence proposals, and offers what falls inside the lead
-        window through ADR-0130 §3's seam. The disposition is that seam's and the
-        policy's; nothing here selects, ranks or influences one (ADR-0132 §8).
-
-        **Independent of any other read of the calendar** (ADR-0132 §3). It has its
-        own reader instance, its own interval and its own grant scope, so its read
-        waits on and derives nothing from another's.
-
-        Tracked like every other public method, so shutdown drains the offer it is
-        in the middle of before closing the stores it is writing through
-        (ADR-0042 §2).
-
-        Returns:
-            How many candidates were offered. **Zero is a successful pass** over a
-            calendar with nothing starting soon, and no caller may read it as a
-            failure (ADR-0093 §8). It is not a count of interruptions: what became
-            of each candidate is ADR-0130 §5's ruling and is deliberately not
-            reported here.
-
-        Raises:
-            RuntimeError: If the engine is shutting down. The scheduler treats this
-                as *stop* rather than as a job failure (ADR-0083 §8).
-            ConfigurationError: If this engine was built with no producer stage,
-                which means exactly one thing: no configured source. Refusing is
-                the point — an empty count would be indistinguishable from a quiet
-                calendar, so a deployment whose stage failed to wire would look
-                healthy forever while noticing nothing (ADR-0022 §4a).
-            SourceNotGrantedError: If no live ``NOTIFY`` grant covers the source at
-                the moment of the read, or if one is revoked while the read is in
-                flight (ADR-0132 §2, ADR-0133 §5). Distinct from the error above:
-                that one is a deployment that cannot ask, this one is a user who
-                has not said yes. **No other grant substitutes** — ADR-0133 §2
-                rules the uses independent, so a live ``INGEST`` grant on this
-                calendar does not authorise this read.
-            GrantError: If the grant store could not answer. Propagated rather than
-                converted, so a store fault stays distinguishable from a refusal
-                (ADR-0097 §5a).
-            ReaderError: If the read could not complete because of its source.
-                Nothing is offered from a failed read, the process is never taken
-                down, and the scheduler retries at the next due instant
-                (ADR-0132 §9).
-            NotificationStoreError: If the notification store could not rule or
-                record. A run that fails partway leaves what it offered offered and
-                claims nothing about what it did not (ADR-0132 §5).
-            NotificationOutboxError: If a ruled interruption could not be handed to
-                the delivery seam (ADR-0131 §3b).
-        """
-        self._reject_if_closing()
-        if self._upcoming is None:
-            msg = (
-                "no upcoming-event producer is wired, so there is nothing to notice; it "
-                "needs a configured source (ASSISTANT_CALENDAR_READER_PATH, ADR-0132 §4). "
-                "Configuration says where a source is; a grant says whether it may be "
-                "read for this use, and neither stands in for the other"
-            )
-            raise ConfigurationError(msg)
-        return await self._tracked(self._upcoming.notice(), "notice_upcoming_events", _noticed)
-
-    async def tidy_stories(self) -> ScheduledTidyUpReport:
-        """Tidy the stories that have changed enough or gone quiet, one bounded run (ADR-0358 §4).
-
-        The **maintenance surface**'s scheduled tidy-up, on :meth:`decide_story_flags`'s
-        shape: concrete surface on this class and not ``AssistantEngine``'s, which gains
-        nothing (§4:8), taking no argument so it is a legal ``JobBody``, and driven by
-        the scheduler's ``scheduled_tidy_up`` row at ``consolidation_interval``, the row
-        just before the matters pass's (§4:1), so the flags its tidy-ups raise are
-        decided in the same tick.
-
-        **The engine tidies nothing itself.** It delegates to
-        :class:`~ai_assistant.orchestration.story_tidy_up.ScheduledTidyUp`, which runs
-        the one tidy-up planning's call runs (§4:5), once for each domain, each run
-        handed the domain it tends and writing only there (ADR-0384 §4, §5:1). A
-        scheduled tidy-up is background maintenance of the assistant's own records, not
-        an action under ADR-0292 §12:1-§12:2 (§4:7): planning does not choose it,
-        authorizing does not check it, and it runs directly on no channel, starting no
-        activation, recording no episode and telling nobody. Tending a domain changes
-        none of that (ADR-0384 §3:3).
-
-        Tracked like every other public method, so shutdown drains the write it is in
-        the middle of before closing the stores it writes through (ADR-0042 §2).
-
-        Returns:
-            What the run found and tidied. Every count zero is a **successful** run
-            over a store with no story due.
-
-        Raises:
-            RuntimeError: If the engine is shutting down. The scheduler treats this
-                as *stop* rather than as a job failure (ADR-0083 §8).
-            ConfigurationError: If this engine was built with no scheduled tidy-up,
-                for :meth:`decide_story_flags`'s reason: an empty report would be
-                indistinguishable from a store with no story due (ADR-0022 §4a).
-            StoryStoreError: If the story store could not be read while finding what
-                is due. A tidy-up's own failure is its outcome, never raised.
-        """
-        self._reject_if_closing()
-        if self._scheduled_tidy_up is None:
-            msg = (
-                "no scheduled tidy-up is wired, so there is no story to tidy; it needs the "
-                "story tidy-up and the story store (ADR-0358 §4)"
-            )
-            raise ConfigurationError(msg)
-        return await self._tracked(self._scheduled_tidy_up.run(), "tidy_stories", _stories_tidied)
-
-    async def decide_story_flags(self) -> MattersPassReport:
-        """Decide the flags on the stories, one bounded run (ADR-0300 §9:3, ADR-0302 §5).
-
-        The **maintenance surface**'s scheduled run of the matters pass, on
-        :meth:`notice_upcoming_events`'s shape: concrete surface on this class and not
-        ``AssistantEngine``'s (ADR-0083 §8, ADR-0302 §4:6's *"AssistantEngine gains
-        nothing"*), taking no argument so it is a legal ``JobBody``, and driven by the
-        scheduler's ``matters_pass`` row at ``consolidation_interval``, the schedule of
-        the background memory work §9:3 names, which outlived the consolidation stage
-        (ADR-0328 §14:3).
-
-        **The engine decides nothing itself.** It delegates to
-        :class:`~ai_assistant.orchestration.matters_pass.MattersPass`, which writes
-        each decision through the story store with the actor ``matters_pass``, in a run
-        for each domain that decides only that domain's flags (ADR-0384 §5). Its
-        changes are background maintenance, not actions under ADR-0292 §12:1-§12:2,
-        in the scope ADR-0300's header gives.
-
-        Tracked like every other public method, so shutdown drains the write it is in
-        the middle of before closing the stores it writes through (ADR-0042 §2).
-
-        Returns:
-            What the run found and decided. Every count zero is a **successful** pass
-            over a store with no undecided flag.
-
-        Raises:
-            RuntimeError: If the engine is shutting down. The scheduler treats this
-                as *stop* rather than as a job failure (ADR-0083 §8).
-            ConfigurationError: If this engine was built with no matters pass, for
-                :meth:`notice_upcoming_events`'s reason: an empty report would be
-                indistinguishable from a store with no flag on it (ADR-0022 §4a).
-            StoryStoreError: If the story store could not be read or written. What
-                the run wrote before it stands, each decision in its own transaction.
-            MemoryStoreError: If the memory store could not be read.
-            ModelError: Propagated unwrapped from the provider (ADR-0013 §5).
-        """
-        self._reject_if_closing()
-        if self._matters_pass is None:
-            msg = (
-                "no matters pass is wired, so there is no flag to decide; it needs a "
-                "model provider, the story store and the memory store (ADR-0300 §9:3)"
-            )
-            raise ConfigurationError(msg)
-        return await self._tracked(self._matters_pass.run(), "decide_story_flags", _matters_decided)
 
     async def receive(
         self,
@@ -4928,8 +4570,9 @@ class Engine:
 
         **The write and the re-arming are one atomic act in the store**, and this
         façade adds nothing to it: stamping a due instant routes the user's act
-        through §5's one ruling path instead of adding a second, and the
-        reconsideration job picks the records up on its next run.
+        through §5's one ruling path instead of adding a second. No reconsideration
+        runs while ADR-0416 stands (its §3:1, §5:1), so a record the change re-arms
+        stays held as it is.
 
         Args:
             preferences: The settings to hold from now on. The whole value, so
@@ -4958,187 +4601,6 @@ class Engine:
             "set_notification_preferences",
             checked=True,
         )
-
-    async def reconsider_notifications(self, *, page: int = DEFAULT_PAGE_SIZE) -> int:
-        """Re-rule every held notification that has fallen due (ADR-0130 §5).
-
-        The **maintenance surface** ADR-0083 §8 puts "on a class in
-        ``orchestration``, not ``core`` contract surface", and §5 is explicit that
-        this is **not** a member of ``AssistantEngine``: no client asks for it and
-        no interface adapter may drive it. Its only caller is the hub's scheduler,
-        whose job body is this bound method and which holds no store — ADR-0083
-        §7's "no job gets new store surface" and §8's "every job is a bound public
-        engine method" both hold unchanged.
-
-        **A late run is not a fault.** ``reconsider_at`` is the instant before
-        which a record may not be reconsidered, never a deadline by which it must
-        have been, on ADR-0083 §7's rule that "a missed or late tick is never a
-        correctness bug". A record another writer moved or resolved between the
-        page and the re-ruling simply reports nothing to do.
-
-        **One run drains the whole due set**, and ``page`` is a read size rather
-        than a run bound. §5 defines this operation over "every record whose
-        ``reconsider_at`` has arrived", so a run that stopped at a page would
-        leave the fifty-first record held past the instant the user's own act
-        made it due — and the user has no way to ask for the rest.
-
-        **``page`` is refused unless it is strictly positive**, which is stricter
-        than the page rule on this class's read methods and is the drain's own
-        clause: a page of zero reads nothing, so the loop below would exit having
-        ruled nothing while this method promises to have ruled everything. A read
-        size of zero is not a smaller sweep, it is a silent no-op — the class of
-        value ADR-0022 §4a refuses rather than absorbs.
-
-        Args:
-            page: How many due records one store read takes. It bounds the read,
-                never the run.
-
-        Returns:
-            How many records were re-ruled.
-
-        Raises:
-            RuntimeError: If the engine is shutting down.
-            ValueError: If ``page`` is not an integer in ``(0, 2**63)``.
-            ConfigurationError: If no notification store is wired.
-            NotificationStoreError: If the store cannot be read or written, or the
-                owner's zone could not be read from the person-model store before a
-                ruling (ADR-0338 §3:6). That record is not ruled, so its quiet
-                window is never read in a zone that is not theirs: it stays due, and
-                the next run rules it (ADR-0130 §5).
-        """
-        self._reject_if_closing()
-        positive_page_argument(page, name="page")
-        return await self._tracked(self._reconsider(page), "reconsider_notifications", _ruled)
-
-    async def _hand_off(
-        self, ruling: NotificationDisposition, candidate: NotificationCandidate
-    ) -> None:
-        """Give a freshly ruled ``INTERRUPT`` to the outbox, now (ADR-0131 §3b).
-
-        **The live handoff is the primary path, and reconsideration is one of its
-        call sites.** §3b: "a hub that committed a disposition, spent its budget
-        and simply never called ``offer`` broke no rule here, while a device sat on
-        an outstanding long poll receiving nothing", and it names this path
-        specifically — "It is also the reconsideration path's answer without a
-        second clause — ADR-0130 §5 rules a held record to ``INTERRUPT`` through
-        the same writer, so the same handoff runs." Without this call the
-        notification the user's own setting change made actionable waits for a
-        restart, which is precisely what §3b forbids reconciliation from being:
-        "a repair that is also the primary path is a design where the ordinary case
-        waits on a restart".
-
-        The handoff belongs here because this path already holds both halves — it
-        has just received the disposition and it holds the candidate — so nothing
-        needs to be looked up and no scheduler needs to exist.
-
-        **A terminal refusal ends the record**, and the outbox does that itself:
-        ``offer`` dismisses on ``TOO_LARGE`` and ``KEY_COLLISION`` (§3b), so no
-        refusal leaves an actionable record with no entry. A
-        ``NotificationOutboxError`` propagates: no custody transferred, the record
-        stays actionable, and the next reconciliation offers it.
-
-        A deployment with no outbox composed hands off nothing, which is the CLI's
-        case: it serves no poll, so there is nowhere for a notification to go.
-
-        **The rule itself lives in one place** —
-        :func:`~ai_assistant.orchestration.notifications.hand_off`, which
-        ADR-0130 §3's concrete write stage calls on the *live* path. §3b binds both
-        paths with one clause, and two copies of it are two places for it to drift.
-        """
-        await hand_off(self._notification_outbox, ruling, candidate)
-
-    async def _reconsider(self, page: int) -> int:
-        """Drain the due set, a page at a time.
-
-        **Every due record, not the first page of them** (§5). ``page`` bounds
-        how many ids are held in memory at once and how large one store read is;
-        it does not bound the run, because a bounded run would leave the 51st
-        record of a large sweep held past the instant the user's own act made it
-        due — and §5's operation is defined over "every record whose
-        ``reconsider_at`` has arrived".
-
-        **The drain terminates, and it does not take the policy's word for it.**
-        The argument for progress is that a re-ruling writes a ``reconsider_at``
-        strictly later than the instant it ruled at, or none at all, so a record
-        re-ruled here leaves the due set. But that is a property of an
-        *implementation* of :class:`~ai_assistant.core.protocols.NotificationPolicy`,
-        and this loop is the hub's scheduler thread: a policy that returned an
-        instant already past would spin it forever, which is a whole assistant
-        hung by a contract clause nothing enforces.
-
-        So the loop ends on either of two conditions, and each covers a case the
-        other does not. A page that re-rules **nothing** means nothing is left to
-        do — that is also what a page of records another writer resolved first
-        looks like. And a page holding **no id this run has not already ruled**
-        means the store is handing back records this run has dealt with, whatever
-        their instants now say.
-
-        **Each ruling is handed the policy of the owner's zone**, read just before it
-        (ADR-0338 §3:6, :class:`~ai_assistant.orchestration.notifications.RulingPolicy`),
-        so a zone changed mid-drain governs the records ruled after it.
-
-        **The run tends the owner's domain alone** (ADR-0384 §3:4,
-        :data:`~ai_assistant.orchestration.upkeep.RECONSIDERED`), and reads by its sight
-        (ADR-0383 §6:8, §7:7, ADR-0384 §7:1): made once for the run by
-        :func:`~ai_assistant.orchestration.upkeep.upkeep_run`, its finding of what is due,
-        each re-ruling and the zone each ruling reads all go through the stores the
-        holder binds to it. Where the stores withhold, a held notification of another
-        domain is one the bound store does not hold: it is never read, paged past or
-        counted. In the counting build, whose reads answer as the unbound store does, one
-        is left as it is, a write's check (ADR-0384 §4:2, ADR-0383 §11:4): not re-ruled,
-        not dropped, and not handed off, for the decision that rules whom it goes to. It
-        stays due, so the drain reads past it: every read starts at the front of the due
-        order, as before, and takes ``page`` records more than the records of another
-        domain this run has passed, which may still stand at the front. A read never
-        starts past a record, so one of them leaving the due set mid-drain, or a record
-        falling due ahead of them, skips nothing. A page counts as progress where it
-        passed a record of another domain not passed before, so a page of them alone
-        does not end the drain before the owner's records behind them. Tending the
-        domain makes the run no work (§3:3): it records no fact, starts no activation
-        and makes no call the check runs.
-
-        Args:
-            page: How many due records one store read takes.
-
-        Returns:
-            How many were re-ruled.
-        """
-        self._notification_surface()
-        assert self._notification_policies is not None  # noqa: S101 — wired together (see __init__)
-        policies = self._notification_policies
-        run = upkeep_run(RECONSIDERED)
-        store = self._stores.notifications(run.sight)
-        people = self._stores.people(run.sight) if self._zone_read else None
-        seen: set[str] = set()
-        passed = 0
-        ruled = 0
-        while due := await store.due(limit=page + passed):
-            fresh = [record for record in due if record.id not in seen]
-            if not fresh:
-                break
-            before = (ruled, passed)
-            for record in fresh:
-                seen.add(record.id)
-                if record.home != run.tends:
-                    passed += 1
-                    continue
-                # A run re-rules the record from itself, the standing settings, which carry
-                # no score, and the profile its zone was read from, so its rule's score is
-                # the meet of the record's own and that profile's (ADR-0390 §3:3).
-                policy, zone_score = await policies.pick_scored_through(people)
-                ruling = await store.reconsider(
-                    record.id,
-                    policy=policy,
-                    placement=Placement.narrowest_of(
-                        (record.placement, *(() if zone_score is None else (zone_score,)))
-                    ),
-                )
-                if ruling is not None:
-                    ruled += 1
-                    await self._hand_off(ruling, record.candidate)
-            if (ruled, passed) == before:
-                break
-        return ruled
 
     async def remove_device(self, device_id: str) -> bool:
         """Remove a revoked device from "my devices" and every conversation's devices.
@@ -5188,7 +4650,7 @@ class Engine:
             The store.
 
         Raises:
-            ConfigurationError: If none is wired, in :meth:`notice_upcoming_events`'s shape — a
+            ConfigurationError: If none is wired — a
                 deployment that has composed no notification store has no held
                 notifications, and saying so is different from answering "none".
         """

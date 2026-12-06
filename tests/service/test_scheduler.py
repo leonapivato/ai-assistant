@@ -34,16 +34,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import structlog
-from pydantic import ValidationError
 
 from ai_assistant.app import build_engine
 from ai_assistant.core.config import EmbedderKind, Settings, load_settings
-from ai_assistant.core.protocols import AssistantEngine
-from ai_assistant.core.types import GrantScope
 from ai_assistant.orchestration.engine import ENGINE_SHUTTING_DOWN, Engine
-from ai_assistant.orchestration.matters_pass import MattersPassReport
-from ai_assistant.orchestration.story_tidy_up import ScheduledTidyUpReport
-from ai_assistant.readers import CALENDAR_READER_NAME
 from ai_assistant.service.scheduler import Job, Scheduler, jobs_for
 
 if TYPE_CHECKING:
@@ -78,32 +72,23 @@ async def _drive(scheduler: Scheduler, *, until: asyncio.Event) -> None:
 async def test_the_job_table_is_the_adr_s_enabled_defaults_in_the_adr_s_order(
     tmp_path: Path,
 ) -> None:
-    """§7's table, built over a real engine: four jobs armed by default.
+    """§7's table, built over a real engine: two jobs armed by default.
 
     A real ``Engine`` rather than a stand-in, because the claim being made is about
     *which methods the jobs are bound to* — and a fake with the right attribute
     names would satisfy that assertion while proving nothing about the façade the
     hub actually holds.
 
-    **Three enabled by default.** The reconsideration job's own default is minutes for
-    ADR-0130 §5's reason: "with no producers it rules nothing, and a held record whose
-    window has passed is the one thing this ADR cannot leave to a later act". The
-    observer has no row: it is removed while ADR-0416 stands (§3:1, §5:1).
+    **Two enabled by default**, the purge and the sweep (ADR-0416 §4:1, §4:2). The
+    observer and the four other jobs ADR-0416 §3:1 names have no row: they are removed
+    while it stands (§5:1).
     """
     engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
     try:
         jobs = jobs_for(engine, Settings())
 
-        assert [job.name for job in jobs] == [
-            "retention_purge",
-            "conversation_sweep",
-            "notification_reconsider",
-        ]
-        assert [job.interval for job in jobs] == [
-            timedelta(hours=1),
-            timedelta(hours=1),
-            timedelta(minutes=5),
-        ]
+        assert [job.name for job in jobs] == ["retention_purge", "conversation_sweep"]
+        assert [job.interval for job in jobs] == [timedelta(hours=1), timedelta(hours=1)]
     finally:
         await engine.aclose()
 
@@ -119,6 +104,7 @@ async def test_no_retired_observation_job_is_scheduled_even_where_the_old_variab
     about, where a setting naming no field is ignored without an error. Every
     interval is armed beside it, so the table this reads is the widest a deployment
     can build, and the check is over every row's name *and* every row's bound method.
+    The table is the purge and the sweep alone, since ADR-0416 §3:1's jobs are removed.
 
     No row is about observing: ADR-0329 §7:6's observer, which had one, is removed
     while ADR-0416 stands (§3:1, §5:1).
@@ -131,7 +117,7 @@ async def test_no_retired_observation_job_is_scheduled_even_where_the_old_variab
     try:
         jobs = jobs_for(engine, settings)
 
-        assert "matters_pass" in {job.name for job in jobs}, "the table is the armed one"
+        assert [job.name for job in jobs] == ["retention_purge", "conversation_sweep"]
         assert [job for job in jobs if "observ" in job.name] == []
         assert [job for job in jobs if "observ" in getattr(job.run, "__name__", "")] == []
         assert not hasattr(engine, "observe_episodes")
@@ -139,51 +125,6 @@ async def test_no_retired_observation_job_is_scheduled_even_where_the_old_variab
         assert not hasattr(engine, "observe")
     finally:
         await engine.aclose()
-
-
-async def test_the_reconsideration_job_is_the_concrete_engine_s_maintenance_call(
-    tmp_path: Path,
-) -> None:
-    """ADR-0130 §5 and §9, asserted by identity rather than by name.
-
-    §9 is explicit that reconsideration "is added to the concrete engine's
-    maintenance surface and to no Protocol" and that it "is **not** a member of
-    ``AssistantEngine``: no client asks for it and no interface adapter may drive
-    it". §5 then requires exactly one caller: a job on this table whose body is
-    that engine call and **which holds no store** — so ADR-0083 §7's "no job gets
-    new store surface" and §8's "every job is a bound public engine method" both
-    hold unchanged. Binding the job to the method object is what makes that
-    checkable; a name would pass over a job that reached the store directly.
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        jobs = {job.name: job for job in jobs_for(engine, Settings())}
-
-        assert jobs["notification_reconsider"].run == engine.reconsider_notifications
-        assert not hasattr(AssistantEngine, "reconsider_notifications")
-    finally:
-        await engine.aclose()
-
-
-async def test_the_reconsideration_job_can_be_disabled_but_never_by_zero(
-    tmp_path: Path,
-) -> None:
-    """ADR-0083 §7's convention, inherited by ADR-0130 §5's new row.
-
-    "Off" and "as fast as possible" cannot be confused by a value — which is the
-    one confusion a scheduler cannot afford, because on a completion-scheduled
-    loop a zero interval turns this into a hot loop against SQLite.
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        disabled = jobs_for(engine, Settings(notification_reconsider_interval=None))
-
-        assert "notification_reconsider" not in [job.name for job in disabled]
-    finally:
-        await engine.aclose()
-
-    with pytest.raises(ValidationError):
-        Settings(notification_reconsider_interval=timedelta(0))
 
 
 async def test_the_retention_job_is_the_engine_method_the_sweep_guard_permits(
@@ -224,19 +165,12 @@ async def test_a_disabled_job_is_absent_from_the_table_not_present_and_skipped(
     try:
         none_at_all = jobs_for(
             engine,
-            Settings(
-                retention_purge_interval=None,
-                conversation_sweep_interval=None,
-                notification_reconsider_interval=None,
-            ),
+            Settings(retention_purge_interval=None, conversation_sweep_interval=None),
         )
         assert none_at_all == ()
 
         without_purge = jobs_for(engine, Settings(retention_purge_interval=None))
-        assert [job.name for job in without_purge] == [
-            "conversation_sweep",
-            "notification_reconsider",
-        ]
+        assert [job.name for job in without_purge] == ["conversation_sweep"]
     finally:
         await engine.aclose()
 
@@ -251,9 +185,9 @@ async def test_no_ingestion_job_is_scheduled_even_where_the_old_variables_are_se
     an environment that still carries the two variables a pre-change deployment set
     to arm ingestion. ``Settings`` ignores a variable that names no field, so the
     hub starts without an error and arms nothing from them — which is the cutover
-    ADR-0294 §5 names. The calendar is configured and every other interval is
-    armed, so the table read here is the widest a deployment can build; the check
-    is over every row's name *and* every row's bound method. The email variables
+    ADR-0294 §5 names. The calendar is configured and every interval a deployment
+    sets is set, so the table read here is the widest a deployment can build; the
+    check is over every row's name *and* every row's bound method. The email variables
     name no field either, since email left the grantable sources (ADR-0320 §3).
     """
     _write_one_event_calendar(tmp_path / "calendar.ics")
@@ -269,7 +203,7 @@ async def test_no_ingestion_job_is_scheduled_even_where_the_old_variables_are_se
     try:
         jobs = jobs_for(engine, settings)
 
-        assert "calendar_upcoming" in {job.name for job in jobs}, "the table is the armed one"
+        assert [job.name for job in jobs] == ["retention_purge", "conversation_sweep"]
         assert not any("reader" in job.name for job in jobs)
         assert not any("ingest" in getattr(job.run, "__name__", "") for job in jobs)
         assert not hasattr(engine, "ingest_calendar")
@@ -278,61 +212,6 @@ async def test_no_ingestion_job_is_scheduled_even_where_the_old_variables_are_se
         assert not hasattr(settings, "email_reader_interval")
     finally:
         await engine.aclose()
-
-
-async def test_an_unreadable_source_is_logged_by_class_and_never_by_path(
-    tmp_path: Path,
-) -> None:
-    """ADR-0093 §6 and §8's two halves, asserted end to end over the real façade.
-
-    Driven through the upcoming-event producer, the one scheduled job that reads a
-    source (ADR-0132 §9 gives it the same disposition). §6: "A failing reader job
-    never takes the process down. It is logged with its
-    class and retried at its next due instant" — stronger here than for the jobs
-    that clause was written for, because a reader's source is a file the system
-    does not own, so unreadability is an ordinary state of the world rather than a
-    defect. The source below simply does not exist, which is the commonest of them.
-
-    §8: the error's message is **payload-free**, carrying the reader's identity and
-    the failure's class and never the source's location. That is the clause a
-    conforming wrapper can satisfy while `raise ReaderError(str(exc)) from exc`
-    quietly puts ``/home/alice/Private/therapy.ics`` into an operational log, which
-    ADR-0004 §5 forbids outright. Asserted against the log the scheduler actually
-    writes rather than against the exception, because the log is where the harm
-    would land.
-    """
-    settings = _producer_settings(tmp_path, interval=_TICK)
-    # Granted below, because the subject is a *source* failure: ADR-0097 §5's
-    # refusal is a different fact from ADR-0093 §8's, and an ungranted engine would
-    # log a `SourceNotGrantedError` while this case asserts on the reader's own
-    # class. Granted through the surface rather than through an injected fake seam,
-    # which is what ADR-0102 §7 makes possible: `build_engine` opens the store.
-    engine = build_engine(settings, data_dir=tmp_path)
-    await engine.grant(CALENDAR_READER_NAME, scope=[GrantScope.NOTIFY])
-    twice = asyncio.Event()
-    attempts = 0
-
-    async def counting() -> object:
-        nonlocal attempts
-        attempts += 1
-        if attempts >= 2:
-            twice.set()
-        return await engine.notice_upcoming_events()
-
-    try:
-        with structlog.testing.capture_logs() as captured:
-            await _drive(Scheduler([_job("calendar_upcoming", counting)]), until=twice)
-    finally:
-        await engine.aclose()
-
-    assert attempts >= 2, "the job was not retried after its source failed"
-    failures = [entry for entry in captured if entry["event"] == "hub_scheduler_job_failed"]
-    assert failures, _events(captured)
-    assert failures[0]["job"] == "calendar_upcoming"
-    assert failures[0]["error_class"] == "ReaderError"
-    rendered = repr(captured)
-    assert "calendar.ics" not in rendered
-    assert str(tmp_path) not in rendered
 
 
 def _write_one_event_calendar(path: Path, *, starts_in: timedelta = timedelta(hours=1)) -> None:
@@ -365,185 +244,6 @@ def _write_one_event_calendar(path: Path, *, starts_in: timedelta = timedelta(ho
             "SUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         ).encode()
     )
-
-
-def _armed_producer_job(engine: Engine, settings: Settings) -> Job:
-    """The ``calendar_upcoming`` job ``jobs_for`` actually builds, for driving.
-
-    Taken from the real table rather than assembled here, so what the loop below
-    runs is the **bound ``Engine.notice_upcoming_events``** a deployment arms and
-    not a stand-in that happens to share its name (ADR-0083 §8).
-    """
-    return {job.name: job for job in jobs_for(engine, settings)}["calendar_upcoming"]
-
-
-async def test_the_armed_producer_notices_a_granted_source_and_reports_completion(
-    tmp_path: Path,
-) -> None:
-    """The producer with the **scheduler** in the chain, not just the engine.
-
-    What this exercises is the leg between a configured interval and an offered
-    candidate: that the job ADR-0083 §7 arms, driven by the real loop on a real
-    interval, gets from an ``.ics`` on disk to a candidate offered through the
-    notification seam. It is the one step of the chain a person exercises without
-    ever calling an engine method.
-
-    The success half is asserted as well as the outcome — ``hub_scheduler_job_completed``
-    and **no** ``hub_scheduler_job_failed`` — because a job that raised and was
-    absorbed would offer nothing and look identical to one that never ran
-    (ADR-0022 §4a's shape, at the scheduler).
-
-    **Two ticks are awaited, and the signal is raised only once the body has
-    returned** — which is the whole of what makes the second one real. Signalling
-    *before* awaiting the job would wake ``_drive`` into cancelling the scheduler
-    with the second run still in flight, so the test would assert over one completed
-    run while claiming two. Raising it afterwards is safe in the direction that
-    matters: ``Scheduler._run_job`` reaches its ``_log.info`` with no ``await``
-    between the body returning and the log, and its first suspension point is the
-    ``asyncio.sleep`` after re-arming — so every completed attempt is certainly
-    logged before a cancellation can land.
-    """
-    settings = _producer_settings(tmp_path, interval=_TICK)
-    _write_one_event_calendar(tmp_path / "calendar.ics", starts_in=timedelta(minutes=10))
-    engine = build_engine(settings, data_dir=tmp_path)
-    # Through the surface a user uses, never an injected fake seam: ADR-0102 §7
-    # opens the store in the composition root, so the grant this job is gated on is
-    # a real row in ``grants.db`` (ADR-0097 §1's declared identity as the key).
-    await engine.grant(CALENDAR_READER_NAME, scope=[GrantScope.NOTIFY])
-    armed = _armed_producer_job(engine, settings)
-    twice = asyncio.Event()
-    offered: list[object] = []
-    attempts = 0
-
-    async def counting() -> object:
-        nonlocal attempts
-        # Counted and signalled in a ``finally``, so an attempt is only "done" once
-        # the job has actually returned or raised — see the docstring.
-        try:
-            count = await armed.run()
-            offered.append(count)
-            return count
-        finally:
-            attempts += 1
-            if attempts >= 2:
-                twice.set()
-
-    try:
-        with structlog.testing.capture_logs() as captured:
-            await _drive(Scheduler([_job("calendar_upcoming", counting)]), until=twice)
-    finally:
-        await engine.aclose()
-
-    assert not [entry for entry in captured if entry["event"] == "hub_scheduler_job_failed"], (
-        _events(captured)
-    )
-    completed = [entry for entry in captured if entry["event"] == "hub_scheduler_job_completed"]
-    assert len(completed) >= 2, _events(captured)
-    assert {entry["job"] for entry in completed} == {"calendar_upcoming"}
-    # The occurrence inside the lead window was offered on the first run.
-    assert offered[0] == 1
-
-
-async def test_an_ungranted_source_is_refused_every_interval_and_never_by_path(
-    tmp_path: Path,
-) -> None:
-    """ADR-0097 §5's ruled behaviour, and §8's legibility clause **at the log**.
-
-    §5 settles what an armed job over an ungranted source does, in as many words:
-    "A deployment that revokes a grant while leaving ``calendar_reader_interval``
-    set therefore logs a refusal every interval, and that is the correct behaviour
-    rather than a defect to design around: it is configuration and consent
-    disagreeing out loud." That interval is retired with ingestion (ADR-0294 §5);
-    the rule binds the upcoming-event producer's armed row on the same terms
-    (ADR-0133 §5), which is what is driven here. The operator's fix is to unset the
-    interval — a configuration act answering a configuration fact.
-
-    **This is the test that fails if anyone re-implements "the job arms when
-    configured *and* granted".** That reading is live in #675's lane-4 bullet,
-    which predates ADR-0097 and contradicts it; a scheduler that consulted the
-    grant before arming would emit no log line here at all, and §8's marked clause
-    — "the refusal is legible to an operator: the log line names the source's
-    identity and the use that was refused" — would have nothing to be satisfied by.
-    Silence would then be indistinguishable from a healthy deployment reading
-    nothing, which is exactly the failure ADR-0022 §4a refuses and §5's choice of
-    ``SourceNotGrantedError`` over an empty success exists to prevent.
-
-    **Asserted against the log the scheduler actually writes rather than against
-    the exception, because the log is where the harm would land** — the sibling
-    case's argument, and it transfers whole: what reaches an operational log is the
-    place ADR-0004 §5 forbids Tier 1 data outright.
-
-    **The source exists and is readable here**, unlike the sibling case's missing
-    file, so the refusal is provably the *grant* and not the source: ADR-0097 §5
-    requires that nothing be opened at all, and a test over an unreadable file
-    could not tell the two refusals apart.
-
-    **"Every interval" is asserted as two refusals, and the signal is raised only
-    once the job has raised.** Both halves are needed. One refusal would pass
-    against a regression in which the first tick refuses and every later tick
-    returns an empty success — the "reports health while reading nothing" state
-    §5 chose an exception to prevent. And signalling *before* awaiting the job
-    would wake ``_drive`` into cancelling the scheduler mid-tick, so the second
-    refusal would never be logged to assert on. Raising it afterwards is sound
-    because ``Scheduler._run_job`` reaches ``_log_failure`` with no ``await``
-    between the body raising and the log, and its first suspension point is the
-    ``asyncio.sleep`` after re-arming.
-    """
-    settings = _producer_settings(tmp_path, interval=_TICK)
-    _write_one_event_calendar(tmp_path / "calendar.ics", starts_in=timedelta(minutes=10))
-    # Nothing is granted. ADR-0097 §8: no grant is minted from configuration, an
-    # existing path included — "an installation that has been reading a source
-    # stops reading it until the user grants".
-    engine = build_engine(settings, data_dir=tmp_path)
-    armed = _armed_producer_job(engine, settings)
-    twice = asyncio.Event()
-    attempts = 0
-
-    async def counting() -> object:
-        nonlocal attempts
-        # Counted and signalled in a ``finally``, so an attempt is only "done" once
-        # the job has actually raised — see the docstring.
-        try:
-            return await armed.run()
-        finally:
-            attempts += 1
-            if attempts >= 2:
-                twice.set()
-
-    try:
-        with structlog.testing.capture_logs() as captured:
-            await _drive(Scheduler([_job("calendar_upcoming", counting)]), until=twice)
-        held = await engine.notifications()
-    finally:
-        await engine.aclose()
-
-    # "Every interval", which is the half a one-shot assertion would miss: the
-    # refusal is retried at the next due instant and never takes the loop down.
-    assert attempts >= 2, "the job was not retried after its grant was refused"
-    failures = [entry for entry in captured if entry["event"] == "hub_scheduler_job_failed"]
-    # **Two refusals, not one.** Asserting a single one would pass against a
-    # regression in which the first tick refuses and every later tick returns an
-    # empty success — which is precisely the "reports health while reading
-    # nothing" state ADR-0022 §4a refuses and §5 chose an exception to prevent.
-    assert len(failures) >= 2, _events(captured)
-    assert {entry["job"] for entry in failures} == {"calendar_upcoming"}
-    # Never a ``ReaderError``: an operator debugging a missing calendar must not be
-    # sent to the filesystem for a fault that lives in the grant store (§5).
-    # Asserted over **every** refusal, not just the first: §8's clause binds the
-    # log line an operator reads at any interval, not the opening one.
-    assert {entry["error_class"] for entry in failures} == {"SourceNotGrantedError"}
-    # §8's two halves: the identity and the use that was refused...
-    for failure in failures:
-        cause = str(failure["cause"])
-        assert CALENDAR_READER_NAME in cause
-        assert GrantScope.NOTIFY.value in cause
-    # ...and nothing else. A declared identity is safe by construction (ADR-0093
-    # §7); a path is the Tier 1 leak the clause exists to prevent.
-    rendered = repr(captured)
-    assert "calendar.ics" not in rendered
-    assert str(tmp_path) not in rendered
-    # Nothing was opened, so nothing was offered and nothing was held (§5).
-    assert not held, held
 
 
 @pytest.mark.parametrize("bad", [timedelta(0), timedelta(seconds=-1)])
@@ -942,93 +642,6 @@ async def test_a_job_calling_a_closing_engine_gets_the_shared_message(tmp_path: 
     assert isinstance(engine, Engine)
 
 
-async def test_the_consolidation_row_is_retired_and_its_interval_arms_the_matters_pass(
-    tmp_path: Path,
-) -> None:
-    """ADR-0328 §14:2-§14:3: the consolidation row retires and its interval stays.
-
-    Armed at ``consolidation_interval``, the widest table this setting can build
-    carries no row named for consolidation and no body bound to one, and the engine
-    exposes no ``consolidate`` for a row to bind. The interval stays, and the
-    matters pass is the row it arms, still disabled by default.
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        assert Settings().consolidation_interval is None
-        armed = jobs_for(engine, Settings(consolidation_interval=timedelta(hours=6)))
-
-        assert [job.name for job in armed] == [
-            "retention_purge",
-            "conversation_sweep",
-            "notification_reconsider",
-            "scheduled_tidy_up",
-            "matters_pass",
-        ]
-        assert not any("consolidat" in getattr(job.run, "__name__", "") for job in armed)
-        assert not hasattr(engine, "consolidate")
-    finally:
-        await engine.aclose()
-
-
-async def test_the_matters_pass_runs_on_consolidations_schedule_and_only_with_it(
-    tmp_path: Path,
-) -> None:
-    """ADR-0300 §9:3: the matters pass runs "on the schedule of the background memory
-    work, consolidation".
-
-    That schedule outlived the consolidation stage (ADR-0328 §14:3), so the row reads
-    ``consolidation_interval`` and nothing of its own: absent where it is unset, armed
-    at that interval where it is set, and last, as the one row bounded by a run budget
-    rather than a backlog. Bound by identity to the engine's concrete maintenance
-    method (ADR-0083 §8), which takes no argument.
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        unarmed = jobs_for(engine, Settings())
-        assert "matters_pass" not in {job.name for job in unarmed}
-
-        armed = jobs_for(engine, Settings(consolidation_interval=timedelta(hours=6)))
-        matters = armed[-1]
-        assert matters.name == "matters_pass"
-        assert matters.interval == timedelta(hours=6)
-        assert matters.run == engine.decide_story_flags
-        # The production composition wires the pass, so the row's body runs rather
-        # than refusing as an engine with none would: over an empty store it finds
-        # no flag and makes no model call.
-        report = await matters.run()
-        assert isinstance(report, MattersPassReport)
-        assert (report.flags, report.exhausted) == (0, True)
-    finally:
-        await engine.aclose()
-
-
-async def test_the_scheduled_tidy_up_runs_just_before_the_matters_pass_and_only_with_it(
-    tmp_path: Path,
-) -> None:
-    """ADR-0358 §4:1: one row, on ``consolidation_interval``, immediately before the
-    ``matters_pass`` row, and disabled wherever that setting is unset, as the pass is.
-
-    Bound by identity to the engine's concrete maintenance method, which takes no
-    argument and is on no Protocol (§4:8). The production composition wires the run, so
-    the row's body runs rather than refusing: over an empty store no story is due and
-    no model call is made.
-    """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        assert "scheduled_tidy_up" not in {job.name for job in jobs_for(engine, Settings())}
-
-        armed = jobs_for(engine, Settings(consolidation_interval=timedelta(hours=6)))
-        tidying, matters = armed[-2:]
-        assert (tidying.name, matters.name) == ("scheduled_tidy_up", "matters_pass")
-        assert tidying.interval == timedelta(hours=6)
-        assert tidying.run == engine.tidy_stories
-        assert not hasattr(AssistantEngine, "tidy_stories")
-        report = await tidying.run()
-        assert report == ScheduledTidyUpReport()
-    finally:
-        await engine.aclose()
-
-
 async def test_the_observer_has_no_row_and_its_old_interval_arms_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1050,138 +663,35 @@ async def test_the_observer_has_no_row_and_its_old_interval_arms_nothing(
         await engine.aclose()
 
 
-async def test_the_matters_pass_can_be_disabled_but_never_by_zero(
-    tmp_path: Path,
+async def test_the_four_other_jobs_have_no_row_and_their_old_settings_arm_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR-0083 §7's convention, on the row ``consolidation_interval`` arms.
+    """ADR-0416 §3:1, §5:1: the notification reconsideration, the upcoming-event producer,
+    the scheduled story tidy-up and the matters pass are removed, not disabled.
 
-    "Off" and "as fast as possible" cannot be confused by a value. The hazard is
-    the loop's for every row — a completion-scheduled job with a zero interval is
-    due again the instant it finishes — and it is worse for this one than for the
-    purge that clause was written against, because a run of this job may spend
-    model calls rather than only a transaction.
+    Through production composition, over an environment carrying every setting that
+    armed one of them: the live hub's configuration names
+    ``ASSISTANT_CONSOLIDATION_INTERVAL``, which armed the last two. The configuration
+    loads, the hub builds, and the table is the purge and the sweep alone, with no
+    engine body for a row to bind (§5:1: "no setting arms it").
     """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        disabled = jobs_for(engine, Settings(consolidation_interval=None))
-
-        assert "matters_pass" not in {job.name for job in disabled}
-    finally:
-        await engine.aclose()
-
-    with pytest.raises(ValidationError):
-        Settings(consolidation_interval=timedelta(0))
-
-
-async def test_the_armed_matters_pass_row_runs_on_the_real_loop(
-    tmp_path: Path,
-) -> None:
-    """A hub whose operator set ``consolidation_interval`` runs the matters pass.
-
-    The leg #1487 found unexercised for the consolidation row, now on the row the
-    interval arms (ADR-0328 §14:3): driven through the row ``jobs_for`` builds rather
-    than through a hand-made :class:`Job`, so the thing under test is the table's own
-    body. Two ticks are awaited, and the signal is raised only once the body has
-    returned, for
-    ``test_the_armed_producer_notices_a_granted_source_and_reports_completion``'s reason
-    exactly.
-
-    An empty story store needs no model call — the pass finds no flag — so this
-    stays offline and deterministic while crossing every seam the job uses.
-    """
-    settings = Settings(embedder=EmbedderKind.HASHING, consolidation_interval=_TICK)
-    engine = build_engine(settings, data_dir=tmp_path)
-    armed = next(job for job in jobs_for(engine, settings) if job.name == "matters_pass")
-    twice = asyncio.Event()
-    reports: list[MattersPassReport] = []
-    attempts = 0
-
-    async def counting() -> object:
-        nonlocal attempts
-        try:
-            report = await armed.run()
-        finally:
-            attempts += 1
-            if attempts >= 2:
-                twice.set()
-        assert isinstance(report, MattersPassReport)
-        reports.append(report)
-        return report
-
-    try:
-        with structlog.testing.capture_logs() as captured:
-            await _drive(Scheduler([_job("matters_pass", counting)]), until=twice)
-    finally:
-        await engine.aclose()
-
-    assert not [entry for entry in captured if entry["event"] == "hub_scheduler_job_failed"], (
-        _events(captured)
-    )
-    completed = [entry for entry in captured if entry["event"] == "hub_scheduler_job_completed"]
-    assert len(completed) >= 2, _events(captured)
-    assert {entry["job"] for entry in completed} == {"matters_pass"}
-    # The run's own disposition, so a job that was absorbed as a no-op cannot pass
-    # for one that ran: exhausted, over nothing.
-    assert (reports[0].flags, reports[0].exhausted) == (0, True)
-
-
-def _producer_settings(tmp_path: Path, *, interval: timedelta | None) -> Settings:
-    """Settings that configure the calendar source, and optionally arm the producer.
-
-    The path is set in both cases: ``Settings`` refuses an armed producer with no
-    source (ADR-0132 §4), and an engine built without the path holds no producer
-    stage for the job to reach.
-    """
-    return Settings(
-        embedder=EmbedderKind.HASHING,
-        calendar_reader_path=tmp_path / "calendar.ics",
-        calendar_upcoming_interval=interval,
-    )
-
-
-async def test_the_upcoming_event_job_is_absent_until_an_operator_arms_it(
-    tmp_path: Path,
-) -> None:
-    """ADR-0132 §4: the interval is ``None`` until an operator sets it.
-
-    ADR-0093 §7's rule for the same source unchanged — "nothing may read a user's
-    personal files because a default said so" — so the row is simply absent rather
-    than present and skipped, and ``hub_ready`` reports the names that are actually
-    armed. The armed half is asserted beside it because honouring one alone is a
-    plausible mistake in either direction: a producer that never appears is a
-    switch nobody can flip.
-    """
-    settings = _producer_settings(tmp_path, interval=None)
+    _write_one_event_calendar(tmp_path / "calendar.ics")
+    monkeypatch.setenv("ASSISTANT_EMBEDDER", "hashing")
+    monkeypatch.setenv("ASSISTANT_CONSOLIDATION_INTERVAL", "PT6H")
+    monkeypatch.setenv("ASSISTANT_NOTIFICATION_RECONSIDER_INTERVAL", "PT5M")
+    monkeypatch.setenv("ASSISTANT_CALENDAR_READER_PATH", str(tmp_path / "calendar.ics"))
+    monkeypatch.setenv("ASSISTANT_CALENDAR_UPCOMING_INTERVAL", "PT5M")
+    settings = load_settings()
     engine = build_engine(settings, data_dir=tmp_path)
     try:
-        unarmed = jobs_for(engine, settings)
-        assert "calendar_upcoming" not in [job.name for job in unarmed]
-
-        armed_settings = _producer_settings(tmp_path, interval=timedelta(minutes=5))
-        armed = {job.name: job for job in jobs_for(engine, armed_settings)}
-        assert armed["calendar_upcoming"].interval == timedelta(minutes=5)
-        # The body is a **public ``Engine`` call**, by identity and not by name: a
-        # job that held a reader, a store or a subsystem import would be the shape
-        # ADR-0083 §8 forbids and ADR-0132 §1 restates.
-        assert armed["calendar_upcoming"].run == engine.notice_upcoming_events
-        # And it is *not* on the client-facing surface: no client asks for it and
-        # no interface adapter may drive it (ADR-0083 §8).
-        assert not hasattr(AssistantEngine, "notice_upcoming_events")
-    finally:
-        await engine.aclose()
-
-
-async def test_the_producer_job_can_be_disabled_but_never_by_zero(tmp_path: Path) -> None:
-    """ADR-0083 §7's convention, inherited by ADR-0132 §4's new row.
-
-    On a completion-scheduled loop a zero interval turns a periodic re-read of the
-    user's calendar into a hot loop, and "off" and "as fast as possible" look
-    identical in a config file.
-    """
-    engine = build_engine(_producer_settings(tmp_path, interval=None), data_dir=tmp_path)
-    try:
-        assert jobs_for(engine, _producer_settings(tmp_path, interval=None)) is not None
-        with pytest.raises(ValidationError):
-            _producer_settings(tmp_path, interval=timedelta(0))
+        jobs = jobs_for(engine, settings)
+        assert [job.name for job in jobs] == ["retention_purge", "conversation_sweep"]
+        for removed in (
+            "reconsider_notifications",
+            "notice_upcoming_events",
+            "tidy_stories",
+            "decide_story_flags",
+        ):
+            assert not hasattr(engine, removed), removed
     finally:
         await engine.aclose()
