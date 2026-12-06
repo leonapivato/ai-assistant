@@ -43,8 +43,7 @@ recommending something weaker.
 
 **Atomicity has nothing to offer before the first sync, so the order of the
 deployment steps is load-bearing** (#890). Run ``vdirsyncer discover calendar``
-*and* one successful ``vdirsyncer sync calendar`` **before** arming
-``ASSISTANT_CALENDAR_UPCOMING_INTERVAL`` and before granting the source. Until a
+*and* one successful ``vdirsyncer sync calendar`` **before** granting the source. Until a
 sync has landed there is nothing whole to read, and this reader says so on every
 read:
 
@@ -112,10 +111,23 @@ to.
 Run ``vdirsyncer discover calendar`` once, then ``vdirsyncer sync calendar`` on a
 timer the fetcher owns (cron or a systemd timer) — the network is the fetcher's
 and never this seam's, which is the whole point of the pattern. **One sync must
-have succeeded before the settings below are armed**, for the reason given above.
+have succeeded before the source is granted**, for the reason given above.
 Point the hub at its output::
 
     ASSISTANT_CALENDAR_READER_PATH=/home/you/.calendars/calendar.ics
+
+Every duration setting on this chain (``ASSISTANT_CALENDAR_WINDOW_PAST``,
+``ASSISTANT_CALENDAR_WINDOW_FUTURE``, ``ASSISTANT_CALENDAR_READ_TIMEOUT``) takes
+**either an ISO-8601 duration or an ``HH:MM:SS`` clock string**, and a clock string is
+read from the left as **hours** — ``PT5M`` and ``00:05:00`` are both five minutes,
+``PT30S`` is thirty seconds, ``15:00`` is fifteen **hours** rather than fifteen
+minutes, and ``5:00`` is refused outright. Write the full ``HH:MM:SS`` and none of that
+arises. The wrong-by-a-factor-of-sixty form is the one that costs an afternoon,
+because it *loads*: ``ASSISTANT_CALENDAR_WINDOW_PAST=15:00`` reaches fifteen **hours**
+back and nothing refuses it. What is **not** accepted from the environment is a bare
+number of seconds: ``15`` and ``300`` are both refused at load with a parse error
+naming a ``"day"`` identifier nobody typed. That is pydantic's message and the same for
+every duration setting here (#981).
 
 **Configuration is not consent** — the hub reads nothing until the user grants the
 source through a client (ADR-0097 §5)::
@@ -127,61 +139,23 @@ The reader's identity is ``calendar`` and a grant keys on **that**, never on the
 path (ADR-0097 §1) — so repointing the path leaves the grant standing over the new
 location, which ADR-0097 §9a states and does not close.
 
-**Arming unprompted contact is three further acts, and none implies another**
-(ADR-0132 §4, ADR-0133 §3). Everything above only configures the source. Nothing
-reads it into beliefs, since scheduled ingestion is retired (ADR-0294 §1), and
-nothing looks at it while answering, since that use left with the request path's
-facets (ADR-0318 §6:2). The upcoming-event producer is the one consumer of the
-source a new grant may name (ADR-0093 §3). In the order they can be performed:
+**No unprompted contact while ADR-0416 stands.** Everything above only configures
+the source. Nothing reads it into beliefs, since scheduled ingestion is retired
+(ADR-0294 §1); nothing looks at it while answering, since that use left with the
+request path's facets (ADR-0318 §6:2); and the upcoming-event producer, the one
+consumer a new grant could name (ADR-0093 §3), is removed with its two settings while
+ADR-0416 stands (§3:1, §5:1). So no setting arms a read of the source and nothing
+announces what is coming up.
 
-1. **The operator arms the producer**, in the hub's environment. It needs the
-   path above and nothing else (ADR-0132 §4)::
+**The grant stays possible**, the one use a new grant may name (ADR-0318 §6:2), which
+no other grant back-fills (ADR-0133 §3)::
 
-       ASSISTANT_CALENDAR_READER_PATH=/home/you/.calendars/calendar.ics
-       ASSISTANT_CALENDAR_UPCOMING_INTERVAL=PT5M     # unset: the producer is off
-       ASSISTANT_CALENDAR_UPCOMING_LEAD=PT30M        # the default
+    assistant grant calendar --scope notify
 
-   Every duration setting takes **either an ISO-8601 duration or an
-   ``HH:MM:SS`` clock string**, and a clock string is read from the left as
-   **hours** — ``PT5M`` and ``00:05:00`` are both five minutes, ``PT30S`` is
-   thirty seconds, ``15:00`` is fifteen **hours** rather than fifteen minutes,
-   and ``5:00`` is refused outright. Write the full ``HH:MM:SS`` and none of
-   that arises. The wrong-by-a-factor-of-sixty form is the one that costs an
-   afternoon, because it *loads*: ``ASSISTANT_CALENDAR_WINDOW_PAST=15:00``
-   reaches fifteen **hours** back and nothing refuses it. On the producer's
-   pair above it happens to be refused at the defaults, but only because the
-   lead rule below catches a lead no greater than the interval — that is a
-   coherence rule about the two settings, not a guard on the form.
-
-   What is **not** accepted from the environment is a bare number of seconds:
-   ``15`` and ``300`` are both refused at load with a parse error naming a
-   ``"day"`` identifier nobody typed. That is pydantic's message and the same
-   for every duration setting here, and it is the one thing about this chain
-   most likely to stop an operator (#981).
-
-   The lead must be strictly greater than the interval — a shorter one leaves
-   occurrences that no tick ever sees — and no larger than
-   ``ASSISTANT_CALENDAR_WINDOW_FUTURE``, which would select from occurrences the
-   read never returns. Both are refused at load rather than discovered as a job
-   that runs, logs nothing and reports health.
-
-2. **The user grants the read**, the one use a new grant may name (ADR-0318
-   §6:2), which no other grant back-fills (ADR-0133 §3)::
-
-       assistant grant calendar --scope notify
-
-   The source is **positional**; there is no ``--source`` option. A source holds
-   one grant at a time; ``assistant revoke calendar`` withdraws it, and both acts
-   stay on the record.
-
-3. **The user raises the class's reach.** Every class ships at ``hold``, so a
-   producer cannot interrupt on the day it ships (ADR-0130 §6)::
-
-       assistant tune --class upcoming_event --reach interrupt
-
-   ``assistant notification-settings`` prints what is set now, ``assistant
-   notifications`` prints each held record beside its own class, and ``assistant
-   tune --help`` carries these same three acts from the user's side.
+The source is **positional**; there is no ``--source`` option. A source holds one
+grant at a time; ``assistant revoke calendar`` withdraws it, and both acts stay on
+the record. Nothing reads under the grant while ADR-0416 stands; a job that returns
+does so under a later decision (§5:2).
 
 **Configuration is not consent**, and no surface may present it as one (§7). A
 ``Settings`` field cannot be revoked by the user through the assistant, cannot be

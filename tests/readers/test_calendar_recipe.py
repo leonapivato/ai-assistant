@@ -1,8 +1,9 @@
 """The calendar reader's operator recipe, held to the identifiers it names (#1022).
 
 :mod:`ai_assistant.readers.calendar`'s module docstring is the deployment recipe for
-this reader: the ``vdirsyncer`` pairing, the settings that configure the source and arm
-its producer, and the three independent acts that arm unprompted contact. Nothing
+this reader: the ``vdirsyncer`` pairing, the setting that configures the source, and the
+grant. The upcoming-event producer it once armed is removed while ADR-0416 stands
+(§3:1, §5:1), so it arms no unprompted contact. Nothing
 asserted it, and a docstring is exactly where a rename lands without a failure — the
 identifier moves, the prose keeps naming the old one, and every check this project runs
 still passes.
@@ -12,8 +13,8 @@ this very docstring — it said the settings took ISO-8601 durations only, and
 ``00:05:00`` is accepted too — and only a review round caught it.
 
 What is pinned here is the **mechanically checkable half**: every setting, reader
-identity, notification class, grant scope and reach the recipe spells is one the code
-actually defines, and the settings its arming steps turn on are still named. The
+identity and grant scope the recipe spells is one the code actually defines, and the
+setting its steps turn on is still named. The
 prose's *truth* — that a step does what it says — is not reachable this way and is
 not attempted; ADR-0093 §7's own tests carry that. The pin is deliberately written
 against the identifiers rather than against sentences, because #887 may yet move
@@ -28,7 +29,6 @@ from typing import Final
 import pytest
 
 from ai_assistant.core.config import Settings
-from ai_assistant.core.types import NotificationReach
 from ai_assistant.orchestration.disclosure import UPCOMING_NOTIFICATION_CLASS as NOTIFICATION_CLASS
 from ai_assistant.readers import calendar
 from ai_assistant.readers.calendar import CALENDAR_READER_NAME
@@ -41,16 +41,15 @@ RECIPE: Final = calendar.__doc__ or ""
 #: The environment prefix every setting on this deployment is read under.
 PREFIX: Final = str(Settings.model_config["env_prefix"])
 
-#: The settings whose absence would leave the recipe unable to arm what it describes:
-#: the file to read, the producer's cadence, its lead, and the window the lead is
-#: bounded by. Named as *fields*, so a rename fails here
-#: rather than being renamed in one place and left standing in the prose.
-ARMED: Final = (
-    "calendar_reader_path",
-    "calendar_upcoming_interval",
-    "calendar_upcoming_lead",
-    "calendar_window_future",
-)
+#: The settings whose absence would leave the recipe unable to configure what it
+#: describes: the file to read. The upcoming-event producer's cadence and lead are
+#: removed with it while ADR-0416 stands (§3:1, §5:1), so the recipe names neither.
+#: Named as *fields*, so a rename fails here rather than being renamed in one place
+#: and left standing in the prose.
+ARMED: Final = ("calendar_reader_path",)
+
+#: The producer's two settings, which the recipe must no longer name (ADR-0416 §5:1).
+REMOVED: Final = ("calendar_upcoming_interval", "calendar_upcoming_lead")
 
 
 def test_the_reader_carries_a_recipe_at_all() -> None:
@@ -81,27 +80,29 @@ def test_every_setting_the_recipe_names_is_one_the_configuration_defines() -> No
 
 
 @pytest.mark.parametrize("field", ARMED)
-def test_the_recipe_still_names_each_setting_its_arming_steps_turn_on(field: str) -> None:
-    """The other direction: a setting the recipe stopped naming is a step nobody can take.
-
-    The producer's cadence has to be named where the operator is reading, and the
-    lead and the window are the pair whose coherence rule is refused at load
-    (ADR-0132 §4).
-    """
+def test_the_recipe_still_names_each_setting_its_steps_turn_on(field: str) -> None:
+    """The other direction: a setting the recipe stopped naming is a step nobody can take."""
     assert Settings.model_fields[field] is not None, "the roster here is over real fields"
     assert f"{PREFIX}{field.upper()}" in RECIPE
 
 
-def test_the_recipe_names_the_reader_and_the_class_by_their_real_identifiers() -> None:
-    """The two identifiers the recipe's acts are performed against.
+def test_the_recipe_names_the_reader_by_its_real_identifier() -> None:
+    """The identifier the recipe's grant is performed against.
 
     A grant keys on the reader's declared identity and never on the path (ADR-0097
-    §1), and a reach is set against the producer's notification class — so both
-    ``assistant grant <source>`` and ``assistant tune --class <class>`` in the recipe
-    are only correct while these two words match the constants.
+    §1), so ``assistant grant <source>`` in the recipe is only correct while this word
+    matches the constant. The recipe no longer tells anyone to raise the producer's
+    class: nothing produces one while ADR-0416 stands (§3:1, §5:1).
     """
     assert f"assistant grant {CALENDAR_READER_NAME}" in RECIPE
-    assert f"assistant tune --class {NOTIFICATION_CLASS}" in RECIPE
+    assert f"assistant tune --class {NOTIFICATION_CLASS}" not in RECIPE
+
+
+@pytest.mark.parametrize("field", REMOVED)
+def test_the_recipe_names_neither_of_the_removed_producers_settings(field: str) -> None:
+    """ADR-0416 §5:1: the producer is removed, and no setting arms it."""
+    assert field not in Settings.model_fields
+    assert f"{PREFIX}{field.upper()}" not in RECIPE
 
 
 def test_every_scope_the_recipe_offers_is_one_a_new_grant_may_name() -> None:
@@ -120,15 +121,8 @@ def test_every_scope_the_recipe_offers_is_one_a_new_grant_may_name() -> None:
     assert offered <= admitted, f"offered and not admitted: {sorted(offered - admitted)}"
 
 
-def test_every_reach_the_recipe_offers_is_a_member_of_the_type() -> None:
-    """The same, for the setting that decides whether a held record ever interrupts.
-
-    Every class ships at ``hold`` (ADR-0130 §6), so the recipe's last step is the
-    raise — and a ``--reach`` naming a value the enum does not carry is a step that
-    cannot be performed at all.
-    """
-    offered = set(re.findall(r"--reach (\w+)", RECIPE))
-    admitted = {reach.value for reach in NotificationReach}
-
-    assert offered, "the recipe's third arming act is a reach raise; it names one"
-    assert offered <= admitted, f"offered and not admitted: {sorted(offered - admitted)}"
+def test_the_recipe_offers_no_reach_raise() -> None:
+    """Every class ships at ``hold`` (ADR-0130 §6), and with the producer removed while
+    ADR-0416 stands (§3:1, §5:1) no class is produced from this source, so the recipe
+    offers no raise to perform."""
+    assert re.findall(r"--reach (\w+)", RECIPE) == []
