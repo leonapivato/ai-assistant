@@ -1,6 +1,6 @@
 # 415. A permission is a row: a tool sorts each call into a kind whose table holds each speaker's least sureness and its audience, and every tool is the hub's for now
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0422 (§2:2's and §6:8's *gated as built, by the device's command role*: a command is admitted by its kind's rows; §3:6, in the addition alone: a kind may also be sorted by whose thing a call changes; §6:11: whoever holds a row on the kinds of command that change a permission table acts for the hub, at the start the owner alone)
 - Date: 2026-12-06
 - Scope: the owner's permissions design, settled in design walks on 2026-12-04, 2026-12-05 and
   2026-12-06,
@@ -28,6 +28,7 @@
   (§6:1, §6:2), ADR-0413 (§2:8; §3:5 and §3:6 in the register's, the policy's and *confirm*'s
   limbs; §6:16's last limb) and ADR-0414 (§10:2's and §11:1's *requires confirmed*), and amends
   ADR-0407 (§13's direction), each in the scope §11 gives.
+- Partially superseded: 2026-12-06 by [ADR-0422](0422-a-power-is-a-row-in-a-hub-commands-kind-whose-thing-a-command-acts-on-sorts-its-kind-changing-the-tables-is-a-kind-of-its-own-and-deleting-removes-only-ones-own-hold.md) — §2:2's *stays gated as built, by the device's command role* and §6:8's *a command is gated as built, by the device's command role and by no row*: a command is admitted by the rows of its kind, read for its one voice; no model changes a row, and no confirmation request is asked (ADR-0422 §2:2, §3:3, §3:10). §3:6, in the addition alone: a tool's kinds may also be sorted by whose thing its call changes or removes, by the activation's requesters (ADR-0422 §4:1, §4:3). §6:11: whoever holds a row on the kinds of command that change a permission table acts for the hub, at the start the owner alone (ADR-0422 §6:9, §8:2). §6:13 and §9:2 are answered, and stand. Every other clause stands. This replacement takes effect on ratification of ADR-0422. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 418. A call is sorted into a kind whose stored table each voice is read against, its requesters are stored, and a call short of its rows asks the requesters who could confirm
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0422 (§4:5, in the addition alone: a call is also sorted by whose thing it changes, by its requesters; §9:3's *with `by` the owner's identity*: `by` is the command's speaker; §9:4: the row members are admitted by their kinds' rows, the floor's among them, and not by the device's command role)
 - Date: 2026-12-06
 - Scope: the second contract decision of the one build of ADR-0413, ADR-0414 and ADR-0415, the
   one ADR-0417 calls "the check decision". It fixes the types, Protocol members and stored shapes
@@ -28,6 +28,7 @@
 - **Partially supersedes** ADR-0016 (§1's `ToolDefinition` field list, in the addition of a
   declaration's kinds alone, and its required-field clause in the application to that one field
   alone), in the scope §13 gives. It amends nothing else and supersedes nothing else.
+- Partially superseded: 2026-12-06 by [ADR-0422](0422-a-power-is-a-row-in-a-hub-commands-kind-whose-thing-a-command-acts-on-sorts-its-kind-changing-the-tables-is-a-kind-of-its-own-and-deleting-removes-only-ones-own-hold.md) — §4:5, in the addition alone: a call is also sorted by whose thing it changes or removes, read once by the activation's requesters (ADR-0422 §4:1 to §4:4). §9:3's *with `by` the owner's identity*: `by` is the command's speaker (ADR-0422 §2:4, §6:10). §9:4: the row members are admitted by the rows of their kinds, read for each request's one voice and under the floor, and not by the device's command role (ADR-0422 §3:3, §3:10, §6:8). The one build of ADR-0413 to ADR-0418 lands §9 as written, and a build of ADR-0422 replaces its gate (ADR-0422 §1:3). Every other clause stands. This replacement takes effect on ratification of ADR-0422. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
