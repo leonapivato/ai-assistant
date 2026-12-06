@@ -46,11 +46,6 @@ from ai_assistant.orchestration.lookups import (
 )
 from ai_assistant.orchestration.matter_calls import MATTER_CAPABILITIES, MATTER_LABEL_ARGUMENTS
 from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS, TEXT_CAPABILITY
-from ai_assistant.orchestration.narrowing import (
-    KEEP_PRIVATE_CAPABILITY,
-    KEEP_PRIVATE_LABEL_ARGUMENTS,
-    KeepPrivateCalls,
-)
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.reliance import NOTE_RELIANCE_CAPABILITY, RELIANCE_LABEL_ARGUMENTS
 from ai_assistant.orchestration.remembering import CANDIDATE_LABEL_ARGUMENTS
@@ -139,8 +134,6 @@ async def test_every_deployment_wires_the_path_over_the_roots_own_stores(  # noq
             *LOOK_UP_CAPABILITIES,
             # ADR-0361 §2:1: the Approvals channel's actuator, on every deployment.
             REQUEST_APPROVAL_CAPABILITY,
-            # ADR-0393 §4:7: the model's one seam onto a score, on every deployment.
-            KEEP_PRIVATE_CAPABILITY,
         }
         # ADR-0048 §1: the clock stays registered, and selection still finds it.
         clock = await phases._tools.find("report_current_time")
@@ -159,8 +152,6 @@ async def test_every_deployment_wires_the_path_over_the_roots_own_stores(  # noq
             **MATTER_LABEL_ARGUMENTS,
             # ADR-0364 §9:7: ``send_email``'s ``from`` names an account's connection by label.
             **EMAIL_LABEL_ARGUMENTS,
-            # ADR-0393 §4:7: the memory a narrowing names, by its M label.
-            **KEEP_PRIVATE_LABEL_ARGUMENTS,
         }
         # ADR-0364 §9:1: a ``send_text`` call's ``connection`` carries its own label
         # pattern, so the phases resolve it, and the judge's label check never reads it.
@@ -206,10 +197,8 @@ async def test_every_deployment_wires_the_path_over_the_roots_own_stores(  # noq
         (story_calls,) = distinct.values()
         assert isinstance(story_calls, StoryCalls)
         assert all(runners[name] is look_ups for name in LOOK_UP_CAPABILITIES)
-        # ADR-0393 §4:7: the narrowing, through the one holder too.
-        narrowing = runners[KEEP_PRIVATE_CAPABILITY]
-        assert isinstance(narrowing, KeepPrivateCalls)
-        assert narrowing._stores is look_ups._stores
+        # ADR-0414 §5:7: no narrowing of a stored record afterwards, so no runner for one.
+        assert "keep_private" not in runners
         # Every call through the one holder (ADR-0383 §9:1), the tidy-up included, by the
         # sight of the work that asked for it (§6:8).
         assert story_calls._stores is engine._windows._stores  # type: ignore[union-attr]
@@ -251,8 +240,6 @@ async def test_a_connected_search_is_offered_without_the_origin_the_hub_fills(
             *LOOK_UP_CAPABILITIES,
             # ADR-0361 §2:1: the Approvals channel's actuator, on every deployment.
             REQUEST_APPROVAL_CAPABILITY,
-            # ADR-0393 §4:7: the model's one seam onto a score, on every deployment.
-            KEEP_PRIVATE_CAPABILITY,
         }
         assert "origin" in offered["search_web"].system_supplied
         # Authorizing selects the search's own declaration, which the searcher compares
@@ -300,8 +287,6 @@ async def test_a_configured_booking_act_is_offered_with_its_endpoint_filled(
             *LOOK_UP_CAPABILITIES,
             # ADR-0361 §2:1: the Approvals channel's actuator, on every deployment.
             REQUEST_APPROVAL_CAPABILITY,
-            # ADR-0393 §4:7: the model's one seam onto a score, on every deployment.
-            KEEP_PRIVATE_CAPABILITY,
         }
         # Both of the provider's capabilities name the configured endpoint, which the hub
         # fills and planning is never offered (ADR-0306 §2:10).
