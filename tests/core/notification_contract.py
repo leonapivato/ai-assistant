@@ -1164,6 +1164,46 @@ class NotificationStoreContract(ABC):
 
         assert (await store.export(), await store.preferences()) == before
 
+    @pytest.mark.parametrize("score", list(REFUSED_SCORES), ids=list(REFUSED_SCORES))
+    async def test_a_refused_admission_asks_no_policy_and_spends_no_budget(
+        self, factory: StoreFactory, policy: NotificationPolicy, score: str
+    ) -> None:
+        """ADR-0386 §6:2, ADR-0417 §10:1: refused before the atomic act, the policy unasked.
+
+        A budget of one interruption shows no unit was spent, since the next admission the
+        store may write still interrupts.
+        """
+        store = factory(now=MutableClock())
+        await store.set_preferences(
+            NotificationPreferences(
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+                interruption_budget=1,
+            )
+        )
+        asked: list[NotificationCandidate] = []
+
+        class _Asked:
+            async def rule(self, offered: NotificationCandidate, **facts: object) -> object:
+                asked.append(offered)
+                # A spy forwarding whatever the store hands it; the facts' types are §4's.
+                return await policy.rule(offered, **facts)  # type: ignore[arg-type]
+
+        refused = REFUSED_SCORES[score]
+        perishing = candidate(key="k1", expires_at=NOW + timedelta(days=1))
+        admissions = [
+            (perishing, refused),
+            (candidate_round_validation(refused), rule_score(OWNERS_SCORE)),
+        ]
+        for offered, written in admissions:
+            with pytest.raises((ValueError, TypeError), match=r"score|stamp|viewers|stored"):
+                # The spy takes the facts as keywords, not the Protocol's exact signature.
+                await store.admit(offered, policy=_Asked(), score=written)  # type: ignore[arg-type]
+
+        assert asked == []
+        assert await store.export() == []
+        spent = await store.admit(perishing, policy=policy, score=rule_score(OWNERS_SCORE))
+        assert spent.kind is NotificationDispositionKind.INTERRUPT
+
     # --- §8: what writes a record, and what does not ----------------------
 
     async def test_a_hold_writes_a_record_and_names_it(

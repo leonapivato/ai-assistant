@@ -26,7 +26,7 @@ import pytest
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import OWNER_PERSON_ID, PeopleSet, PlaceSettings, Viewers
-from ai_assistant.permissions import SqlitePlaceSettingsStore
+from ai_assistant.permissions import SqlitePlaceSettingsStore, place_settings
 from ai_assistant.permissions.place_settings import START_LEVEL_SCHEMA_VERSION
 
 pytestmark = pytest.mark.integration
@@ -153,6 +153,38 @@ def test_a_level_that_does_not_convert_refuses_the_file_untouched(legacy: Path) 
 
     assert _rows(legacy) == before
     assert _label(legacy) == START_LEVEL_SCHEMA_VERSION
+
+
+def test_an_upgrade_that_fails_after_its_changes_begin_leaves_the_file_as_it_was(
+    legacy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0326 §4:3: a step refused after its column changes and its row updates rolls
+    back whole, schema, rows and label; once nothing refuses, a later open completes it."""
+
+    def _schema() -> list[tuple[Any, ...]]:
+        with contextlib.closing(sqlite3.connect(legacy)) as conn:
+            return sorted(
+                conn.execute(
+                    "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+                )
+            )
+
+    before = (_schema(), _rows(legacy))
+    converted = place_settings._upgrade_start_levels
+
+    def converted_then_refused(conn: sqlite3.Connection) -> None:
+        converted(conn)
+        raise sqlite3.OperationalError("refused")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(place_settings, "_upgrade_start_levels", converted_then_refused)
+        with pytest.raises(PlaceSettingsStoreError):
+            SqlitePlaceSettingsStore(path=legacy)
+
+    assert (_schema(), _rows(legacy)) == before
+    assert _label(legacy) == START_LEVEL_SCHEMA_VERSION
+    SqlitePlaceSettingsStore(path=legacy).close()
+    assert _label(legacy) == _VIEWERS_LABEL
 
 
 def test_a_build_at_the_earlier_label_refuses_the_upgraded_file(legacy: Path) -> None:

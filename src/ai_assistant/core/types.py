@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import heapq
 import json
 import re
@@ -2454,9 +2455,7 @@ def _built_said(
     Raises:
         ValidationError: If one is not a value its type holds.
     """
-    if not _BUILT_ADAPTERS:
-        _BUILT_ADAPTERS.extend((TypeAdapter(SayField), TypeAdapter(LevelField)))
-    said, levelled = _BUILT_ADAPTERS
+    said, levelled = _built_adapters()
     return (
         said.validate_python(say),
         levelled.validate_python(level),
@@ -2464,9 +2463,15 @@ def _built_said(
     )
 
 
-#: The say's and the level's adapters, built on first use: both types are defined later in
-#: this module than the records that convert.
-_BUILT_ADAPTERS: Final[list[TypeAdapter[Any]]] = []
+@functools.cache
+def _built_adapters() -> tuple[TypeAdapter[Any], TypeAdapter[Any]]:
+    """The say's and the level's adapters, built once on first use, as one immutable pair.
+
+    Both types are defined later in this module than the records that convert. A cached
+    pair rather than a list filled in place, so two threads converting at once for the
+    first time each get a whole pair, and none is left half-built (review of PR #4021).
+    """
+    return TypeAdapter(SayField), TypeAdapter(LevelField)
 
 
 class DerivesSaid(ScoredRecord):

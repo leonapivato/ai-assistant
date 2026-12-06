@@ -11,12 +11,15 @@ first the format step moves onto the mechanism.
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Final
 
 import pytest
 from pydantic import ValidationError
 
+from ai_assistant.core import types as types_module
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
     BUILT_FIELDS,
@@ -144,6 +147,29 @@ def test_no_built_field_is_serialized() -> None:
 
 
 # --- §9:3: the conversion, and its refusals -------------------------------------------------
+
+
+def test_conversions_racing_on_first_use_each_convert_and_leave_the_next_whole() -> None:
+    """§9:3 under threads: the adapters a conversion reads are built as one whole pair.
+
+    The cache is emptied so every thread meets the first use together; each conversion
+    and one after them all take the score §9's conversion gives.
+    """
+    types_module._built_adapters.cache_clear()
+    barrier = threading.Barrier(8)
+
+    def convert() -> Score:
+        barrier.wait()
+        return _change(say=Say.owner(), level=Sureness.WEAK, placement=_OWNERS_PLACEMENT).score
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        scores = list(pool.map(lambda _: convert(), range(8)))
+
+    expected = converted_score(Say.owner(), Sureness.WEAK, _OWNERS_PLACEMENT)
+    assert scores == [expected] * 8
+    assert _change(say=Say.owner(), level=Sureness.WEAK, placement=_OWNERS_PLACEMENT).score == (
+        expected
+    )
 
 
 def test_a_say_a_level_and_a_placement_and_no_score_convert() -> None:
