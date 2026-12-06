@@ -24,6 +24,7 @@ import pytest
 from exchange_support import says, shown_text
 from identity_support import admitted
 from phases_support import chat_turn, frozen, processing, until, written
+from remember_support import RememberRunner
 from story_support import CONVERSATION
 from structured_support import structured
 from telegram_support import CASE_START_WAIT, CHAT, REFERENCE, YieldingTelegram, text
@@ -75,7 +76,6 @@ from ai_assistant.orchestration.approvals import RUN_APPROVED_LABEL, RUN_APPROVE
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.chat import ChatWriter
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
-from ai_assistant.orchestration.lookups import LookUps
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.phase_path import (
     Delivery,
@@ -87,7 +87,7 @@ from ai_assistant.orchestration.phase_path import (
     place_window,
 )
 from ai_assistant.orchestration.planning import PLANNING_PROMPT, PlaceAuthor
-from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE, CandidateCalls
+from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.telegram import TelegramLineSeams, line_channel
 from ai_assistant.orchestration.understanding import (
@@ -392,7 +392,6 @@ class _Hub:
         )
         # ADR-0383 §9:1: the one holder, as the composition root builds it.
         holder = bound_stores(harness.memory, self.stories, plans=harness.plans)
-        similar = LookUps(stores=holder, views=None, search_limit=5)
         return PhasePath(
             planning_prompt=default_prompt(PLANNING_PROMPT),
             completer=self.planner,
@@ -407,9 +406,7 @@ class _Hub:
             acting=ActingStage(
                 stores=holder,
                 invoker=tools,
-                own_records=OwnRecordsByCapability(
-                    {"remember_fact": CandidateCalls(similar=similar, limit=5)}
-                ),
+                own_records=OwnRecordsByCapability({"remember_fact": RememberRunner()}),
                 timeout=timedelta(seconds=5),
                 now=lambda: AT,
             ),

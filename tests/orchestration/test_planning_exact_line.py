@@ -47,7 +47,6 @@ _FLOOR: Final = frozenset(
         "book_stay",
         "booking_availability",
         "search_web",
-        "remember_fact",
         "set_profile_field",
         "pin_memory",
         "unpin_memory",

@@ -29,6 +29,7 @@ import pytest
 from channel_receiver_contract import event_input
 from exchange_support import labels as shown_labels
 from exchange_support import reported, says, section, shown_text, tag, tags, text_call
+from remember_support import RememberRunner
 from sight_support import sight_of
 from story_support import episode, owners_work
 from structlog.testing import capture_logs
@@ -169,7 +170,7 @@ from ai_assistant.orchestration.phase_path import (
 )
 from ai_assistant.orchestration.planning import NOTE_REASONS, PLANNING_PROMPT, PlannedRound
 from ai_assistant.orchestration.recall import Recalled
-from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE, CandidateCalls
+from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.story_calls import (
     STORY_CALL_CAPABILITIES,
     STORY_CALLS,
@@ -465,8 +466,6 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
             forecaster=forecaster,
             search_query="query",
         )
-        # ADR-0329 §4:1: a candidate's lookup, over the same store.
-        similar = LookUps(stores=holder, views=reads, search_limit=5)
         chat = ChatWriter(
             conversations=harness.conversation_store,
             stores=holder,
@@ -506,7 +505,7 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
                 invoker=tools,
                 own_records=OwnRecordsByCapability(
                     {
-                        "remember_fact": CandidateCalls(similar=similar, limit=5),
+                        "remember_fact": RememberRunner(),
                         **(
                             dict.fromkeys(STORY_CALL_CAPABILITIES, calls)
                             if calls is not None

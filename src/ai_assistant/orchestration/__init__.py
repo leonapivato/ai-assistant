@@ -64,9 +64,9 @@ here precisely because neither store may hold the other (golden rule 1).
 
 ``MemoryWriteStage`` is the **write stage**: the one place a producer's proposal
 reaches memory. It holds the ratified ``MemoryWriter``, and an ``ASK_USER`` ruling
-writes nothing and is logged by its kinds alone (ADR-0319 §5). Its producer is the
-observer (``orchestration.observer``, ADR-0329 §12:1), memory's one writer, which the
-composition root does not yet build.
+writes nothing and is logged by its kinds alone (ADR-0319 §5). Its one producer was
+the observer (ADR-0329 §12:1), which is removed while ADR-0416 stands (§3:1, §5:1), so
+nothing in the build hands it a proposal; it stays for the observer's return (§5:2).
 
 ``NotificationWriteStage`` is ADR-0130 §3's **producer seam**, concrete: it holds
 the deterministic policy and hands it to the store, so the duplicate lookup, the

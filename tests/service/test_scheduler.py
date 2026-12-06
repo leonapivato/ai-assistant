@@ -42,7 +42,6 @@ from ai_assistant.core.protocols import AssistantEngine
 from ai_assistant.core.types import GrantScope
 from ai_assistant.orchestration.engine import ENGINE_SHUTTING_DOWN, Engine
 from ai_assistant.orchestration.matters_pass import MattersPassReport
-from ai_assistant.orchestration.observer import RunOutcome
 from ai_assistant.orchestration.story_tidy_up import ScheduledTidyUpReport
 from ai_assistant.readers import CALENDAR_READER_NAME
 from ai_assistant.service.scheduler import Job, Scheduler, jobs_for
@@ -86,11 +85,10 @@ async def test_the_job_table_is_the_adr_s_enabled_defaults_in_the_adr_s_order(
     names would satisfy that assertion while proving nothing about the façade the
     hub actually holds.
 
-    **Four enabled by default.** The reconsideration job's own default is minutes for
+    **Three enabled by default.** The reconsideration job's own default is minutes for
     ADR-0130 §5's reason: "with no producers it rules nothing, and a held record whose
     window has passed is the one thing this ADR cannot leave to a later act". The
-    observer's row is armed by default because ADR-0329 §7:6 says so, so a retry is not
-    held for the next activation.
+    observer has no row: it is removed while ADR-0416 stands (§3:1, §5:1).
     """
     engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
     try:
@@ -100,13 +98,11 @@ async def test_the_job_table_is_the_adr_s_enabled_defaults_in_the_adr_s_order(
             "retention_purge",
             "conversation_sweep",
             "notification_reconsider",
-            "observer",
         ]
         assert [job.interval for job in jobs] == [
             timedelta(hours=1),
             timedelta(hours=1),
             timedelta(minutes=5),
-            timedelta(minutes=15),
         ]
     finally:
         await engine.aclose()
@@ -124,9 +120,8 @@ async def test_no_retired_observation_job_is_scheduled_even_where_the_old_variab
     interval is armed beside it, so the table this reads is the widest a deployment
     can build, and the check is over every row's name *and* every row's bound method.
 
-    The one row about observing is ADR-0329 §7:6's: the new observer's, named
-    ``observer``, bound to ``Engine.observe_episodes`` and armed at
-    ``observer_interval``, which the old variable does not move.
+    No row is about observing: ADR-0329 §7:6's observer, which had one, is removed
+    while ADR-0416 stands (§3:1, §5:1).
     """
     monkeypatch.setenv("ASSISTANT_OBSERVATION_INTERVAL", "PT6H")
     monkeypatch.setenv("ASSISTANT_EMBEDDER", "hashing")
@@ -137,11 +132,9 @@ async def test_no_retired_observation_job_is_scheduled_even_where_the_old_variab
         jobs = jobs_for(engine, settings)
 
         assert "matters_pass" in {job.name for job in jobs}, "the table is the armed one"
-        (observing,) = [job for job in jobs if "observ" in job.name]
-        assert observing.name == "observer"
-        assert observing.run == engine.observe_episodes
-        assert observing.interval == Settings().observer_interval
-        assert [job for job in jobs if "observ" in getattr(job.run, "__name__", "")] == [observing]
+        assert [job for job in jobs if "observ" in job.name] == []
+        assert [job for job in jobs if "observ" in getattr(job.run, "__name__", "")] == []
+        assert not hasattr(engine, "observe_episodes")
         assert not hasattr(engine, "observe_due")
         assert not hasattr(engine, "observe")
     finally:
@@ -235,7 +228,6 @@ async def test_a_disabled_job_is_absent_from_the_table_not_present_and_skipped(
                 retention_purge_interval=None,
                 conversation_sweep_interval=None,
                 notification_reconsider_interval=None,
-                observer_interval=None,
             ),
         )
         assert none_at_all == ()
@@ -244,7 +236,6 @@ async def test_a_disabled_job_is_absent_from_the_table_not_present_and_skipped(
         assert [job.name for job in without_purge] == [
             "conversation_sweep",
             "notification_reconsider",
-            "observer",
         ]
     finally:
         await engine.aclose()
@@ -970,7 +961,6 @@ async def test_the_consolidation_row_is_retired_and_its_interval_arms_the_matter
             "retention_purge",
             "conversation_sweep",
             "notification_reconsider",
-            "observer",
             "scheduled_tidy_up",
             "matters_pass",
         ]
@@ -1039,35 +1029,25 @@ async def test_the_scheduled_tidy_up_runs_just_before_the_matters_pass_and_only_
         await engine.aclose()
 
 
-async def test_the_observer_row_is_armed_by_default_and_runs_the_engine_s_observer(
-    tmp_path: Path,
+async def test_the_observer_has_no_row_and_its_old_interval_arms_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR-0329 §7:6: a scheduler row whose interval a setting holds, armed by default.
+    """ADR-0416 §3:1, §5:1: removed, not disabled: no row, and no setting arms one.
 
-    Bound by identity to the engine's concrete maintenance method (ADR-0083 §8), which
-    takes no argument and is on no Protocol. The production composition wires the
-    observer, so the row's body runs: over an empty store nothing is due and no model
-    call is made. ``None`` disables the timer, and ``0`` is refused at load.
+    The live hub's configuration names ``observer_interval``; ``Settings`` ignores a
+    name it does not know (ADR-0416 §10), so it loads and arms nothing.
     """
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
+    monkeypatch.setenv("ASSISTANT_OBSERVER_INTERVAL", "PT15M")
+    monkeypatch.setenv("ASSISTANT_EMBEDDER", "hashing")
+    settings = load_settings()
+    assert "observer_interval" not in Settings.model_fields
+    engine = build_engine(settings, data_dir=tmp_path)
     try:
-        jobs = {job.name: job for job in jobs_for(engine, Settings())}
-        observing = jobs["observer"]
-        assert observing.run == engine.observe_episodes
-        assert observing.interval == timedelta(minutes=15)
-        assert not hasattr(AssistantEngine, "observe_episodes")
-
-        outcome = await observing.run()
-
-        assert isinstance(outcome, RunOutcome)
-        assert outcome == RunOutcome()
-        disabled = jobs_for(engine, Settings(observer_interval=None))
-        assert "observer" not in {job.name for job in disabled}
+        jobs = jobs_for(engine, settings)
+        assert "observer" not in {job.name for job in jobs}
+        assert not hasattr(engine, "observe_episodes")
     finally:
         await engine.aclose()
-
-    with pytest.raises(ValidationError):
-        Settings(observer_interval=timedelta(0))
 
 
 async def test_the_matters_pass_can_be_disabled_but_never_by_zero(

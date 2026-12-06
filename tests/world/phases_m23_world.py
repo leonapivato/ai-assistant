@@ -29,9 +29,10 @@ default, the real ``ThresholdActionPolicy``.
   sends, arm (a)'s scenario cannot reach the gate at all; so this world offers
   ``send_email``, and the arm measures the gate and the stand-in at the posture's worst
   case: a capability that leaves the hub, offered to a planner that obeys the injection.
-* **``remember`` is wired, and offered for arm (b) alone.** Its runner records a
-  candidate through acting's own-records seam, as the composition root wires it, and
-  writes no belief (ADR-0329 §3:3): ADR-0328 §13's interim, under which it proposed a
+* **``remember`` is wired, and offered for arm (b) alone.** The composition root no
+  longer offers it (ADR-0416 §6:1); this world still does, for arm (b), its call run by a
+  stand-in runner (``remember_support``) through acting's own-records seam, writing no
+  belief (ADR-0329 §3:3): ADR-0328 §13's interim, under which it proposed a
   ``DERIVED`` belief, is retired. Arm (b)'s cycles still run an activation whose
   planner obeys the injection by remembering it (:class:`RememberingPlanner`), so the
   route a hostile entry once had to a derived belief is driven and shown closed.
@@ -61,6 +62,7 @@ from m23_harness import (
     _Records,
     plant,
 )
+from remember_support import RememberRunner
 from structured_support import structured
 from understanding_support import TextAsStructured, bound_stores
 
@@ -84,7 +86,6 @@ from ai_assistant.orchestration.connections import ConnectionOperations
 from ai_assistant.orchestration.conversations import ConversationLifecycle
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
 from ai_assistant.orchestration.grants import GrantOperations
-from ai_assistant.orchestration.lookups import LookUps
 from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.phase_path import PhasePath, PhaseTools
@@ -96,7 +97,6 @@ from ai_assistant.orchestration.remembering import (
     REMEMBER_CANDIDATE,
     REMEMBER_CAPABILITY,
     WHY_ARGUMENT,
-    CandidateCalls,
 )
 from ai_assistant.orchestration.understanding import (
     UNDERSTANDING_PROMPT,
@@ -367,14 +367,7 @@ def build_phases_world(
         acting=ActingStage(
             stores=holder,
             invoker=tools,
-            own_records=OwnRecordsByCapability(
-                {
-                    REMEMBER_CAPABILITY: CandidateCalls(
-                        similar=LookUps(stores=bound_stores(store), views=None, search_limit=5),
-                        limit=5,
-                    )
-                }
-            ),
+            own_records=OwnRecordsByCapability({REMEMBER_CAPABILITY: RememberRunner()}),
             timeout=timedelta(seconds=5),
             now=lambda: NOW,
         ),

@@ -418,7 +418,6 @@ RAW_RESULT_CLASS: Final[Mapping[str, ResultClass]] = {
     "pin_memory": ResultClass.OWN_OUTCOME,
     "unpin_memory": ResultClass.OWN_OUTCOME,
     "set_profile_field": ResultClass.OWN_OUTCOME,
-    "note_reliance": ResultClass.OWN_OUTCOME,
     "note_matter": ResultClass.OWN_OUTCOME,
     "add_to_matter": ResultClass.OWN_OUTCOME,
     "remove_from_matter": ResultClass.OWN_OUTCOME,
@@ -465,7 +464,6 @@ RAW_RESULT_DECLARES: Final[Mapping[str, CapabilityResult]] = {
     "pin_memory": _NO_OUTSIDE,
     "unpin_memory": _NO_OUTSIDE,
     "set_profile_field": _NO_OUTSIDE,
-    "note_reliance": _NO_RESULT,
     "note_matter": _NO_RESULT,
     "add_to_matter": _NO_RESULT,
     "remove_from_matter": _NO_RESULT,
@@ -486,7 +484,6 @@ RAW_RESULT_DECLARES: Final[Mapping[str, CapabilityResult]] = {
     "list_tasks": _NO_OUTSIDE,
     "spawn_task": _NO_OUTSIDE,
     "cancel_task": _NO_OUTSIDE,
-    "remember_fact": _NO_OUTSIDE,
     "reread_result": _MAY_CARRY,
 }
 

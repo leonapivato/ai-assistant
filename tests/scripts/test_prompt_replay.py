@@ -21,27 +21,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart
+from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 import ai_assistant
-from ai_assistant.core.config import EmbedderKind
-from ai_assistant.core.errors import ModelError
 from ai_assistant.core.reply_shapes import read_reply, reply_shape_version
-from ai_assistant.core.types import Message, ProposedActivationUnderstanding, ReplyFailure, Role
-from ai_assistant.models import PydanticAIProvider, RetryingProvider
-from ai_assistant.models.retry import RetryPolicy
+from ai_assistant.core.types import ProposedActivationUnderstanding, ReplyFailure
 from ai_assistant.orchestration import planning
 from ai_assistant.orchestration.digesting import DigestReply
 from ai_assistant.orchestration.matters_pass import MattersPassReply
-from ai_assistant.orchestration.observer.replies import (
-    FramingReplyShape,
-    PersonScoutReplyShape,
-    PlacementReplyShape,
-    ScoutReplyShape,
-)
-from ai_assistant.orchestration.observer.stage import RunOutcome
 from ai_assistant.orchestration.story_tidy_up import TidyUpReply
 from ai_assistant.service.lock import InstanceLock
 
@@ -55,7 +43,6 @@ from _replay_record import (
     PLANNING_INPUT,
     PLANNING_TOLD,
     PRIVATE,
-    SCOUT_TOLD,
     UNDERSTANDING_INPUT,
     UNDERSTANDING_TOLD,
     Model,
@@ -68,7 +55,7 @@ from _replay_record import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
 pytestmark = pytest.mark.integration
 
@@ -238,17 +225,12 @@ def test_a_copy_that_fails_part_way_leaves_nothing(tmp_path: Path) -> None:
     assert not (tmp_path / "copy").exists()
 
 
-def test_replay_and_rerun_refuse_a_directory_without_the_marker_naming_it(tmp_path: Path) -> None:
+def test_replay_refuses_a_directory_without_the_marker_naming_it(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
 
     for run in (
         lambda: _replay(plain, Model()),
-        lambda: asyncio.run(
-            replay_tool.rerun(
-                replay_tool.RerunOptions(copy=plain, model="fake:model"), report=print
-            )
-        ),
         lambda: replay_tool.delete_copy(plain),
     ):
         with pytest.raises(replay_tool.ReplayError, match=str(plain)):
@@ -298,10 +280,10 @@ def test_the_recorded_instruction_replays_every_model_call_as_recorded(tmp_path:
     status = _replay(copy, model)
 
     assert status == 0
-    # One call for each distinct request: understanding twice, planning, the digest part,
-    # and the scout once for the two activations it read for (§4:11).
+    # One call for each distinct request: understanding twice, planning and the digest
+    # part. The observer's scout, in its own file, is passed over (ADR-0416 §3:1, §5:1).
     assert sorted(model.systems) == sorted(
-        [UNDERSTANDING_TOLD, UNDERSTANDING_TOLD, PLANNING_TOLD, DIGEST_TOLD, SCOUT_TOLD]
+        [UNDERSTANDING_TOLD, UNDERSTANDING_TOLD, PLANNING_TOLD, DIGEST_TOLD]
     )
     assert {UNDERSTANDING_INPUT, OLD_INPUT, PLANNING_INPUT} <= set(model.users)
     assert ["web_search"] in model.tools
@@ -331,7 +313,6 @@ def test_each_result_names_the_entry_it_replays_and_what_the_original_used(
         "line": 2,
         "recorded_at": "2026-10-19T09:00:00.030000Z",
         "source": "planning",
-        "stage": None,
     }
     assert planned["prompt"] == "planning"
     assert planned["recorded_prompt"] == {"version": "0123456789ab", "origin": "default"}
@@ -350,23 +331,6 @@ def test_each_result_names_the_entry_it_replays_and_what_the_original_used(
     assert by_source["digesting"]["prompt"] == "digesting"
     assert by_source["digesting"]["recorded_prompt"] is None
     assert by_source["digesting"]["candidate"]["version"] is None
-
-
-def test_a_call_the_observer_wrote_under_two_activations_is_sent_once_and_written_under_each(
-    tmp_path: Path,
-) -> None:
-    copy = make_copy(tmp_path)
-    model = Model()
-
-    _replay(copy, model, sources=frozenset({"observer"}))
-
-    assert model.systems == [SCOUT_TOLD]
-    results = _results(copy)
-    for activation_id in (ACT_A, ACT_B):
-        (only,) = results[f"{activation_id}.replay.jsonl"]
-        assert only["activation_id"] == activation_id
-        assert only["body"]["replays"]["file"] == f"{activation_id}.observer.jsonl"
-        assert only["body"]["replays"]["stage"] == "scout"
 
 
 def test_no_call_is_taken_to_replay_from_a_follow_up_file(tmp_path: Path) -> None:
@@ -534,11 +498,11 @@ def test_a_run_past_its_bound_sends_nothing_after_printing_its_count(tmp_path: P
     model = Model()
     reports: list[str] = []
 
-    status = _replay(copy, model, reports, bound=4)
+    status = _replay(copy, model, reports, bound=3)
 
     assert status == 1
-    assert "5 calls to send (bound 4); 0 under stated flags" in reports
-    assert "refused: 5 calls exceed the bound of 4" in reports
+    assert "4 calls to send (bound 3); 0 under stated flags" in reports
+    assert "refused: 4 calls exceed the bound of 3" in reports
     assert model.systems == []
     assert _results(copy) == {}
 
@@ -550,7 +514,7 @@ def test_a_count_only_run_sends_nothing(tmp_path: Path) -> None:
 
     assert _replay(copy, model, reports, count_only=True) == 0
 
-    assert "5 calls to send (bound 100); 0 under stated flags" in reports
+    assert "4 calls to send (bound 100); 0 under stated flags" in reports
     assert model.systems == []
 
 
@@ -620,147 +584,20 @@ def test_main_copies_and_deletes(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert not copy.exists()
 
 
-# --- §7: the rerun -------------------------------------------------------------------------------
+# --- ADR-0416 §3:1, §5:1: no rerun, and no observer call replayed ------------------------
 
 
-class _Engine:
-    """An engine answering the observer's runs from a script, and noting its close."""
-
-    def __init__(self, outcomes: Sequence[RunOutcome], copy: Path) -> None:
-        self.outcomes = list(outcomes)
-        self.copy = copy
-        self.closed = False
-        self.locked: list[bool] = []
-
-    async def observe_episodes(self) -> RunOutcome:
-        self.locked.append(not InstanceLock(self.copy / "hub.lock").acquire())
-        return self.outcomes.pop(0)
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-
-def test_a_rerun_composes_from_stated_settings_alone_and_runs_until_nothing_is_due(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_rerun_is_gone_and_an_observer_file_replays_nothing(tmp_path: Path) -> None:
+    """The observer is removed, and with it the rerun that ran it over a copy; a copy's
+    observer file is passed over rather than read as an activation of its own name."""
+    assert not hasattr(replay_tool, "rerun")
+    assert not hasattr(replay_tool, "CountedProvider")
+    assert "observer" not in replay_tool.SOURCES
     copy = make_copy(tmp_path)
-    monkeypatch.setenv("ASSISTANT_TELEGRAM_CONNECTION", "live-line")
-    monkeypatch.setenv("ASSISTANT_TELEGRAM_USER_ID", "5")
-    monkeypatch.setenv("ASSISTANT_WEB_SEARCH_CONNECTION", "live-search")
-    monkeypatch.setenv("ASSISTANT_OBSERVER_DAILY_CALLS", "9999")
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text("ASSISTANT_SEND_EMAIL_CONNECTION=live-mail\n")
-    built: list[tuple[Any, int]] = []
-    engine = _Engine(
-        [RunOutcome(processed=2, waiting=1), RunOutcome(processed=1), RunOutcome()], copy
-    )
 
-    def build(settings: Any) -> Any:
-        built.append((settings, replay_tool.composition.UNDERSTANDING_EPISODE_LIMIT))
-        return engine
+    _replay(copy, Model(), candidates=("recorded",))
 
-    reports: list[str] = []
-    status = asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(
-                copy=copy,
-                model="anthropic:claude-test",
-                bound=7,
-                episode_limit=1,
-                timezone="Europe/Lisbon",
-            ),
-            report=reports.append,
-            build=build,
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    assert status == 0
-    ((settings, limit),) = built
-    assert settings.telegram_connection is None
-    assert settings.telegram_user_id is None
-    assert settings.web_search_connection is None
-    assert settings.send_email_connection is None
-    assert settings.data_dir == copy.resolve()
-    assert settings.diagnostic_record is True
-    assert settings.prompt_overrides is True
-    assert settings.observer_daily_calls == 7
-    assert settings.fallback_models == ()
-    assert {
-        settings.default_model,
-        settings.observer_scout_model,
-        settings.observer_commit_model,
-    } == {"anthropic:claude-test"}
-    assert settings.timezone == "Europe/Lisbon"
-    # The bound is narrowed for the build alone (§7:4), and restored after.
-    assert limit == 1
-    assert replay_tool.composition.UNDERSTANDING_EPISODE_LIMIT == 10
-    assert engine.locked == [True, True, True]
-    assert engine.closed
-    assert "the episode selector's bound is narrowed from 10 to 1" in reports
-    assert "the observer's daily budget is set to the bound, 7 calls" in reports
-    assert len([one for one in reports if one.startswith("observer run")]) == 3
-
-
-def test_a_rerun_stops_where_the_budget_holds_it(tmp_path: Path) -> None:
-    copy = make_copy(tmp_path)
-    engine = _Engine([RunOutcome(processed=1, held=True), RunOutcome(processed=1)], copy)
-
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(copy=copy, model="anthropic:claude-test"),
-            report=lambda _: None,
-            build=lambda _: engine,
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    assert len(engine.outcomes) == 1
-    assert engine.closed
-
-
-def test_a_rerun_composes_the_real_package_over_a_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Each model is built at composition, as the rerun counts its requests there; no
-    # episode is due, so no request is made and the key is never used.
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-a-credential")
-    counted: list[Any] = []
-    real = replay_tool.CountedModel.__init__
-
-    def noting(self: Any, wrapped: Any, meter: Any) -> None:
-        counted.append(meter)
-        real(self, wrapped, meter)
-
-    monkeypatch.setattr(replay_tool.CountedModel, "__init__", noting)
-    live = tmp_path / "live"
-    (live / "prompts").mkdir(parents=True, mode=0o700)
-    (live / "prompts" / "understanding.txt").write_text("Candidate understanding instruction.\n")
-    copy = tmp_path / "copy"
-    replay_tool.copy_data_dir(live, copy, retention=timedelta(days=1), now=now)
-    reports: list[str] = []
-
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(
-                copy=copy, model="anthropic:claude-test", embedder=EmbedderKind.HASHING
-            ),
-            report=reports.append,
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    # No episode is due in this copy, so the observer makes no call and the run ends.
-    assert "observer run 1: 0 processed, 0 skipped, 0 waiting, 0 stuck" in reports
-    # Every completion provider the composition built counts on the one meter: the
-    # conversation routes, consolidation's, the reconciler's and the observer's two.
-    assert len(counted) >= 4
-    assert len({id(one) for one in counted}) == 1
-    assert "0 model calls made (bound 100); 0 refused" in reports
-    assert not any("narrowed" in one for one in reports)
+    assert not [name for name in _results(copy) if ".observer" in name]
 
 
 # --- §2:2: nothing in the package names it -------------------------------------------------------
@@ -863,12 +700,11 @@ def _given(
     if prompt is not None:
         held["prompt"] = prompt
     return replay_tool.Given(
-        file=f"{activation}.observer.jsonl" if source == "observer" else f"{activation}.jsonl",
+        file=f"{activation}.jsonl",
         activation_id=activation,
         line=line,
         recorded_at=(now() + timedelta(seconds=seconds)).isoformat(),
         source=source,
-        stage=body.get("stage"),
         body=held,
     )
 
@@ -878,40 +714,6 @@ def _calls(plan: Any) -> dict[tuple[str, tuple[tuple[str, int], ...]], Any]:
         (call.candidate.origin, tuple((one.activation_id, one.line) for one in call.givens)): call
         for call in plan.calls
     }
-
-
-def test_entries_are_one_call_only_as_copies_of_the_observers_call_under_other_activations(
-    tmp_path: Path,
-) -> None:
-    declared = replay_tool.declared_prompts()
-    scout = {"name": "observer_scout", "version": "v", "origin": "default", "flags": {}}
-    givens = [
-        # The scout's call, written under three activations at once: one call (§4:11).
-        _given("observer", 0, scout, stage="scout"),
-        _given("observer", 0, scout, activation=ACT_B, seconds=0.01, stage="scout"),
-        _given("observer", 0, scout, activation="act-c", seconds=0.02, stage="scout"),
-        # The same request retried in A's own file, fifteen minutes on: another call.
-        _given("observer", 1, scout, seconds=900, stage="scout"),
-        # And under B at that retry's time: a copy of the retry, not of the first call.
-        _given("observer", 1, scout, activation=ACT_B, seconds=900.01, stage="scout"),
-        # The same request with another prompt key: a call of its own.
-        _given("observer", 2, None, seconds=0.03, stage="scout"),
-        # Two understanding entries holding one request are two calls.
-        _given("understanding", 0, None),
-        _given("understanding", 0, None, activation=ACT_B),
-    ]
-    recorded = replay_tool.load_candidate("recorded", declared)
-
-    plan = replay_tool.plan_run(givens, [recorded], declared=declared, stated={})
-
-    assert set(_calls(plan)) == {
-        ("recorded", ((ACT_A, 0), (ACT_B, 0), ("act-c", 0))),
-        ("recorded", ((ACT_A, 1), (ACT_B, 1))),
-        ("recorded", ((ACT_A, 2),)),
-        ("recorded", ((ACT_A, 0),)),
-        ("recorded", ((ACT_B, 0),)),
-    }
-    assert plan.requests == 5
 
 
 def test_no_entry_is_rendered_from_another_entrys_flags(
@@ -970,181 +772,6 @@ def test_a_replay_sends_no_repair_after_an_empty_reply(tmp_path: Path) -> None:
     assert "reply" not in only["body"]
     assert only["body"]["failure"]["class"] == "ModelError"
     assert "failed: 1 (ModelError)" in reports
-
-
-def test_a_rerun_counts_the_agents_own_repair_against_its_bound(tmp_path: Path) -> None:
-    copy = make_copy(tmp_path)
-    requests: list[int] = []
-    failures: list[str] = []
-
-    class _Engine:
-        def __init__(self) -> None:
-            # Built inside the composition, as each of its providers is.
-            self.provider = replay_tool.composition.PydanticAIProvider(
-                FunctionModel(_empty_then_text(requests))
-            )
-
-        async def observe_episodes(self) -> RunOutcome:
-            try:
-                await self.provider.complete([Message(role=Role.USER, content="x")])
-            except ModelError as exc:
-                failures.append(type(exc).__name__)
-            return RunOutcome(processed=1)
-
-        async def aclose(self) -> None:
-            return None
-
-    reports: list[str] = []
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(copy=copy, model="anthropic:claude-test", bound=1),
-            report=reports.append,
-            build=lambda _: _Engine(),
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    assert len(requests) == 1
-    assert failures == ["ModelError"]
-    assert "1 model calls made (bound 1); 1 refused" in reports
-    assert replay_tool.composition.PydanticAIProvider is PydanticAIProvider
-
-
-async def _no_wait(_: float) -> None:
-    return None
-
-
-class _Metering:
-    """An engine whose observer run makes completions through the package's own provider,
-    behind a retrying wrapper as the reconciler's route is, past the bound."""
-
-    def __init__(self, model: Any, calls: int) -> None:
-        self.provider = RetryingProvider(
-            replay_tool.composition.PydanticAIProvider(model),
-            policy=RetryPolicy(max_attempts=3, backoff_base_seconds=0.001),
-            sleep=_no_wait,
-        )
-        self.calls = calls
-        self.failures: list[str] = []
-        self.runs = 0
-
-    async def observe_episodes(self) -> RunOutcome:
-        self.runs += 1
-        for _ in range(self.calls):
-            try:
-                await self.provider.complete([Message(role=Role.USER, content="x")])
-            except ModelError as exc:
-                self.failures.append(type(exc).__name__)
-        return RunOutcome(processed=1)
-
-    async def aclose(self) -> None:
-        return None
-
-
-def test_a_rerun_counts_every_model_request_retries_included_against_its_bound(
-    tmp_path: Path,
-) -> None:
-    copy = make_copy(tmp_path)
-    requests: list[int] = []
-
-    def answer(messages: list[Any], info: Any) -> Any:
-        del messages, info
-        requests.append(1)
-        raise ModelHTTPError(status_code=429, model_name="fake")
-
-    built: list[_Metering] = []
-    reports: list[str] = []
-
-    def build(_: Any) -> _Metering:
-        built.append(_Metering(FunctionModel(answer), calls=2))
-        return built[0]
-
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(copy=copy, model="anthropic:claude-test", bound=4),
-            report=reports.append,
-            build=build,
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    # Three attempts of the first call and one of the second are sent; the second's next
-    # attempt is refused unsent, and the refusal is not retried.
-    (engine,) = built
-    assert len(requests) == 4
-    assert engine.failures == ["ModelRateLimitError", "ModelError"]
-    assert engine.runs == 1
-    assert "the bound of 4 model calls is reached" in reports
-    assert "4 model calls made (bound 4); 1 refused" in reports
-
-
-def test_a_rerun_counts_a_call_that_names_its_own_route_as_the_reconciler_does(
-    tmp_path: Path,
-) -> None:
-    # The reconciler names its route on every call (``complete(..., model=route)``), which
-    # replaces the provider's default model for that call: it is counted all the same.
-    copy = make_copy(tmp_path)
-    requests: list[int] = []
-    failures: list[str] = []
-
-    def answer(messages: list[Any], info: Any) -> Any:
-        del messages, info
-        requests.append(1)
-        return ModelResponse(parts=[TextPart("a reply")])
-
-    class _Engine:
-        def __init__(self) -> None:
-            self.provider = RetryingProvider(
-                replay_tool.composition.PydanticAIProvider(FunctionModel(answer)),
-                policy=RetryPolicy(max_attempts=3, backoff_base_seconds=0.001),
-                sleep=_no_wait,
-            )
-
-        async def observe_episodes(self) -> RunOutcome:
-            messages = [Message(role=Role.USER, content="x")]
-            await self.provider.complete(messages)
-            for route in ("test", None):
-                try:
-                    await self.provider.complete(messages, model=route)
-                except ModelError as exc:
-                    failures.append(type(exc).__name__)
-            return RunOutcome(processed=1)
-
-        async def aclose(self) -> None:
-            return None
-
-    reports: list[str] = []
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(copy=copy, model="anthropic:claude-test", bound=2),
-            report=reports.append,
-            build=lambda _: _Engine(),
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    # The named route ("test", pydantic-ai's offline model) takes the second request; the
-    # third is refused unsent, whichever model it names.
-    assert len(requests) == 1
-    assert failures == ["ModelError"]
-    assert "2 model calls made (bound 2); 1 refused" in reports
-
-
-def test_a_counted_provider_refuses_a_named_route_once_the_bound_is_reached() -> None:
-    meter = replay_tool.CallMeter(1, "the bound is reached")
-    provider = replay_tool.CountedProvider("test", meter)
-    messages = [Message(role=Role.USER, content="x")]
-
-    asyncio.run(provider.complete(messages, model="test"))
-    with pytest.raises(ModelError, match="the bound is reached"):
-        asyncio.run(provider.complete(messages, model="test"))
-    with pytest.raises(ModelError, match="the bound is reached"):
-        asyncio.run(provider.complete(messages))
-
-    assert (meter.made, meter.refused) == (1, 2)
 
 
 # --- ADR-0354 §8:6-§8:7: understanding's structured calls ----------------------------------
@@ -1251,17 +878,17 @@ def _with_shapes(tmp_path: Path, shapes: dict[str, tuple[str, str]]) -> Path:
     return copy
 
 
-def test_a_digest_and_an_observer_call_recorded_before_the_move_replay_plain_marked_so(
+def test_a_digest_call_recorded_before_the_move_replays_plain_marked_so(
     tmp_path: Path,
 ) -> None:
     """§9:8, §8:7: a recording with no ``reply_shape`` is sent as it was made, and marked."""
     copy = make_copy(tmp_path)
 
-    _replay(copy, Model(), candidates=("recorded",), sources=frozenset({"digesting", "observer"}))
+    _replay(copy, Model(), candidates=("recorded",), sources=frozenset({"digesting"}))
 
     bodies = [one["body"] for each in _results(copy).values() for one in each]
-    # The digest part, and the scout's one call written under each of two activations.
-    assert len(bodies) == 3
+    # The digest part.
+    assert len(bodies) == 1
     assert all(one["sent_plain"] is True for one in bodies)
     assert all("structured" not in one for one in bodies)
 
@@ -1270,11 +897,9 @@ def test_a_digest_and_an_observer_call_recorded_before_the_move_replay_plain_mar
     ("source", "shape"),
     [
         ("digesting", DigestReply),
-        ("observer", ScoutReplyShape),
-        ("observer", PersonScoutReplyShape),
     ],
 )
-def test_a_recorded_structured_digest_or_observer_call_replays_with_its_shape(
+def test_a_recorded_structured_digest_call_replays_with_its_shape(
     tmp_path: Path, source: str, shape: type[Any]
 ) -> None:
     """§9:8, §8:7: sent with the package's shape of the recorded name, its version marked."""
@@ -1296,125 +921,20 @@ def test_every_moved_consumers_shape_is_one_a_recording_can_name() -> None:
     """§8:7, §9:8: each shape a moved stage records is found by its recorded name."""
     for shape in (
         DigestReply,
-        ScoutReplyShape,
-        PersonScoutReplyShape,
-        FramingReplyShape,
-        PlacementReplyShape,
         MattersPassReply,
         TidyUpReply,
     ):
         assert replay_tool.REPLY_SHAPES_BY_NAME[shape.__name__] is shape
 
 
-def test_a_suite_case_is_sent_with_the_shape_its_stage_sends_under_its_flags() -> None:
-    """§8:6, §9:8: the scout's person shape under its person flag, and its plain one else."""
+def test_a_suite_case_is_sent_with_the_shape_its_stage_sends() -> None:
+    """§8:6, §9:8: a structured stage's shape, and none for planning or a removed prompt."""
     shape = replay_tool.structured_shape
 
-    assert shape("observer_scout", {"person": True}) is PersonScoutReplyShape
-    assert shape("observer_scout", {"person": False}) is ScoutReplyShape
-    assert shape("observer_framing", {"person": True}) is FramingReplyShape
-    assert shape("observer_placement", {}) is PlacementReplyShape
-    assert shape("digesting", {}) is DigestReply
-    assert shape("planning", {}) is None
-
-
-@pytest.mark.parametrize(
-    ("prompt", "shape"),
-    [
-        ("observer_scout", ScoutReplyShape),
-        ("observer_framing", FramingReplyShape),
-        ("observer_placement", PlacementReplyShape),
-    ],
-)
-def test_the_observers_suite_reader_and_its_stage_read_one_reply_alike(
-    prompt: str, shape: type[Any]
-) -> None:
-    """§9:8, §8:6: the suite reads an observer reply by the one rule, as the stage does."""
-    findings = {"findings": [{"claim": "x", "rests_on": ["P1"]}]}
-    replies = [
-        json.dumps(findings),
-        "```json\n" + json.dumps(findings) + "\n```",
-        "Here it is: " + json.dumps(findings),
-        json.dumps({"memories": [], "nothing": "One choice is no habit."}),
-        json.dumps({"relations": [{"memory": "M1", "relation": "independent"}]}),
-        "",
-    ]
-    for reply in replies:
-        read = read_reply(shape, reply)
-        stage = None if isinstance(read, ReplyFailure) else read.model_dump(mode="json")
-        assert replay_tool.completion_reply(prompt, reply).reading == stage
-
-
-def test_a_counted_provider_counts_a_structured_call_on_any_route_and_refuses_past_its_bound() -> (
-    None
-):
-    """F2's gap, closed: a structured call naming its route is counted on the one meter."""
-    meter = replay_tool.CallMeter(2, "the bound is reached")
-    provider = replay_tool.CountedProvider("test", meter)
-    messages = [Message(role=Role.USER, content="x")]
-
-    asyncio.run(provider.complete_structured(messages, DigestReply))
-    asyncio.run(provider.complete_structured(messages, DigestReply, model="test"))
-    with pytest.raises(ModelError, match="the bound is reached"):
-        asyncio.run(provider.complete_structured(messages, DigestReply, model="test"))
-    with pytest.raises(ModelError, match="the bound is reached"):
-        asyncio.run(provider.complete_structured(messages, DigestReply))
-
-    assert (meter.made, meter.refused) == (2, 2)
-
-
-def test_a_rerun_counts_the_observers_and_the_reconcilers_structured_calls(
-    tmp_path: Path,
-) -> None:
-    """§8:2-§8:4: every provider the composition builds counts its structured calls too.
-
-    The observer's routes ask with no ``model=``, and the reconciler names its route on
-    every call: each is a ``PydanticAIProvider`` the composition builds, so each counts.
-    """
-    copy = make_copy(tmp_path)
-    requests: list[int] = []
-    failures: list[str] = []
-
-    def answer(messages: list[Any], info: Any) -> Any:
-        del messages, info
-        requests.append(1)
-        return ModelResponse(parts=[TextPart('{"evidence": []}')])
-
-    class _Engine:
-        def __init__(self) -> None:
-            self.route = RetryingProvider(
-                replay_tool.composition.PydanticAIProvider(FunctionModel(answer)),
-                policy=RetryPolicy(max_attempts=3, backoff_base_seconds=0.001),
-                sleep=_no_wait,
-            )
-
-        async def observe_episodes(self) -> RunOutcome:
-            messages = [Message(role=Role.USER, content="x")]
-            await self.route.complete_structured(messages, DigestReply)
-            for route in ("test", None):
-                try:
-                    await self.route.complete_structured(messages, DigestReply, model=route)
-                except ModelError as exc:
-                    failures.append(type(exc).__name__)
-            return RunOutcome(processed=1)
-
-        async def aclose(self) -> None:
-            return None
-
-    reports: list[str] = []
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(copy=copy, model="anthropic:claude-test", bound=2),
-            report=reports.append,
-            build=lambda _: _Engine(),
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    assert len(requests) == 1
-    assert failures == ["ModelError"]
-    assert "2 model calls made (bound 2); 1 refused" in reports
+    assert shape("digesting") is DigestReply
+    assert shape("understanding") is ProposedActivationUnderstanding
+    assert shape("planning") is None
+    assert shape("observer_scout") is None
 
 
 def test_the_suites_reader_and_the_stage_read_one_reply_alike() -> None:
@@ -1430,116 +950,3 @@ def test_the_suites_reader_and_the_stage_read_one_reply_alike() -> None:
         read = read_reply(ProposedActivationUnderstanding, reply)
         stage = None if isinstance(read, ReplyFailure) else read.model_dump(mode="json")
         assert replay_tool.completion_reply("understanding", reply).reading == stage
-
-
-# --- ADR-0355 §8:2, §9:2: the counted providers keep a summary where built to -------------
-
-_EVIDENCE: Final = '{"evidence": []}'
-_SUMMARY: Final = "Weighing the evidence."
-
-
-def _thinking_world(requests: list[int]) -> FunctionModel:
-    """A model whose every response thinks before it replies, counting each request."""
-
-    def answer(messages: list[Any], info: Any) -> Any:
-        del messages, info
-        requests.append(1)
-        return ModelResponse(parts=[ThinkingPart(_SUMMARY), TextPart(_EVIDENCE)])
-
-    return FunctionModel(answer)
-
-
-@pytest.mark.parametrize("keeps", [True, False], ids=["kept", "not-kept"])
-def test_a_counted_provider_keeps_a_summary_where_built_to_on_any_route(
-    monkeypatch: pytest.MonkeyPatch, keeps: bool
-) -> None:
-    """The argument reaches the default model's call and a call naming its route alike."""
-    requests: list[int] = []
-    world = _thinking_world(requests)
-    monkeypatch.setattr(replay_tool, "infer_model", lambda wrapped: world)
-    meter = replay_tool.CallMeter(2, "the bound is reached")
-    provider = replay_tool.CountedProvider("test", meter, thinking_summaries=keeps)
-    messages = [Message(role=Role.USER, content="x")]
-
-    default = asyncio.run(provider.complete_structured(messages, DigestReply))
-    named = asyncio.run(provider.complete_structured(messages, DigestReply, model="test"))
-
-    expected = _SUMMARY if keeps else None
-    assert (default.exchange.thinking, named.exchange.thinking) == (expected, expected)
-    assert (default.exchange.reply, named.exchange.reply) == (_EVIDENCE, _EVIDENCE)
-    assert (meter.made, len(requests)) == (2, 2)
-
-
-def test_a_rerun_keeps_the_observers_summaries_and_not_the_reconcilers_and_counts_each_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """§8:2: the package composed as the rerun composes it, every call still counted.
-
-    The observer's two routes are built keeping summaries, the record being on in a rerun
-    (ADR-0335 §7:1), and the reconciler's is not; each is a counted provider on the one
-    meter, so a call past the bound is refused unsent whichever route makes it.
-    """
-    requests: list[int] = []
-    world = _thinking_world(requests)
-    monkeypatch.setattr(replay_tool, "infer_model", lambda wrapped: world)
-    live = tmp_path / "live"
-    live.mkdir(mode=0o700)
-    copy = tmp_path / "copy"
-    replay_tool.copy_data_dir(live, copy, retention=timedelta(days=1), now=now)
-    kept: dict[str, bool] = {}
-    thinking: list[str | None] = []
-    failures: list[str] = []
-
-    class _Composed:
-        """The composed engine, whose observer run calls each of its routes."""
-
-        def __init__(self, engine: Any) -> None:
-            self.engine = engine
-
-        async def observe_episodes(self) -> RunOutcome:
-            observer = self.engine._observer
-            reconciler = observer._stores._writer._reconciler
-            routes = {
-                "scout": observer._scout,
-                "commit": observer._commit,
-                "reconciler": reconciler._completer,
-            }
-            for name, route in routes.items():
-                assert type(route._inner) is replay_tool.CountedProvider
-                kept[name] = route._inner.thinking_summaries
-            messages = [Message(role=Role.USER, content="x")]
-            for route, named in (
-                (observer._scout, None),
-                (observer._commit, None),
-                (reconciler._completer, reconciler._route),
-                (observer._scout, None),
-            ):
-                try:
-                    reply = await route.complete_structured(messages, DigestReply, model=named)
-                except ModelError as exc:
-                    failures.append(type(exc).__name__)
-                else:
-                    thinking.append(reply.exchange.thinking)
-            return RunOutcome(processed=1)
-
-        async def aclose(self) -> None:
-            await self.engine.aclose()
-
-    reports: list[str] = []
-    asyncio.run(
-        replay_tool.rerun(
-            replay_tool.RerunOptions(
-                copy=copy, model="anthropic:claude-test", bound=3, embedder=EmbedderKind.HASHING
-            ),
-            report=reports.append,
-            build=lambda settings: _Composed(replay_tool.build_engine(settings)),
-            check_model=lambda _: None,
-            now=now,
-        )
-    )
-
-    assert kept == {"scout": True, "commit": True, "reconciler": False}
-    assert thinking == [_SUMMARY, _SUMMARY, None]
-    assert len(requests) == 3
-    assert failures == ["ModelError"]
-    assert "3 model calls made (bound 3); 1 refused" in reports

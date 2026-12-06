@@ -47,8 +47,6 @@ from ai_assistant.orchestration.lookups import (
 from ai_assistant.orchestration.matter_calls import MATTER_CAPABILITIES, MATTER_LABEL_ARGUMENTS
 from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS, TEXT_CAPABILITY
 from ai_assistant.orchestration.phase_path import PhasePath
-from ai_assistant.orchestration.reliance import NOTE_RELIANCE_CAPABILITY, RELIANCE_LABEL_ARGUMENTS
-from ai_assistant.orchestration.remembering import CANDIDATE_LABEL_ARGUMENTS
 from ai_assistant.orchestration.story_calls import (
     STORY_CALL_CAPABILITIES,
     STORY_LABEL_ARGUMENTS,
@@ -119,8 +117,8 @@ async def test_every_deployment_wires_the_path_over_the_roots_own_stores(  # noq
         assert 1 <= RECALL_SECOND_RUN_CAP <= RECALLED_ITEMS_MAX
         assert phases._stores._memory is engine._memory
         assert engine._chat_turn_budget == PHASES_TURN_BUDGET
-        # ADR-0306 §2:7: every capability the tools advertise — here remembering and
-        # noting reliance (ADR-0329 §3:1, §6:7); no
+        # ADR-0306 §2:7: every capability the tools advertise, and neither remembering
+        # nor noting reliance while ADR-0416 stands (§6:1-§6:2); no
         # search, account or booking is configured, so none of theirs, and the clock
         # the registry holds is not offered, since planning's input carries ``now``
         # (#2942). Planning's story calls that write are offered beside them
@@ -128,8 +126,6 @@ async def test_every_deployment_wires_the_path_over_the_roots_own_stores(  # noq
         # (ADR-0307 §6:6), with theirs.
         offered = await _offered(phases)
         assert {str(one.capability) for one in offered} == {
-            "remember_fact",
-            NOTE_RELIANCE_CAPABILITY,
             *STORY_CALL_CAPABILITIES,
             *LOOK_UP_CAPABILITIES,
             # ADR-0361 §2:1: the Approvals channel's actuator, on every deployment.
@@ -138,16 +134,12 @@ async def test_every_deployment_wires_the_path_over_the_roots_own_stores(  # noq
         # ADR-0048 §1: the clock stays registered, and selection still finds it.
         clock = await phases._tools.find("report_current_time")
         assert [str(one.id) for one in clock] == ["current_time"]
-        # ADR-0329 §3:1, §6:7: `remember` records a candidate, whose labels and the
-        # reliance call's are filled like any other's.
-        # ADR-0350 §4: and the Task Scheduler's, attached on every deployment, which name
+        # ADR-0350 §4: the Task Scheduler's, attached on every deployment, which name
         # tasks and places by label; and ADR-0349 §4:6, §6:1, §7:20's calls on running
         # work, attached by the engine, which name running work by its episode's label.
         assert phases._label_arguments == {
             **STORY_LABEL_ARGUMENTS,
             **LOOK_UP_LABEL_ARGUMENTS,
-            **CANDIDATE_LABEL_ARGUMENTS,
-            **RELIANCE_LABEL_ARGUMENTS,
             **TASK_SCHEDULER_LABEL_ARGUMENTS,
             **MATTER_LABEL_ARGUMENTS,
             # ADR-0364 §9:7: ``send_email``'s ``from`` names an account's connection by label.
@@ -234,8 +226,6 @@ async def test_a_connected_search_is_offered_without_the_origin_the_hub_fills(
         offered = {str(one.capability): one for one in await _offered(phases)}
         assert set(offered) == {
             "search_web",
-            "remember_fact",
-            NOTE_RELIANCE_CAPABILITY,
             *STORY_CALL_CAPABILITIES,
             *LOOK_UP_CAPABILITIES,
             # ADR-0361 §2:1: the Approvals channel's actuator, on every deployment.
@@ -281,8 +271,6 @@ async def test_a_configured_booking_act_is_offered_with_its_endpoint_filled(
         assert set(offered) == {
             "booking_availability",
             "book_stay",
-            "remember_fact",
-            NOTE_RELIANCE_CAPABILITY,
             *STORY_CALL_CAPABILITIES,
             *LOOK_UP_CAPABILITIES,
             # ADR-0361 §2:1: the Approvals channel's actuator, on every deployment.

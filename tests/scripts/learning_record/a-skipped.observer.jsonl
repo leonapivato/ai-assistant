@@ -1,0 +1,1 @@
+{"activation_id":"a-skipped","source":"observer","kind":"step","recorded_at":"2026-10-18T12:00:07Z","body":{"episode":"activation:a-skipped","attempt_started_at":"2026-10-18T12:00:07+00:00","stage":"end","end":"finished","state":"skipped","skipped":"nothing_to_read"}}

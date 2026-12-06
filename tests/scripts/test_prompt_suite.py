@@ -338,9 +338,7 @@ def test_a_malformed_case_is_a_defect_naming_its_file(
             "a planning round's text fields",
         ),
         (
-            _planning(
-                property={"check": "relation_in", "memory": "M1", "relations": ["contained"]}
-            ),
+            _planning(property={"check": "continues_nothing"}),
             "reads no reply",
         ),
         (
@@ -448,45 +446,12 @@ def test_no_label_reads_the_named_fields_anywhere_in_the_reply() -> None:
         ("understanding", "{}"),
         ("understanding", json.dumps({"understanding": None})),
         ("understanding", json.dumps({"understanding": "x", "unclear": [{"gap": "g"}]})),
-        ("observer_scout", json.dumps({"findings": [{"rests_on": ["P1"]}]})),
-        ("observer_framing", json.dumps({"memories": [{"supports": []}]})),
-        ("observer_framing", json.dumps({"memories": "none"})),
-        ("observer_framing", "{}"),
-        ("observer_framing", json.dumps({"error": "could not frame"})),
-        ("observer_framing", json.dumps({"memories": [], "nothing": " "})),
-        ("observer_placement", json.dumps({"relations": "M1"})),
-        ("observer_placement", json.dumps({"relations": ["M1"]})),
-        ("observer_placement", json.dumps({"relations": []})),
-        ("observer_placement", json.dumps({"relations": [{"relation": "restates"}]})),
-        ("observer_placement", json.dumps({"relations": [{"relation": "independent"}]})),
-        (
-            "observer_placement",
-            json.dumps({"relations": [{"memory": None, "relation": "restates", "note": "n"}]}),
-        ),
-        (
-            "observer_placement",
-            json.dumps({"relations": [{"memory": " ", "relation": "independent"}]}),
-        ),
-        (
-            "observer_placement",
-            json.dumps({"relations": [{"memory": "M1", "relation": "contained"}]}),
-        ),
-        (
-            "observer_placement",
-            json.dumps({"relations": [{"memory": "M1", "relation": "contained", "note": " "}]}),
-        ),
-        (
-            "observer_placement",
-            json.dumps({"relations": [{"memory": "M1", "relation": "alike", "note": "n"}]}),
-        ),
     ],
 )
 def test_a_reply_its_stage_would_refuse_passes_no_check(prompt: str, text: str) -> None:
     checks = [one for one in replay_tool.CODE_CHECKS.values() if prompt in one.prompts]
     params: dict[str, dict[str, object]] = {
-        "no_label": {"fields": ["understanding", "claim", "wording"], "labels": ["H"]},
-        "frames_nothing": {},
-        "relation_in": {"memory": "M1", "relations": ["contained"]},
+        "no_label": {"fields": ["understanding"], "labels": ["H"]},
         "continues_exactly": {"labels": ["R1"]},
         "continues_nothing": {},
         "belongs_to_each": {"labels": ["S1"]},
@@ -503,65 +468,23 @@ def test_a_reply_its_stage_would_refuse_passes_no_check(prompt: str, text: str) 
         ), check.name
 
 
-@pytest.mark.parametrize(
-    "relation",
-    [
-        {"memory": "M1", "relation": "contained"},
-        {"memory": "M1", "relation": "contained", "note": " "},
-        {"memory": "M1", "relation": "alike", "note": "n"},
-    ],
-)
-def test_a_pair_the_stage_reads_as_unclear_is_read_so_by_the_check(
-    relation: dict[str, str],
-) -> None:
-    """#3398: beside a readable pair, the stage reads an unreadable one as ``unclear``.
-
-    And so does the check; a reply with no readable pair the stage refuses, and so every
-    check fails it (above).
-    """
-    params: dict[str, object] = {"memory": "M1", "relations": ["contained"]}
-    readable = {"memory": "M2", "relation": "restates", "note": "Same."}
-    text = json.dumps({"relations": [relation, readable]})
-
-    assert _judge("relation_in", params, "observer_placement", text) == (
-        "the reply names another relation"
-    )
-    assert (
-        _judge("relation_in", {**params, "relations": ["unclear"]}, "observer_placement", text)
-        is None
-    )
-
-
-def test_a_key_the_stage_drops_is_not_read() -> None:
-    params: dict[str, object] = {"fields": ["claim", "aside"], "labels": ["P"]}
-    reply = json.dumps({"findings": [{"claim": "prefers window seats", "aside": "see P1"}]})
-
-    assert _judge("no_label", params, "observer_scout", reply) is None
-
-
 def test_no_label_may_name_a_nested_field_of_the_reply_shape() -> None:
     declared = replay_tool.reply_fields
 
     assert {"understanding", "gap"} <= declared("understanding")
-    assert "claim" in declared("observer_scout")
-    assert {"claim", "why", "reason"} <= declared("observer_scout")
-    assert {"wording", "note", "nothing"} <= declared("observer_framing")
-    assert {"note", "relation"} <= declared("observer_placement")
-    assert "findings" not in declared("observer_scout")
     assert {"unclear", "readings", "cites", "meaning"}.isdisjoint(declared("understanding"))
-    assert {"supports", "memories"}.isdisjoint(declared("observer_framing"))
 
 
 def test_no_label_takes_a_label_as_a_whole_word_alone() -> None:
-    params: dict[str, object] = {"fields": ["claim"], "labels": ["P", "M"]}
+    params: dict[str, object] = {"fields": ["understanding"], "labels": ["P", "M"]}
 
-    def scouted(claim: str) -> str:
-        return json.dumps({"findings": [{"claim": claim, "rests_on": ["P1"]}]})
+    def understood(text: str) -> str:
+        return json.dumps({"understanding": text})
 
     for text in ("MP3 player", "H2O", "uses P", "PM2.5 levels"):
-        assert _judge("no_label", params, "observer_scout", scouted(text)) is None, text
+        assert _judge("no_label", params, "understanding", understood(text)) is None, text
     for text in ("as P2 says", "(M1)", "P10."):
-        assert _judge("no_label", params, "observer_scout", scouted(text)) is not None, text
+        assert _judge("no_label", params, "understanding", understood(text)) is not None, text
 
 
 def _text(words: str, call_id: str = "c1", **more: Any) -> ProposedCall:
@@ -788,34 +711,6 @@ def test_never_mind_the_booking_wants_the_stop_and_fails_a_round_that_only_reads
         "a call names another value, or none"
     )
     assert _round(check, params, RoundResponse(text="Stopping it.")) == "the round makes no call"
-
-
-def test_the_framing_check_reads_whether_any_memory_is_kept() -> None:
-    nothing = json.dumps({"memories": [], "nothing": "One choice is no habit."})
-    kept = json.dumps({"memories": [{"wording": "The user books ahead."}]})
-
-    assert _judge("frames_nothing", {}, "observer_framing", nothing) is None
-    assert _judge("frames_nothing", {}, "observer_framing", kept) == "the reply frames a memory"
-
-
-def test_the_placement_check_reads_the_relation_named_for_the_memory() -> None:
-    params: dict[str, object] = {"memory": "M1", "relations": ["contained", "supports"]}
-
-    def placed(*relations: tuple[str, str]) -> str:
-        return json.dumps(
-            {"relations": [{"memory": one, "relation": two, "note": "n"} for one, two in relations]}
-        )
-
-    assert _judge("relation_in", params, "observer_placement", placed(("M1", "contained"))) is None
-    assert _judge(
-        "relation_in", params, "observer_placement", placed(("M1", "no_longer_true"))
-    ) == ("the reply names another relation")
-    assert _judge("relation_in", params, "observer_placement", placed(("M2", "contained"))) == (
-        "the reply does not name the memory once"
-    )
-    assert _judge(
-        "relation_in", params, "observer_placement", placed(("M1", "contained"), ("M1", "supports"))
-    ) == ("the reply does not name the memory once")
 
 
 # --- §4, §5: running the suite ------------------------------------------------------------------
@@ -1066,19 +961,13 @@ def test_the_bound_is_counted_from_the_samples_before_any_call_is_built(
 def test_a_reply_a_check_cannot_read_fails_its_sample_and_the_run_goes_on(
     tmp_path: Path,
 ) -> None:
-    case = _understanding(
-        prompt="observer_placement",
-        guards="narrower_write_loses_fact",
-        samples=3,
-        flags={},
-        property={"check": "relation_in", "memory": "M1", "relations": ["contained"]},
-    )
-    directory = _cases(tmp_path, ("observer_placement/one.toml", case))
+    case = _understanding(samples=3, property={"check": "continues_nothing"})
+    directory = _cases(tmp_path, ("understanding/one.toml", case))
     replies = iter(
         [
-            {"relations": "M1"},
-            {"relations": [{"memory": "M1"}]},
-            {"relations": [{"memory": "M1", "relation": "contained", "note": "Part of it."}]},
+            ["H1"],
+            {"understanding": None},
+            {"understanding": "A new request."},
         ]
     )
     model = Model(reply=lambda system: ModelResponse(parts=[TextPart(json.dumps(next(replies)))]))
@@ -1090,7 +979,7 @@ def test_a_reply_a_check_cannot_read_fails_its_sample_and_the_run_goes_on(
     lines = _lines(tmp_path / "results")
     assert [one["passed"] for one in lines] == [False, False, True]
     assert lines[0]["reason"] == "the reply is not one its stage reads"
-    assert any("relation_in passed: default 1 of 3" in one for one in reports)
+    assert any("continues_nothing passed: default 1 of 3" in one for one in reports)
 
 
 def test_a_check_that_raises_fails_its_sample_alone(

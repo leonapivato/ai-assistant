@@ -125,7 +125,8 @@ def test_the_retired_clauses_code_is_gone() -> None:
     assert not hasattr(authorizer, "YesContext")
     assert not hasattr(acting, "ApprovedOwnRecordsCalls")
     assert not hasattr(person_calls.PersonModelCalls, "run_approved")
-    assert not hasattr(remembering.CandidateCalls, "run_approved")
+    # ADR-0416 §6:1: the runner itself is removed with the offer.
+    assert not hasattr(remembering, "CandidateCalls")
     assert "approved_part" not in {one.name for one in dataclasses.fields(planning.PlannedCall)}
     assert "asked" not in {one.name for one in dataclasses.fields(acting.AuthorizedCall)}
 

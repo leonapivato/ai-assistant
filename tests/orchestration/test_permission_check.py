@@ -558,7 +558,9 @@ async def test_the_owner_at_normal_is_allowed_every_declared_tool_on_no_line(
         await engine.aclose()
 
     capabilities = {str(one.capability) for one in declared}
-    assert {"send_text", "send_email", "remember_fact", "request_approval"} <= capabilities
+    assert {"send_text", "send_email", "request_approval"} <= capabilities
+    # ADR-0416 §6:1: `remember` is not offered while the observer is out.
+    assert "remember_fact" not in capabilities
     for tool in declared:
         for thing in (None, _A, _LINE):
             outcome = check_call((), tool, thing=thing, checked_for=_NORMAL, met=None)

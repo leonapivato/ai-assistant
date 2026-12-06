@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from remember_support import RememberRunner
 from sight_support import SIGHT, holder
 
 from ai_assistant.core.diagnostics import diagnosed_activation
@@ -88,7 +89,6 @@ from ai_assistant.orchestration.remembering import (
     EPISODE_ARGUMENT,
     OUTSIDE_CONTENT_ARGUMENT,
     REMEMBER_CANDIDATE,
-    CandidateCalls,
 )
 from ai_assistant.testing import (
     OWNERS_SAY,
@@ -1018,9 +1018,7 @@ async def test_a_candidate_is_recorded_once_through_actings_own_records_seam() -
     stage = ActingStage(
         stores=holder(plans=plans),
         invoker=_NoInvoker(),
-        own_records=OwnRecordsByCapability(
-            {"remember_fact": CandidateCalls(similar=_NoneSimilar(), limit=5)}
-        ),
+        own_records=OwnRecordsByCapability({"remember_fact": RememberRunner()}),
         timeout=timedelta(seconds=5),
         now=_now,
     )

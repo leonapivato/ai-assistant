@@ -27,11 +27,6 @@ from ai_assistant.memory._reconciler import MEMORY_RECONCILER_PROMPT
 from ai_assistant.models.follow_up import FOLLOW_UP_PROMPT
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
 from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT
-from ai_assistant.orchestration.observer.prompts import (
-    OBSERVER_FRAMING_PROMPT,
-    OBSERVER_PLACEMENT_PROMPT,
-    OBSERVER_SCOUT_PROMPT,
-)
 from ai_assistant.orchestration.planning import PLANNING_PROMPT
 from ai_assistant.orchestration.story_tidy_up import STORY_TIDY_UP_PROMPT
 from ai_assistant.orchestration.understanding import UNDERSTANDING_PROMPT
@@ -103,17 +98,14 @@ def test_each_default_ships_in_the_wheel_beside_its_module() -> None:
         assert f"{declaration.package.replace('.', '/')}/{declaration.filename}" in shipped
 
 
-def test_the_ten_prompts_carry_their_flags_and_values() -> None:
-    """§2:1: all ten prompts, ADR-0346 §10:1's two in ``observer_commit``'s place."""
+def test_the_seven_prompts_carry_their_flags_and_values() -> None:
+    """§2:1: every prompt; the observer's three are removed with it (ADR-0416 §5:1)."""
     assert PROMPTS == (
         UNDERSTANDING_PROMPT,
         PLANNING_PROMPT,
         DIGESTING_PROMPT,
         STORY_TIDY_UP_PROMPT,
         MATTERS_PASS_PROMPT,
-        OBSERVER_SCOUT_PROMPT,
-        OBSERVER_FRAMING_PROMPT,
-        OBSERVER_PLACEMENT_PROMPT,
         MEMORY_RECONCILER_PROMPT,
         FOLLOW_UP_PROMPT,
     )
@@ -124,19 +116,12 @@ def test_the_ten_prompts_carry_their_flags_and_values() -> None:
     assert PLANNING_PROMPT.flags == frozenset()
     assert PLANNING_PROMPT.values == frozenset()
     assert STORY_TIDY_UP_PROMPT.values == frozenset({"story_summary_cap_chars"})
-    # ADR-0338 §9:1-§9:3: the scout, given a person's fields or not; framing and
-    # placement declare no flag (ADR-0346 §10:1).
-    assert OBSERVER_SCOUT_PROMPT.flags == frozenset({"person"})
     for declaration in PROMPTS[2:]:
-        if declaration is not OBSERVER_SCOUT_PROMPT:
-            assert declaration.flags == frozenset()
-    assert "observer_commit" not in {one.name for one in PROMPTS}
+        assert declaration.flags == frozenset()
+    assert not [one.name for one in PROMPTS if one.name.startswith("observer")]
     for declaration in (
         DIGESTING_PROMPT,
         MATTERS_PASS_PROMPT,
-        OBSERVER_SCOUT_PROMPT,
-        OBSERVER_FRAMING_PROMPT,
-        OBSERVER_PLACEMENT_PROMPT,
         MEMORY_RECONCILER_PROMPT,
         FOLLOW_UP_PROMPT,
     ):

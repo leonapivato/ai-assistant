@@ -1278,11 +1278,6 @@ def test_every_duration_setting_is_discovered() -> None:
         # minutes rather than hours and why a `bool` here is the difference
         # between "re-rule every five minutes" and "re-rule every second".
         "notification_reconsider_interval",
-        # ADR-0329 §7:6's observer row, on ADR-0083 §7's convention unchanged — finite
-        # and strictly positive, or `None` for disabled and never `0` — and armed by
-        # default, which §7:6 decides. The `bool` guard is the difference between a
-        # retry every fifteen minutes and an observer run every second.
-        "observer_interval",
         # ADR-0130 §7's retention for a held notification: finite by default,
         # with `None` the user's deliberate "keep them" and the one escape the cap
         # axis does not offer.
@@ -2884,3 +2879,20 @@ def test_a_person_model_switch_that_is_no_boolean_refuses_the_start(
 
     with pytest.raises(ConfigurationError, match="person_model"):
         load_settings()
+
+
+@pytest.mark.parametrize("value", ["PT15M", "none", "PT0S", "not-a-duration"])
+def test_a_configuration_still_naming_the_observers_interval_loads(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """ADR-0416 §5:1, §10: ``observer_interval`` goes with the observer's row, and a
+    configuration naming it, as the live hub's does, loads as built: ``Settings``
+    ignores a name it does not know, whatever value it was given, and keeps none."""
+    monkeypatch.setenv("ASSISTANT_OBSERVER_INTERVAL", value)
+
+    settings = load_settings()
+
+    assert "observer_interval" not in Settings.model_fields
+    assert not hasattr(settings, "observer_interval")
+    assert "observer_interval" not in settings.model_dump()
+    assert Settings(observer_interval=value).model_dump() == Settings().model_dump()  # type: ignore[call-arg]  # an unknown name is the subject

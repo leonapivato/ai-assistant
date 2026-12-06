@@ -67,11 +67,11 @@ What the observer learned from an activation is in the file beside its own,
 ``<activation_id>.observer.jsonl`` (ADR-0333 §3), joined to it by name and never listed as
 an activation of its own. The activation's page shows it as a learning lane, attempt by
 attempt, each on the observer's own instants, so it never widens the activation's
-timeline; an activation whose own file is gone is shown with that lane alone. The
-Learning view lists every activation the observer wrote about, its latest work first:
-each finding's claim and outcome in short, a click from the scout's, framing's and each
-placement's prompt and reply behind it (§5; ADR-0346 cut the commit step into framing and
-placement, and a record from before it still shows its commit calls).
+timeline; an activation whose own file is gone is shown with that lane alone (§5; ADR-0346
+cut the commit step into framing and placement, and a record from before it still shows
+its commit calls). The Learning view that listed every activation the observer wrote
+about is removed with the observer (ADR-0416 §3:1, §5:1): no observer file is written
+while that decision stands, and the lane shows what a record still holds.
 
 What a replay sent again over a copy of the hub's record is in a third file beside the
 activation's, ``<activation_id>.replay.jsonl``, written by ``prompt_replay.py`` (ADR-0335
@@ -1547,27 +1547,6 @@ class Learned:
             key=lambda one: one.started if one.started is not None else math.inf,
         )
 
-    def summary(self) -> dict[str, object]:
-        """What the learning overview shows of this activation (ADR-0333 §5:4-§5:5)."""
-        ordered = self._ordered()
-        last = ordered[-1] if ordered else None
-        ended = None if last is None else last.ended
-        return {
-            "id": self.activation_id,
-            "latest": _ms(self.latest),
-            "entries": self.entries,
-            "unreadable": self.unreadable,
-            "truncated": self.truncated,
-            "episode": self.episode,
-            "attempts": len(ordered),
-            "failed": sum(1 for one in ordered if (one.ended or {}).get("end") == "failed"),
-            "dropped": self.dropped,
-            "state": None if ended is None else ended["state"],
-            "end": None if ended is None else ended["end"],
-            "failure": None if ended is None else ended["failure"],
-            "findings": [_in_short(one) for one in self.findings],
-        }
-
     def lane(self) -> dict[str, object]:
         """The learning lane an activation's page draws, grouped by attempt (§5:2)."""
         ordered = self._ordered()
@@ -1660,16 +1639,6 @@ class _Watched:
     tally: Tally
 
 
-@dataclass(slots=True)
-class _WatchedLearning:
-    """What the overview knows of one observer file: how far it has read it, and what."""
-
-    identity: tuple[int, int]
-    offset: int
-    lines: int
-    learned: Learned
-
-
 class Record:
     """The record's directory, read-only, followed by polling (ADR-0316 §4).
 
@@ -1686,7 +1655,6 @@ class Record:
         self._root = root
         self._lock = threading.Lock()
         self._watched: dict[str, _Watched] = {}
-        self._learned: dict[str, _WatchedLearning] = {}
 
     @property
     def directory(self) -> Path:
@@ -1839,69 +1807,6 @@ class Record:
             ``None`` where no follow-up file in the listing has that id.
         """
         return _whole(self.follow_up_listing().get(activation_id))
-
-    def learning(self) -> dict[str, object]:
-        """The learning overview: every activation with an observer file (ADR-0333 §5:4).
-
-        Each observer file is followed as the list follows an activation's own file,
-        reading only what it gained since the last poll; an activation's input comes
-        from its own file's summary where that file is in the listing.
-
-        Returns:
-            Each activation's learning summary, newest observer entry first, and a
-            version for polling.
-        """
-        own, learned, _, _ = self._scan()
-        with self._lock:
-            for gone in set(self._learned) - set(learned):
-                del self._learned[gone]
-            versions: list[str] = []
-            summaries: list[dict[str, object]] = []
-            for activation_id, path in sorted(learned.items()):
-                try:
-                    status = self._follow_learned(activation_id, path)
-                except OSError:
-                    self._learned.pop(activation_id, None)
-                    continue
-                versions.append(f"{activation_id}\0{status.st_size}\0{status.st_mtime_ns}")
-                summary = self._learned[activation_id].learned.summary()
-                summary["input"] = None
-                summary["own"] = activation_id in own
-                if activation_id in own:
-                    try:
-                        own_status = self._follow(activation_id, own[activation_id])
-                    except OSError:
-                        summary["own"] = False
-                    else:
-                        tally = self._watched[activation_id].tally
-                        summary["input"] = tally.input
-                        versions.append(f"{activation_id}\0own\0{own_status.st_size}")
-                summaries.append(summary)
-        summaries.sort(key=lambda one: _sort_key(one.get("latest")), reverse=True)
-        version = hashlib.blake2b("\n".join(versions).encode(), digest_size=12).hexdigest()
-        return {"version": version, "present": self.directory.is_dir(), "activations": summaries}
-
-    def _follow_learned(self, activation_id: str, path: Path) -> os.stat_result:
-        """Read what an observer file gained since the last poll, as :meth:`_follow` does."""
-        watched = self._learned.get(activation_id)
-        status = path.stat(follow_symlinks=False)
-        identity = (status.st_dev, status.st_ino)
-        if watched is not None and (
-            watched.identity != identity or status.st_size < watched.offset
-        ):
-            watched = None
-        if watched is None:
-            watched = _WatchedLearning(identity, 0, 0, Learned(activation_id))
-            self._learned[activation_id] = watched
-        if status.st_size == watched.offset:
-            return status
-        data, status = read_from(path, watched.offset)
-        read, taken = complete_lines(data, watched.lines)
-        for line in read:
-            watched.learned.feed(line)
-        watched.offset += taken
-        watched.lines += len(read)
-        return status
 
 
 def _marked(summary: dict[str, object], replayed: Mapping[str, Path]) -> dict[str, object]:
@@ -4663,13 +4568,6 @@ class ViewerHandler(BaseHTTPRequestHandler):
         )
         self._json({**shown, "version": version, "now": _now()})
 
-    def _learning(self, query: Mapping[str, str]) -> None:
-        listed = self.server.record.learning()
-        if query.get("v") == listed["version"]:
-            self._json({"version": listed["version"], "unchanged": True, "now": _now()})
-            return
-        self._json({**listed, "now": _now()})
-
     def _lines_of(self, query: Mapping[str, str]) -> tuple[list[Line], str] | None:
         """The asked file's lines: the observer file's where ``file=observer``."""
         record, activation_id = self.server.record, query.get("id", "")
@@ -4741,7 +4639,6 @@ _ROUTES: Final[dict[str, Callable[[ViewerHandler, Mapping[str, str]], None]]] = 
     "/api/activations": ViewerHandler._activations,
     "/api/activation": ViewerHandler._activation,
     "/api/walk": ViewerHandler._walk,
-    "/api/learning": ViewerHandler._learning,
     "/api/entry": ViewerHandler._entry,
     "/api/call": ViewerHandler._call,
     "/favicon.ico": ViewerHandler._no_icon,
@@ -4767,7 +4664,6 @@ PAGE: Final = """<!doctype html>
   <nav class="views" aria-label="Views">
     <button class="view" id="view-activations" type="button"
       aria-pressed="true">Activations</button>
-    <button class="view" id="view-learning" type="button" aria-pressed="false">Learning</button>
   </nav>
   <div class="status" id="status">connecting…</div>
 </header>
@@ -4823,22 +4719,6 @@ PAGE: Final = """<!doctype html>
       </div>
     </div>
   </section>
-</main>
-<main class="learning" id="learning" hidden aria-label="Learning">
-  <div class="ov-head-block">
-    <h1 class="ov-title">What the observer learned</h1>
-    <p class="note">Every activation the observer wrote about, its latest work first: each finding
-      the scout proposed, what framing kept of it or why not, and the prompt and reply behind
-      each call.</p>
-    <div class="ov-stats" id="ov-stats"></div>
-    <div class="ov-tools">
-      <div class="ov-filters" id="ov-filters"></div>
-      <input class="ov-search" id="ov-search" type="search"
-        placeholder="Filter by words in a claim, a wording or a note" aria-label="Filter findings">
-    </div>
-  </div>
-  <div id="ov-list"></div>
-  <p class="empty" id="ov-empty" hidden>No observer files in the record yet.</p>
 </main>
 <aside class="drawer" id="drawer" hidden>
   <div class="drawer-head">
@@ -5275,31 +5155,6 @@ details.part[open] > summary::before { content: "\u25be"; }
 .ln-steps .t-kept { color: var(--kept); } .ln-steps .t-not_kept { color: var(--muted); }
 .ln-steps .t-failed { color: var(--failed); } .ln-steps .t-held { color: var(--needs); }
 .ln-steps .t-end { color: var(--ink); }
-.learning { height: calc(100% - 45px); overflow-y: auto; padding: 18px 22px 40px; }
-.ov-head-block { max-width: 1180px; margin: 0 auto; }
-.ov-title { font-size: 18px; margin: 0 0 4px; }
-.ov-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-.ov-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
-.ov-filters { display: flex; flex-wrap: wrap; gap: 4px; }
-.ov-search {
-  flex: 1 1 240px; min-width: 0; font: inherit; font-size: 13px; padding: 4px 8px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
-}
-#ov-list { max-width: 1180px; margin: 0 auto; }
-.ov-card {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 10px 14px; margin-top: 12px;
-}
-.ov-card-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
-.ov-card-head .when { font-weight: 600; font-variant-numeric: tabular-nums; }
-.ov-card-head .m { color: var(--muted); font-size: 12px; }
-.ov-card-head .open-act { margin-left: auto; }
-.ov-input { margin: 4px 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-input.none { color: var(--muted); font-style: italic; }
-.b-processed { color: var(--kept); } .b-waiting { color: var(--needs); }
-.b-stuck { color: var(--failed); } .b-skipped { color: var(--muted); }
-.b-no_end { color: var(--muted); }
-.findings { margin-top: 6px; }
 .ov-finding {
   display: grid; grid-template-columns: 30px minmax(0, 1.25fr) minmax(0, 1fr) auto;
   gap: 4px 10px; align-items: start; padding: 6px 0; border-top: 1px solid var(--line);
@@ -5361,13 +5216,11 @@ details.part[open] > summary::before { content: "\u25be"; }
 .walk-label .t { word-break: break-word; min-width: 0; }
 .walk-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 @media (max-width: 760px) {
-  .learning { padding: 14px 16px 40px; height: auto; overflow: visible; }
   .views { margin-right: 0; }
   .top { flex-wrap: wrap; }
   .ov-finding { grid-template-columns: 26px minmax(0, 1fr); }
   .ov-finding .result, .ov-finding .links { grid-column: 2; }
   .ov-finding .links { justify-content: flex-start; }
-  .ov-card-head .open-act { margin-left: 0; }
 }
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; height: auto; }
@@ -5383,7 +5236,6 @@ details.part[open] > summary::before { content: "\u25be"; }
   .entry-row { grid-template-columns: 70px 1fr; }
   .entry-row span:nth-child(3), .entry-row span:nth-child(4) { display: none; }
 }
-body.show-learning .layout { display: none; }
 """
 
 SCRIPT: Final = r"""
@@ -5413,13 +5265,10 @@ SCRIPT: Final = r"""
   const state = {
     listVersion: null, list: [], present: true, now: null, selected: null,
     detailVersion: null, detail: null, drawnOpen: false, listBusy: false, detailBusy: false,
-    view: "activations", learningVersion: null, learning: [], learningPresent: true,
-    learningBusy: false, filter: "all", search: "",
+    view: "activations",
     // Walk mode: the step shown, from 1, or null for the overview; and the steps.
     walk: null, walkData: null, walkVersion: null, walkBusy: false,
   };
-  // The hash that shows the learning overview: no activation id the hub mints is it.
-  const LEARNING = "learning";
 
   const $ = (id) => document.getElementById(id);
   function el(tag, cls, text) {
@@ -6094,121 +5943,9 @@ SCRIPT: Final = r"""
     return row;
   }
 
-  // --- the learning overview (ADR-0333 §5:4-§5:5) ----------------------------------
-  const FILTERS = [["all", "All findings"], ["kept", "Kept"], ["not_kept", "Not kept"],
-    ["pending", "No outcome yet"], ["failed", "Failed attempts"]];
+  // The one view: the Learning view left with the observer (ADR-0416 §3:1, §5:1).
   function showView(view) {
     state.view = view;
-    const learning = view === "learning";
-    document.body.classList.toggle("show-learning", learning);
-    $("learning").hidden = !learning;
-    $("view-learning").setAttribute("aria-pressed", String(learning));
-    $("view-activations").setAttribute("aria-pressed", String(!learning));
-    if (learning) {
-      closeDrawer();
-      pollLearning();
-    }
-  }
-  async function pollLearning() {
-    if (state.view !== "learning" || state.learningBusy) return;
-    state.learningBusy = true;
-    try {
-      let url = "/api/learning";
-      if (state.learningVersion) url += "?v=" + encodeURIComponent(state.learningVersion);
-      const data = await getJson(url);
-      if (data && !data.unchanged) {
-        state.learningVersion = data.version;
-        state.learning = data.activations || [];
-        state.learningPresent = data.present;
-        renderLearning();
-      }
-    } catch (error) {
-      lost();
-    } finally {
-      state.learningBusy = false;
-    }
-  }
-  function matches(f) {
-    const o = f.outcome;
-    if (state.filter === "kept" && !(o && o.kept)) return false;
-    if (state.filter === "not_kept" && !(o && !o.kept)) return false;
-    if (state.filter === "pending" && o) return false;
-    const needle = state.search.trim().toLowerCase();
-    if (!needle) return true;
-    const hay = [f.claim, o && o.wording, o && o.note, o && o.why].filter(Boolean)
-      .join(" ").toLowerCase();
-    return hay.includes(needle);
-  }
-  function renderLearning() {
-    const list = $("ov-list");
-    clear(list);
-    const shown = state.learning;
-    const findings = shown.flatMap((a) => a.findings);
-    const kept = findings.filter((f) => f.outcome && f.outcome.kept).length;
-    const notKept = findings.filter((f) => f.outcome && !f.outcome.kept).length;
-    const stats = $("ov-stats");
-    clear(stats);
-    for (const text of [plural(shown.length, "activation", "activations"),
-      plural(findings.length, "finding", "findings"), kept + " kept", notKept + " not kept",
-      (findings.length - kept - notKept) + " with no outcome yet",
-      plural(shown.reduce((n, a) => n + (a.failed || 0), 0), "failed attempt",
-        "failed attempts")]) {
-      stats.appendChild(el("span", "chip", text));
-    }
-    const filters = $("ov-filters");
-    clear(filters);
-    for (const [key, label] of FILTERS) {
-      const b = el("button", "view", label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(state.filter === key));
-      b.addEventListener("click", () => { state.filter = key; renderLearning(); });
-      filters.appendChild(b);
-    }
-    const empty = $("ov-empty");
-    empty.hidden = shown.length > 0;
-    empty.textContent = state.learningPresent === false
-      ? "The record's directory does not exist yet: the observer has written nothing."
-      : "No observer files in the record yet.";
-    let drawnCards = 0;
-    for (const a of shown) {
-      const rows = a.findings.filter(matches);
-      const failedOnly = state.filter === "failed";
-      if (failedOnly ? !(a.failed || a.failure) : (!rows.length && (state.filter !== "all"
-        || state.search.trim()))) continue;
-      list.appendChild(overviewCard(a, failedOnly ? a.findings : rows));
-      drawnCards += 1;
-    }
-    if (shown.length && !drawnCards) list.appendChild(el("p", "empty", "Nothing matches."));
-  }
-  function overviewCard(a, rows) {
-    const card = el("article", "ov-card");
-    const head = el("div", "ov-card-head");
-    head.appendChild(el("span", "when", clock(a.latest, true)));
-    head.appendChild(el("span", "badge b-" + (a.state || "no_end"),
-      a.state ? (STATES[a.state] || words(a.state)) : "no end recorded"));
-    head.appendChild(el("span", "m", plural(a.attempts, "attempt", "attempts")
-      + (a.failed ? " · " + a.failed + " failed" : "")
-      + (a.dropped ? " · " + plural(a.dropped, "proposal", "proposals")
-        + " dropped by code" : "")));
-    if (a.truncated) head.appendChild(badge("truncated", "truncated"));
-    const open = el("button", "jump open-act", "Open activation →");
-    open.type = "button";
-    open.addEventListener("click", () => {
-      location.hash = "#" + encodeURIComponent(a.id);
-    });
-    head.appendChild(open);
-    card.appendChild(head);
-    const input = a.input || (a.own ? "input not shown" : "own record absent");
-    card.appendChild(el("div", "ov-input" + (a.input ? "" : " none"), input));
-    if (a.failure) card.appendChild(el("div", "fail", "last attempt failed: " + a.failure));
-    const box = el("div", "findings");
-    for (const f of rows) box.appendChild(findingRow(a.id, f, {}));
-    if (!a.findings.length) {
-      box.appendChild(el("p", "note", a.state === "skipped"
-        ? "Skipped by rule: nothing to read." : "No finding recorded."));
-    }
-    card.appendChild(box);
-    return card;
   }
 
   // --- walk mode: one activation, a step at a time ------------------------------------
@@ -7730,8 +7467,8 @@ SCRIPT: Final = r"""
     "digesting.returned": digestReturned,
   };
 
-  // The hash names the learning overview, or an activation by its id and, in walk mode,
-  // its step: "#<id>/walk/<n>". An id is written encoded, so a "/" in one never splits it.
+  // The hash names an activation by its id and, in walk mode, its step:
+  // "#<id>/walk/<n>". An id is written encoded, so a "/" in one never splits it.
   function fromHash() {
     const raw = location.hash.slice(1);
     if (!raw) return null;
@@ -7743,7 +7480,6 @@ SCRIPT: Final = r"""
       return null;
     }
     if (!id) return null;
-    if (id === LEARNING && mode === undefined) return { learning: true };
     const n = parseInt(step, 10);
     return { id, walk: mode === "walk" ? (n >= 1 ? n : 1) : null };
   }
@@ -7766,16 +7502,13 @@ SCRIPT: Final = r"""
     window.addEventListener("hashchange", () => {
       const chosen = fromHash();
       if (!chosen) return;
-      if (chosen.learning) {
-        showView("learning");
-      } else if (chosen.id !== state.selected) {
+      if (chosen.id !== state.selected) {
         select(chosen.id, chosen.walk);
       } else {
         showView("activations");
         if (chosen.walk !== state.walk) setWalk(chosen.walk);
       }
     });
-    $("view-learning").addEventListener("click", () => { location.hash = "#" + LEARNING; });
     $("view-activations").addEventListener("click", () => {
       if (state.selected) {
         writeHash();
@@ -7784,17 +7517,11 @@ SCRIPT: Final = r"""
       }
       showView("activations");
     });
-    $("ov-search").addEventListener("input", (event) => {
-      state.search = event.target.value;
-      renderLearning();
-    });
     const initial = fromHash();
-    if (initial && initial.learning) showView("learning");
-    else if (initial) select(initial.id, initial.walk);
+    if (initial) select(initial.id, initial.walk);
     pollList();
     setInterval(pollList, 2000);
     setInterval(pollDetail, 1500);
-    setInterval(pollLearning, 2500);
   });
 })();
 """

@@ -3197,9 +3197,12 @@ class Settings(BaseSettings):
     )
 
     # --- The observer, memory's one writer (ADR-0329 §7:6, §9:9, §16:9) ----------
-    # Two routes, a budget and a cadence; every other bound the observer works within
-    # is a composition-root constant (`ObserverLimits`), because none of them is a
-    # deployment's choice.
+    # Two routes and a budget. The observer itself is removed while ADR-0416 stands
+    # (§3:1, §5:1), and with it the cadence that armed its scheduler row,
+    # `observer_interval`; a configuration still naming it loads, since unknown names
+    # are ignored. The routes stay because the follow-up asker routes a follow-up on a
+    # recorded observer call through them (ADR-0337 §8:8); the budget stays dormant,
+    # for the observer's return (ADR-0416 §5:2).
     #
     # **The two routes are consolidation's shape** (ADR-0329 §9:9, ADR-0285 §5:3): each
     # is named by its own setting, falls to `default_model` where unset — which names no
@@ -3243,21 +3246,6 @@ class Settings(BaseSettings):
             "The most model calls the observer may make in any 24 hours, its scout's, its "
             "framing's and its placement's together. A run that would go past it stops, "
             "and what is left waits for a later run; nothing is dropped."
-        ),
-    )
-    # **The scheduler's row** (ADR-0329 §7:6, ADR-0083 §7): a run also starts when an
-    # activation's episode freezes, so this cadence is what retries a waiting episode
-    # and drains the catch-up on a quiet hub. **Armed by default**, which §7:6 decides,
-    # and on ADR-0083 §7's convention otherwise: finite and strictly positive, `None`
-    # to disable, never `0`.
-    observer_interval: _OptionalDuration = Field(
-        default=timedelta(minutes=15),
-        gt=timedelta(0),
-        description=(
-            "How often the hub runs the observer on a timer, beside the run each finished "
-            "activation starts, so an episode waiting for a retry or the budget is not held "
-            "for the next activation (ADR-0083 §7). Set it to 'none' to disable the timer; "
-            "never 0."
         ),
     )
 

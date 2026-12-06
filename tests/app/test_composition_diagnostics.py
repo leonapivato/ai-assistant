@@ -87,8 +87,6 @@ async def test_off_the_sweep_alone_holds_the_record_and_nothing_is_created(
         assert built[0].directory == tmp_path / "diagnostics"
         assert built[0]._file_bytes == DIAGNOSTIC_FILE_BYTES
         assert _holders_of(engine, built[0]) == ["engine._diagnostic_retention"]
-        assert engine._observer is not None
-        assert engine._observer._entries._sink is None  # ADR-0333 §2:7
         assert engine._diagnostic_window == timedelta(days=30)
         assert not (tmp_path / "diagnostics").exists()
     finally:
@@ -116,9 +114,6 @@ async def test_on_each_emitter_holds_the_one_record_as_its_sink(
         assert phases._authorizing._diagnostics is record
         assert phases._digesting._diagnostics is record
         assert engine._diagnostic_retention is record
-        # ADR-0333 §2:7: the observer, a background stage, holds the same sink.
-        assert engine._observer is not None
-        assert engine._observer._entries._sink is record
     finally:
         await engine.aclose()
 
@@ -282,8 +277,6 @@ async def test_with_the_follow_up_on_every_emitter_holds_the_asker_around_the_re
         assert phases._planning._completer._diagnostics is asker  # type: ignore[attr-defined]
         assert phases._authorizing._diagnostics is asker
         assert phases._digesting._diagnostics is asker
-        assert engine._observer is not None
-        assert engine._observer._entries._sink is asker
         # The sweep still holds the record itself, never the asker (ADR-0314 §3:3).
         assert engine._diagnostic_retention is record
         # §8:8: each route's first model; §8:3 the budget; the routes' own deadline.

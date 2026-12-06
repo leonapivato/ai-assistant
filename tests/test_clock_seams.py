@@ -78,7 +78,6 @@ from ai_assistant.core.types import (
     DataTier,
     EpisodicMemory,
     Idempotency,
-    LabelBounds,
     LineParts,
     Memory,
     MemoryDecisionKind,
@@ -147,12 +146,6 @@ from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT, ActivationLabels, DigestingStage
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.held_results import HeldResult, HeldResults
-from ai_assistant.orchestration.observer import Observer, ObserverLimits
-from ai_assistant.orchestration.observer.prompts import (
-    OBSERVER_FRAMING_PROMPT,
-    OBSERVER_PLACEMENT_PROMPT,
-    OBSERVER_SCOUT_PROMPT,
-)
 from ai_assistant.orchestration.phase_path import PhasePath, PhaseTools, PhaseWorking
 from ai_assistant.orchestration.planning import (
     PLANNING_PROMPT,
@@ -168,8 +161,6 @@ from ai_assistant.orchestration.story_tidy_up import (
     StoryTidyUp,
 )
 from ai_assistant.orchestration.traces import OperationTraces
-from ai_assistant.orchestration.understanding import RecentEpisodes
-from ai_assistant.orchestration.writes import MemoryWriteStage
 from ai_assistant.permissions import (
     SqliteAuditTrail,
     SqlitePermissionLineStore,
@@ -623,48 +614,6 @@ async def _local_file_fetcher(now: Clock) -> None:
             fetcher.close()
 
 
-async def _observer(now: Clock) -> None:
-    """ADR-0329 §16's clock, read as a run takes its queue (§16:2).
-
-    Driven through ``run``, over the canonical fakes on a conforming clock, so the reading
-    under test is the stage's own: the queue's instant is the first thing a run reads.
-    """
-
-    def conforming() -> datetime:
-        return _AWARE
-
-    memory = FakeMemoryStore(now=conforming)
-    writer = FakeMemoryWriter(
-        store=memory, policy=FakeMemoryPolicy(MemoryDecisionKind.ACCEPT), now=conforming
-    )
-    await Observer(
-        scout=structured(FakeModelProvider()),
-        commit=structured(FakeModelProvider()),
-        memory=memory,
-        writes=MemoryWriteStage(writer=writer),
-        plans=FakePlanStore(now=conforming),
-        stories=FakeStoryStore(now=conforming),
-        episodes=RecentEpisodes(memory=memory, limit=2),
-        limits=ObserverLimits(
-            since=_AWARE,
-            relevance=0.5,
-            retrieved=1,
-            recent_supports=1,
-            stale_retries=1,
-            labels=LabelBounds(max_labels=1, max_chars=10, min_distance=0.1),
-            retry_base=timedelta(minutes=1),
-            retry_cap=timedelta(hours=1),
-            stuck_after=1,
-            per_run=1,
-            daily_calls=1,
-        ),
-        now=now,
-        scout_prompt=default_prompt(OBSERVER_SCOUT_PROMPT),
-        framing_prompt=default_prompt(OBSERVER_FRAMING_PROMPT),
-        placement_prompt=default_prompt(OBSERVER_PLACEMENT_PROMPT),
-    ).run()
-
-
 async def _scheduled_tidy_up(now: Clock) -> None:
     """ADR-0358 §4:2's quiet period, measured from the clock as a run finds what is due.
 
@@ -1057,11 +1006,8 @@ SEAMS = [
     # ADR-0309 §3:3's step start, propagating for `ActingStage`'s reason: the glue that
     # runs the phases adds no error class either.
     Seam("PhasePath", _phase_path, ClockReadingError),
-    # ADR-0329 §16's queue instant, propagating for `ActingStage`'s reason: the
-    # observer's stage adds no error class either.
-    Seam("Observer", _observer, ClockReadingError),
-    # ADR-0358 §4:2's quiet period, propagating for `Observer`'s reason: the scheduled
-    # tidy-up adds no error class either.
+    # ADR-0358 §4:2's quiet period, propagating for `ActingStage`'s reason: the
+    # scheduled tidy-up adds no error class either.
     Seam("ScheduledTidyUp", _scheduled_tidy_up, ClockReadingError),
     Seam("FakeMemoryStore", _fake_store, MemoryStoreError),
     Seam("FakeMemoryWriter", _fake_writer, MemoryStoreError),
@@ -1383,11 +1329,6 @@ PROPAGATED: Final[dict[str, str]] = {
     "PhasePath": (
         "ADR-0309 adds **no** error class to `core.errors`, and a clock this process "
         "cannot read is not a round's outcome: no call ran and no message was claimed"
-    ),
-    "Observer": (
-        "ADR-0329 adds **no** error class to `core.errors`, and a clock this process "
-        "cannot read is not a failed attempt: no episode was read, no model was asked "
-        "and nothing was recorded"
     ),
     "ScheduledTidyUp": (
         "ADR-0358 adds **no** error class to `core.errors`, and a clock this process "
