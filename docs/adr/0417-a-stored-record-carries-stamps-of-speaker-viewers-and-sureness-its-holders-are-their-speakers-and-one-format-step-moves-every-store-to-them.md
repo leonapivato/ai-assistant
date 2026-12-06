@@ -298,12 +298,12 @@ the act, as `lower` does today.
 | Store | Record | Carries | What goes into it | Built fields it replaces |
 | --- | --- | --- | --- | --- |
 | Memory | `EpisodicMemory` | One score over its parts | Its parts' scores and the hub's stamp: the episode is written by hub code and carries everything the activation saw (ADR-0414 §5:6, §3:6, §4:1) | `home`, `say`, `level`, `placement` |
-| Memory | `RecordedInputMessage`, within an episode | One stamp | Its speaker and sureness from the connection it came by, its viewers from the place when it arrived (ADR-0414 §2:6, ADR-0413 §2:5); a forward established as someone's is its own message (ADR-0414 §4:2) | `say`, `level` |
+| Memory | `RecordedInputMessage`, within an episode | One score | Its sender's stamp, the speaker and sureness from the connection it came by and the viewers from the place when it arrived (ADR-0414 §2:6, ADR-0413 §2:5); and, where it holds words its sender did not write, a quote or relayed words, their writer's stamp where the medium establishes them and Unknown's otherwise, with the same viewers (ADR-0413 §5:5, ADR-0407 §4:2, §4:3); a forward established as someone's is its own message, its writer's stamp its own (ADR-0414 §4:2) | `say`, `level` |
 | Memory | `RecordedChannelTrigger`, `JoinedInput`, within an episode | One score | Their messages' stamps where they record messages (ADR-0414 §2:4); where they record none, as the hub chat's trigger does, the scores of the stored transcript messages their payload joins, taken together, each message a part named by its position with its score as read (§6:2, §4:14); a task's firing, the score of the task's instruction (ADR-0414 §16:3, §10:11); an input no person sent, the stamp its connection gives (ADR-0414 §12:2, ADR-0413 §6:17) | `say`, `level`, `labels` |
 | Memory | `ActivationUnderstanding`, `PlanningRound`, `ActivationDigest`, within an episode | One score | The activation's score when that pass ran (ADR-0414 §4:3, §5:1) | `shown` |
 | Memory | `EpisodeProcessingRecord` | Its elements' scores, as §6:2 has them | — | `floor`, `mark`, into the episode's score |
 | Memory | `Memory` | One score | Everything that went into it, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §4:3, §5:3, §5:4) | `home`, `say`, `level`, `placement` |
-| Conversations | `TranscriptMessage`, `NewMessage` | One score | A person's message: its stamp, as a recorded message's; the hub's reply: the writing activation's score (ADR-0414 §2:6, §5:1) | `home`, `placement`, `say`, `level` |
+| Conversations | `TranscriptMessage`, `NewMessage` | One score | A person's message: its score, as a recorded message's; the hub's reply: the writing activation's score (ADR-0414 §2:6, §5:1) | `home`, `placement`, `say`, `level` |
 | Conversations | `Conversation` | None | A place, not a CUB: its starting viewers are its place settings' (ADR-0414 §7), and who holds it is a power (ADR-0414 §7:5) | `home`, `placement`, kept stored as built until the lane that retires homes (§9:7) |
 | Stories | `StoryHeader` | One score | The scores of the records it was made from and of each write since, taken together (ADR-0414 §5:3, §2:4) | `home`, `placement` |
 | Stories | `StoryNote`, `StoryFirstNote` | One score | The writing activation's score, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §5:1, §5:4) | `placement`, `say`, `level` |
@@ -314,7 +314,7 @@ the act, as `lower` does today.
 | Plans | `ScheduledTask`, `TaskSpawn` | One score on the instruction | The setting activation's score, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §5:1, §5:4, §16:3); its requesters are §7:3's | `placement`, `mark`, `say`, `level` |
 | Plans | `ApprovalRequest` | One score | The asking activation's score when it asked (ADR-0414 §5:1, §5:9) | `placement`, `mark`, `say`, `level` |
 | Notifications | `HeldNotification`, `NotificationCandidate`; an outbox entry through its candidate | One score | What its producer read, and the hub's stamp (ADR-0414 §5:3, §3:6, §12:2) | `home`, `placement`, `say`, `level` |
-| Person model | `Profile` | One score | The scores of the changes that set its present values, taken together (ADR-0414 §14:4, §5:3) | `placement`, `say`, `level` |
+| Person model | `Profile` | One score | The scores of the changes that set its present values, taken together, and the hub's stamp alone where it sets none (ADR-0414 §14:4, §5:3, §3:6) | `placement`, `say`, `level` |
 | Person model | `ProfileChange`, `Pin`, `StyleMark`, `PersonSuggestion` | One score | The score of the act or activation that wrote it (ADR-0414 §5:1, §5:3) | `placement`, `say`, `level` where held |
 | Telegram intake | `TelegramUpdateLabel` | No stamp: viewers | The place's starting viewers when the update arrived (ADR-0414 §2:6) | `label` |
 | Place settings | `PlaceSettings` | None: values | Its starting viewers, and its audience where one is set, inside them (ADR-0414 §7:1, §7:2) | `start_level` |
@@ -376,8 +376,10 @@ ADR-0416's (ADR-0416 §7:1).
 > Telegram intake store's `user_version` and `PLACE_SETTINGS_SCHEMA_VERSION`.
 
 > **Normative.** In memory, conversations, stories, plans, the person model, notifications and
-> the outbox, the step's upgrade drops every record the file holds and leaves the store open, empty,
-> at its new label.
+> the outbox, the step's upgrade drops every record the file holds and leaves the store at its new
+> label as that store's code creates it when it is first created: the person model's owner kept,
+> with a profile that sets no field and carries the hub's stamp, as code wrote it from nothing
+> (ADR-0414 §3:6).
 
 > **Normative.** In Telegram intake and place settings, the step's upgrade converts every record:
 > a people set becomes viewers, anyone as anyone and named people as named persons, and a place's
@@ -392,8 +394,9 @@ ADR-0416's (ADR-0416 §7:1).
 > issue.
 
 > **Normative.** That lane ships ADR-0326 §4:2's test for each store it steps, over a file the
-> store's code at its base wrote: a dropping store is found open at its new label holding no
-> record, and a converting store holding every record, converted.
+> store's code at its base wrote: a dropping store is found open at its new label holding what a
+> store first created holds and no other record, and taking a read and a write after a reopen, the
+> owner's profile among them; and a converting store holding every record, converted.
 
 > **Normative.** The format step removes no upgrade already in the tree, and each store's step runs
 > after them, in order (ADR-0326 §4:5, §4:6).
