@@ -578,16 +578,21 @@ class SqlitePermissionTableStore:
     def _table_of(conn: sqlite3.Connection, kind: CallKind) -> KindTable:
         """The standing table of a held kind.
 
+        Every row the kind ever had is read and validated, and the standing ones chosen
+        from the rows as validated, never by the file's ``removed_at`` alone: a removal
+        the file holds corrupt must fail the read, not hide a row that may be stricter
+        than the default it would leave a speaker reading.
+
         Raises:
             PermissionTableStoreError: If a stored row is corrupt, or the rows standing do
                 not make a table.
         """
         stored = conn.execute(
             f"SELECT {_COLUMNS} FROM rows WHERE capability = ? AND name = ? "  # noqa: S608 — only constants are interpolated
-            "AND removed_at IS NULL ORDER BY seq",
+            "ORDER BY seq",
             (kind.capability, kind.name),
         ).fetchall()
-        rows = tuple(_row_from(one) for one in stored)
+        rows = tuple(one for one in map(_row_from, stored) if one.standing)
         try:
             return KindTable(kind=kind, rows=rows)
         except ValidationError as exc:

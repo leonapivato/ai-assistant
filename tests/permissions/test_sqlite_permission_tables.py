@@ -58,7 +58,7 @@ from ai_assistant.permissions.tables import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Awaitable, Callable, Iterator
     from pathlib import Path
 
     from ai_assistant.core.protocols import PermissionTableStore
@@ -188,6 +188,88 @@ async def test_two_handles_on_one_file_share_one_store(tmp_path: Path) -> None:
         assert gone.id == row.id
         assert await one.row(row.id) == gone
     finally:
+        one.close()
+        other.close()
+
+
+class _Holding:
+    """A ``new_id`` whose first minting waits, inside its write's step, until released."""
+
+    def __init__(self) -> None:
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self._minted = 0
+
+    def __call__(self) -> str:
+        self._minted += 1
+        if self._minted == 1:
+            self.entered.set()
+            self.release.wait(timeout=5)
+        return f"row:held-{self._minted}"
+
+
+async def _contend[T](
+    first: Callable[[], Awaitable[T]], second: Callable[[], Awaitable[T]], holding: _Holding
+) -> tuple[T, T]:
+    """Run ``first`` until it holds its step, start ``second`` on another handle, release.
+
+    ``second`` reaches its own step while ``first`` is inside its one: a write that read
+    and then wrote outside one step would see the same absence ``first`` saw.
+    """
+    one: asyncio.Future[T] = asyncio.ensure_future(first())
+    assert await asyncio.to_thread(holding.entered.wait, 5)
+    other: asyncio.Future[T] = asyncio.ensure_future(second())
+    await asyncio.sleep(0.2)
+    holding.release.set()
+    return await one, await other
+
+
+async def test_two_handles_contending_for_one_kinds_starting_table_write_it_once(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "permission_lines.db"
+    _open(path).close()
+    holding = _Holding()
+    one = _open(path, new_id=holding)
+    other = _open(path)
+    try:
+        written = await _contend(
+            lambda: one.write_starting_tables([SEARCH_START]),
+            lambda: other.write_starting_tables([SEARCH_START]),
+            holding,
+        )
+
+        assert written == ((SEARCH,), ())
+        assert len(await other.history(SEARCH)) == 2
+    finally:
+        holding.release.set()
+        one.close()
+        other.close()
+
+
+async def test_two_handles_contending_for_one_speakers_row_make_one(tmp_path: Path) -> None:
+    path = tmp_path / "permission_lines.db"
+    seed = _open(path)
+    try:
+        await seed.write_starting_tables([EMAIL_START])
+    finally:
+        seed.close()
+    holding = _Holding()
+    one = _open(path, new_id=holding)
+    other = _open(path)
+    try:
+        first, second = await _contend(
+            lambda: one.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
+            lambda: other.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
+            holding,
+        )
+
+        assert first.kind is RowChangeKind.CHANGED
+        assert second == RowChange(kind=RowChangeKind.UNCHANGED)
+        history = await other.history(EMAIL)
+        assert [one.subject for one in history] == [history[0].subject, SOMEONE]
+    finally:
+        holding.release.set()
         one.close()
         other.close()
 
@@ -377,6 +459,49 @@ async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) 
     finally:
         store.close()
     assert _count(path, "rows") == 2
+
+
+@pytest.mark.parametrize(
+    "removal",
+    [
+        "removed_at = ''",
+        "removed_at = 'not-an-instant'",
+        "removed_by = 'person:owner'",
+        "removed_at = '2026-12-06T09:00:05+00:00'",
+    ],
+    ids=["blank-instant", "bad-instant", "remover-only", "instant-only"],
+)
+async def test_a_corrupt_removal_fails_the_read_rather_than_hide_its_row(
+    tmp_path: Path, removal: str
+) -> None:
+    """A stricter own row whose removal is corrupt never leaves its speaker the default."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([SEARCH_START])
+        changed(await store.add_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID))
+        (own,) = changed(
+            await store.set_threshold(SEARCH, SOMEONE, Sureness.CONFIRMED, by=OWNER_PERSON_ID)
+        ).made
+    finally:
+        store.close()
+    _sql(path, f"UPDATE rows SET {removal} WHERE id = '{own.id}'")  # noqa: S608 — the test's own values
+
+    store = _open(path)
+    try:
+        for member in (
+            store.tables,
+            lambda: store.table(SEARCH),
+            lambda: store.add_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID),
+            lambda: store.set_threshold(SEARCH, SOMEONE, Sureness.WEAK, by=OWNER_PERSON_ID),
+            lambda: store.remove_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID),
+            lambda: store.set_default_rows(SEARCH, None, unknown_may=False, by=OWNER_PERSON_ID),
+        ):
+            with pytest.raises(PermissionTableStoreError, match="corrupt"):
+                await member()
+    finally:
+        store.close()
+    assert _count(path, "rows") == 4
 
 
 async def test_standing_rows_that_make_no_table_are_the_seams_error(tmp_path: Path) -> None:
