@@ -687,7 +687,9 @@ privacy-in-use decision, which alone reads it.
 > **Normative.** R swaps lines for rows inside the built check: from R, `check_call` reads, for each
 > `CheckedFor`, the row `read_row` gives a person at the run's level, a person at `none` read as
 > Unknown and `strong` as `normal`, or Unknown for a member of anyone, and no row for no one, and
-> maps the result onto `CheckOutcomeKind` by §6's table of ADR-0379 §3:1's outcomes.
+> maps the result onto `CheckOutcomeKind` by §6's table of ADR-0379 §3:1's outcomes, a shortfall's
+> `CheckOutcome.bar` admitting `confirmed` from R, widened in R's own memory schema change, whose
+> upgrade is empty and which ships ADR-0326 §4:2's test.
 
 > **Normative.** Q swaps the built check for `check_authority` and `check_confirmed`: from Q no
 > caller reads `runs_for`, `worked_out`, `check_runs_for`, `tap_runs_for` or `check_call`, and the
@@ -717,7 +719,12 @@ privacy-in-use decision, which alone reads it.
 step and the last lane (ADR-0417 §9:5), so no count is wanted. R before Q lets the table store, the
 kinds, the commands and the retirements land before stamps exist: §10:2 is total, since every
 `CheckedFor` the built check runs maps onto one voice or none and every row read onto one built
-outcome, and it stores nothing new, `CheckOutcome.line` naming a row's identifier from R. A
+outcome. It stores two things the built check did not: `CheckOutcome.line` names a row's
+identifier from R, and `CheckOutcome.bar` may hold `confirmed`, the threshold of a row read, which
+is a stored requirement (ADR-0415 §4:1) and not a voice's sureness. ADR-0417 §2:2's note leaves a
+requirement to the permissions decision's build and its §6 note gives the move of a check's
+outcome's `bar` to this decision, "each in its own schema change (§8:9)"; no stored value changes,
+so R's memory step's upgrade is empty. A
 built work that carries no authority is checked for no one and is refused as built until Q gives
 it Unknown as its requester (ADR-0413 §5:6), so R refuses nothing the build allows today save as
 ADR-0415's starting rows do. The audience lands apart (§10:5) because only the privacy check reads
@@ -787,6 +794,7 @@ Every symbol is read on `main` at `c4af52864`. "T", "R", "Q", "M" and the privac
 | `types.py` | `PermissionOutcome` | Kept: `CONFIRM` newly written by nothing | — | §6:18 | R |
 | `types.py` | `ActionRequest.rests_on`, `PermissionRuling.authorised_by` | Changed: name a row | A made grant's identifier | §6:15 | R |
 | `types.py` | `CheckOutcome.line` | Changed: names a row until the last lane | A line's identifier | §10:2 | R |
+| `types.py` | `CheckOutcome.bar` | Changed: admits `confirmed`, a row's threshold | Its `BuiltSureness` | §10:2 | R |
 | `types.py` | `FixedGround`, `CheckVerdict`, `VoiceOutcome`, `VoiceCheck`, `RefusalGround`, `AuthorityCheck` | Added | `CheckOutcome`, `CheckOutcomeKind`, `CheckedFor`, `CheckRun`, `CallCheck`, `CallCheckKind` | §6:5, §6:11 to §6:13 | Q |
 | `types.py` | `RecordedCall.authority` | Added | `RecordedCall.check` | §6:16 | Q |
 | `types.py` | `EpisodeProcessingRecord.requesters` | Added | `WorkFacts`' `authority`; `JoinedInput.facts` | §5:4 | Q |
@@ -854,8 +862,12 @@ Lanes that touch `core` never run together.
    starting values and their writing at start (§3:14 to §3:16), the table store wired in its file
    with its upgrade dropping the lines and its carry (§3:12, §3:13), the interim reading (§10:2),
    the policy, register, reply-line, *confirm* and audit changes (§6:15, §6:17 to §6:21), the row
-   commands on the engine, the wire and the CLI (§9), and the audit trail's test against a file the
-   previous release wrote (ADR-0380 §3:2's manner). After T and the owner's ruling (§3:13).
+   commands on the engine, the wire and the CLI (§9), the audit trail's test against a file the
+   previous release wrote (ADR-0380 §3:2's manner), and `CheckOutcome.bar` widened to admit
+   `confirmed` (§10:2) with its memory step and test, the readers that carry it outward taking it:
+   `_check_outcome` in `interfaces/episode_inspection.py`, which renders it, and the wire, which
+   carries it in `EpisodicMemory.processing_record` (`wire/envelope.py`) under ADR-0124 §9:2.
+   After T and the owner's ruling (§3:13).
 3. **Q, the new check.** Requesters stored and their conversions (§5), `check_authority` and
    `check_confirmed` (§6), `RecordedCall.authority`, the request's addressees and the tap (§7), each
    store step with its upgrade and test (ADR-0417 §8:9). After R, ADR-0417's format step and
@@ -916,7 +928,9 @@ once, and every derivation and conversion of §5; addressees as persons (§6:8);
 row; `RecordedCall.authority` beside `check` (§6:16); the policy, `PermissionOutcome`, the deny
 thresholds, route (c) and `resolve` kept (§6:17 to §6:19); an answer settling only from an addressee
 at normal (§7:3); lowering every person or entity requester (§8:3); the lanes, their order, the
-interim reading and the audience landing apart (§10); §11 to §16; and every wording.
+interim reading and the audience landing apart (§10); `CheckOutcome.bar` widened to admit
+`confirmed` in R's own memory step, the correction of §10's note on what R stores, and §12's row
+for it (§10:2, §12), ruled by the coordinator on 2026-12-06; §11 to §16; and every wording.
 
 **This decision's own and not shown to the owner:** §6:22 and §6:23, a call that names a stored
 record checked on the activation's score taken together with that record's, raised by the review
