@@ -135,13 +135,16 @@ connection arrives by, as built, with `none` gone.
 > §3:6).
 
 > **Normative.** **Viewers** are one `core` value, `Viewers`: anyone, or a named set of persons,
-> entities and groups, each held once in one order, a group named with the membership revision it
-> had when the stamp was fixed (ADR-0414 §3:1, §2:6, §10:9).
+> entities and groups, each held once in one order (ADR-0414 §3:1).
 
 > **Normative.** Viewers that are anyone name no one, and named viewers never name
 > `group:anyone`, anyone being the value's own form, as `PeopleSet` refuses it today.
 
 > **Normative.** `Speaker` and `Viewers` are two types, and no function reads one as the other.
+
+> **Normative.** A stamp's viewers name no group: where the viewers a stamp is fixed from, a place's
+> starting viewers or a store's, name a group, the code that fixes the stamp names that group's
+> members at that moment in its place (ADR-0414 §2:6, §10:9).
 
 Each kind rests on a merged clause: a person, on ADR-0366 §2:1's identity; an entity, a speaker
 (ADR-0413 §6:1) with its own stable identity (ADR-0414 §3:5); the hub, an entity like any other
@@ -151,13 +154,16 @@ a voice (ADR-0413 §2:1) and a holder the same as anyone (ADR-0414 §3:2). §3:6
 §2:6's two-type rule from the say and the people set to the speaker and the viewers: a meet of
 viewers never narrows who spoke.
 
-Viewers name a group by its revision because two merged clauses meet there: a group denotes its
-members "when the record is read" (ADR-0369 §7:2), and "a changed membership is a new set under the
-same name, and old records keep the old set" (ADR-0414 §10:9). Read at its revision, a group in a
-stored stamp denotes the members it had when the stamp was fixed, which satisfies both.
+§3:7 is where two merged clauses meet: a group denotes its members "when the record is read"
+(ADR-0369 §7:2), and "a changed membership is a new set under the same name, and old records keep
+the old set" (ADR-0414 §10:9). A group in a place's starting viewers or a kind's audience is read
+for its members when a stamp is fixed from it, and the stamp keeps the set it was fixed with, so a
+later change of membership re-labels no stored stamp. Resolving a group needs the identity store,
+so it is the fixing code's, never a `core` function's, and every meet of stamps' viewers is then
+exact by identifier.
 
 The built types this replaces: `Say`, whose people and stranger become the speakers of a record's
-stamps; `PeopleSet`, which `Viewers` replaces, adding entities and revisions; `Placement`, whose
+stamps; `PeopleSet`, which `Viewers` replaces, adding entities; `Placement`, whose
 reach becomes the viewers of each stamp and whose setter and instant have no successor (ADR-0414
 §2:6, §2:7); and `InputSender`, whose person and level are a message's stamp's speaker and sureness.
 `InputSender` itself moves with the check decision's lane, since its `links_unread` mark is no part
@@ -185,8 +191,8 @@ of a stamp (§6's note).
 > ADR-0413 §2:4).
 
 > **Normative.** One `core` function, `viewers_meet`, meets two viewers: anyone met with any
-> viewers is those viewers, and otherwise the meet names each person, entity and group-at-revision
-> both name, by name alone.
+> viewers is those viewers, and otherwise the meet names each person, entity and group both name,
+> by identifier.
 
 > **Normative.** One `core` function, `narrowest_viewers`, gives a speaker's hold in a score: the
 > meet of the viewers of that speaker's stamps (ADR-0414 §2:5).
@@ -208,6 +214,10 @@ of a stamp (§6's note).
 > §2:4), and adds to them only what its write adds: ADR-0414 §5:4's extra stamp, or the hub's
 > stamp where hub code writes it (ADR-0414 §3:6).
 
+> **Normative.** A score a record takes from what it read is that score as it was read: a later
+> widening of the record it was read from changes neither the record built from it nor the part
+> that names it (ADR-0414 §10:5, §10:10).
+
 The laws a test checks, each from the clause named: `scores_together` is commutative,
 associative and idempotent, and keeps every stamp of each side (§4:5); `lowest_sureness` of a union
 is the lower of the two sides' for a speaker both hold (§4:6); `viewers_meet` is commutative,
@@ -216,9 +226,10 @@ associative and idempotent, has anyone as identity, and never names what either 
 §4:9); `holders_of` of a union is the union of the two sides' (§4:10); no stamp holds `confirmed`,
 `none` or `strong`, and every stamp of a speaker other than Unknown has viewers of anyone or naming
 it (§4:2, §4:3); `HUB_STAMP` is a valid stamp (§4:11); and a combined CUB's parts' stamps are all
-in its score (§4:13). A meet by name alone may be narrower than who both sides denote and never
-wider, as ADR-0369 §7:3's meet already is; resolving a group to its members needs the identity
-store and is a reader's, never these functions'.
+in its score (§4:13). A stamp's viewers name no group (§3:7), so the meet of stamps' viewers is
+exact; a meet of viewers that name a group, a place's starting viewers with a kind's audience, is
+by identifier, may be narrower than who both denote and is never wider, as ADR-0369 §7:3's meet
+already is.
 
 What a model is shown that is not stored, the system prompt, the time, a tool's description or a
 list of connections (ADR-0414 §2:1, §15:1), carries a `Score` when shown; which stamps each
@@ -236,13 +247,13 @@ are anyone.
 > **Normative.** The identity store holds the hub's entity, `entity:hub`, from when it is first
 > created, as it holds the owner's identity.
 
-> **Normative.** The identity store holds a group as an identity of kind `group` with a membership
-> history: each revision a set of person and entity identifiers, numbered from 1 and never edited,
-> a change of membership writing the next revision (ADR-0414 §10:9).
+> **Normative.** The identity store holds a group as an identity of kind `group` with its present
+> members, persons and entities, each change of membership recorded with who made it and when, and
+> no change re-labelling a stamp already fixed (ADR-0414 §10:9), as §3:7 fixes stamps.
 
 > **Normative.** The identity store holds the common providers as the group
-> `group:common-providers` from when it is first created, naming no member until the owner rules
-> its members, which are then written as its next revision (ADR-0414 §6:7).
+> `group:common-providers` from when it is first created, with no member until the owner rules
+> its members (ADR-0414 §6:7).
 
 > **Normative.** A link's lowering lowers it to `weak` or to Unknown, a link that then establishes
 > no speaker, and never to a sureness of none (ADR-0413 §2:2, §2:5).
@@ -260,10 +271,10 @@ are anyone.
 The `IdentityStore` members this adds or changes, landed by one lane as a triad change with the
 store's implementation (ADR-0137 §2): `identity` reads an identity of any kind by its identifier,
 `Identity` gaining its `kind`; `create_entity` mints an entity's identity; `link` may tie an account
-to an entity; `lower` takes `weak` or Unknown; `group` reads a group with every revision;
-`set_group_members` writes a group's next revision; `mark_trusted` and `withdraw_trust` write a
+to an entity; `lower` takes `weak` or Unknown; `group` reads a group and its members;
+`set_group_members` changes a group's members; `mark_trusted` and `withdraw_trust` write a
 person's trust mark on an entity; `trusted_by` reads the entities a person has marked and not
-withdrawn; and `export` carries entities, groups with every revision and trust marks.
+withdrawn; and `export` carries entities, groups with their changes and trust marks.
 `AssistantEngine.lower_link` takes `weak` or Unknown. Who may make each write, which providers
 belong to the common providers, whether an outside contact has an identity, and which acts create
 an entity or change a group are not decided here (§15, §16); every writing member records who made
@@ -273,12 +284,13 @@ the act, as `lower` does today.
 
 > **Normative.** Each record type the table below names carries what its row says, as a required
 > field with no default, and from the lane that moves its store, the format step (§8:1) or the
-> identity store's own (§8:5), holds none of the built fields the row names.
+> identity store's own (§8:5), holds none of the built fields the row names, save where the row
+> keeps one.
 
 > **Normative.** Every element of an episode's processing record that holds a text the activation
-> saw or wrote carries that text's score as one part; an element that names a stored record by its
-> identifier carries none of its own, its part being that record, whose own score the episode's
-> holds.
+> saw or wrote carries that text's score as one part, and an element that names a stored record by
+> its identifier carries, beside the identifier, the score that record had when the activation read
+> it (§4:14).
 
 > **Normative.** A record type the table says carries none holds no stamp and, after the build, no
 > home.
@@ -292,13 +304,13 @@ the act, as `lower` does today.
 | Memory | `EpisodeProcessingRecord` | Its elements' scores, as §6:2 has them | — | `floor`, `mark`, into the episode's score |
 | Memory | `Memory` | One score | Everything that went into it, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §4:3, §5:3, §5:4) | `home`, `say`, `level`, `placement` |
 | Conversations | `TranscriptMessage`, `NewMessage` | One score | A person's message: its stamp, as a recorded message's; the hub's reply: the writing activation's score (ADR-0414 §2:6, §5:1) | `home`, `placement`, `say`, `level` |
-| Conversations | `Conversation` | None | A place, not a CUB: its starting viewers are its place settings' (ADR-0414 §7), and who holds it is a power (ADR-0414 §7:5) | `home`, `placement` |
+| Conversations | `Conversation` | None | A place, not a CUB: its starting viewers are its place settings' (ADR-0414 §7), and who holds it is a power (ADR-0414 §7:5) | `home`, `placement`, kept stored as built until the lane that retires homes (§9:7) |
 | Stories | `StoryHeader` | One score | The scores of the records it was made from and of each write since, taken together (ADR-0414 §5:3, §2:4) | `home`, `placement` |
 | Stories | `StoryNote`, `StoryFirstNote` | One score | The writing activation's score, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §5:1, §5:4) | `placement`, `say`, `level` |
 | Stories | `StorySummaryVersion`, `StorySummaryDraft` | One score | Everything its writer read (ADR-0414 §4:3, §5:3) | `placement`, `say`, `level` |
 | Stories | `StoryLogLine` | None of its own | Read with the record it logs, as ADR-0393 §4:2's table has it | — |
 | Plans | `ActivationEffect` | One score | The activation's score when the call was claimed, and the hub's stamp (ADR-0414 §5:3, §3:6) | `home`, `placement` |
-| Plans | `ObservationRecord` | One score | The score of the episode it reads (ADR-0414 §5:3) | `home`, `placement`, `say`, `level`; `ObservationFinding.supply` |
+| Plans | `ObservationRecord`, and each `ObservationFinding` in it | One score each | The record: everything its passes read, the episode, the profile and the memories among it, taken together across its attempts; a finding: everything it was written from (ADR-0414 §5:3) | `home`, `placement`, `say`, `level`; `ObservationFinding.supply` |
 | Plans | `ScheduledTask`, `TaskSpawn` | One score on the instruction | The setting activation's score, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §5:1, §5:4, §16:3); its requesters are §7:3's | `placement`, `mark`, `say`, `level` |
 | Plans | `ApprovalRequest` | One score | The asking activation's score when it asked (ADR-0414 §5:1, §5:9) | `placement`, `mark`, `say`, `level` |
 | Notifications | `HeldNotification`, `NotificationCandidate`; an outbox entry through its candidate | One score | What its producer read, and the hub's stamp (ADR-0414 §5:3, §3:6, §12:2) | `home`, `placement`, `say`, `level` |
@@ -433,8 +445,8 @@ drop runs, is the owner's ruling at the deploy (§16).
 
 ### 9. For the length of the build
 
-> **Normative.** From the format step until the last lane, a record of a stepped store stores its
-> score and its parts' scores where §6 gives them, and none of `say`, `level`, `placement`, `home`,
+> **Normative.** From the format step until the last lane, a record §6 gives a score or viewers
+> stores its score and its parts' scores where §6 gives them, and none of `say`, `level`, `placement`, `home`,
 > `mark`, `floor`, `labels` or `shown`.
 
 > **Normative.** Until the last lane, each record type keeps those built fields as read-only values
@@ -451,6 +463,10 @@ drop runs, is the owner's ruling at the deploy (§16).
 > **Normative.** The last lane removes the derived values, the conversion, every type §12 retires,
 > and `none` and `strong`.
 
+> **Normative.** A record type §6 gives no stamp keeps its built `home` and `placement` stored as
+> built, outside §9:1 to §9:3, until the lane that retires homes moves its readers and removes
+> both, in a schema change of its own (§8:9).
+
 **The derivations, stamps to built fields.** With the owner the one person admitted, every score
 gives each built field:
 
@@ -460,7 +476,7 @@ gives each built field:
   than the hub speaks and no person does; `LOWERS_NOTHING` where the hub alone speaks. This is
   `said_taken_together`'s reading of the same texts.
 - **placement:** a reach of the persons `privacy_of` names, or anyone where it is anyone, entities
-  and groups left out; setter `DERIVED` where narrower than anyone, and no setter and no instant
+  left out; setter `DERIVED` where narrower than anyone, and no setter and no instant
   otherwise.
 - **home:** the owner's domain where the owner holds a stamp, and the shared things otherwise.
 - **mark, floor, labels, shown:** each as a placement's reach is, from the score of the record or
@@ -476,7 +492,7 @@ or shown: each is derived from the score.
 
 **Where it is total, and where not.** The derivations are total with one person: an entity other
 than the hub has no say of its own and reads as a stranger, which lowers and never raises what a
-built check allows, and an entity or group among viewers is left out of a derived reach, which
+built check allows, and an entity among viewers is left out of a derived reach, which
 narrows and never widens. They are not total where a score's stamps name two or more persons: a
 home is single-valued, so such a record has no home to derive. That cannot arise while one person
 is admitted. The conversion is total with one person, and these built values do not come back
@@ -490,8 +506,8 @@ that moves its call site.
 ### 10. ADR-0393 §2:3's refusals
 
 > **Normative.** From the format step, a writer judges every stamp and every viewers value it
-> stores by one `core` function, `stamp_may_be_stored`, which admits any entity, any group at any
-> revision, and anyone.
+> stores by one `core` function, `stamp_may_be_stored`, which admits any entity, anyone, and any
+> group in viewers that are not a stamp's.
 
 > **Normative.** `stamp_may_be_stored` refuses a stamp or viewers naming a person other than the
 > owner, as ADR-0393 §2:3 refuses a people set and ADR-0395 §2:5 a say, until a later act or build
@@ -512,25 +528,25 @@ stranger, anyone or no one, so the built refusals of §10:3 admit all of them.
 ### 11. Worked examples
 
 The owner's own chat starts at {the owner, the common providers} and stands at normal (ADR-0414
-§18). `CP` is `group:common-providers` at revision 1; `owner` is `person:owner`; `hub` is
-`entity:hub`.
+§18). `cp` stands for the common providers' members when the stamp was fixed, none until the
+owner rules them (§5:4, §3:7); `owner` is `person:owner`; `hub` is `entity:hub`.
 
-- **A message from the owner at normal in the owner's chat.** One stamp, (owner, {owner, CP},
+- **A message from the owner at normal in the owner's chat.** One stamp, (owner, {owner, cp},
   `normal`); its score is that stamp alone. Derived: say the owner, level `normal`, reach the
   owner, the common providers left out, home the owner's.
 - **A web page's text read in an activation.** The page arrives by a connection that declares no
   voice and is public: (Unknown, anyone) (ADR-0413 §6:1, ADR-0414 §2's note). The search tool's
   description, a general tool, is (hub, anyone, `normal`) (ADR-0414 §15:2).
 - **A note written from both.** A model wrote it, so it carries the activation's whole score
-  (ADR-0414 §4:3), the hub's stamp coming from the general tools it was shown (ADR-0414 §15:4): {(owner, {owner, CP}, `normal`), (Unknown, anyone), (hub, anyone, `normal`)}.
-  Its holders are the owner, Unknown and the hub; its privacy is {owner, CP}. Derived: say the
+  (ADR-0414 §4:3), the hub's stamp coming from the general tools it was shown (ADR-0414 §15:4): {(owner, {owner, cp}, `normal`), (Unknown, anyone), (hub, anyone, `normal`)}.
+  Its holders are the owner, Unknown and the hub; its privacy is {owner, cp}. Derived: say the
   owner with a stranger, level `normal`, reach the owner, home the owner's.
 - **An episode with two CUBs.** The owner's message and the page's text, as the episode records
-  them, are two parts, each with its own score; the episode's score holds both and the hub's stamp, {(owner, {owner, CP},
+  them, are two parts, each with its own score; the episode's score holds both and the hub's stamp, {(owner, {owner, cp},
   `normal`), (Unknown, anyone), (hub, anyone, `normal`)}, and the parts keep which stamp came from
   which (ADR-0414 §4:1).
 - **A task with stored requesters.** The owner, in their chat, sets a reminder: the instruction's
-  score is the setting activation's, {(owner, {owner, CP}, `normal`), (hub, anyone, `normal`)},
+  score is the setting activation's, {(owner, {owner, cp}, `normal`), (hub, anyone, `normal`)},
   the hub's again from the tools it was shown, and the task's requesters are {owner} (ADR-0413
   §5:6). Set the same way in a work that read the
   page, its score also holds (Unknown, anyone) and its requesters stay {owner}; a task an Unknown
@@ -547,7 +563,7 @@ Every symbol is read on `main` at `377934495`. "Last lane" is §9:6's.
 | `types.py` | `IdentityKind` | Added | — | §3:1 |
 | `types.py` | `Speaker` | Added | `Say`'s people and stranger; `InputSender`'s person and level, for a stamp | §3:2 |
 | `types.py` | `HUB_ENTITY_ID` | Added | — | §3:3 |
-| `types.py` | `Viewers` and its group-at-revision value | Added | `PeopleSet`, `PeopleSetKind` | §3:4, §3:5 |
+| `types.py` | `Viewers` | Added | `PeopleSet`, `PeopleSetKind` | §3:4, §3:5 |
 | `types.py` | `Stamp` | Added | A text's `Say`, `Sureness` and `Placement` together | §4:1 to §4:3 |
 | `types.py` | `Score` | Added | `SayField` with `LevelField`, and `Placement`, on a record | §4:4 |
 | `types.py` | `scores_together` | Added | `said_taken_together`, `says_taken_together`, `Placement.folded_with`, `narrowest_of` | §4:5 |
@@ -559,7 +575,7 @@ Every symbol is read on `main` at `377934495`. "Last lane" is §9:6's.
 | `types.py` | A requesters value | Added | `WorkFor`; a task's `person`, `author`, `author_person`, as the check decision moves them | §7:3, §7:4 |
 | `types.py` | `COMMON_PROVIDERS_GROUP_ID` | Added | — | §5:4 |
 | `types.py` | `Identity` | Changed: gains `kind` | — | §5:1 |
-| `types.py` | A group with its revisions; a trust mark | Added | — | §5:3, §5:6 |
+| `types.py` | A group with its members; a trust mark | Added | — | §5:3, §5:6 |
 | `types.py` | `Lowering` | Changed: lowers to `weak` or Unknown | Its `Sureness` level | §5:5 |
 | `types.py` | `IdentityExport` | Changed: carries entities, groups, trust marks | — | §5 |
 | `types.py` | Each record type of §6's table | Changed as its row says | Its `say`, `level`, `placement`, `home`, `mark`, `floor`, `labels`, `shown`, `label` | §6 |
@@ -601,10 +617,11 @@ that change does it with.
 | ADR-0414 §2:1 to §2:6 | A stamp, a score, union, a speaker's lowest and narrowest | §4 |
 | ADR-0414 §3:1, §3:2, §3:3 | Viewers; Unknown a speaker and anyone a form; privacy the meet | §3, §4:9 |
 | ADR-0414 §4:1 to §4:3 | A combined CUB keeps its parts' scores; a model-written record one score | §4:12, §4:13, §6 |
+| ADR-0414 §10:5, §10:10 | Widening a record changes nothing built from it, a part's score among it | §4:14 |
 | ADR-0414 §5:1 to §5:6 | What each written record's score holds | §6 |
 | ADR-0414 §6:7 | The common providers a stored group | §5:4 |
 | ADR-0414 §7:1, §7:2 | A place's starting viewers and audience as values | §6 |
-| ADR-0414 §10:9, with ADR-0369 §7:2 | A group named at its revision | §3:4, §5:3 |
+| ADR-0414 §10:9, with ADR-0369 §7:2 | A group resolved to its members when a stamp is fixed | §3:7, §5:3 |
 | ADR-0414 §14:1, §14:3 | Holders read from stamps; home and `WorkFor` retire | §7 |
 | ADR-0414 §19, on ADR-0393 §2:3 | The group limb lifted by this build; the person limb kept | §10 |
 | ADR-0395 §2:5, §2:6 | The person refusal kept; speaker and viewers two types | §3:6, §10:2 |
@@ -656,7 +673,7 @@ Lanes that touch `core` never run together.
   audience, stored as `Viewers`.
 - **The powers decision:** who may export and delete a slice, a record Unknown holds, and who may
   change a group or mark an entity trusted (ADR-0414 §14:2, §22).
-- **Groups** beyond §5:3's revisions, and whether a group can be a speaker: ADR-0414 §10:7 speaks
+- **Groups** beyond §5:3, and whether a group can be a speaker: ADR-0414 §10:7 speaks
   of a group as a requester and as a holder, and no clause says how a group speaks.
 - **Leaving out a part** of a combined CUB (ADR-0414 §4:1, §22).
 - **Giving a person other than the owner an identity**, which lifts §10:2's refusal.
@@ -697,7 +714,7 @@ constructors converting, no mode constant, and no deploy until the build's end.
 **This decision's own, not an owner ruling:** every name and shape in §2 to §7; `confirmed`'s rank
 while `strong` stands (§2:6); `UNKNOWN` as a one-member enum (§2:4); the identifier scheme (§3:1);
 no group a speaker (§3:2); `entity:hub` and `group:common-providers` as names, under the owner's
-delegation of names quoted in ADR-0414 §23; viewers naming a group at its revision (§3:4); the
+delegation of names quoted in ADR-0414 §23; a stamp's viewers naming a group's members rather than the group (§3:7); the
 functions and their laws (§4); the identity store's members, the hub's and the common providers'
 identities created with the store, and the common providers having no member until ruled (§5);
 every row of §6 and the elements of §6:2; the slice as stored records (§7:5); the stores stepped, those
@@ -732,8 +749,11 @@ the group limb and keeping the person limb (§10); §11 to §16; and every wordi
   twice; §9 keeps them as derived values instead, so the stored shape changes once (ADR-0414 §1:3).
 - **A mode constant switching from the built reading to the new.** Not taken (§9:4): nothing is
   deployed between the format step and the end, so there is nothing to count.
-- **Viewers naming a group by its identifier alone.** It would let a later membership change
-  re-label old records, against ADR-0414 §10:9.
+- **A stamp's viewers naming a group by its identifier alone.** It would let a later membership
+  change re-label old records, against ADR-0414 §10:9.
+- **A stamp's viewers naming a group at a membership revision.** Two revisions of one group met by
+  identifier lose the members both share, so a mixed history would fall short on privacy for
+  nothing; naming the members when the stamp is fixed is exact (§3:7).
 - **A separate enum for the sureness a check reads.** One `Sureness` with `confirmed` refused by
   every stored field states ADR-0413 §2:2's three values as one type.
 - **A generic list of parts on every record.** An episode's processing record already records
