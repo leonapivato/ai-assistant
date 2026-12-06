@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     RequestingDevice,
     RoundResponse,
     Sureness,
+    converted_viewers,
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckOutcome
@@ -291,7 +292,9 @@ def build(
 async def set_to_anyone(phased: Phased) -> str:
     """Start the owner's chat and set its start level to anyone (ADR-0393 §3:6)."""
     conversation = await phased.start_conversation()
-    await phased.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+    await phased.engine.set_start_level(
+        f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
+    )
     return conversation
 
 

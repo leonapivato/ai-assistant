@@ -20,7 +20,7 @@ from phases_composition_support import REPLY, build_phased
 from structlog.testing import capture_logs
 
 from ai_assistant.app import composition
-from ai_assistant.core.types import PeopleSet
+from ai_assistant.core.types import PeopleSet, converted_viewers
 from ai_assistant.orchestration.cut import CUT_COUNTED, RUN_COUNTED, BlockKind, CutMode
 
 if TYPE_CHECKING:
@@ -102,7 +102,9 @@ async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_i
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(f"conversation:{conversation}", level=PeopleSet.anyone())
+        await built.engine.set_start_level(
+            f"conversation:{conversation}", viewers=converted_viewers(PeopleSet.anyone())
+        )
         await built.say("Is the camping trip still on?", conversation)
         with capture_logs() as logs:
             await built.say("And is the canoe booked?", conversation)

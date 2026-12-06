@@ -20,16 +20,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 from place_settings_store_contract import (
+    ANYONE,
     CHAT,
     EVERY_PLACE,
     LINE,
     MAIL,
+    OWNER,
     PlaceSettingsStoreContract,
     PlaceSettingsStoreFactory,
 )
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
-from ai_assistant.core.types import PeopleSet, PlaceSettings
 from ai_assistant.permissions import SqlitePlaceSettingsStore
 from ai_assistant.permissions.place_settings import PLACE_SETTINGS_SCHEMA_VERSION
 
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ai_assistant.core.protocols import PlaceSettingsStore
+    from ai_assistant.core.types import PlaceSettings, Viewers
 
 pytestmark = pytest.mark.anyio
 
@@ -71,9 +73,11 @@ def _sql(path: Path, *statements: str) -> None:
         conn.commit()
 
 
-def _rows(path: Path) -> list[tuple[str, str]]:
+def _rows(path: Path) -> list[tuple[str, str, str | None]]:
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        return conn.execute("SELECT place, start_level FROM settings ORDER BY place").fetchall()
+        return conn.execute(
+            "SELECT place, starting_viewers, audience FROM settings ORDER BY place"
+        ).fetchall()
 
 
 async def _export(path: Path) -> tuple[PlaceSettings, ...]:
@@ -95,7 +99,7 @@ async def test_the_file_is_owner_only(tmp_path: Path) -> None:
 
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        await store.set_start_level(CHAT, PeopleSet.anyone())
+        await store.set_start_level(CHAT, ANYONE)
     finally:
         store.close()
 
@@ -108,27 +112,27 @@ async def test_every_record_survives_a_reopen(tmp_path: Path) -> None:
     path = tmp_path / "place_settings.db"
     first = SqlitePlaceSettingsStore(path=path)
     try:
-        written = [await first.set_start_level(place, PeopleSet.anyone()) for place in EVERY_PLACE]
-        written[1] = await first.set_start_level(EVERY_PLACE[1], PeopleSet.owner())
+        written = [await first.set_start_level(place, ANYONE) for place in EVERY_PLACE]
+        written[1] = await first.set_start_level(EVERY_PLACE[1], OWNER)
     finally:
         first.close()
 
     assert await _export(path) == tuple(sorted(written, key=lambda one: one.place))
 
 
-async def test_the_level_is_held_as_its_kind_and_its_ids(tmp_path: Path) -> None:
-    """Naming a group or another person later changes no stored shape (ADR-0383 §2:2)."""
+async def test_the_viewers_are_held_as_their_kind_and_their_ids(tmp_path: Path) -> None:
+    """ADR-0417 §6: starting viewers as their JSON, the audience unset (§8:4)."""
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        await store.set_start_level(CHAT, PeopleSet.owner())
-        await store.set_start_level(LINE, PeopleSet.anyone())
+        await store.set_start_level(CHAT, OWNER)
+        await store.set_start_level(LINE, ANYONE)
     finally:
         store.close()
 
     assert _rows(path) == [
-        (CHAT, '{"kind":"named","people":["person:owner"],"groups":[]}'),
-        (LINE, '{"kind":"anyone","people":[],"groups":[]}'),
+        (CHAT, '{"kind":"named","names":["person:owner"]}', None),
+        (LINE, '{"kind":"anyone","names":[]}', None),
     ]
 
 
@@ -137,8 +141,8 @@ async def test_two_handles_on_one_file_share_one_store(tmp_path: Path) -> None:
     one = SqlitePlaceSettingsStore(path=path)
     other = SqlitePlaceSettingsStore(path=path)
     try:
-        await one.set_start_level(MAIL, PeopleSet.anyone())
-        again = await other.set_start_level(MAIL, PeopleSet.owner())
+        await one.set_start_level(MAIL, ANYONE)
+        again = await other.set_start_level(MAIL, OWNER)
 
         assert await one.settings(MAIL) == again
         assert len(_rows(path)) == 1
@@ -156,7 +160,7 @@ def test_a_new_store_writes_its_first_schema_version(tmp_path: Path) -> None:
 
     with contextlib.closing(sqlite3.connect(path)) as conn:
         assert (
-            conn.execute("PRAGMA user_version").fetchone()[0] == PLACE_SETTINGS_SCHEMA_VERSION == 1
+            conn.execute("PRAGMA user_version").fetchone()[0] == PLACE_SETTINGS_SCHEMA_VERSION == 2
         )
 
 
@@ -178,7 +182,7 @@ async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, ver
         assert conn.execute("PRAGMA user_version").fetchone()[0] == version
 
 
-@pytest.mark.parametrize("version", [1, PLACE_SETTINGS_SCHEMA_VERSION + 1, 7])
+@pytest.mark.parametrize("version", [1, 2, PLACE_SETTINGS_SCHEMA_VERSION + 1, 7])
 def test_a_labelled_file_with_no_tables_is_refused_untouched(tmp_path: Path, version: int) -> None:
     """ADR-0326 §5:3: a newer label is refused whether or not the file holds a table."""
     path = tmp_path / "place_settings.db"
@@ -209,7 +213,7 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
     with pytest.raises(PlaceSettingsStoreError):
         await store.settings(CHAT)
     with pytest.raises(PlaceSettingsStoreError):
-        await store.set_start_level(CHAT, PeopleSet.anyone())
+        await store.set_start_level(CHAT, ANYONE)
     with pytest.raises(PlaceSettingsStoreError):
         await store.export()
 
@@ -218,15 +222,28 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
     ("place", "start_level"),
     [
         ("'conversation:chat-1'", "'not json'"),
-        ("'conversation:chat-1'", """'{"kind":"everyone","people":[],"groups":[]}'"""),
-        ("'conversation:chat-1'", """'{"kind":"anyone","people":["person:sam"],"groups":[]}'"""),
-        ("'conversation:chat-1'", """'{"kind":"named","people":[""],"groups":[]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"everyone","names":[]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"anyone","names":["person:sam"]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"named","names":[""]}'"""),
         ("'conversation:chat-1'", "7"),
-        ("' conversation:chat-1'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
-        ("'no-separator'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
-        ("X'00'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
+        ("' conversation:chat-1'", """'{"kind":"anyone","names":[]}'"""),
+        ("'no-separator'", """'{"kind":"anyone","names":[]}'"""),
+        ("X'00'", """'{"kind":"anyone","names":[]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"named","names":["person:sam"]}'"""),
+        ("'conversation:chat-1'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
     ],
-    ids=["json", "kind", "anyone-naming", "blank-id", "number", "spaced", "separator", "blob"],
+    ids=[
+        "json",
+        "kind",
+        "anyone-naming",
+        "blank-id",
+        "number",
+        "spaced",
+        "separator",
+        "blob",
+        "another-person",
+        "a-people-set",
+    ],
 )
 async def test_a_corrupt_row_is_the_seams_error(
     tmp_path: Path, place: str, start_level: str
@@ -234,7 +251,7 @@ async def test_a_corrupt_row_is_the_seams_error(
     """A row that is not a place's settings is a fault, never read as a level."""
     path = tmp_path / "place_settings.db"
     SqlitePlaceSettingsStore(path=path).close()
-    _sql(path, f"INSERT INTO settings(place, start_level) VALUES ({place}, {start_level})")  # noqa: S608  # fixed test literals
+    _sql(path, f"INSERT INTO settings(place, starting_viewers) VALUES ({place}, {start_level})")  # noqa: S608  # fixed test literals
 
     store = SqlitePlaceSettingsStore(path=path)
     try:
@@ -253,17 +270,17 @@ async def test_a_write_over_a_corrupt_row_is_the_seams_error_and_changes_nothing
     """A standing row that is not a place's settings is a fault, never overwritten (§3:5)."""
     path = tmp_path / "place_settings.db"
     SqlitePlaceSettingsStore(path=path).close()
-    _sql(path, f"INSERT INTO settings(place, start_level) VALUES ('{CHAT}', 'not json')")  # noqa: S608  # fixed test literals
+    _sql(path, f"INSERT INTO settings(place, starting_viewers) VALUES ('{CHAT}', 'not json')")  # noqa: S608  # fixed test literals
     before = _rows(path)
 
     store = SqlitePlaceSettingsStore(path=path)
     try:
         with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
-            await store.set_start_level(CHAT, PeopleSet.anyone())
+            await store.set_start_level(CHAT, ANYONE)
     finally:
         store.close()
 
-    assert _rows(path) == before == [(CHAT, "not json")]
+    assert _rows(path) == before == [(CHAT, "not json", None)]
 
 
 @pytest.mark.parametrize(
@@ -280,7 +297,7 @@ async def test_a_write_the_backend_fails_after_changing_a_row_is_rolled_back(
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        standing = await store.set_start_level(CHAT, PeopleSet.owner())
+        standing = await store.set_start_level(CHAT, OWNER)
         _sql(
             path,
             f"CREATE TRIGGER refuse AFTER {event} ON settings "
@@ -289,13 +306,13 @@ async def test_a_write_the_backend_fails_after_changing_a_row_is_rolled_back(
         before = _rows(path)
 
         with pytest.raises(PlaceSettingsStoreError, match="refused"):
-            await store.set_start_level(place, PeopleSet.anyone())
+            await store.set_start_level(place, ANYONE)
 
         assert _rows(path) == before
         assert await store.export() == (standing,)
 
         _sql(path, "DROP TRIGGER refuse")
-        written = await store.set_start_level(place, PeopleSet.anyone())
+        written = await store.set_start_level(place, ANYONE)
         assert await store.settings(place) == written
     finally:
         store.close()
@@ -310,18 +327,18 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
     write = store._set_sync  # the worker under test is held mid-write
     readings = iter([True, False])
 
-    def slow_write(settings: PlaceSettings) -> None:
+    def slow_write(place: str, starting: Viewers) -> PlaceSettings:
         if next(readings):
             entered.set()
             release.wait(timeout=5)
-        write(settings)
+        return write(place, starting)
 
     monkeypatch.setattr(store, "_set_sync", slow_write)
     try:
-        first = asyncio.create_task(store.set_start_level(CHAT, PeopleSet.anyone()))
+        first = asyncio.create_task(store.set_start_level(CHAT, ANYONE))
         await asyncio.to_thread(entered.wait, 5)
         first.cancel()
-        second = asyncio.create_task(store.set_start_level(MAIL, PeopleSet.owner()))
+        second = asyncio.create_task(store.set_start_level(MAIL, OWNER))
         await asyncio.sleep(0.05)
         assert not second.done()  # the lock is still held for the running worker
 

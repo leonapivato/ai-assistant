@@ -28,10 +28,12 @@ import pytest
 from ai_assistant.core.protocols import PlaceSettingsStore
 from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     PeopleSet,
-    PeopleSetKind,
     PlaceSettings,
+    Viewers,
+    ViewersKind,
 )
 
 pytestmark = pytest.mark.anyio
@@ -51,15 +53,23 @@ EVENT: Final = "informational_event:doorbell"
 #: One place of each kind ADR-0393 §3's table names.
 EVERY_PLACE: Final = (CHAT, LINE, SCHEDULE, APPROVALS, MAIL, EVENT)
 
-#: The three levels a write may carry in this milestone (ADR-0393 §2:3).
-WRITABLE: Final = (PeopleSet.anyone(), PeopleSet.owner(), PeopleSet.no_one())
+ANYONE: Final = Viewers.anyone()
+OWNER: Final = Viewers.named((OWNER_PERSON_ID,))
 
-#: Levels §2:3 refuses: a group, another person, the owner beside another.
+#: The three starting viewers the built start levels convert to (ADR-0417 §8:4).
+WRITABLE: Final = (ANYONE, OWNER, Viewers.no_one())
+
+#: Viewers ADR-0417 §10:2 refuses: another person, the owner beside another.
 REFUSED: Final = (
-    PeopleSet.named(groups=("group:household",)),
-    PeopleSet.named(people=("person:sam",)),
-    PeopleSet.named(people=(OWNER_PERSON_ID, "person:sam")),
-    PeopleSet.named(people=(OWNER_PERSON_ID,), groups=("group:household",)),
+    Viewers.named(("person:sam",)),
+    Viewers.named((OWNER_PERSON_ID, "person:sam")),
+    Viewers.named(("person:sam", "group:household")),
+)
+
+#: Viewers ADR-0417 §10:1 admits beyond the built three: an entity, a group.
+ADMITTED: Final = (
+    Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
+    Viewers.named((OWNER_PERSON_ID, "group:household")),
 )
 
 #: Strings that are not place strings.
@@ -82,10 +92,15 @@ class PlaceSettingsStoreFactory(Protocol):
     def __call__(self) -> PlaceSettingsStore: ...
 
 
-def _level_name(level: PeopleSet) -> str:
+def _level_name(level: Viewers) -> str:
     if level.is_anyone:
         return "anyone"
-    return "no-one" if level.is_no_one else "owner"
+    return "owner" if level.names else "no-one"
+
+
+def _settings(place: str, viewers: Viewers) -> PlaceSettings:
+    """A place's settings as a write of ``viewers`` leaves them: no audience set."""
+    return PlaceSettings(place=place, starting_viewers=viewers, audience=None)
 
 
 class PlaceSettingsStoreContract:
@@ -118,43 +133,45 @@ class PlaceSettingsStoreContract:
     @pytest.mark.parametrize("level", WRITABLE, ids=_level_name)
     @pytest.mark.parametrize("place", EVERY_PLACE)
     async def test_a_record_holds_its_place_and_its_start_level(
-        self, store: PlaceSettingsStore, place: str, level: PeopleSet
+        self, store: PlaceSettingsStore, place: str, level: Viewers
     ) -> None:
         written = await store.set_start_level(place, level)
 
-        assert written == PlaceSettings(place=place, start_level=level)
+        assert written == _settings(place, level)
+        assert written.audience is None, "no write of this build sets an audience (§8:4)"
         assert await store.settings(place) == written
         assert await store.export() == (written,)
 
     async def test_a_second_write_replaces_the_level_and_keeps_one_record(
         self, store: PlaceSettingsStore
     ) -> None:
-        await store.set_start_level(CHAT, PeopleSet.anyone())
+        await store.set_start_level(CHAT, ANYONE)
 
-        again = await store.set_start_level(CHAT, PeopleSet.owner())
+        again = await store.set_start_level(CHAT, OWNER)
 
-        assert again == PlaceSettings(place=CHAT, start_level=PeopleSet.owner())
+        assert again == _settings(CHAT, OWNER)
+        assert again.start_level == PeopleSet.owner(), "the built level derives (§9:2)"
         assert await store.settings(CHAT) == again
         assert await store.export() == (again,)
 
     async def test_a_repeated_write_of_one_level_keeps_one_record(
         self, store: PlaceSettingsStore
     ) -> None:
-        first = await store.set_start_level(LINE, PeopleSet.anyone())
-        again = await store.set_start_level(LINE, PeopleSet.anyone())
+        first = await store.set_start_level(LINE, ANYONE)
+        again = await store.set_start_level(LINE, ANYONE)
 
         assert again == first
         assert await store.export() == (first,)
 
     async def test_a_record_names_only_its_own_place(self, store: PlaceSettingsStore) -> None:
-        await store.set_start_level(MAIL, PeopleSet.anyone())
+        await store.set_start_level(MAIL, ANYONE)
 
         for place in EVERY_PLACE:
             if place != MAIL:
                 assert await store.settings(place) is None
 
     async def test_a_place_is_matched_exactly(self, store: PlaceSettingsStore) -> None:
-        await store.set_start_level(CHAT, PeopleSet.anyone())
+        await store.set_start_level(CHAT, ANYONE)
 
         for other in ("conversation:Chat-1", "conversation:chat-10", "conversation:chat-"):
             assert await store.settings(other) is None
@@ -163,8 +180,8 @@ class PlaceSettingsStoreContract:
         self, store: PlaceSettingsStore
     ) -> None:
         for place in reversed(EVERY_PLACE):
-            await store.set_start_level(place, PeopleSet.anyone())
-        await store.set_start_level(LINE, PeopleSet.owner())
+            await store.set_start_level(place, ANYONE)
+        await store.set_start_level(LINE, OWNER)
 
         exported = await store.export()
 
@@ -177,7 +194,7 @@ class PlaceSettingsStoreContract:
     async def test_the_export_orders_places_by_code_point(self, store: PlaceSettingsStore) -> None:
         places = ("conversation:b", "conversation:B", "conversation:é", "conversation:a-1")
         for place in places:
-            await store.set_start_level(place, PeopleSet.owner())
+            await store.set_start_level(place, OWNER)
 
         assert [one.place for one in await store.export()] == sorted(places)
 
@@ -195,50 +212,59 @@ class PlaceSettingsStoreContract:
 
     # --- what is refused before anything is read (§2:3, §3:1) --------------------------
 
-    @pytest.mark.parametrize(
-        "level", REFUSED, ids=["group", "person", "owner-and-person", "owner-and-group"]
-    )
-    async def test_a_level_section_2_3_refuses_is_a_value_error_and_writes_nothing(
-        self, store: PlaceSettingsStore, level: PeopleSet
+    @pytest.mark.parametrize("level", REFUSED, ids=["person", "owner-and-person", "person-group"])
+    async def test_viewers_section_10_2_refuses_are_a_value_error_and_write_nothing(
+        self, store: PlaceSettingsStore, level: Viewers
     ) -> None:
-        standing = await store.set_start_level(CHAT, PeopleSet.owner())
+        standing = await store.set_start_level(CHAT, OWNER)
 
-        with pytest.raises(ValueError, match="ADR-0393 §2:3"):
+        with pytest.raises(ValueError, match="ADR-0417 §10:2"):
             await store.set_start_level(CHAT, level)
-        with pytest.raises(ValueError, match="ADR-0393 §2:3"):
+        with pytest.raises(ValueError, match="ADR-0417 §10:2"):
             await store.set_start_level(LINE, level)
 
         assert await store.export() == (standing,)
 
+    @pytest.mark.parametrize("level", ADMITTED, ids=["entity", "group"])
+    async def test_viewers_naming_an_entity_or_a_group_are_stored(
+        self, store: PlaceSettingsStore, level: Viewers
+    ) -> None:
+        """ADR-0417 §10:1: a writer of viewers admits any entity and any group."""
+        written = await store.set_start_level(CHAT, level)
+
+        assert written == _settings(CHAT, level)
+        assert await store.settings(CHAT) == written
+        assert written.start_level == PeopleSet.owner(), "the built level leaves both out"
+
     @pytest.mark.parametrize(
         "level",
         [
-            PeopleSet.model_construct(kind=PeopleSetKind.ANYONE, people=("person:sam",), groups=()),
-            PeopleSet.model_construct(
-                kind=PeopleSetKind.NAMED, people=[OWNER_PERSON_ID], groups=()
-            ),
-            PeopleSet.model_construct(kind="anyone", people=(), groups=()),
-            PeopleSet.model_construct(kind=PeopleSetKind.NAMED, groups=(ANYONE_GROUP_ID,)),
-            PeopleSet.owner().model_copy(update={"people": ("person:sam",)}),
+            Viewers.model_construct(kind=ViewersKind.ANYONE, names=("person:sam",)),
+            Viewers.model_construct(kind=ViewersKind.NAMED, names=[OWNER_PERSON_ID]),
+            Viewers.model_construct(kind="anyone", names=()),
+            Viewers.model_construct(kind=ViewersKind.NAMED, names=(ANYONE_GROUP_ID,)),
+            OWNER.model_copy(update={"names": ("person:sam",)}),
         ],
         ids=["anyone-naming", "list", "bare-kind", "anyone-group", "copied"],
     )
-    async def test_a_level_built_round_validation_is_a_value_error(
-        self, store: PlaceSettingsStore, level: PeopleSet
+    async def test_viewers_built_round_validation_are_a_value_error(
+        self, store: PlaceSettingsStore, level: Viewers
     ) -> None:
-        with pytest.raises(ValueError, match="ADR-0393 §2:3"):
+        with pytest.raises(ValueError, match="ADR-0417 §10:2"):
             await store.set_start_level(CHAT, level)
 
         assert await store.export() == ()
 
     @pytest.mark.parametrize(
-        "level", ["anyone", None, 7, OWNER_PERSON_ID, ("person:owner",)], ids=repr
+        "level",
+        ["anyone", None, 7, OWNER_PERSON_ID, ("person:owner",), PeopleSet.owner()],
+        ids=repr,
     )
-    async def test_a_level_that_is_not_a_people_set_is_a_value_error(
+    async def test_a_value_that_is_not_viewers_is_a_value_error(
         self, store: PlaceSettingsStore, level: object
     ) -> None:
-        with pytest.raises(ValueError, match="ADR-0393 §2:3"):
-            await store.set_start_level(CHAT, level)  # type: ignore[arg-type]  # the malformed level under test
+        with pytest.raises(ValueError, match="ADR-0417 §10:2"):
+            await store.set_start_level(CHAT, level)  # type: ignore[arg-type]  # the malformed value under test
 
         assert await store.export() == ()
 
@@ -249,7 +275,7 @@ class PlaceSettingsStoreContract:
         with pytest.raises(ValueError, match="place"):
             await store.settings(place)  # type: ignore[arg-type]  # the malformed place under test
         with pytest.raises(ValueError, match="place"):
-            await store.set_start_level(place, PeopleSet.anyone())  # type: ignore[arg-type]  # the malformed place under test
+            await store.set_start_level(place, ANYONE)  # type: ignore[arg-type]  # the malformed place under test
 
         assert await store.export() == ()
 
@@ -258,6 +284,6 @@ class PlaceSettingsStoreContract:
             __slots__ = ()
 
         with pytest.raises(ValueError, match="place"):
-            await store.set_start_level(Place(CHAT), PeopleSet.anyone())
+            await store.set_start_level(Place(CHAT), ANYONE)
 
         assert await store.export() == ()

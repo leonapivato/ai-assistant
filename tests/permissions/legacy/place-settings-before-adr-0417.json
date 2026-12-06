@@ -1,0 +1,40 @@
+{
+  "export": [
+    {
+      "place": "account:conn-mail",
+      "start_level": {
+        "groups": [],
+        "kind": "named",
+        "people": [
+          "person:owner"
+        ]
+      }
+    },
+    {
+      "place": "conversation:chat-1",
+      "start_level": {
+        "groups": [],
+        "kind": "anyone",
+        "people": []
+      }
+    },
+    {
+      "place": "informational_event:doorbell",
+      "start_level": {
+        "groups": [],
+        "kind": "named",
+        "people": []
+      }
+    },
+    {
+      "place": "telegram:conn-bot/424242",
+      "start_level": {
+        "groups": [],
+        "kind": "named",
+        "people": [
+          "person:owner"
+        ]
+      }
+    }
+  ]
+}

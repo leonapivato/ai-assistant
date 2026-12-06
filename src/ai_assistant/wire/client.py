@@ -72,6 +72,7 @@ from ai_assistant.core.types import (
     ProcessingStatus,
     RowThreshold,
     Sureness,
+    Viewers,
     approval_choice,
     chat_conversation_ids,
     check_chat_cursor,
@@ -155,7 +156,6 @@ if TYPE_CHECKING:
         NotificationDelivery,
         NotificationPreferences,
         PendingCandidate,
-        PeopleSet,
         PermissionDecision,
         PersonModelEdit,
         PersonModelList,
@@ -2109,7 +2109,7 @@ class HubClient:
         """
         return await self._call("places")  # type: ignore[no-any-return]
 
-    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
         """Relay the owner's setting of one place's start level (ADR-0393 §3:6).
 
         **The client decides nothing** but the arguments' form: whether the hub has the
@@ -2118,19 +2118,19 @@ class HubClient:
 
         Args:
             place: The place, by its place string.
-            level: Its start level: its own audience, or anyone.
+            viewers: Its starting viewers: its own audience, or anyone (ADR-0417 §12).
 
         Returns:
             The place as now held.
 
         Raises:
-            ValueError: If ``place`` is not a place string, or ``level`` is not a people
-                set a write may carry, refused here before anything is sent, as the
-                engine refuses it (ADR-0085 §9).
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not
+                anyone, the owner or no one, refused here before anything is sent, as
+                the engine refuses them (ADR-0085 §9).
         """
-        named, checked = start_level_arguments(place, level)
+        named, checked = start_level_arguments(place, viewers)
         return await self._call(  # type: ignore[no-any-return]
-            "set_start_level", place=named, level=checked
+            "set_start_level", place=named, viewers=checked
         )
 
     async def spend_totals(self) -> tuple[SpendTotal, ...]:

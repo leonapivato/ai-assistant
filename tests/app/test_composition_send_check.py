@@ -20,7 +20,7 @@ from phases_composition_support import REPLY, build_phased, wired_phases
 from structlog.testing import capture_logs
 
 from ai_assistant.app import composition
-from ai_assistant.core.types import PeopleSet
+from ai_assistant.core.types import PeopleSet, converted_viewers
 from ai_assistant.orchestration import place_acts
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckMode
@@ -74,7 +74,9 @@ async def test_a_reply_into_the_owners_chat_set_to_anyone_writes_no_count(
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(f"conversation:{conversation}", level=PeopleSet.anyone())
+        await built.engine.set_start_level(
+            f"conversation:{conversation}", viewers=converted_viewers(PeopleSet.anyone())
+        )
         with capture_logs() as logs:
             await built.say("Hello?", conversation)
         answered = await built.answered(conversation)

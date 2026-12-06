@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     ProcessingStatus,
     Say,
     Sureness,
+    converted_viewers,
     level_field_of,
 )
 from ai_assistant.orchestration.activation_writer import OpenEpisodes
@@ -174,7 +175,9 @@ class _Chat:
     async def opened(self) -> str:
         if self.conversation is None:
             self.conversation = await open_conversation(self.harness)
-            await self.settings.set_start_level(f"conversation:{self.conversation}", self.level)
+            await self.settings.set_start_level(
+                f"conversation:{self.conversation}", converted_viewers(self.level)
+            )
         return self.conversation
 
     async def turn(self, words: str) -> EpisodicMemory:

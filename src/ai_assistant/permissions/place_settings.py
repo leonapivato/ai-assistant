@@ -51,8 +51,11 @@ from ai_assistant.core.types import (
     PeopleSet,
     PlaceSettings,
     PlaceString,
+    Viewers,
+    converted_viewers,
     describe_untrusted,
     people_set_may_be_written,
+    stamp_may_be_stored,
 )
 from ai_assistant.permissions._transactions import transaction
 
@@ -70,20 +73,30 @@ _OWNER_ONLY: Final = 0o600
 #: database does, so ADR-0004 §4 reaches them too (#490).
 _SIDECARS: Final = ("-journal", "-wal", "-shm")
 
-#: The schema this code writes and the only one it opens (ADR-0326 §5:3), the store's
-#: first label (ADR-0393 §8:2). No release wrote an earlier version.
-PLACE_SETTINGS_SCHEMA_VERSION: Final = 1
+#: The store's first label (ADR-0393 §8:2): each place's start level, a people set. This
+#: build upgrades it in place as it opens, converting every record (ADR-0417 §8:4).
+START_LEVEL_SCHEMA_VERSION: Final = 1
+
+#: The schema this code writes and the only one it opens unchanged (ADR-0326 §5:3):
+#: each place's starting viewers and its audience, unset where none is (ADR-0417 §6,
+#: §8:2).
+PLACE_SETTINGS_SCHEMA_VERSION: Final = 2
 
 _SCHEMA: Final = (
     # One row per place; the place string is the key, so a place has at most one record
-    # (ADR-0393 §3:1), and its one other column is the start level (§3:1, §3:5).
-    "CREATE TABLE settings(place TEXT PRIMARY KEY NOT NULL, start_level TEXT NOT NULL)",
+    # (ADR-0393 §3:1); its starting viewers' and its audience's JSON beside it, the
+    # audience NULL where none is set (ADR-0417 §6).
+    "CREATE TABLE settings(place TEXT PRIMARY KEY NOT NULL, "
+    "starting_viewers TEXT NOT NULL, audience TEXT)",
 )
 
 _UPSERT: Final = (
-    "INSERT INTO settings(place, start_level) VALUES (?, ?) "
-    "ON CONFLICT(place) DO UPDATE SET start_level = excluded.start_level"
+    "INSERT INTO settings(place, starting_viewers, audience) VALUES (?, ?, ?) "
+    "ON CONFLICT(place) DO UPDATE SET starting_viewers = excluded.starting_viewers, "
+    "audience = excluded.audience"
 )
+
+_COLUMNS: Final = "place, starting_viewers, audience"
 
 _PLACE: Final = TypeAdapter[str](PlaceString)
 
@@ -144,16 +157,16 @@ def _place(value: object) -> str:
         raise ValueError(msg) from exc
 
 
-def _level(value: object) -> PeopleSet:
-    """``value`` as a start level a write may carry, or a ``ValueError`` (ADR-0393 §2:3).
+def _viewers(value: object) -> Viewers:
+    """``value`` as starting viewers a write may store, or a ``ValueError`` (ADR-0417 §10:1).
 
-    Judged by :func:`~ai_assistant.core.types.people_set_may_be_written` from its stored
-    fields alone, so a set built round validation is refused rather than read.
+    Judged by :func:`~ai_assistant.core.types.stamp_may_be_stored` from their stored
+    fields alone, so viewers built round validation are refused rather than read.
     """
-    if not isinstance(value, PeopleSet) or not people_set_may_be_written(value):
+    if not isinstance(value, Viewers) or not stamp_may_be_stored(value):
         msg = (
-            "in this milestone a start level is anyone, the owner or no one "
-            f"(ADR-0393 §2:3), got {describe_untrusted(value)}"
+            "a place's starting viewers name no person but the owner "
+            f"(ADR-0417 §10:2), got {describe_untrusted(value)}"
         )
         raise ValueError(msg)
     return value
@@ -166,13 +179,54 @@ def _settings_from(row: Sequence[Any]) -> PlaceSettings:
         PlaceSettingsStoreError: If the row does not make a place's settings.
     """
     msg = "a stored place settings row is corrupt"
-    place, start_level = row
-    if type(place) is not str or type(start_level) is not str:
+    place, starting, audience = row
+    if type(place) is not str or type(starting) is not str:
+        raise PlaceSettingsStoreError(msg)
+    if audience is not None and type(audience) is not str:
         raise PlaceSettingsStoreError(msg)
     try:
-        return PlaceSettings(place=place, start_level=PeopleSet.model_validate_json(start_level))
+        settings = PlaceSettings(
+            place=place,
+            starting_viewers=Viewers.model_validate_json(starting),
+            audience=None if audience is None else Viewers.model_validate_json(audience),
+        )
     except (ValidationError, ValueError) as exc:
         raise PlaceSettingsStoreError(msg) from exc
+    held = (settings.starting_viewers, settings.audience)
+    if not all(one is None or stamp_may_be_stored(one) for one in held):
+        raise PlaceSettingsStoreError(msg)
+    return settings
+
+
+def _upgrade_start_levels(conn: sqlite3.Connection) -> None:
+    """Convert every place's start level to starting viewers (ADR-0417 §8:4).
+
+    Run in the opening transaction. A people set becomes viewers, anyone as anyone and
+    named people as named persons (:func:`~ai_assistant.core.types.converted_viewers`),
+    and the audience is left unset. Every record is carried (ADR-0326 §4:4); a start
+    level the earlier build could not have written is a damaged file, refused whole with
+    nothing changed (§5:1).
+
+    Raises:
+        PlaceSettingsStoreError: If a stored start level does not convert.
+    """
+    rows = conn.execute("SELECT place, start_level FROM settings").fetchall()
+    converted: list[tuple[str, str]] = []
+    for place, start_level in rows:
+        try:
+            if type(start_level) is not str:
+                raise ValueError(start_level)
+            people = PeopleSet.model_validate_json(start_level)
+            if not people_set_may_be_written(people):
+                raise ValueError(start_level)
+            viewers = converted_viewers(people)
+        except (ValidationError, ValueError) as exc:
+            msg = "a stored start level is corrupt and cannot be converted (ADR-0417 §8:4)"
+            raise PlaceSettingsStoreError(msg) from exc
+        converted.append((viewers.model_dump_json(), place))
+    conn.execute("ALTER TABLE settings RENAME COLUMN start_level TO starting_viewers")
+    conn.execute("ALTER TABLE settings ADD COLUMN audience TEXT")
+    conn.executemany("UPDATE settings SET starting_viewers = ? WHERE place = ?", converted)
 
 
 class SqlitePlaceSettingsStore:
@@ -240,12 +294,18 @@ class SqlitePlaceSettingsStore:
         # holds tables under any other version, or a label with no tables, is not one
         # any release wrote.
         if tables[0] or version != 0:
-            if not tables[0] or version != PLACE_SETTINGS_SCHEMA_VERSION:
+            known = {START_LEVEL_SCHEMA_VERSION, PLACE_SETTINGS_SCHEMA_VERSION}
+            if not tables[0] or version not in known:
                 msg = (
                     f"the place settings store at {self._path!r} has schema version "
-                    f"{version}; this build opens only version {PLACE_SETTINGS_SCHEMA_VERSION}"
+                    f"{version}; this build opens version {PLACE_SETTINGS_SCHEMA_VERSION} "
+                    f"and upgrades version {START_LEVEL_SCHEMA_VERSION}"
                 )
                 raise PlaceSettingsStoreError(msg)
+            if version == START_LEVEL_SCHEMA_VERSION:
+                _upgrade_start_levels(conn)
+                conn.execute(f"PRAGMA user_version = {PLACE_SETTINGS_SCHEMA_VERSION}")
+                _log.info("place_settings_store_upgraded")
             return
         for statement in _SCHEMA:
             conn.execute(statement)
@@ -312,7 +372,8 @@ class SqlitePlaceSettingsStore:
     def _settings_sync(self, place: str) -> PlaceSettings | None:
         with self._transaction("read a place's settings", immediate=False) as conn:
             row: Sequence[Any] | None = conn.execute(
-                "SELECT place, start_level FROM settings WHERE place = ?", (place,)
+                f"SELECT {_COLUMNS} FROM settings WHERE place = ?",  # noqa: S608 — a fixed column list
+                (place,),
             ).fetchone()
         return None if row is None else _settings_from(row)
 
@@ -327,36 +388,46 @@ class SqlitePlaceSettingsStore:
     def _export_sync(self) -> tuple[PlaceSettings, ...]:
         with self._transaction("export the place settings", immediate=False) as conn:
             rows = conn.execute(
-                "SELECT place, start_level FROM settings ORDER BY place COLLATE BINARY"
+                f"SELECT {_COLUMNS} FROM settings ORDER BY place COLLATE BINARY"  # noqa: S608 — a fixed column list
             ).fetchall()
         return tuple(_settings_from(row) for row in rows)
 
     # --- writes --------------------------------------------------------------------
 
-    async def set_start_level(self, place: str, level: PeopleSet) -> PlaceSettings:
-        """Set the start level of ``place``, and nothing else, in one step.
+    async def set_start_level(self, place: str, viewers: Viewers) -> PlaceSettings:
+        """Set the starting viewers of ``place``, and nothing else, in one step.
 
         Raises:
-            ValueError: If ``place`` is not a place string, or ``level`` is not one a
-                write may carry (ADR-0393 §2:3).
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not ones a
+                write may store (ADR-0417 §10:1), or would leave the standing audience
+                outside them (ADR-0414 §7:2); nothing is written.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).
         """
         held = _place(place)
-        start_level = _level(level)
-        settings = PlaceSettings(place=held, start_level=start_level)
-        await self._run(self._set_sync, settings)
+        starting = _viewers(viewers)
+        settings = await self._run(self._set_sync, held, starting)
         _log.info("place_start_level_set")
         return settings
 
-    def _set_sync(self, settings: PlaceSettings) -> None:
+    def _set_sync(self, place: str, starting: Viewers) -> PlaceSettings:
         with self._transaction("set a place's start level") as conn:
             # A standing row that is not a place's settings is a fault, and no fault
             # changes a place's settings (ADR-0393 §3:5): it is raised, never overwritten.
+            # Its audience stands as it was (ADR-0414 §7:2).
             standing: Sequence[Any] | None = conn.execute(
-                "SELECT place, start_level FROM settings WHERE place = ?", (settings.place,)
+                f"SELECT {_COLUMNS} FROM settings WHERE place = ?",  # noqa: S608 — a fixed column list
+                (place,),
             ).fetchone()
-            if standing is not None:
-                _settings_from(standing)
-            conn.execute(_UPSERT, (settings.place, settings.start_level.model_dump_json()))
+            audience = None if standing is None else _settings_from(standing).audience
+            settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
+            conn.execute(
+                _UPSERT,
+                (
+                    settings.place,
+                    settings.starting_viewers.model_dump_json(),
+                    None if audience is None else audience.model_dump_json(),
+                ),
+            )
+            return settings

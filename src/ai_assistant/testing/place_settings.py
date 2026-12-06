@@ -23,11 +23,11 @@ from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
-    PeopleSet,
     PlaceSettings,
     PlaceString,
+    Viewers,
     describe_untrusted,
-    people_set_may_be_written,
+    stamp_may_be_stored,
 )
 
 __all__ = ["FakePlaceSettingsStore"]
@@ -47,12 +47,16 @@ def _place(value: object) -> str:
         raise ValueError(msg) from exc
 
 
-def _level(value: object) -> PeopleSet:
-    """``value`` as a start level a write may carry, or a ``ValueError`` (ADR-0393 §2:3)."""
-    if not isinstance(value, PeopleSet) or not people_set_may_be_written(value):
+def _viewers(value: object) -> Viewers:
+    """``value`` as starting viewers a write may store, or a ``ValueError`` (ADR-0417 §10:1).
+
+    Judged by :func:`~ai_assistant.core.types.stamp_may_be_stored` from their stored
+    fields alone, so viewers built round validation are refused rather than read.
+    """
+    if not isinstance(value, Viewers) or not stamp_may_be_stored(value):
         msg = (
-            "in this milestone a start level is anyone, the owner or no one "
-            f"(ADR-0393 §2:3), got {describe_untrusted(value)}"
+            "a place's starting viewers name no person but the owner "
+            f"(ADR-0417 §10:2), got {describe_untrusted(value)}"
         )
         raise ValueError(msg)
     return value
@@ -97,17 +101,23 @@ class FakePlaceSettingsStore:
         self._fault()
         return tuple(self._settings[place] for place in sorted(self._settings))
 
-    async def set_start_level(self, place: str, level: PeopleSet) -> PlaceSettings:
-        """Set the start level of ``place``, and nothing else.
+    async def set_start_level(self, place: str, viewers: Viewers) -> PlaceSettings:
+        """Set the starting viewers of ``place``, and nothing else.
 
         Raises:
-            ValueError: If ``place`` is not a place string, or ``level`` is not one a
-                write may carry (ADR-0393 §2:3).
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not ones a
+                write may store (ADR-0417 §10:1), or would leave the standing audience
+                outside them (ADR-0414 §7:2).
             PlaceSettingsStoreError: If told to fail; nothing is changed.
         """
         held = _place(place)
-        start_level = _level(level)
+        starting = _viewers(viewers)
         self._fault()
-        settings = PlaceSettings(place=held, start_level=start_level)
+        standing = self._settings.get(held)
+        settings = PlaceSettings(
+            place=held,
+            starting_viewers=starting,
+            audience=None if standing is None else standing.audience,
+        )
         self._settings[held] = settings
         return settings

@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     TelegramQuotedMessage,
     ToolOutcome,
     Viewers,
+    converted_viewers,
     parties_are_outside,
     parties_are_persons_own,
 )
@@ -213,7 +214,7 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
     line.fake.hold(text(1, "What's on today?", message_id=40))
     settings = FakePlaceSettingsStore()
     if level == "anyone":
-        await settings.set_start_level(PLACE, PeopleSet.anyone())
+        await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
     harness = _harness(line, place_settings=settings)
     await harness.engine.start()
 
@@ -238,7 +239,7 @@ async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_
     async def failing_once(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
         if not failed:
             failed.append(True)
-            await settings.set_start_level(PLACE, PeopleSet.anyone())
+            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
         return await taking(update_ids, activation_id=activation_id)
@@ -275,7 +276,7 @@ async def test_an_intake_retried_after_a_restart_keeps_the_label_first_fixed() -
     async def failing(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
         del update_ids, activation_id
         if not failed:
-            await settings.set_start_level(PLACE, PeopleSet.anyone())
+            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
         failed.append(True)
         msg = "the intake record failed, as the test arranged"
         raise TelegramIntakeRecordError(msg)
@@ -319,7 +320,7 @@ async def test_an_input_whose_label_cannot_be_fixed_is_not_admitted_and_is_taken
     async def failing_once(update_ids: Sequence[int], viewers: Viewers) -> Any:
         if not faults:
             faults.append(True)
-            await settings.set_start_level(PLACE, PeopleSet.anyone())
+            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
         return await fixing(update_ids, viewers)

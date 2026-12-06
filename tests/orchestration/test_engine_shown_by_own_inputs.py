@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     ProfileField,
     Say,
     Sureness,
+    converted_viewers,
 )
 from ai_assistant.orchestration.cut import GROUNDS_RERAN, CutMode
 from ai_assistant.orchestration.person_block import PersonBlocks
@@ -140,7 +141,9 @@ class _Chat:
     async def turn(self) -> EpisodeProcessingRecord:
         if self.conversation is None:
             self.conversation = await open_conversation(self.harness)
-            await self.settings.set_start_level(f"conversation:{self.conversation}", OWNER)
+            await self.settings.set_start_level(
+                f"conversation:{self.conversation}", converted_viewers(OWNER)
+            )
         _, written = await chat_turn(
             self.harness, ASKED, conversation=self.conversation, message_id="m-1"
         )

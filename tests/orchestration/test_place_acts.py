@@ -28,6 +28,7 @@ from ai_assistant.core.types import (
     RecordHome,
     ThingKey,
     ThingKind,
+    converted_viewers,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.orchestration import place_acts
@@ -154,7 +155,7 @@ async def test_an_engine_with_no_store_of_place_settings_refuses_both_acts(
     with pytest.raises(ConfigurationError):
         await engine.places()
     with pytest.raises(ConfigurationError):
-        await engine.set_start_level(_LINE, level=_ANYONE)
+        await engine.set_start_level(_LINE, viewers=converted_viewers(_ANYONE))
 
 
 async def test_the_engine_sets_and_lists_over_the_sqlite_stores(
@@ -173,9 +174,9 @@ async def test_the_engine_sets_and_lists_over_the_sqlite_stores(
         conversation = await sqlite_chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
         place = f"conversation:{conversation.id}"
 
-        answered = await engine.set_start_level(place, level=_ANYONE)
+        answered = await engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
         with pytest.raises(StartLevelRefusedError):
-            await engine.set_start_level("conversation:never", level=_ANYONE)
+            await engine.set_start_level("conversation:never", viewers=converted_viewers(_ANYONE))
         listed = await engine.places()
     finally:
         settings.close()
