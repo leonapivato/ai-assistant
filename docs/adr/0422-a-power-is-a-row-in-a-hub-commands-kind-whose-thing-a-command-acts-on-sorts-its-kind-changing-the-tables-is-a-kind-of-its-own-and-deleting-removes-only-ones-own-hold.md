@@ -411,8 +411,8 @@ that a device which establishes no speaker cannot stop, save the hub's own machi
 
 > **Normative.** Withdrawing the hub from a record is a command of a kind over anything else.
 
-> **Normative.** Exporting gives the caller their own slice; that they get of it only what they may
-> see waits on the decision §9:15 leaves to others.
+> **Normative.** Exporting gives the caller their own slice, and of it only what they may see
+> (§9:15).
 
 > **Normative.** Whoever connected a place holds it, and so may change its starting viewers.
 
@@ -426,7 +426,8 @@ that a device which establishes no speaker cannot stop, save the hub's own machi
 
 > **Normative.** This decision does not say whose sight a command's reads and writes go through.
 > Until a later decision does, every command reads and writes through the owner's sight as built,
-> and ADR-0385 §3:1 and §3:3 and ADR-0420 §6:9 stand.
+> and ADR-0385 §3:1 and §3:3 and ADR-0420 §6:9 stand; and a command whose speaker is not the owner
+> is served, of what that sight returns, only what its speaker may see.
 
 §9:1 is the owner's: "Deleting removes your own hold only". §9:6 is their amendment, that a record
 with no holder "doesnt delete, its just essentially uselessly there", which is about a record whose
@@ -459,9 +460,10 @@ whose authority the activation acts. §9:9 is ADR-0414 §14:2 read with §9:1, a
 coordinator's ruling: the hub's things are over anything else (§3:6), so at the start the owner
 alone withdraws the hub (§8:2). §9:11's own slice is the owner's yes; "only what they may see" is
 this decision's reading of ADR-0414 §3:3, since a slice can hold a record its holder cannot see
-(ADR-0417 §7's note) and an export shows its caller what it holds, and it waits on the sight
-decision §9:15 leaves to others. Today, with one person admitted, the owner's sight is the caller's,
-so nothing differs; a second person's export of a record only they may see is not served until
+(ADR-0417 §7's note) and an export shows its caller what it holds; until the sight decision
+§9:15 leaves to others it is that clause's filter on what the owner's sight returns. For the owner
+nothing differs; an entity's or a second person's export holds only records of their slice that
+both the owner's sight returns and they may see, so a record only they may see is not served until
 that decision, which is owed before a second person is admitted (§13). A deletion and an export act
 only on the caller's own holds and slice, so no kind of either reaches another's thing (ADR-0414
 §14:2).
@@ -493,6 +495,19 @@ of a withdrawer and a record every holder has withdrawn from are rules on the st
 by whichever sight is in use. The direction this decision expects is that a command acts as its
 one voice (§2:4), reading and writing through its speaker's sight; it is a direction and no rule.
 
+§9:15's last limb is the coordinator's ruling of 2026-12-06 on this decision's eighth review,
+amending the seventh's, and this decision's own: the owner's sight alone would let an entity, which
+needs no second person, export a record of its slice that only the owner may see (ADR-0414 §3:3),
+so until the sight decision a command is served only what both the owner's sight returns and its
+speaker may see, which never widens what either allows. On the write side the same holds as
+simply: a command whose speaker is not the owner changes a record, a withdrawal included, only
+where the record is one both the owner's sight gives back and the speaker may see, and a new record
+it writes carries the command's own stamp (§11's reading of ADR-0420 §9:1) and changes no other.
+The owner's own commands read and write as built; once the owner has withdrawn from a record, the
+owner's sight no longer gives it back (§9:5), so a later command of theirs on it, withdrawing the
+hub among them, is refused as ADR-0383 §7:5 refuses a write to a record the store does not hold,
+and waits on the sight decision.
+
 ### 10. The cases, as a person meets them
 
 "Today" is the build of ADR-0413 to ADR-0418; "after" is this decision built. The owner's locked
@@ -507,12 +522,12 @@ phone stands at normal; a kitchen tablet linked to the owner stands at weak.
 | The owner stops their own activation from the kitchen tablet | The tablet holds the command role: done | The owner at weak meets the stop kind's default row at weak: done (§8:6) |
 | A device that establishes no speaker, not the hub's own machine, stops an activation | Done if it holds the command role (ADR-0377 §6:1) | Its voice is Unknown, which has no row: refused; the hub's own machine still stops anything (§3:11, §8:6) |
 | The owner, whose phone's link they lowered to weak, withdraws the lowering from that phone | Done: no level gates it (ADR-0373 §4:5) | The owner at weak is short of the floor's normal: refused, saying why; done from the hub's own machine or a device at normal (§3:11, §6:8) |
-| A second person deletes a record that they and the owner hold | Not built | The own kind, its default row at normal: the second person is withdrawn from it; the record stays the owner's, seen as before, no wider; it is out of the second person's slice, export and recall, and no activation of theirs sees it; what their commands read waits on the sight decision (§9:1 to §9:5, §9:15) |
+| A second person deletes a record that they and the owner hold | Not built | The own kind, its default row at normal: the second person is withdrawn from it; the record stays the owner's, seen as before, no wider; it is out of the second person's slice, export and recall, and nothing of theirs, activation or command, returns it (§9:1 to §9:5, §9:15) |
 | The owner deletes a record held by the owner and the hub, which a second person who holds no stamp on it may see | Not built | The owner is withdrawn and no longer sees it; its privacy is unchanged and the hub is still its holder, so the second person still sees it (§9:1, §9:2, §9:5) |
-| The owner deletes a record held by the owner and the hub, then withdraws the hub; a second person may see it | Not built | After the first, the second person still sees it; after the second, every holder is withdrawn: nobody may see it, the second person included; it stays stored, its text on disk and in backups (§9:6, §9:10) |
+| The owner withdraws the hub from a record held by the owner and the hub, then deletes it; a second person may see it | Not built | After the first, the owner still holds it and the second person still sees it; after the second, every holder is withdrawn: nobody may see it, the second person included; it stays stored, its text on disk and in backups. The other order cannot finish: once the owner has withdrawn, the owner's sight no longer gives the record back, so withdrawing the hub waits on the sight decision (§9:5, §9:6, §9:10, §9:15) |
 | The owner deletes a record whose only holder is the owner, which a second person may see | Not built | Every holder is withdrawn: nobody may see it, the second person included (§9:6) |
 | A stranger's message, held by Unknown alone, that nobody deleted | Seen as built | Seen as ADR-0414 has it; any one who may see it may withdraw Unknown, after which, the hub not being a holder, nobody may (§9:6, §9:9) |
-| A backup job, an entity its holder set at normal, exports | Not built | The own kind's default row admits it at normal; it gets its own slice, the records carrying its stamp, and nothing of anyone else's, read through the owner's sight until the sight decision (§5:1, §9:11, §9:15) |
+| A backup job, an entity its holder set at normal, exports | Not built | The own kind's default row admits it at normal; it gets its own slice, the records carrying its stamp that both the owner's sight returns and it may see, and nothing of anyone else's; a record of its slice that only the owner may see is not in it (§5:1, §9:11, §9:15) |
 | A second person given a row on the kind that changes permission tables, and no row on the top power | Not built | They may add and remove rows in a tool kind's table at normal; they cannot give anyone a row on any kind of command, that one included (§6:2, §6:9) |
 | A child added as managed, the owner naming a second person their manager with the stated power to change the starting viewers of the child's places | Not built | The child holds the own-thing kinds' default rows like anyone; the manager's request on the child's place sorts as the manager's own and passes its default row at normal; the same request on another managed child's place, with no such stated power, sorts as another's and is refused; the child is shown the stated power (§3:6, §7:4) |
 | A speaker lowers their own threshold on linking an account to weak | Not built | Refused: the floor holds it at normal (§6:8) |
@@ -568,7 +583,7 @@ command; ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, 
 its bar, §7:5, §7:7 to §7:10, §7:11 save its limits and §7:12 read of rows (§7:1 to §7:3, §7:6 to
 §7:8), §8 read of rows, and §6:2 as ADR-0415 left it; ADR-0369 §12 as ADR-0414 left it, §12:4 and
 §12:9 read by slices; ADR-0376 §6:1, §6:5's last limb read by §3:11, and §6:6; ADR-0378 §5:2, the role act that links a device;
-ADR-0381, whose each connection is; ADR-0385 §3:1 and §3:3 as ADR-0414 left them, every command's reads and writes "made through its store bound, by ADR-0383 §7:1's binding member, to the owner's sight", and ADR-0420 §6:9, "`Sight.of_owners_act` makes one `person` bound for the owner", until the sight decision (§9:15); ADR-0385 §6 as ADR-0414 and ADR-0417 §7:6 left it; ADR-0413
+ADR-0381, whose each connection is; ADR-0385 §3:1 and §3:3 as ADR-0414 left them, every command's reads and writes "made through its store bound, by ADR-0383 §7:1's binding member, to the owner's sight", and ADR-0420 §6:9, "`Sight.of_owners_act` makes one `person` bound for the owner", until the sight decision, a command whose speaker is not the owner being served of that sight's answer only what its speaker may see, a filter on the answer and no change to the sight (§9:15); ADR-0385 §6 as ADR-0414 and ADR-0417 §7:6 left it; ADR-0413
 §2:5, §4:8 and §5:4; ADR-0414 §3:2, §3:3, §3:8, §5:8, §10a:4, §11, §13:1 and §14:2; ADR-0417 §3:4,
 §3:5, §4:1, §4:5 and §4:9; ADR-0415 §2:1, §4, §6:1 to §6:7, §6:9, §6:14 and §6:15; ADR-0418 §2, §3,
 §6 and §7:3, a command that answers a confirmation request admitted by both its kind's row and §7:3.
@@ -608,8 +623,9 @@ ADR-0418's lists are a separate build (§1:3).
   every other sight to read it; `Stamp` and `privacy_of` are untouched. `AssistantEngine.forget`
   is no withdrawal and stays as built (§9:14).
 - **Export.** `AssistantEngine.export_domain` takes a home today and one holder after ADR-0417
-  §7:6; §9:11 needs it read for the caller, of what the caller may see once the sight decision
-  says whose sight that is (§9:15).
+  §7:6; §9:11 needs it read for the caller, through the owner's sight and of what the caller may
+  see, and every command of a speaker who is not the owner needs the same filter on what it
+  returns and changes, until the sight decision (§9:15).
 - **Places.** Whose each connection is lives in `ThingRecordStore` (ADR-0381), which the hub writes
   as the owner at every start; §9:12 needs whoever connected a place recorded there.
 - **Managed people.** No type records a manager, a managed person or the powers stated for them
@@ -637,7 +653,8 @@ ADR-0418's lists are a separate build (§1:3).
 - **Whose sight a command reads and writes through** (§9:15), owed before a second person is
   admitted, with every other clause that speaks of the owner's act or the owner's sight, such as
   ADR-0385 §3:1, ADR-0420 §6:9 and ADR-0389 §2:1, a conversation store bound to a sight
-  `Sight.of_owners_act` made; until then the owner's sight stands as built.
+  `Sight.of_owners_act` made; until then the owner's sight stands as built, with §9:15's filter
+  for a speaker who is not the owner.
 - **What becomes of a person's holds** when they leave or are removed.
 - **One tool with several holders,** which §4 does not settle: §4 sorts by whose the call's target
   is, and every tool stays the hub's (ADR-0415 §6:9).
@@ -698,7 +715,7 @@ record without the list, the coordinator's rulings of 2026-12-06 on this decisio
 reviews, unruled by the owner, whose F1 sentence alone is quoted for them; §9:6's "no person sees
 it, no model is shown it, no export holds it", told to the owner; §9:8, a tool's deletion; §9:9,
 ADR-0414 §14:2 read with §9:1; §9:10, the coordinator's ruling that withdrawing the hub is over the
-hub's things; §9:15, the sight a command reads and writes through left to a later decision and the owner's sight standing until then, the coordinator's ruling of 2026-12-06 on this decision's seventh review, with §9:11's "only what they may see" waiting on it; §9:14, the built erase standing beside the withdrawal and sorted over anything else,
+hub's things; §9:15, the sight a command reads and writes through left to a later decision and the owner's sight standing until then, the coordinator's ruling of 2026-12-06 on this decision's seventh review, and §9:15's last limb, a non-owner's command served and changing only what both the owner's sight and its speaker allow, the coordinator's ruling of 2026-12-06 on this decision's eighth review, amending the seventh's, with §9:11's "only what they may see" as that filter; §9:14, the built erase standing beside the withdrawal and sorted over anything else,
 the coordinator's ruling of 2026-12-06 on this decision's third review; §9:11's "only what they may
 see"; the export of one's own slice, put to the owner and
 not objected to; the cases (§10); every clause §11 names and what it reads as standing; §12; §13's
@@ -727,9 +744,10 @@ holds being holds like any other is the coordinator's ruling of 2026-12-06.
   sureness, not the owner at normal whoever sent it (ADR-0420 §9:1).
 - Whose sight a command reads and writes through is left to a later decision, owed before a second
   person is admitted; until then every command reads and writes through the owner's sight as
-  built. With one person admitted the owner's sight is the caller's, so nothing differs; a second
-  person's export of a record only they may see is not served, and what a second person's commands
-  read is not yet theirs alone, until that decision (§9:11, §9:15).
+  built, and a command whose speaker is not the owner is served, and changes, only what both that
+  sight and its speaker allow. For the owner nothing differs; an entity or a second person never
+  receives or changes more than both allow, and a record only they may see is not served until
+  that decision (§9:11, §9:15).
 - The hub's own machine is outside powers: a request it makes on the local socket, or from inside
   the hub's own process, passes outside every row, as it passes every check today (ADR-0298 §3:2).
   What a device is and which roles it holds is device roles'
@@ -748,8 +766,9 @@ holds being holds like any other is the coordinator's ruling of 2026-12-06.
 - Deleting a record withdraws only the caller from it and erases nothing; its stamps and privacy
   stay. A record other holders still hold stays seen by whoever could see it before, the deleter
   aside, and never wider: so a record the owner deletes that the hub also holds stays visible to
-  anyone else its viewers name, until the owner also withdraws the hub by a command over the hub's
-  things.
+  anyone else its viewers name, unless the owner withdrew the hub first, by a command over the
+  hub's things. The hub can be withdrawn only while the owner still sees the record; after the
+  owner's own withdrawal, that waits on the sight decision (§9:15).
 - Where every holder of a record has withdrawn, nobody may see it, a viewer who held no stamp on it
   included: the last withdrawal takes it from them too. The record stays stored, shown to no model
   and in no export, and withdrawing does not take its text off disk or out of backups; whether and
