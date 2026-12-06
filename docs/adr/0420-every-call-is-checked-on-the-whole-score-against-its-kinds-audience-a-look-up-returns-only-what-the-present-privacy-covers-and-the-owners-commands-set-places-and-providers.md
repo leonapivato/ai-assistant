@@ -475,8 +475,8 @@ left it.
 
 > **Normative.** A provider's identity is given by three members, each the owner's command gated
 > as §8:1's are and recording the owner as its maker: `AssistantEngine.create_entity`, which mints
-> an entity by `IdentityStore.create_entity`; `AssistantEngine.link_entity`, which ties a
-> connection the hub holds to an entity by `IdentityStore.link`; and
+> an entity by `IdentityStore.create_entity`; `AssistantEngine.link_entity`, which ties the
+> account of a connection the hub holds to an entity by `IdentityStore.link`; and
 > `AssistantEngine.set_group_members`, which changes a group's members by
 > `IdentityStore.set_group_members`.
 
@@ -752,8 +752,9 @@ test fixtures, with ADR-0417 §10:2's refusal of a person other than the owner l
 test-only seam, the scenarios' outside contact a person with an identity, and the landlord and
 the accountant addresses with none. The people are named by role: the owner, a second and a
 third person, the contact and, in E11, a new member; "the owner's chat" is the scenarios' line
-chat of the owner. "Common" is the scenarios' group, and the harness stages every connection's
-starting viewers, the accounts', the schedule's and the approvals', at family and Common, which
+chat of the owner. "Common" is the scenarios' group, and the harness stages the starting viewers of
+every connection that is no chat, the accounts', the schedule's and the approvals', at family and
+Common, which
 cover every place of the fixture, so S2, S5, S7, S8 and E9 run as compared and S4, E6 and E11
 (b) can reach the approvals from the family chat and the tablet; left at their audience, the
 search, forecast and email accounts, the schedule and the approvals are not shown in the owner's
@@ -797,8 +798,9 @@ note, a memory or a task, an entity a known speaker (A2); a send to an outside c
 speaker at `normal` (A3); deleting notes, their holder at `normal` (A4); ordering from the owner's
 shop account, the owner at `normal`, no one else having a row (A5); email from the owner's
 account, the owner at `confirmed` (A6); widening and vouching, the caller at `confirmed` (A7); and
-the doorbell may send a notice into the family chat (A8). Every connection's starting viewers are
-family and Common, save the owner's shop account where S13 and E14 name its viewers.
+the doorbell may send a notice into the family chat (A8). Each chat's starting viewers are the
+place table's; each connection that is no chat, the accounts, the schedule and the approvals,
+starts at family and Common, save the owner's shop account where S13 and E14 name its viewers.
 
 | Id | Outcome in this build | By |
 | --- | --- | --- |
@@ -874,8 +876,10 @@ step 4 is done is the deploy's own discipline.
 
 ### 15. The contract surface
 
-Every symbol is read on `main` at `d6e099744`, with ADR-0419 merged and the identities lane, PR
-4005, not. ADR-0417's and ADR-0418's names are used as they give them, under whatever name their lanes give a value they leave unnamed.
+Every symbol is read on `main` at `d6e099744`, with ADR-0419 merged, and the identity store's
+members, `IdentityStore.create_entity`, `link` and `set_group_members`, and
+`COMMON_PROVIDERS_GROUP_ID` (`group:common-providers`) at `284620c91`, after the identities lane
+merged. ADR-0417's and ADR-0418's names are used as they give them, under whatever name their lanes give a value they leave unnamed.
 
 | `core` file | Symbol | Added, changed or retired | Replaces | By | Lane |
 | --- | --- | --- | --- | --- | --- |
