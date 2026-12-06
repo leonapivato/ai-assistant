@@ -370,12 +370,16 @@ decision does not make (ADR-0415 §13).
 > Unknown, and each stored processing record's facts to the requesters its authority names, a
 > person at `none` read as Unknown (ADR-0417 §2:3).
 
-The derivations, with the owner the one person admitted (ADR-0417 §9's manner): `for_whom` is the
-owner, every work being the owner's while one person is admitted; `authority` is in advance for a
-task's work and of its senders otherwise, its persons the persons among the requesters and
-unidentified where Unknown or an entity other than the hub is among them, and none where the hub
-alone requests; `level` is the lowest sureness of those persons' stamps in the record's score, and
-`none` where no person requests; a task's `person` is the owner, its `author` the person where a
+The derivations, with the owner the one person admitted (ADR-0417 §9's manner), each a value the
+built validators admit: `for_whom` is the owner, every work being the owner's while one person is
+admitted. For a task's work, `authority` is in advance with the person where a person is among the
+task's requesters, at the lowest sureness of that person's stamps in the instruction's score, and
+none at `none` otherwise, as `_in_advance` reads a task with no author. For every other work,
+`authority` is of its senders, its persons the persons among the requesters and unidentified where
+Unknown or an entity other than the hub is among them, and none at `none` where the hub alone
+requests; its `level` is `none` where it is unidentified or names no person, and otherwise the
+lowest sureness of those persons' stamps in the record's score, as a work at the lowest of its
+senders' levels with an unidentified sender at `none` is built (ADR-0368 §4:1). A task's `person` is the owner, its `author` the person where a
 person is among its requesters and the assistant otherwise, its `author_person` that person, and its
 `setting_level` the lowest sureness of that person's stamps in the instruction's score. Each is
 total with one person, as ADR-0417 §9's are.
@@ -406,7 +410,8 @@ author exactly where a person is among them. While one person is admitted that p
 > and the fixed grounds found for the call, with no store, clock or model of its own.
 
 > **Normative.** `check_authority` checks one voice for each speaker of the score's stamps, at that
-> speaker's `lowest_sureness`, Unknown carrying none, against the row `read_row` gives it.
+> speaker's `lowest_sureness`, Unknown carrying none, against the row `read_row` gives it, and
+> refuses as an argument a score that holds no stamp of one of the requesters.
 
 > **Normative.** A voice is skipped, recorded and checked against no row, where its speaker is an
 > entity, is not among the requesters, has `normal` as its lowest sureness, and is trusted by every
@@ -520,7 +525,10 @@ What each built piece becomes, with the clause that says so:
 | The audit trail | Kept; its resolution reads rows | ADR-0367 §4:6, read of rows |
 
 §6:1 to §6:8 restate ADR-0413 §3:1 to §3:3, §4:2 and §6:3 to §6:11 and ADR-0415 §7:1 as one
-function. A voice is a speaker at its lowest sureness (ADR-0413 §2:4, ADR-0417 §4:6). The skip is
+function. §6:2's refusal is ADR-0413 §6's note, "Every activation therefore holds its requester's
+voice, and a requester's voice is never skipped": a score lacking a requester's stamp is no
+activation's, and checking it could let a call pass with every voice skipped, against ADR-0415
+§3:5. A voice is a speaker at its lowest sureness (ADR-0413 §2:4, ADR-0417 §4:6). The skip is
 ADR-0413 §6:4 (a trusted entity's voice at normal, in an activation it did not request, never
 restricts or authorizes), §6:5 (as a requester it is not skipped), §6:6 (only at normal), §6:7
 (only where every requester trusts it), §6:8 (only a person's mark counts; Unknown and an entity
@@ -689,7 +697,9 @@ privacy-in-use decision, which alone reads it.
 > Unknown and `strong` as `normal`, or Unknown for a member of anyone, and no row for no one, and
 > maps the result onto `CheckOutcomeKind` by §6's table of ADR-0379 §3:1's outcomes, a shortfall's
 > `CheckOutcome.bar` admitting `confirmed` from R, widened in R's own memory schema change, whose
-> upgrade is empty and which ships ADR-0326 §4:2's test.
+> upgrade is empty and which ships ADR-0326 §4:2's test; and a call under a ticket is decided as
+> §6:9 has it, for the person `tap_runs_for` reads at `confirmed`, a tapper read as anyone or no one
+> reading no row, its run recorded at the level the tap came by.
 
 > **Normative.** Q swaps the built check for `check_authority` and `check_confirmed`: from Q no
 > caller reads `runs_for`, `worked_out`, `check_runs_for`, `tap_runs_for` or `check_call`, and the
@@ -727,7 +737,11 @@ outcome's `bar` to this decision, "each in its own schema change (§8:9)"; no st
 so R's memory step's upgrade is empty. A
 built work that carries no authority is checked for no one and is refused as built until Q gives
 it Unknown as its requester (ADR-0413 §5:6), so R refuses nothing the build allows today save as
-ADR-0415's starting rows do. The audience lands apart (§10:5) because only the privacy check reads
+ADR-0415's starting rows do. A ticket's call is decided at `confirmed` from R because ADR-0413
+§4:4 already rules it and a row may require `confirmed`: checked at the tap's level as built, an
+approved email, whose default row starts at `confirmed`, could never run between R and Q. Its run is
+recorded at the tap's level because `CheckedFor.level` refuses `confirmed` (ADR-0417 §2:2). The
+audience lands apart (§10:5) because only the privacy check reads
 it and its starting values are the privacy-in-use decision's (ADR-0414 §6:2, §6:12 to §6:14). The
 last lane's removal of `RecordedCall.check` drops a stored value Q's records no longer write; its
 memory step owes ADR-0326 §4:4's ruling, which §16 asks for with the format step's.
