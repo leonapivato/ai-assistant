@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     Placement,
     Profile,
     RecallOutcome,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import BlockKind
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
@@ -48,6 +49,7 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = pytest.mark.anyio
@@ -65,7 +67,7 @@ _OWNERS: Final[dict[str, Any]] = {
 
 
 def _profile(placement: Placement) -> Profile:
-    return Profile(name="Robin", placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING)
+    return profile_of(name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement))
 
 
 def _situation(content: str) -> list[str]:

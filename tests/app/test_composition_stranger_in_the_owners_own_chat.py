@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     SupportOrigin,
     Sureness,
     TranscriptMessage,
+    converted_score,
 )
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
 from ai_assistant.orchestration.cut import GROUNDS_RERAN
@@ -67,7 +68,7 @@ from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.planning import LOOKING_FOR
 from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -212,17 +213,15 @@ async def stranger_in_the_owners_own_chat(
             await phased.memory.add(
                 memory(record_id, words, said_support(first.address), placement=OWNERS_SCORE)
             )
-        await store.add_pin(OWNER_PERSON_ID, "m-pinned", act=_PANEL, placement=OWNERS_SCORE)
-        await store.add_style_mark(OWNER_PERSON_ID, "m-styled", placement=OWNERS_SCORE)
+        await store.add_pin(OWNER_PERSON_ID, "m-pinned", act=_PANEL, score=OWNERS_STAMPS)
+        await store.add_style_mark(OWNER_PERSON_ID, "m-styled", score=OWNERS_STAMPS)
         for one, value in FIELDS.items():
             await store.set_field(
                 OWNER_PERSON_ID,
                 one,
                 value,
                 act=_PANEL,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=Sureness.NORMAL,
+                score=converted_score(OWNERS_SAY, Sureness.NORMAL, OWNERS_SCORE),
             )
         await store.record_suggestion(
             OWNER_PERSON_ID,
@@ -234,9 +233,7 @@ async def stranger_in_the_owners_own_chat(
                 part=InputPart(episode=first.address),
                 origin=SupportOrigin.USER_MESSAGE,
             ),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=Sureness.NORMAL,
+            score=converted_score(OWNERS_SAY, Sureness.NORMAL, OWNERS_SCORE),
         )
         identities = engine._identities
         assert identities is not None

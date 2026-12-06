@@ -36,7 +36,6 @@ from ai_assistant.core.types import (
     NewConversation,
     PeopleSet,
     Placement,
-    Profile,
     RecallCue,
     RecalledItem,
     RecallOutcome,
@@ -50,6 +49,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.cut import (
@@ -79,7 +79,8 @@ from ai_assistant.orchestration.understanding import (
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, default_prompt
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory, InputSender, Memory
@@ -493,9 +494,7 @@ async def test_the_person_block_is_shown_only_where_its_profile_is_kept() -> Non
     pinned = memory("m-pin", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(
-            name="Robin Vale", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
+        profile=profile_of(name="Robin Vale", score=OWNERS_STAMPS),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
     shown = Shown(CUT)
@@ -512,8 +511,8 @@ async def test_a_pinned_memory_below_the_cut_is_left_out_and_the_next_takes_its_
     plain = memory("m-2", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(
-            name="Robin Vale", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        profile=profile_of(
+            name="Robin Vale", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement())
         ),
         kept=(KeptInMind(memory=secret, pinned=True), KeptInMind(memory=plain, pinned=True)),
     )
@@ -537,14 +536,14 @@ def test_the_place_s_person_is_not_named_from_a_profile_kept_back() -> None:
         shown.place_named(
             (
                 "Robin",
-                Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+                profile_of(name="Robin", score=OWNERS_STAMPS),
             )
         )
         is None
     )
     named = (
         "Robin",
-        Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile_of(name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement())),
     )
     assert shown.place_named(named) is named
 
@@ -603,7 +602,9 @@ async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
     )
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(
+            name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement())
+        ),
         kept=(KeptInMind(memory=memory("m-3", "z", placement=OWNERS_SCORE), pinned=True),),
     )
     shown = Shown(CUT)
@@ -650,11 +651,11 @@ async def test_with_no_keeping_every_record_is_handed_as_it_was() -> None:
     running = (_entry("a-8", OWNER),)
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(score=OWNERS_STAMPS),
     )
     named = (
         "Robin",
-        Profile(name="Robin", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile_of(name="Robin", score=OWNERS_STAMPS),
     )
     shown = Shown(None)
 

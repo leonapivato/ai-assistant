@@ -33,6 +33,7 @@ from ai_assistant.core.errors import (
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ClassReach,
     DataTier,
     NotificationCandidate,
@@ -45,23 +46,24 @@ from ai_assistant.core.types import (
     PersonModelAct,
     Placement,
     PlacementSetter,
-    Profile,
     ProfileField,
     QuietWindow,
+    Score,
+    Stamp,
+    Viewers,
 )
 from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.notifications import RulingPolicy
 from ai_assistant.orchestration.person_block import person_zone
 from ai_assistant.testing import (
-    OWNERS_SCORE,
     FakeMemoryStore,
     FakeNotificationOutbox,
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
-from ai_assistant.testing.person_model import FakePersonModelStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.person_model import FakePersonModelStore, profile_of
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import NotificationPolicy
@@ -113,13 +115,7 @@ async def _people(zone: str | None) -> FakePersonModelStore:
     people = FakePersonModelStore(now=lambda: AT)
     if zone is not None:
         await people.set_field(
-            OWNER_PERSON_ID,
-            ProfileField.TIME_ZONE,
-            zone,
-            act=_PANEL,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            OWNER_PERSON_ID, ProfileField.TIME_ZONE, zone, act=_PANEL, score=OWNERS_STAMPS
         )
     return people
 
@@ -175,13 +171,7 @@ async def test_a_changed_zone_governs_the_next_pick() -> None:
     await pick.pick_through(people)
 
     await people.set_field(
-        OWNER_PERSON_ID,
-        ProfileField.TIME_ZONE,
-        _LISBON,
-        act=_PANEL,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, ProfileField.TIME_ZONE, _LISBON, act=_PANEL, score=OWNERS_STAMPS
     )
     await pick.pick_through(people)
 
@@ -206,8 +196,8 @@ async def test_a_zone_that_does_not_resolve_picks_the_hubs_policy() -> None:
     people = await _people(None)
     # A deliberate reach-in: the store refuses such a zone on every write (§3:2), so a
     # held one can only be a defect, which no member can produce.
-    people._people[OWNER_PERSON_ID].profile = Profile(
-        time_zone="Mars/Olympus", placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+    people._people[OWNER_PERSON_ID].profile = profile_of(
+        time_zone="Mars/Olympus", score=OWNERS_STAMPS
     )
     default = FakeNotificationPolicy(timezone="UTC")
     pick = RulingPolicy(default=default, policy_for=_Factory())
@@ -217,24 +207,14 @@ async def test_a_zone_that_does_not_resolve_picks_the_hubs_policy() -> None:
 
 def test_the_zone_is_read_by_the_one_reading_planning_uses() -> None:
     assert person_zone(None, stage="test") is None
-    assert (
-        person_zone(
-            Profile(placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING), stage="test"
-        )
-        is None
-    )
+    assert person_zone(profile_of(score=OWNERS_STAMPS), stage="test") is None
     assert person_zone(
-        Profile(time_zone=_TOKYO, placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile_of(time_zone=_TOKYO, score=OWNERS_STAMPS),
         stage="test",
     ) == ZoneInfo(_TOKYO)
     assert (
         person_zone(
-            Profile(
-                time_zone="Mars/Olympus",
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-            ),
+            profile_of(time_zone="Mars/Olympus", score=OWNERS_STAMPS),
             stage="test",
         )
         is None
@@ -320,9 +300,9 @@ async def _narrowed_people(zone: str) -> FakePersonModelStore:
         ProfileField.TIME_ZONE,
         zone,
         act=_PANEL,
-        placement=_NO_ONES,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        # A person's reach of no one converts to that person alone (ADR-0417 §9's note), so
+        # the write that narrows the profile to no one is Unknown's, viewers naming no one.
+        score=Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named(()))),
     )
     return people
 

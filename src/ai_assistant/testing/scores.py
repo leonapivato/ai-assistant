@@ -12,6 +12,11 @@ builds its own.
 :data:`OWNERS_SAY` is the say most writes of the memory store carry in a test, the owner's
 (ADR-0395 §3), beside :data:`~ai_assistant.core.types.LOWERS_NOTHING` as their level; a
 test about which say or level a write carries builds its own.
+
+:data:`OWNERS_STAMPS` is the score a store moved by ADR-0417's format step takes in a test
+where it took those three before: the owner's stamp, the owner its viewers, at ``normal``,
+which is what §9's conversion makes of :data:`OWNERS_SAY`, ``LOWERS_NOTHING`` and
+:data:`OWNERS_SCORE`.
 """
 
 from __future__ import annotations
@@ -20,10 +25,15 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
     PeopleSet,
     Placement,
     PlacementSetter,
     Say,
+    Score,
+    Stamp,
+    Sureness,
+    Viewers,
     said_taken_together,
 )
 
@@ -32,7 +42,14 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import LevelField, RecordedInputMessage, SayField
 
-__all__ = ["OWNERS_MARK", "OWNERS_SAY", "OWNERS_SCORE", "messages_level", "messages_say"]
+__all__ = [
+    "OWNERS_MARK",
+    "OWNERS_SAY",
+    "OWNERS_SCORE",
+    "OWNERS_STAMPS",
+    "messages_level",
+    "messages_say",
+]
 
 #: The owner's people, set by a write's rule at the fakes' instant.
 OWNERS_SCORE: Final = Placement(
@@ -48,6 +65,16 @@ OWNERS_MARK: Final = PeopleSet.owner()
 #: The owner's say (ADR-0395 §2:1): what a record the owner's words or the owner's own act
 #: wrote carries.
 OWNERS_SAY: Final = Say.owner()
+
+#: The owner's stamp as a score (ADR-0417 §4): what a record the owner's own act writes
+#: carries from the format step on, in a test.
+OWNERS_STAMPS: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID,)),
+        sureness=Sureness.NORMAL,
+    )
+)
 
 
 def messages_say(messages: Iterable[RecordedInputMessage]) -> SayField:

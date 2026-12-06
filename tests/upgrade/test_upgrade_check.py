@@ -248,14 +248,17 @@ def test_the_place_settings_writer_writes_a_set_and_a_replaced_level(
     audience, so a later head reads back a record written and one replaced.
     """
     places = _records(_snapshot(written[1]), "place_settings")
+    # ADR-0417 §6: starting viewers in place of a start level, and no audience set.
     assert places == {
         "place/conversation:upgrade-chat": {
             "place": "conversation:upgrade-chat",
-            "start_level": {"kind": "anyone", "people": [], "groups": []},
+            "starting_viewers": {"kind": "anyone", "names": []},
+            "audience": None,
         },
         "place/telegram:upgrade-line": {
             "place": "telegram:upgrade-line",
-            "start_level": {"kind": "named", "people": [OWNER_PERSON_ID], "groups": []},
+            "starting_viewers": {"kind": "named", "names": [OWNER_PERSON_ID]},
+            "audience": None,
         },
     }
 

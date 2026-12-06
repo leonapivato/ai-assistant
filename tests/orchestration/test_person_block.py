@@ -23,7 +23,6 @@ from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     InputPart,
     MemoryOperation,
@@ -48,14 +47,14 @@ from ai_assistant.orchestration.person_block import (
     PinRefusal,
     still_held,
 )
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePersonModelStore
+from ai_assistant.testing import FakeMemoryStore, FakePersonModelStore
 from ai_assistant.testing.memories import (
     AT,
     memory,
     remembered_support,
     said_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -135,11 +134,11 @@ class _World:
 
     async def pin(self, *ids: str) -> None:
         for one in ids:
-            await self.people.add_pin(OWNER_PERSON_ID, one, act=PANEL, placement=OWNERS_SCORE)
+            await self.people.add_pin(OWNER_PERSON_ID, one, act=PANEL, score=OWNERS_STAMPS)
 
     async def mark(self, *ids: str) -> None:
         for one in ids:
-            await self.people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
+            await self.people.add_style_mark(OWNER_PERSON_ID, one, score=OWNERS_STAMPS)
 
 
 def _fact(record_id: str, content: str, **envelope: object) -> Memory:
@@ -212,13 +211,7 @@ async def test_a_person_the_store_does_not_hold_is_given_no_block() -> None:
 async def test_the_block_carries_the_profile_as_set() -> None:
     world = _World()
     await world.people.set_field(
-        OWNER_PERSON_ID,
-        ProfileField.ADDRESS,
-        "Robin",
-        act=PANEL,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, ProfileField.ADDRESS, "Robin", act=PANEL, score=OWNERS_STAMPS
     )
 
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -256,10 +249,8 @@ async def test_the_slot_shows_pins_oldest_first_then_style_newest_marked_first_e
 async def test_a_removed_pin_or_mark_is_not_shown() -> None:
     world = _World()
     await world.held(_fact("m:diet", "Eats no meat."), _fact("m:brief", "Likes short answers."))
-    pinned = await world.people.add_pin(
-        OWNER_PERSON_ID, "m:diet", act=PANEL, placement=OWNERS_SCORE
-    )
-    marked = await world.people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE)
+    pinned = await world.people.add_pin(OWNER_PERSON_ID, "m:diet", act=PANEL, score=OWNERS_STAMPS)
+    marked = await world.people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS)
     assert pinned.record_id is not None
     assert marked.record_id is not None
     await world.people.remove_pin(OWNER_PERSON_ID, pinned.record_id)
@@ -552,27 +543,15 @@ async def test_suggestions_resting_on_outside_content_never_reach_planning() -> 
     await world.people.record_suggestion(
         OWNER_PERSON_ID,
         _field(ProfileField.ADDRESS, "Robin", SupportOrigin.USER_MESSAGE),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
     await world.people.record_suggestion(
         OWNER_PERSON_ID,
         _field(ProfileField.NAME, "Rob", SupportOrigin.OUTSIDE_INPUT),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
-    await world.people.record_suggestion(
-        OWNER_PERSON_ID, _pin("m:out"), placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
-    )
-    await world.people.record_suggestion(
-        OWNER_PERSON_ID,
-        _pin("m:diet"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-    )
+    await world.people.record_suggestion(OWNER_PERSON_ID, _pin("m:out"), score=OWNERS_STAMPS)
+    await world.people.record_suggestion(OWNER_PERSON_ID, _pin("m:diet"), score=OWNERS_STAMPS)
 
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
 
@@ -593,9 +572,7 @@ async def test_a_pin_suggestions_memory_must_be_current_and_pass_the_record_rule
         _fact("m:about-ada", "Ada is allergic to nuts.", subjects=("Ada",)),
     )
     for one in ("m:old", "m:about-ada", "m:gone"):
-        await world.people.record_suggestion(
-            OWNER_PERSON_ID, _pin(one), placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
-        )
+        await world.people.record_suggestion(OWNER_PERSON_ID, _pin(one), score=OWNERS_STAMPS)
 
     unbounded = await world.blocks.assemble(OWNER_PERSON_ID, supply=UNBOUNDED, sight=OWNERS_SIGHT)
     bounded = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -614,9 +591,7 @@ async def test_suggestions_are_newest_first_up_to_the_count() -> None:
         await world.people.record_suggestion(
             OWNER_PERSON_ID,
             _field(ProfileField.ADDRESS, value, SupportOrigin.USER_MESSAGE),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -638,20 +613,18 @@ async def test_equal_instants_keep_the_order_the_store_made_them_in() -> None:
     ):
         await memory_store.add(record)
     for one in ("m:a", "m:b"):
-        await people.add_pin(OWNER_PERSON_ID, one, act=PANEL, placement=OWNERS_SCORE)
+        await people.add_pin(OWNER_PERSON_ID, one, act=PANEL, score=OWNERS_STAMPS)
     pins_only = await blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
     for one in ("m:a", "m:b"):
         pin = next(pin for pin in (await _model(people)).standing_pins if pin.memory_id == one)
         await people.remove_pin(OWNER_PERSON_ID, pin.id)
     for one in ("m:older", "m:newer"):
-        await people.add_style_mark(OWNER_PERSON_ID, one, placement=OWNERS_SCORE)
+        await people.add_style_mark(OWNER_PERSON_ID, one, score=OWNERS_STAMPS)
     for value in ("first", "second"):
         await people.record_suggestion(
             OWNER_PERSON_ID,
             _field(ProfileField.ADDRESS, value, SupportOrigin.USER_MESSAGE),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
 
     block = await blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
@@ -698,13 +671,7 @@ async def test_a_memory_forgotten_while_the_activation_runs_is_dropped_before_a_
     )
     await world.pin("m:diet")
     await world.mark("m:brief")
-    await world.people.record_suggestion(
-        OWNER_PERSON_ID,
-        _pin("m:sister"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-    )
+    await world.people.record_suggestion(OWNER_PERSON_ID, _pin("m:sister"), score=OWNERS_STAMPS)
     block = await world.blocks.assemble(OWNER_PERSON_ID, supply=BOUNDED, sight=OWNERS_SIGHT)
     assert block is not None
     assert block.memory_ids == {"m:diet", "m:brief", "m:sister"}
@@ -774,13 +741,7 @@ async def test_a_memory_store_that_cannot_be_read_before_a_round_leaves_no_memor
 async def test_a_person_model_store_fault_gives_no_block_and_says_so_without_values() -> None:
     world = _World()
     await world.people.set_field(
-        OWNER_PERSON_ID,
-        ProfileField.NAME,
-        "Robin Vale",
-        act=PANEL,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, ProfileField.NAME, "Robin Vale", act=PANEL, score=OWNERS_STAMPS
     )
     world.people.fail_next()
 
@@ -795,7 +756,7 @@ async def test_a_person_model_store_fault_gives_no_block_and_says_so_without_val
 
 async def test_a_memory_store_fault_gives_no_block() -> None:
     people = FakePersonModelStore()
-    await people.add_pin(OWNER_PERSON_ID, "m:diet", act=PANEL, placement=OWNERS_SCORE)
+    await people.add_pin(OWNER_PERSON_ID, "m:diet", act=PANEL, score=OWNERS_STAMPS)
     blocks = PersonBlocks(store=people, memory=FakeMemoryStore(failure="down"))
 
     with capture_logs() as logs:
@@ -866,9 +827,9 @@ async def test_a_pin_on_a_memory_of_another_home_is_refused_and_writes_nothing()
 
     with capture_logs() as logs:
         refused = await world.blocks.pin(
-            OWNER_PERSON_ID, "m:shared", act=PANEL, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, "m:shared", act=PANEL, score=OWNERS_STAMPS
         )
-    pinned = await world.blocks.pin(OWNER_PERSON_ID, "m:diet", act=PANEL, placement=OWNERS_SCORE)
+    pinned = await world.blocks.pin(OWNER_PERSON_ID, "m:diet", act=PANEL, score=OWNERS_STAMPS)
 
     assert (refused.write, refused.refused) == (None, PinRefusal.NOT_CURRENT)
     assert [one for one in logs if one.get("reason") == "another_home"]

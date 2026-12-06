@@ -19,16 +19,14 @@ from test_planning_person import _sent
 from test_planning_person import _stage as _person_stage
 
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    Profile,
     RequestedCall,
 )
 from ai_assistant.orchestration.person_block import PersonBlock
 from ai_assistant.orchestration.person_calls import PIN, SET_PROFILE, UNPIN
 from ai_assistant.orchestration.planning import exact_line
-from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import FrozenJson, ToolDefinition
@@ -39,7 +37,7 @@ pytestmark = pytest.mark.anyio
 def _block(**profile: str) -> PersonBlock:
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(placement=OWNERS_SCORE, **profile, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        profile=profile_of(**profile, score=OWNERS_STAMPS),
     )
 
 

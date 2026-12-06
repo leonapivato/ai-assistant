@@ -52,7 +52,6 @@ from ai_assistant.core.types import (
     PeopleSet,
     PersonActHow,
     PersonModelAct,
-    Profile,
     ProfileField,
     ProposedSuggestion,
     RoundResponse,
@@ -62,6 +61,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -95,6 +95,8 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -145,22 +147,20 @@ class _World:
             field,
             value,
             act=PANEL,
-            placement=OWNERS_SCORE,
-            say=say,
-            level=level,
+            score=converted_score(say, level, OWNERS_SCORE),
         )
         return self
 
     async def pinned(self, *held: Memory) -> _World:
         for one in held:
             await self.memory.add(one)
-            await self.people.add_pin(OWNER_PERSON_ID, one.id, act=PANEL, placement=OWNERS_SCORE)
+            await self.people.add_pin(OWNER_PERSON_ID, one.id, act=PANEL, score=OWNERS_STAMPS)
         return self
 
     async def marked(self, *held: Memory) -> _World:
         for one in held:
             await self.memory.add(one)
-            await self.people.add_style_mark(OWNER_PERSON_ID, one.id, placement=OWNERS_SCORE)
+            await self.people.add_style_mark(OWNER_PERSON_ID, one.id, score=OWNERS_STAMPS)
         return self
 
     async def suggested(
@@ -170,7 +170,7 @@ class _World:
         level: LevelField = Sureness.NORMAL,
     ) -> _World:
         await self.people.record_suggestion(
-            OWNER_PERSON_ID, proposed, placement=OWNERS_SCORE, say=say, level=level
+            OWNER_PERSON_ID, proposed, score=converted_score(say, level, OWNERS_SCORE)
         )
         return self
 
@@ -361,7 +361,11 @@ async def test_a_field_set_with_no_logged_change_reads_at_the_profile_s_own() ->
     unlogged = model.model_copy(
         update={
             "changes": (),
-            "profile": model.profile.model_copy(update={"say": OWNERS, "level": Sureness.WEAK}),
+            # ADR-0419 §2: the profile's own say and level are its parts', here the name's
+            # at weak, which no logged change carries.
+            "profile": profile_of(
+                name="Robin", score=converted_score(OWNERS, Sureness.WEAK, OWNERS_SCORE)
+            ),
         }
     )
 
@@ -521,7 +525,7 @@ def _now(
 ) -> PersonNow:
     held: dict[str, str | None] = {"name": "Leo", "time_zone": "Europe/Lisbon", **fields}
     return PersonNow(
-        profile=Profile(placement=OWNERS_SCORE, say=OWNERS, level=LOWERS_NOTHING, **held),
+        profile=profile_of(**held, score=converted_score(OWNERS, LOWERS_NOTHING, OWNERS_SCORE)),
         pinned=(MAREN, *pinned),
         reached=frozenset({MAREN.id, "m:weak"}),
         withheld=withheld,

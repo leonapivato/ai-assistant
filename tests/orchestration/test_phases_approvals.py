@@ -61,7 +61,6 @@ from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.testing import (
-    OWNERS_SCORE,
     FakeMemoryStore,
     FakePersonModelStore,
     FakePlanStore,
@@ -69,7 +68,7 @@ from ai_assistant.testing import (
     FakeWebSearcher,
 )
 from ai_assistant.testing.memories import memory, remembered_support, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -946,9 +945,7 @@ async def test_a_set_profile_and_a_pin_each_run_under_a_ticket_naming_the_reques
     await people.store.record_suggestion(
         OWNER_PERSON_ID,
         ProposedSuggestion(kind=SuggestionKind.PIN, memory_id=_DIET.id, episode_id="activation:a0"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
     )
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
@@ -1020,7 +1017,7 @@ async def test_an_unpin_under_a_ticket_removes_the_pin_and_leaves_the_act_that_m
     people = _People()
     await people.memory.add(_DIET)
     made = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
-    await people.store.add_pin(OWNER_PERSON_ID, _DIET.id, act=made, placement=OWNERS_SCORE)
+    await people.store.add_pin(OWNER_PERSON_ID, _DIET.id, act=made, score=OWNERS_STAMPS)
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
         if exchange.steps:
@@ -1216,14 +1213,12 @@ async def test_a_worded_request_whose_memory_cannot_be_shown_is_not_written(
             ProposedSuggestion(
                 kind=SuggestionKind.PIN, memory_id=_REMEMBERED_DIET.id, episode_id="activation:a0"
             ),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=OWNERS_STAMPS,
         )
     else:
         made = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
         await people.store.add_pin(
-            OWNER_PERSON_ID, _REMEMBERED_DIET.id, act=made, placement=OWNERS_SCORE
+            OWNER_PERSON_ID, _REMEMBERED_DIET.id, act=made, score=OWNERS_STAMPS
         )
     told: list[dict[str, Any]] = []
 

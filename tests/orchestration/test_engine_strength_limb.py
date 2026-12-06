@@ -24,10 +24,10 @@ from ai_assistant.core.types import (
     NewConversation,
     PeopleSet,
     Placement,
-    Profile,
     Sureness,
     TextChannelPayload,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.cut import TakenCut
@@ -36,6 +36,7 @@ from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ async def _shown_after_the_cut(profile: LevelField, *pinned: Memory) -> str:
     """What an understanding run after the cut renders of the owner's person block."""
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(name="Robin", placement=Placement(), say=OWNERS_SAY, level=profile),
+        profile=profile_of(name="Robin", score=converted_score(OWNERS_SAY, profile, Placement())),
         kept=tuple(KeptInMind(memory=one, pinned=True) for one in pinned),
     )
     harness, model = await _deciding(*pinned)

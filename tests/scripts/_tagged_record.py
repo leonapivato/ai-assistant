@@ -33,7 +33,6 @@ from ai_assistant.core.types import (
     InputSender,
     MemoryKind,
     MessageAuthor,
-    Profile,
     RecallCue,
     RecalledItem,
     RecallOutcome,
@@ -53,10 +52,11 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     UnderstandingStage,
 )
-from ai_assistant.testing import OWNERS_SCORE, default_prompt
+from ai_assistant.testing import default_prompt
 from ai_assistant.testing.diagnostics import FakeDiagnosticSink
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 if TYPE_CHECKING:
@@ -92,13 +92,7 @@ def _person() -> PersonBlock:
     pinned = memory("mem-ana", PINNED, said_support(when=ARRIVED, added_at=ARRIVED))
     return PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=Profile(
-            name="Maren",
-            time_zone="America/New_York",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
+        profile=profile_of(name="Maren", time_zone="America/New_York", score=OWNERS_STAMPS),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
 

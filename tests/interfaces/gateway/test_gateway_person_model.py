@@ -17,7 +17,6 @@ from test_gateway_streams import _harness
 
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     PersonActHow,
     PersonModelAct,
@@ -28,8 +27,8 @@ from ai_assistant.core.types import (
 from ai_assistant.interfaces.gateway.http import Request
 from ai_assistant.interfaces.gateway.records import RequestClass
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import FakeAssistantEngine
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -139,22 +138,14 @@ async def test_the_read_carries_every_list_each_entry_worded_beside_its_controls
     )
     await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin")
     await engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
-    await people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, placement=OWNERS_SCORE)
-    await people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, placement=OWNERS_SCORE)
-    mark = await people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE)
+    await people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, score=OWNERS_STAMPS)
+    await people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, score=OWNERS_STAMPS)
+    mark = await people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS)
     field = await people.record_suggestion(
-        OWNER_PERSON_ID,
-        field_suggestion(ProfileField.LANGUAGE, "Português"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, field_suggestion(ProfileField.LANGUAGE, "Português"), score=OWNERS_STAMPS
     )
     pin = await people.record_suggestion(
-        OWNER_PERSON_ID,
-        pin_suggestion("m:brief"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, pin_suggestion("m:brief"), score=OWNERS_STAMPS
     )
 
     async with _harness(engine) as one:
@@ -284,13 +275,7 @@ async def test_a_change_made_by_a_yes_on_a_card_names_its_request() -> None:
         episode_id="episode:approval",
     )
     await people.set_field(
-        OWNER_PERSON_ID,
-        ProfileField.ADDRESS,
-        "Test19",
-        act=card,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, ProfileField.ADDRESS, "Test19", act=card, score=OWNERS_STAMPS
     )
 
     async with _harness(engine) as one:
@@ -439,7 +424,7 @@ async def test_a_style_mark_is_removed_by_the_id_the_read_gave_it() -> None:
     engine = FakeAssistantEngine()
     people, memory = switch_on(engine)
     await hold(engine, memory, fact("m:brief", "Short answers."))
-    mark = await people.add_style_mark(OWNER_PERSON_ID, "m:brief", placement=OWNERS_SCORE)
+    mark = await people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS)
     assert mark.record_id is not None
 
     async with _harness(engine) as one:
@@ -460,18 +445,10 @@ async def test_a_suggestion_is_accepted_or_dismissed_by_its_id() -> None:
     engine = FakeAssistantEngine()
     people, _ = switch_on(engine)
     taken = await people.record_suggestion(
-        OWNER_PERSON_ID,
-        field_suggestion(ProfileField.LANGUAGE, "Português"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, field_suggestion(ProfileField.LANGUAGE, "Português"), score=OWNERS_STAMPS
     )
     declined = await people.record_suggestion(
-        OWNER_PERSON_ID,
-        field_suggestion(ProfileField.ADDRESS, "Rob"),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=OWNERS_STAMPS
     )
 
     async with _harness(engine) as one:

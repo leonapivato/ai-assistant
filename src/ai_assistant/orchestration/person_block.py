@@ -88,7 +88,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
-from ai_assistant.orchestration.said import UNREAD, Recorded, Said, said_together
+from ai_assistant.orchestration.said import UNREAD, Recorded, Said
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -102,8 +102,8 @@ if TYPE_CHECKING:
         PersonModelWrite,
         PersonSuggestion,
         Pin,
-        Placement,
         Profile,
+        Score,
         Sight,
         StyleMark,
     )
@@ -242,9 +242,9 @@ def chosen_profile(
     out = frozenset(one for one, held in said.items() if not by.puts_in_front(held))
     if not by.decides or (not out and shows == frozenset(ProfileField)):
         return ChosenProfile(profile=profile, out=len(out))
-    fold = said_together(held for one, held in said.items() if one not in out)
-    cleared = {one.value: None for one in ProfileField if one not in said or one in out}
-    view = profile.model_copy(update={**cleared, "say": fold.say, "level": fold.level})
+    # The view leaves out each field not shown and its part, so its score, and the say and
+    # level derived from it, are the shown fields' alone (ADR-0419 §2, ADR-0417 §9:2).
+    view = profile.without(one for one in ProfileField if one not in said or one in out)
     return ChosenProfile(profile=view, withheld=out, out=len(out))
 
 
@@ -497,7 +497,7 @@ class PersonBlocks:
         memory_id: str,
         *,
         act: PersonModelAct,
-        placement: Placement,
+        score: Score,
         sight: Sight | None = None,
     ) -> Pinned:
         """Pin a current memory where the pins' wordings stay within the budget (§4:2, §6:3).
@@ -527,9 +527,8 @@ class PersonBlocks:
             person_id: Whose pin.
             memory_id: The memory, by id.
             act: Who pinned it, and how: on the panel, or by a yes.
-            placement: The pin's score, the score its writer's rule gives: the home's
-                people, for a work's call and for the owner's act alike (ADR-0393 §4:3,
-                §4:4). The memory it names bounds none of it (ADR-0392 §7:1).
+            score: The pin's score, the act's or the writing work's (ADR-0417 §6's
+                ``Pin`` row). The memory it names bounds none of it (ADR-0392 §7:1).
             sight: The sight of the work whose call pins it, which binds every read
                 and the write (ADR-0383 §7:5, §7:7): a memory it does not see is one
                 not held, refused ``not_current``, and a person it does not see is
@@ -561,16 +560,14 @@ class PersonBlocks:
             shown.setdefault(record.id, record)
             if sum(len(one.content) for one in shown.values()) > self._budget:
                 return Pinned(refused=PinRefusal.OVER_BUDGET)
-            return Pinned(
-                write=await people.add_pin(person_id, memory_id, act=act, placement=placement)
-            )
+            return Pinned(write=await people.add_pin(person_id, memory_id, act=act, score=score))
 
     async def unpin(
         self,
         person_id: str,
         memory_id: str,
         *,
-        placement: Placement | None = None,
+        score: Score | None = None,
         sight: Sight | None = None,
     ) -> Unpinned:
         """Remove every standing pin that shows the memory, erasing nothing (§4:7).
@@ -584,9 +581,8 @@ class PersonBlocks:
         Args:
             person_id: Whose pins.
             memory_id: The memory, by id.
-            placement: The score the unpinning writer's rule gives, which each pin removed
-                takes the meet of its score with (ADR-0393 §4:5); ``None`` for none
-                narrower.
+            score: The unpinning write's score, which each pin removed takes with its own
+                (ADR-0417 §4:5); ``None`` for nothing added.
             sight: The sight of the work whose call unpins it, which binds every read
                 and write (ADR-0383 §7:5, §7:7); ``None`` for the owner's own act on the
                 panel, through the stores of :meth:`bound` blocks.
@@ -615,7 +611,7 @@ class PersonBlocks:
             ]
             for removed, pin in enumerate(showing):
                 try:
-                    written = await people.remove_pin(person_id, pin.id, placement=placement)
+                    written = await people.remove_pin(person_id, pin.id, score=score)
                 except PersonModelStoreError:
                     if not removed:
                         raise

@@ -3072,7 +3072,11 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     method-set limb, ``set_start_level`` takes ``viewers``, the place's starting viewers,
 #:     in place of ``level``, a people set, which a hub at 159 refuses as an unknown
 #:     argument and one at 160 refuses as missing. The record types the format step moves
-#:     ride on this one step wherever a frame carries them.
+#:     ride on this one step wherever a frame carries them: the person model's ``Profile``,
+#:     ``ProfileChange``, ``Pin``, ``StyleMark`` and ``PersonSuggestion`` carry a ``score``
+#:     and no ``placement``, ``say`` or ``level`` (a ``Profile`` its ``parts`` too), on every
+#:     ``person_model`` answer and ``DomainExport.person_model``, which a peer at 159 refuses
+#:     as missing its fields and one at 160 refuses as extra.
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long

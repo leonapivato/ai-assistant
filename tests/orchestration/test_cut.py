@@ -28,6 +28,7 @@ from structlog.testing import capture_logs
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationUnderstanding,
     Attestation,
     ChannelContext,
@@ -41,13 +42,14 @@ from ai_assistant.core.types import (
     PeopleSet,
     Placement,
     PlacementSetter,
-    Profile,
     Provenance,
     RecordedChannelTrigger,
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    Score,
     SemanticMemory,
+    Stamp,
     StoryActor,
     StoryMember,
     StoryNote,
@@ -55,7 +57,9 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     TranscriptMessage,
     UnderstandingProducer,
+    Viewers,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration import cut, read_allowance
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -79,6 +83,7 @@ from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.person_model import profile_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -206,7 +211,14 @@ def test_a_stored_record_s_people_are_its_score(placement: Placement, people: Pe
     assert people_of(memory("m-1", "Eats no meat.", placement=placement)) == people
     assert people_of(_transcript(1, placement)) == people
     assert people_of(_note(placement)) == people
-    assert people_of(Profile(placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING)) == people
+    # ADR-0419 §2:4: a profile's people are its parts'; a person's reach of no one converts
+    # to that person alone (ADR-0417 §9's note), so the no one's part is Unknown's.
+    part = (
+        Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named(())))
+        if people.is_no_one
+        else converted_score(OWNERS_SAY, LOWERS_NOTHING, placement)
+    )
+    assert people_of(profile_of(name="Robin", score=part)) == people
 
 
 def test_a_minted_record_and_a_deleted_message_s_marker_are_anyone_s() -> None:
