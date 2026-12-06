@@ -20,7 +20,8 @@
   viewers may name (§3:1), what a tool's description carries (§15), and that a record's home and
   whom a work is for retire (§14), so it takes the adversarial and the architecture review.
   Building it is a breaking change under golden rule 5, through the changes §20 names.
-- **Partially supersedes** ADR-0368 (§2:1, §3:1, §3:3, §3:6, §4:6, §8:1 to §8:3, §8:6, and the
+- **Partially supersedes** ADR-0217 (§7:9, and what §3:1's first item, §3:14, §5:4, §7:10 to
+  §7:18, §7:21, §9:1 and §10:10 rule of `guard`), ADR-0368 (§2:1, §3:1, §3:3, §3:6, §4:6, §8:1 to §8:3, §8:6, and the
   limb naming whom a work is for of §1:3, §2:7, §3:5, §3:7, §9:5 and §9:7), ADR-0369 (§2:1, §2:2,
   §2:6 to §2:8, §7:1, §9:1 to §9:3, §12:1 to §12:3, §12:5 to §12:8, §14:3, and what §1:3 to §1:5,
   §2:3, §2:4, §3:4, §3:7, §7:7, §8:2, §11:2, §12:4, §13:1, §13:3 and §14:4 rule by a domain),
@@ -239,7 +240,9 @@ person leaves a part out is not decided here (§22).
 
 > **Normative.** A hold on a stored record is not narrowed afterwards, for now: others may have built
 > on the record, and taking sight back is forgetting, which has its own design (§22). The model's
-> narrowing of an earlier record retires, and with it the built call `keep_private`.
+> narrowing of an earlier record retires, and with it the built call `keep_private`; a person's
+> narrowing of a record they hold after it is stored retires too, and with it the built act `guard`
+> (ADR-0217 §7): the rule has no exception.
 
 > **Normative.** A voice is taken out of a record only through specific methods. Vouching (§11) is
 > one; a digest could be one and is not designed.
@@ -561,14 +564,14 @@ sent, stands.
 > **Normative.** What this decision does not name stays as merged and built, and no removal is
 > inferred from an omission in the owner's words or in the walk's draft.
 
-> **Normative.** A person's own act on the wire that narrows or widens a record they hold, `guard`
-> and `unguard` (ADR-0217 §7), stays as built until the owner says whether it goes with §5:7 or
-> stays until forgetting is designed.
+> **Normative.** A person's own act on the wire that widens a record they hold, `unguard` (ADR-0217
+> §7), stays as built: §5:7 is about narrowing.
 
 Whether a holder may narrow their own hold afterwards, even where others lose sight of it, was put
-to the owner, and they answered no, for now, in the words §23 quotes for §5:7. That the built `guard` and `unguard` do so today was not put to them; they are
-being asked. §17:2's leaving the two as built until they answer is this decision's own, pending the
-owner (§23).
+to the owner, and they answered no, for now, in the words §23 quotes for §5:7. Asked then whether
+the built `guard`, which does so today, goes with that rule, they answered, in words relayed by the
+review session, "On the command, just do the simplest option, if that's going then yes" (§23).
+So `guard` retires with §5:7. `unguard` was not put to them, and stays by §17:1.
 
 ### 18. The cases, as a person meets them
 
@@ -591,11 +594,11 @@ else exists, one to the second person, the send then running with no card.
 
 ### 19. Relationship to earlier decisions
 
-> **Normative.** This numbered draft records its replacements on the status lines of ADR-0368,
-> ADR-0369, ADR-0370, ADR-0372, ADR-0383, ADR-0384, ADR-0385, ADR-0386, ADR-0387, ADR-0388,
-> ADR-0389, ADR-0390, ADR-0391, ADR-0392, ADR-0393, ADR-0396, ADR-0397, ADR-0399, ADR-0408,
-> ADR-0412 and ADR-0413 and in a dated header note on each, atomically with this ADR under ADR-0070 and
-> ADR-0082, preserving their ratified bodies. The replacements take effect on this ADR's
+> **Normative.** This numbered draft records its replacements on the status lines of ADR-0217,
+> ADR-0368, ADR-0369, ADR-0370, ADR-0372, ADR-0383, ADR-0384, ADR-0385, ADR-0386, ADR-0387,
+> ADR-0388, ADR-0389, ADR-0390, ADR-0391, ADR-0392, ADR-0393, ADR-0396, ADR-0397, ADR-0399,
+> ADR-0408, ADR-0412 and ADR-0413 and in a dated header note on each, atomically with this ADR
+> under ADR-0070 and ADR-0082, preserving their ratified bodies. The replacements take effect on this ADR's
 > ratification.
 
 This decision is the owner's audience decision that ADR-0413 §1:3, §3:7, §5:3, §8:2 and §12 wait
@@ -649,6 +652,7 @@ on. Replaced or narrowed:
 | ADR-0412 §7:4: a task's privacy unchanged once written | It may be widened (§10:11); narrowing stays deferred | §10:11, §5:7 |
 | ADR-0412 §8:3: a widening call needs its person's yes | Requires confirmed and a ticket from every holder, the requester's first | §10:2, §10:3, §10:8 |
 | ADR-0412 §8:4: `keep_private` stays as built | Retired | §5:7 |
+| ADR-0217 §3:1's first item and §3:14, in an act after the fact that narrows; §5:4's `guard`; §7:9; and §7:10 to §7:18, §7:21, §9:1 and §10:10 in what they rule of `guard` | `guard` retires: a stored hold is not narrowed afterwards; `unguard` stands | §5:7, §17:2 |
 | ADR-0412 §8a:1, *or the call takes that person's yes* | Not done; the widening tool | §6:8 |
 | ADR-0412 §8a:2: a provider is not an audience | It is | §6:4 |
 | ADR-0412 §8a:4, in its reach | The provider such a call reaches is in its audience; whether it reaches anyone else stays left | §6:4 |
@@ -699,8 +703,9 @@ and a build of this decision is the same stored-shape change (§1:3).
   `set_start_level`, the place's own audience or anyone (ADR-0393 §3:6). §7 needs audience and
   sureness set on a connection by whoever holds it, and the common providers in a default chat's
   starting viewers.
-- **Narrowing.** `keep_private` (`orchestration/narrowing.py`) narrows an earlier memory and
-  retires (§5:7); a narrowing field is new on the calls that write a note, a memory or a task (§5:4).
+- **Narrowing.** `keep_private` (`orchestration/narrowing.py`) narrows an earlier memory, and
+  `guard` (`AssistantEngine.guard` in `core/protocols.py`, served on the wire in `wire/routes.py`)
+  narrows a stored record to the owner; both retire (§5:7), and `unguard` stays (§17:2); a narrowing field is new on the calls that write a note, a memory or a task (§5:4).
 - **Widening and tickets.** An `ApprovalRequest` holds one person's ticket for one exact call
   (ADR-0361 §5:1). The widening tool is new; widening one's own CUBs fits that path, and a call
   waiting on several people's tickets is new and waits on asking someone else (§10:12).
@@ -733,8 +738,7 @@ build is planned.
 
 - **Powers:** deleting and exporting (§14:2), who holds a place and may change its starting
   viewers (§7:5), and how a power is given.
-- **Forgetting:** narrowing a stored hold and what happens to what was built on it (§5:7), and,
-  once the owner has answered, a person's own `guard` (§17:2).
+- **Forgetting:** narrowing a stored hold and what happens to what was built on it (§5:7).
 - **What the hub's own work may read** (§8:4), upkeep's runs and what each tends once a record has
   no home among it (§14:5).
 - **Asking someone else:** tickets from several people, the way back to the asker, expiry and
@@ -781,6 +785,7 @@ point where no words of the owner's were found, and says so.
 | No exception for a confirmed call (§5:2) | "what if the after the confirmation, anything that it writes is just as if it did it normally, so it carries the exact authority score as if it didnt need the confirmation, does that work, where does it change behavior?"; "I the the new version is better because its safer, and it doesnt allow laundering through this mechanism, laundering should happen through very specific methods, like digest, what do you think?"; on the cost, "thats fine if the cost arrives before the cure, im designing for the end state" |
 | What went into a record (§5:3) | "ok yes this is good" |
 | A field on the writing call (§5:4 to §5:6) | "ok yes, it should be a field on the tool, as you said right?" |
+| `guard` retired with it (§5:7) | "On the command, just do the simplest option, if that's going then yes", relayed by the review session |
 | No narrowing afterwards; `keep_private` retired (§5:7) | "I think for now and simplicity, we should say no, because what if others have stuff based off of it, it goes into forgetting and gets too complicated"; and "looks good", to the coordinator's plain statement of the built keep-private call retired |
 | Specific methods (§5:8) | As §5:2's second quote |
 | An approval's viewers (§5:9) | "Shouldnt it be the same viewers as it was before the approval?" |
@@ -857,7 +862,8 @@ the scenario test found and no quote of the owner's states; §6:11's reading of 
 §8:4's "stays as built until it is"; §10:14, a widening bounded by no named record, and §10:15, a name of a record the reader does not see left out, and §14:5, the
 build that retires the home waiting on the decision about the hub's own work, each read from §10:3,
 §10:10, §8:4 and ADR-0383 §8:2 by this decision to settle the merged clauses that would otherwise bind; §14's note on a sight's bounds and on
-ADR-0368 §9:5; §17:2's leaving `guard` and `unguard` as built until the owner answers, pending the owner; the name "the common
+ADR-0368 §9:5; reading the owner's "the simplest option" as `guard` going with §5:7, so the rule has no
+exception, the review session's reading and the coordinator's; §17:2, `unguard` staying as built; the name "the common
 providers"; the cases (§18); every clause §19 names and what it reads as standing, the held round's
 message among them; §20; §22's list; and every wording.
 
@@ -895,8 +901,8 @@ cites the owner's own words or says whose it is. No rule changed.
   in may then show nothing.
 - A confirmation lets one call run and lowers nothing it writes less: a record written on a
   confirmation after reading outside text stays lowered until it is vouched for.
-- A model may narrow a record only as it writes it; an earlier record is narrowed by nothing, and
-  `keep_private` retires.
+- A model may narrow a record only as it writes it; an earlier record is narrowed by nothing, a
+  person's act included, so `keep_private` and `guard` retire, and `unguard` stays.
 - Tools are shown by their stamps, not by authority, and a tool shown may still fall short.
 
 Seen by the owner in the scenario test, to be lived with unless found unwanted:
@@ -923,7 +929,7 @@ changes when this is built (§20), and asking several people for one call is new
 
 **Revisit** when the powers, forgetting, permissions and asking-someone-else decisions land, when a
 second person or an entity is admitted, when vouching is built, and if the owner rules §2:8, §3:7,
-§3:8, §3:9, §6:6, §14:4, §16:4 or §17:2 otherwise.
+§3:8, §3:9, §6:6, §14:4 or §16:4 otherwise.
 
 ## Alternatives considered
 
