@@ -172,7 +172,7 @@ tells the two apart where the command role could not, which is why the role reti
 your own task", so a request on one's own thing and one on someone else's are two kinds with
 different rows, as ADR-0415 §3:6 already lets a kind be sorted by a fact the hub looks up about its
 target. Holders stay as plain facts. A request whose thing has several holders, the speaker among
-them, is over the speaker's own things.
+them, is over the speaker's own things, save an erase (§9:14).
 
 §3:9 and §3:10 are this decision's own. Whether a command short of its row can be confirmed, and
 how, is left to a later decision (§13); until then none can, so a row at confirmed would refuse
@@ -382,6 +382,11 @@ speaker may then lower the threshold in a row naming them, outside the floor, to
 > **Normative.** Sharing a place or handing it over is a command like any other, with its own kinds
 > and rows.
 
+> **Normative.** Deleting is no erase: `AssistantEngine.forget`, and
+> every other built act that erases a record, stays as built until the forgetting decision
+> ([#3983](https://github.com/leonapivato/ai-assistant/issues/3983)), each a command sorted into a
+> kind over anything else, whoever holds the record.
+
 §9:1 is the owner's: "Deleting removes your own hold only". §9:6 is their amendment, that a record
 with no holder "doesnt delete, its just essentially uselessly there", which is about a record whose
 every hold has been withdrawn and nothing else. Unknown's holds and the hub's are holds like any
@@ -420,6 +425,16 @@ only on the caller's own holds and slice, so no kind of either reaches another's
 §9:12 and §9:13 are the owner's yes to who holds a place, and answer ADR-0414 §7:5 and ADR-0415
 §6:13. They stand within §7:5: a place is a connection, and connecting it does not let anyone into
 another's account.
+
+§9:14 is the coordinator's ruling of 2026-12-06 on this decision's third review, and this
+decision's own. The owner's withdrawal and the built erase are two acts, and the owner's words
+remove no erase they already have. `forget` is "`MemoryStore.delete`, relayed" (ADR-0073 §7), and
+of an asserted belief "Destroying an assertion is permanent and is said to be" (ADR-0073 §5); at a
+browser "the surface says that destroying an asserted belief is permanent" (ADR-0177 §5). Those
+clauses stand beside §9: deleting withdraws and erases nothing, and erasing destroys, with its
+ceremony and its warning, as built. An erase ends every holder's hold, not the caller's alone, so it
+is over anything else and at the start the owner alone erases (§8:2), within §7:5; who may erase what, and whether a record every holder has withdrawn
+from is erased, are the forgetting decision's.
 
 ### 10. The cases, as a person meets them
 
@@ -474,7 +489,9 @@ line; ADR-0415 §6:13 (§9:12, §9:13), §9:2 (§3:6 to §3:8, §4:1) and §13's
 ADR-0417 §7:6 and §15's powers line, save who may change a group (§13); ADR-0418 §15's device roles
 line and its powers line's first half.
 
-Read through and standing: ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
+Read through and standing: ADR-0073 §5 and §7, `forget` destroying a belief, with its ceremony and
+its band's warning, and ADR-0177 §5, that ceremony and warning at a browser, the built erase beside
+§9's withdrawal (§9:14); ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
 its bar, §7:5, §7:7 to §7:10, §7:11 save its limits and §7:12 read of rows (§7:1 to §7:3, §7:6 to
 §7:8), §8 read of rows, and §6:2 as ADR-0415 left it; ADR-0369 §12 as ADR-0414 left it, §12:4 and
 §12:9 read by slices; ADR-0376 §6:1 and §6:6; ADR-0378 §5:2, the role act that links a device;
@@ -509,7 +526,7 @@ ADR-0418's lists are a separate build (§1:3).
   speakers (`holders_of`, ADR-0417 §4:10). §9 needs each stored record to keep the list of
   speakers who withdrew from it, and slices, recall, export, widening, an activation's ceiling and
   every other sight to read it; `Stamp` and `privacy_of` are untouched. `AssistantEngine.forget`
-  destroys a belief permanently today; it becomes a withdrawal of the caller.
+  is no withdrawal and stays as built (§9:14).
 - **Export.** `AssistantEngine.export_domain` takes a home today and one holder after ADR-0417
   §7:6; §9:11 needs it read for the caller, of what the caller may see.
 - **Places.** Whose each connection is lives in `ThingRecordStore` (ADR-0381), which the hub writes
@@ -528,7 +545,8 @@ ADR-0418's lists are a separate build (§1:3).
 - **Groups:** who is in the household; a group's things and answering a group's cards; who may
   change a group.
 - **Forgetting** ([#3983](https://github.com/leonapivato/ai-assistant/issues/3983)): erasing a
-  record every holder has withdrawn from, and what was built on it (§9:6).
+  record every holder has withdrawn from, and what was built on it (§9:6), and who may erase what.
+  `AssistantEngine.forget`, and every other erase, stays as built until then (§9:14).
 - **Device roles** ([#3801](https://github.com/leonapivato/ai-assistant/issues/3801)): what links a
   device once the command role admits no command, and which speaker and sureness each device
   establishes.
@@ -587,7 +605,9 @@ record without the list, the coordinator's rulings of 2026-12-06 on this decisio
 reviews, unruled by the owner, whose F1 sentence alone is quoted for them; §9:6's "no person sees
 it, no model is shown it, no export holds it", told to the owner; §9:8, a tool's deletion; §9:9,
 ADR-0414 §14:2 read with §9:1; §9:10, the coordinator's ruling that withdrawing the hub is over the
-hub's things; §9:11's "only what they may see"; the export of one's own slice, put to the owner and
+hub's things; §9:14, the built erase standing beside the withdrawal and sorted over anything else,
+the coordinator's ruling of 2026-12-06 on this decision's third review; §9:11's "only what they may
+see"; the export of one's own slice, put to the owner and
 not objected to; the cases (§10); every clause §11 names and what it reads as standing; §12; §13's
 list; and every wording.
 
@@ -619,7 +639,11 @@ holds being holds like any other is the coordinator's ruling of 2026-12-06.
   things.
 - Where every holder of a record has withdrawn, nobody may see it, a viewer who held no stamp on it
   included: the last withdrawal takes it from them too. The record stays stored, shown to no model
-  and in no export, and its text stays on disk and in backups until forgetting is decided (#3983).
+  and in no export, and withdrawing does not take its text off disk or out of backups; whether and
+  how such a record is erased is forgetting's (#3983).
+- Deleting and erasing are two acts. The built `forget` still destroys a belief permanently, with
+  its ceremony and its warning (ADR-0073 §5, ADR-0177 §5), and stays as built until forgetting is
+  decided; at the start only the owner erases.
 - A record someone else wrote from it afterwards still carries the deleter's stamp and can reach
   them: what was built on a record is forgetting's (#3983).
 - A manager's powers are per managed person and read when a request is sorted, not rows: they
@@ -648,6 +672,9 @@ are decided, and if the owner rules any point §14 lists as this decision's own 
   "never" (§3:9).
 - **Taking the deleter's stamp off the record.** It would widen the record to whoever its other
   stamps let see it, and take a voice out of it with no vouch (§9's note).
+- **`forget` as a withdrawal of the caller.** This decision's third draft; it would take a
+  permanent erase from the owner with no word of theirs, against ADR-0073 §5 and §7 and ADR-0177 §5
+  (§9:14).
 - **A withdrawn mark on the stamp.** The coordinator's ruling on the first review; no `Viewers`
   value says "anyone but the deleter", and joining scores would bring sight back (§9's note).
 - **Counting Unknown's and the hub's holds as none.** Tried in this decision's first draft; it made
