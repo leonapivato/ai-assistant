@@ -42,8 +42,8 @@ paragraph, not a defect to route around.
 **Placement.** A module of its own rather than more cases in
 ``test_calendar_settings.py``: that module's subject is ADR-0093 §7a's
 configuration matrix — which states are coherent, which bounds hold — whereas
-every case here is about a *spelling* reaching a field, and half of them are on
-ADR-0132 §4's producer settings rather than on the reader's. #1287 named
+every case here is about a *spelling* reaching a field. The cases on ADR-0132 §4's
+producer settings went with the producer while ADR-0416 stands (§3:1, §5:1). #1287 named
 ``test_calendar_settings.py`` while the fence was elsewhere; the lane's brief
 scopes the remedy to ``tests/readers/`` and leaves the file to whoever took it.
 
@@ -74,24 +74,15 @@ _SOURCE: Final = "/srv/calendars/personal.ics"
 #: clock string reaches with no cross-field rule to catch it.
 _WINDOW_PAST: Final = f"{_PREFIX}CALENDAR_WINDOW_PAST"
 
-#: ADR-0132 §4's producer cadence — a second job over the same source, with its
-#: own cross-field rule and therefore its own failure mode for one spelling.
-_UPCOMING: Final = f"{_PREFIX}CALENDAR_UPCOMING_INTERVAL"
 
 #: Every calendar duration setting a case can vary **on its own**, as
 #: ``(variable, field)``. The note quantifies over "every duration setting" on this
 #: chain and says the refusal is "the same for every duration setting here", so the
 #: spelling cases below run over all of them rather than over the one the note's
 #: example happens to name — a promise about a set is not pinned by a case about
-#: one member.
-#:
-#: ``calendar_upcoming_interval`` is deliberately absent: it cannot be varied alone,
-#: because ADR-0132 §4 ties it to the lead. It runs over the same two tables in its
-#: own pair of cases below, and
-#: :func:`test_the_roster_is_every_calendar_duration_setting` is what keeps the two
-#: halves adding up to the whole.
+#: one member. :func:`test_the_roster_is_every_calendar_duration_setting` keeps it
+#: the whole.
 _VARIED: Final = [
-    pytest.param(f"{_PREFIX}CALENDAR_UPCOMING_LEAD", "calendar_upcoming_lead", id="lead"),
     pytest.param(f"{_PREFIX}CALENDAR_WINDOW_PAST", "calendar_window_past", id="window-past"),
     pytest.param(f"{_PREFIX}CALENDAR_WINDOW_FUTURE", "calendar_window_future", id="window-future"),
     pytest.param(f"{_PREFIX}CALENDAR_READ_TIMEOUT", "calendar_read_timeout", id="read-timeout"),
@@ -262,121 +253,6 @@ def test_a_parse_refusal_reaches_an_operator_as_a_configuration_error(
         load_settings()
 
 
-# --- the producer's interval, which needs a companion to load at all ---------
-
-
-@pytest.mark.parametrize(("spelling", "duration"), _ACCEPTED)
-def test_the_producer_interval_takes_the_same_spellings_under_a_coherent_lead(
-    monkeypatch: pytest.MonkeyPatch, spelling: str, duration: timedelta
-) -> None:
-    """The producer's duration setting, held to the same table as the others.
-
-    It is absent from :data:`_VARIED` because it cannot be varied alone — ADR-0132
-    §4 requires a strictly greater lead, so an accepted spelling only *loads* beside
-    a companion — and that exclusion is exactly how a field goes quietly uncovered.
-    The lead is therefore computed from the case's own value and written in the one
-    spelling no case here disputes, which keeps the observation on the interval.
-
-    Without this, the producer's coverage would be ``PT5M`` and a ``15:00`` that
-    never loads: ``ASSISTANT_CALENDAR_UPCOMING_INTERVAL=00:05:00`` could start
-    failing while every other case in this module stayed green, and the note
-    promises the clock spelling for this setting in the same breath as for the
-    others.
-    """
-    lead = f"PT{int(duration.total_seconds()) * 2}S"
-    _armed(monkeypatch, **{_UPCOMING: spelling, f"{_PREFIX}CALENDAR_UPCOMING_LEAD": lead})
-
-    settings = Settings()
-
-    assert settings.calendar_upcoming_interval == duration
-    assert settings.calendar_upcoming_lead == duration * 2
-
-
-@pytest.mark.parametrize("spelling", _REFUSED)
-def test_the_producer_interval_refuses_the_same_spellings(
-    monkeypatch: pytest.MonkeyPatch, spelling: str
-) -> None:
-    """And it refuses them at the parse, with no companion needed.
-
-    A value that never became a duration cannot reach ADR-0132 §4's rule at all —
-    the model validators run after the fields, so the lead is irrelevant here and
-    supplying one would only hide which clause did the refusing. That is the
-    distinction the case asserts: one error, ``time_delta_parsing``, on this field.
-    """
-    _armed(monkeypatch, **{_UPCOMING: spelling})
-
-    with pytest.raises(ValidationError) as refusal:
-        Settings()
-
-    assert _refusals(refusal.value) == ["time_delta_parsing"]
-    assert refusal.value.errors()[0]["loc"] == ("calendar_upcoming_interval",)
-
-
-# --- the coherence rule, which is a different code path (ADR-0132 §4) --------
-
-
-def test_the_producer_refuses_a_fifteen_hour_interval_at_stock_defaults(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The note's second claim, and the half worth pinning most (#1063).
-
-    ``ASSISTANT_CALENDAR_UPCOMING_INTERVAL=15:00`` parses exactly as the past
-    window's does — and is then refused, because ADR-0132 §4 requires the lead to be
-    **strictly greater** than the interval and the lead's default is thirty
-    minutes. So the difference between "the loader catches this" and "it does not"
-    is which of two settings the operator typed it on, which is the whole reason
-    the note says so out loud.
-
-    ``value_error`` rather than ``time_delta_parsing`` is the load-bearing part:
-    this is a model validator refusing a value that parsed perfectly well, not the
-    parser refusing the text. A future guard that rejected the *form* would make
-    the note's "that is a coherence rule about the two settings, not a guard on the
-    form" false while every other case in this module stayed green.
-    """
-    _armed(monkeypatch, **{_UPCOMING: "15:00"})
-
-    with pytest.raises(ValidationError, match="strictly greater") as refusal:
-        Settings()
-
-    assert _refusals(refusal.value) == ["value_error"]
-
-
-def test_the_same_spelling_on_the_past_window_loads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The contrast the coherence case needs to mean anything.
-
-    One text, two settings, opposite outcomes: nothing refuses a fifteen-hour past
-    window, because it has no second setting to be incoherent with. Armed together
-    here so the pair is one observation — a change that made both refuse, or both
-    load, breaks this rather than leaving two independent cases each still true of
-    one half.
-    """
-    _armed(monkeypatch, **{_WINDOW_PAST: "15:00", _UPCOMING: "PT5M"})
-
-    settings = Settings()
-
-    assert settings.calendar_window_past == timedelta(hours=15)
-    assert settings.calendar_upcoming_interval == timedelta(minutes=5)
-
-
-def test_an_armed_producer_without_a_source_is_refused_before_the_lead_rule(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Why the coherence case exports a path it never reads.
-
-    ``calendar_upcoming_interval`` set with no ``calendar_reader_path`` is refused
-    as an armed producer with nothing to read (ADR-0132 §4) — a different validator
-    with a different message, reached first. Without this case a later reordering
-    could make the coherence case above pass for the wrong reason, since both
-    refusals are ``value_error`` on the model.
-    """
-    monkeypatch.setenv(_UPCOMING, "15:00")
-
-    with pytest.raises(ValidationError, match="needs a source to read"):
-        Settings()
-
-
 # --- the roster is the whole of what "every duration setting" means ----------
 
 
@@ -389,13 +265,6 @@ def test_the_roster_is_every_calendar_duration_setting() -> None:
     happened to be complete and silently stop the day it was not. The set is
     therefore read off :class:`Settings` itself and compared, which makes the
     quantifier the test's subject instead of the author's memory.
-
-    ``calendar_upcoming_interval`` is on the right of the comparison rather than in
-    the roster because it cannot be varied alone: ADR-0132 §4 requires a strictly
-    greater lead, so a spelling case on it is a case about two settings. It is
-    covered by :func:`test_the_producer_interval_takes_the_same_spellings_under_a_
-    coherent_lead` and its refusal case, over the same two tables — named here
-    rather than excluded by a predicate, which would also have swallowed a new one.
     """
     durations = {
         name
@@ -404,4 +273,4 @@ def test_the_roster_is_every_calendar_duration_setting() -> None:
     }
     roster = {str(case.values[1]) for case in _VARIED}
 
-    assert roster | {"calendar_upcoming_interval"} == durations
+    assert roster == durations

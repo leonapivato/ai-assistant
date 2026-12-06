@@ -681,7 +681,10 @@ async def test_the_four_other_jobs_have_no_row_and_their_old_settings_arm_nothin
     monkeypatch.setenv("ASSISTANT_NOTIFICATION_RECONSIDER_INTERVAL", "PT5M")
     monkeypatch.setenv("ASSISTANT_CALENDAR_READER_PATH", str(tmp_path / "calendar.ics"))
     monkeypatch.setenv("ASSISTANT_CALENDAR_UPCOMING_INTERVAL", "PT5M")
+    monkeypatch.setenv("ASSISTANT_CALENDAR_UPCOMING_LEAD", "PT1M")
     settings = load_settings()
+    assert "calendar_upcoming_interval" not in Settings.model_fields
+    assert "calendar_upcoming_lead" not in Settings.model_fields
     engine = build_engine(settings, data_dir=tmp_path)
     try:
         jobs = jobs_for(engine, settings)

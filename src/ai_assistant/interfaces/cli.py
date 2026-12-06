@@ -4008,20 +4008,15 @@ def tune(
     held — "never tell me this" is about what is waiting as well as what
     comes next — and it recalls nothing already sent.
 
-    **Three separate acts arm unprompted contact, and none implies
-    another.** For the calendar's upcoming events they are:
+    **Nothing is producing new notifications for now.** The calendar's
+    upcoming-event producer is switched off, and no setting turns it on
+    (ADR-0416). What is already held stays readable here and in
+    'assistant notifications', which prints each record's own class.
 
-    1. The operator arms the producer, in the hub's environment:
-       ASSISTANT_CALENDAR_UPCOMING_INTERVAL, an ISO-8601 duration.
-       'PT15M' is fifteen minutes and 'PT30S' thirty seconds; a bare
-       number such as '15' is refused.
-    2. You grant the read: 'assistant grant calendar --scope notify'.
-       The source is positional — there is no --source option. See
-       'assistant sources' for what this installation offers.
-    3. You raise the class, here:
-       'assistant tune --class upcoming_event --reach interrupt'.
-       Every deployment's classes are whatever its producers declare;
-       'assistant notifications' prints each record's own class.
+    You can still grant the calendar for notices:
+    'assistant grant calendar --scope notify'. The source is positional
+    — there is no --source option. See 'assistant sources' for what
+    this installation offers.
     """
     asked = _tuning(
         notification_class=notification_class,

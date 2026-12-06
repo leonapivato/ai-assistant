@@ -171,7 +171,6 @@ async def test_build_engine_hands_the_facade_the_read_trail_and_wires_no_driver(
     settings = Settings(
         embedder=EmbedderKind.HASHING,
         calendar_reader_path=tmp_path / "calendar.ics",
-        calendar_upcoming_interval=timedelta(minutes=15),
     )
     engine = build_engine(settings, data_dir=tmp_path)
     try:

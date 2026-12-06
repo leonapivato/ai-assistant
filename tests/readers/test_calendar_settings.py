@@ -70,7 +70,6 @@ def test_the_calendar_reader_ships_disabled() -> None:
     settings = Settings()
 
     assert settings.calendar_reader_path is None
-    assert settings.calendar_upcoming_interval is None
 
 
 def test_the_settings_defaults_are_the_readers_defaults() -> None:

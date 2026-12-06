@@ -4364,15 +4364,14 @@ def _help_text(rendered: str) -> str:
     return " ".join(_SGR.sub("", rendered).replace("\u2502", " ").split())
 
 
-def test_the_arming_acts_in_tunes_help_name_what_the_code_actually_calls_them() -> None:
+def test_tunes_help_names_what_the_code_actually_calls_it_and_arms_nothing_removed() -> None:
     """#981: PR #977's body recorded ``assistant grant --source calendar``, which does
     not exist, and the next operator copies the record.
 
     So the record is pinned against the code it describes rather than kept by hand:
-    the source name comes from the reader's own declared identity, the class from the
-    producer that declares it, and the environment variable from ``Settings``' prefix
-    and field name. A rename that leaves the help behind fails here instead of in
-    somebody's terminal a year later.
+    the source name comes from the reader's own declared identity. The upcoming-event
+    producer is removed while ADR-0416 stands (§3:1, §5:1), with the setting that armed
+    it, so the help names neither that setting nor a raise of the producer's class.
 
     The imports reach into two subsystems, which a **test** may do and this module
     may not (golden rule 3, and ``lint-imports`` enforces it on ``interfaces``) —
@@ -4382,14 +4381,13 @@ def test_the_arming_acts_in_tunes_help_name_what_the_code_actually_calls_them() 
     assert result.exit_code == 0
     rendered = _help_text(result.output)
 
-    prefix = Settings.model_config["env_prefix"]
-    assert f"{prefix}calendar_upcoming_interval".upper() in rendered
+    prefix = str(Settings.model_config["env_prefix"])
+    assert "calendar_upcoming_interval" not in Settings.model_fields
+    assert f"{prefix}calendar_upcoming_interval".upper() not in rendered
     assert f"assistant grant {CALENDAR_READER_NAME} --scope notify" in rendered
-    assert f"assistant tune --class {NOTIFICATION_CLASS} --reach interrupt" in rendered
+    assert f"assistant tune --class {NOTIFICATION_CLASS} --reach interrupt" not in rendered
     # The wrong form is named as wrong, so a reader copying from here cannot take it.
     assert "there is no --source option" in rendered
-    # And the duration is given in the form the parser accepts; '15' is refused.
-    assert "'PT15M'" in rendered
 
 
 def test_the_notification_commands_reach_exactly_the_five_operations_adr_0130_ratifies(
