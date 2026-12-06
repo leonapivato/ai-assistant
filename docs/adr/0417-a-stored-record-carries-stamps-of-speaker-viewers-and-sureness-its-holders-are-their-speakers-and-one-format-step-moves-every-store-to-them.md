@@ -299,7 +299,7 @@ the act, as `lower` does today.
 | --- | --- | --- | --- | --- |
 | Memory | `EpisodicMemory` | One score over its parts | Its parts' scores and the hub's stamp: the episode is written by hub code and carries everything the activation saw (ADR-0414 §5:6, §3:6, §4:1) | `home`, `say`, `level`, `placement` |
 | Memory | `RecordedInputMessage`, within an episode | One stamp | Its speaker and sureness from the connection it came by, its viewers from the place when it arrived (ADR-0414 §2:6, ADR-0413 §2:5); a forward established as someone's is its own message (ADR-0414 §4:2) | `say`, `level` |
-| Memory | `RecordedChannelTrigger`, `JoinedInput`, within an episode | One score | Their messages' stamps where they record messages (ADR-0414 §2:4); where they record none, as the hub chat's trigger does, the stamp of the payload they hold, fixed as a recorded message's is from its senders, its connection and its place; a task's firing, the score of the task's instruction (ADR-0414 §16:3, §10:11); an input no person sent, the stamp its connection gives (ADR-0414 §12:2, ADR-0413 §6:17) | `say`, `level`, `labels` |
+| Memory | `RecordedChannelTrigger`, `JoinedInput`, within an episode | One score | Their messages' stamps where they record messages (ADR-0414 §2:4); where they record none, as the hub chat's trigger does, the scores of the stored transcript messages their payload joins, taken together, each message a part named by its position with its score as read (§6:2, §4:14); a task's firing, the score of the task's instruction (ADR-0414 §16:3, §10:11); an input no person sent, the stamp its connection gives (ADR-0414 §12:2, ADR-0413 §6:17) | `say`, `level`, `labels` |
 | Memory | `ActivationUnderstanding`, `PlanningRound`, `ActivationDigest`, within an episode | One score | The activation's score when that pass ran (ADR-0414 §4:3, §5:1) | `shown` |
 | Memory | `EpisodeProcessingRecord` | Its elements' scores, as §6:2 has them | — | `floor`, `mark`, into the episode's score |
 | Memory | `Memory` | One score | Everything that went into it, with ADR-0414 §5:4's extra stamp where narrowed (ADR-0414 §4:3, §5:3, §5:4) | `home`, `say`, `level`, `placement` |
@@ -453,8 +453,8 @@ drop runs, is the owner's ruling at the deploy (§16).
 > **Normative.** Until the last lane, each record type keeps those built fields as read-only values
 > derived from its stamps by §9's derivations, never serialized, stored or sent on the wire.
 
-> **Normative.** Until the last lane, a record type's constructor given the built fields and no
-> score converts them by §9's conversion, and given both refuses.
+> **Normative.** Until the last lane, a record type's constructor given a say, a level and a
+> placement and no score converts them by §9's conversion, and given both refuses.
 
 > **Normative.** No mode constant is added for this build.
 
@@ -468,10 +468,12 @@ drop runs, is the owner's ruling at the deploy (§16).
 > built, outside §9:1 to §9:3, until the lane that retires homes moves its readers and removes
 > both, in a schema change of its own (§8:9).
 
-> **Normative.** A record type whose built fields hold no say and no placement,
-> `ActivationUnderstanding`, `PlanningRound` and `ActivationDigest` among them, is outside §9:3:
-> the format step's lane moves each site that constructs one to give its score, the activation's
-> score when that pass ran (§6), since no built field it holds gives a speaker or a sureness.
+> **Normative.** A constructor given less than a say, a level and a placement is outside §9:3:
+> the format step's lane moves each site that constructs such a record, `ActivationUnderstanding`,
+> `PlanningRound`, `ActivationDigest`, `RecordedInputMessage`, `RecordedChannelTrigger`,
+> `JoinedInput`, `NotificationCandidate`, `ObservationFinding`, `StoryHeader`, `ActivationEffect`,
+> `Pin`, `StyleMark`, `TelegramUpdateLabel` and `PlaceSettings` among them, to give its score or
+> viewers as §6 has them, since no conversion recovers a speaker, a sureness or viewers its built fields do not hold.
 
 **The derivations, stamps to built fields.** With the owner the one person admitted, every score
 gives each built field:
