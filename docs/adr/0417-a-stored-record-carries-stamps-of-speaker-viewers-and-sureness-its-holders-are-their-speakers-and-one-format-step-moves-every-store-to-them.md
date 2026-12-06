@@ -1,6 +1,6 @@
 # 417. A stored record carries stamps of speaker, viewers and sureness, its holders are their speakers, and one format step moves every store to them
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: the first contract decision of the one build of ADR-0413, ADR-0414 and the permissions
   decision. It fixes the types and stored shapes that build needs and decides nothing about how the
