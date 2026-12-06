@@ -1,6 +1,6 @@
 # 411. A person's work may write into that person's own place at no authority, whatever voices it holds
 
-- Status: Partially superseded by ADR-0424 (§2:2's *and a hub with no store of place settings holds every place at its audience (ADR-0372 §2:2)*: a place with no settings record starts as a default chat)
+- Status: Partially superseded by ADR-0424 (§2:2's *and a hub with no store of place settings holds every place at its audience (ADR-0372 §2:2)*: a place with no settings record whose audience is not anyone starts as a default chat)
 - Date: 2026-12-02
 - Scope: an amending decision of milestone 23's authority half (acceptance
   [#3798](https://github.com/leonapivato/ai-assistant/issues/3798), batch
@@ -19,7 +19,7 @@
 - **Partially supersedes** ADR-0397 (§6:3, §6:6), ADR-0391 (§6:2, §6:5's last sentence) and
   ADR-0407 (§8:1, §8:3, §8:5, §15's table), each in the scope §9 gives: for a person's work, and a
   text into a place that is that person's own.
-- Partially superseded: 2026-12-06 by [ADR-0424](0424-every-tool-is-the-hubs-and-shown-in-every-chat-for-now-and-every-place-starts-as-a-default-chat.md) — §2:2's *and a hub with no store of place settings holds every place at its audience (ADR-0372 §2:2)*: a place with no settings record has as its starting viewers its audience with its carrier together with `group:common-providers`, so it starts as a default chat (ADR-0424 §3:1). The rest of §2:2 stands, its *and its start level (ADR-0372 §2:1) is that audience, not set wider* among it, so a place with no record is no person's own (ADR-0424 §3's note). Every other clause stands. This replacement takes effect on ratification of ADR-0424. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-06 by [ADR-0424](0424-every-tool-is-the-hubs-and-shown-in-every-chat-for-now-and-every-place-starts-as-a-default-chat.md) — §2:2's *and a hub with no store of place settings holds every place at its audience (ADR-0372 §2:2)*: a place with no settings record has as its starting viewers its audience with its carrier together with `group:common-providers`, so it is a default chat wherever its audience is not anyone (ADR-0424 §3:1, §3:4). The rest of §2:2 stands, its *and its start level (ADR-0372 §2:1) is that audience, not set wider* among it, so a place with no record is no person's own (ADR-0424 §3's note). Every other clause stands. This replacement takes effect on ratification of ADR-0424. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
