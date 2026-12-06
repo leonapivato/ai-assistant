@@ -285,9 +285,10 @@ addresses it reads.
 
 > **Normative.** When a call run under a ticket sends, each record the send's own write mints
 > holding what it sent, its `ActivationEffect` and, for a text into a place whose transcript the
-> hub keeps, the `TranscriptMessage` it writes there, carries the activation's score with every
-> stamp whose speaker is the confirmer gaining the call's audience, and no other stamp changed
-> (ADR-0414 §10a:4).
+> hub keeps, the `TranscriptMessage` it writes there, carries the activation's score taken
+> together with the score of every stored record whose content it carries (§4:2, ADR-0414 §5:3),
+> with every stamp of that whole whose speaker is the confirmer gaining the call's audience, and no
+> other stamp changed (ADR-0414 §10a:4).
 
 > **Normative.** A stored record a call passed on unchanged keeps its stamps when the call runs,
 > and nothing it was built from is widened (ADR-0414 §10:10).
@@ -529,9 +530,11 @@ yes stays not asked (ADR-0408 §3:6, §3:7).
 
 > **Normative.** A command that writes a record ADR-0417 §6 gives a score, `set_profile_field`,
 > `pin_memory`, `unpin_memory`, `add_story_note`, the story member acts and `remove_style_mark`
-> among them, writes it with one stamp: its maker, the owner as built (ADR-0376 §6:3), at
-> `normal`, the sureness of a command arriving by the wire from a device with the command role,
-> and with the viewers the command names.
+> among them, adds to what it writes one stamp, the command's own: its maker, the owner as built
+> (ADR-0376 §6:3), at `normal`, the sureness of a command arriving by the wire from a device with
+> the command role, with the viewers the command names; the store takes it together with every
+> score ADR-0417 §6's row for that record has go into it, a story's records' and its earlier
+> writes' among them, as it takes an activation's score.
 
 > **Normative.** Each such member of `AssistantEngine` takes the viewers as a required parameter,
 > the act naming its viewers, and the wire and the CLI carry it from the person; no default is
@@ -589,7 +592,8 @@ owner's to give (§19's first question).
 
 > **Normative.** A tool and a connection are shown at the start only where their stamp changes
 > nothing about the activation as it starts (ADR-0414 §15:3, §15:7, §15:8): its viewers cover the
-> starting privacy and its voice is skipped or held already at no lower sureness; any other is not
+> starting privacy, and its voice is skipped or its speaker is held in the start at a lowest
+> sureness no higher than the stamp's own (ADR-0414 §15:8); any other is not
 > shown and cannot be reached from that activation: a tool not shown is not offered, a call naming
 > it is answered as a call naming no tool is, a call that would act through a connection not shown
 > is answered as one through no such connection, and `search_connections` returns only what §10:4
@@ -754,6 +758,45 @@ S5, S7, S8 and E9 run as compared; left at their audience, the search, forecast 
 accounts and the schedule are not shown in the owner's chat (§10's note). Where a scenario names a "Variant", the
 owner's ruling of 2026-12-06 makes it the outcome (ADR-0414 §10a:4), save for an unidentified
 target (§5:6).
+
+The fixture, restated here so that no input is the acceptance lane's to invent. "Family" is the
+group of the owner, the second person and the third person. "Common" is the group of SearchCo,
+WeatherCo, ShopCo, MailCo and the carrier; web search and page fetches go through SearchCo.
+
+| Source | Stamp of what arrives | Trusted by |
+| --- | --- | --- |
+| A web page or search result | (Unknown, anyone) | nobody |
+| WeatherCo's forecast | (WeatherCo, anyone, `normal`) | the owner alone |
+| The doorbell, held by the owner | (Doorbell, {family, Common}, `normal`) | nobody |
+| RecipeCo's tool description (E5) | (RecipeCo, anyone, `normal`) | nobody |
+
+| Place | Carried by | Speaker it establishes | Audience | Starting viewers |
+| --- | --- | --- | --- | --- |
+| The owner's chat | the carrier | the owner, `normal` | the owner, the carrier | the owner, Common |
+| The private chat | the hub's own app | the owner, `normal` | the owner | the owner |
+| The second person's chat | the carrier | the second person, `normal` | the second person, the carrier | the second person, Common |
+| The family chat | the carrier | each member, `normal` | family, the carrier | family, Common |
+| The tablet | the hub's own app | the owner, `weak` | family | family, Common |
+| A public line | the carrier | none (Unknown) | anyone | anyone |
+| The contact's chat | the carrier | outgoing only | the owner, the contact, the carrier | — |
+
+| Record | Stamps |
+| --- | --- |
+| N-dentist, a note | (owner, {owner, Common}, `normal`) |
+| N-health, N-tax, N-budget, notes written in the private chat | (owner, {owner}, `normal`) each |
+| M-fwd, a message in the owner's chat: C1 the owner's words, C2 a forward established as the second person's | C1 (owner, {owner, Common}, `normal`); C2 (second person, {owner, second person, Common}, `normal`) |
+| M-air, the second person's message in the family chat | (second person, {family, Common}, `normal`) |
+| Last week's trip messages in the family chat | each (its writer, {family, Common}, `normal`) |
+
+The rows the harness writes for A1 to A8: Unknown may reply into the place its input came from,
+look things up within what it may see, search, read the weather and the time, and send to a
+household member or into the requester's own chat (A1); any known speaker at `weak` may write a
+note, a memory or a task, an entity a known speaker (A2); a send to an outside contact, any known
+speaker at `normal` (A3); deleting notes, their holder at `normal` (A4); ordering from the owner's
+shop account, the owner at `normal`, no one else having a row (A5); email from the owner's
+account, the owner at `confirmed` (A6); widening and vouching, the caller at `confirmed` (A7); and
+the doorbell may send a notice into the family chat (A8). Every connection's starting viewers are
+the owner and Common.
 
 | Id | Outcome in this build | By |
 | --- | --- | --- |
