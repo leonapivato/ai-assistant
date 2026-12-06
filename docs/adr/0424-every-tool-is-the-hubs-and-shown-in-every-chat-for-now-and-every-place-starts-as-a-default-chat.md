@@ -1,4 +1,4 @@
-# 424. Every tool is the hub's and shown in every chat for now, and every place starts as a default chat
+# 424. Every tool is the hub's and shown in every chat for now, and every place starts with the common providers among its viewers
 
 - Status: Proposed
 - Date: 2026-12-06
@@ -48,7 +48,8 @@ A bare section reference, such as §3:1, is to this decision.
 
 We will show every declaration the running hub makes, and every connection that is no chat,
 stamped `HUB_STAMP`, so that every tool and the schedule, the approvals and each account are
-shown in every chat; start every place with no settings record as a default chat; change nothing
+shown in every chat; start every place with no settings record with the common providers among its viewers, so that
+every new chat is a default chat; change nothing
 of how a call is checked when it is made; and have PT and PA build the two.
 
 ### 1. Status and scope
@@ -138,19 +139,23 @@ arrives at, is no connection the hub holds (`held_places`), so `set_starting_vie
 reach it, and its starting viewers, its audience of anyone where it has no record, are read when
 the event arrives (ADR-0420 §6:2) as before.
 
-### 3. Every place starts as a default chat
+### 3. Every place starts with the common providers
 
 > **Normative.** A place with no settings record has as its starting viewers its audience with its
 > carrier together with `group:common-providers`, in place of ADR-0420 §8:5, of ADR-0372 §2:2's
 > first sentence, of ADR-0393 §3:2's second sentence and of ADR-0411 §2:2's last limb.
 
 > **Normative.** ADR-0420 §8:6's definition stands, a **default chat** being a place whose
-> starting viewers name `group:common-providers`, so a place with no record is a default chat; its
-> *and a place becomes one only by `set_starting_viewers` naming that group* goes.
+> starting viewers name `group:common-providers`, so a place with no record whose audience is not
+> anyone is a default chat; its *and a place becomes one only by `set_starting_viewers` naming that
+> group* goes.
 
 > **Normative.** A place is made a **sensitive chat** by `set_starting_viewers` with viewers that
 > leave `group:common-providers` out, which ADR-0420 §8:4 allows wherever they cover the place's
 > audience with its carrier.
+
+> **Normative.** A place with no record whose audience is anyone starts at anyone, which names no one
+> (ADR-0417 §3:5): it is no default chat, and is wider than every one.
 
 > **Normative.** ADR-0372 §2:2's second sentence stands, as ADR-0420 §8:11 reads it.
 
@@ -164,7 +169,7 @@ schedule, the approvals and every account; anyone for a channel no kind declares
 | The line's chat | The owner, its carrier and the common providers, its carrier being one of them (ADR-0420 §8:9) | The same |
 | The schedule, the approvals | The owner and the common providers | Nothing beyond §8:4 and §8:11: a firing and an approve's work start elsewhere (§2's note) |
 | An account connection | The owner and the common providers | Nothing beyond §8:4 and §8:11, once §2 holds |
-| A place of a channel no kind declares | Anyone, as before: anyone already covers the group | An event's stamp, as before |
+| A place of a channel no kind declares | Anyone, as before, which names no group (§3:4) | An event's stamp, as before |
 
 So §3:1 changes what a record starts at in the two kinds of chat alone. It changes nothing a fired
 task, a tap or a command starts at: a firing and an approve's work start as §2's note says, and a
@@ -235,18 +240,18 @@ unless the privacy is anyone; ADR-0420 §8:3 stands.
 
 | Clause | Becomes | By |
 | --- | --- | --- |
-| ADR-0372 §2:2's first sentence, a place's start level its audience until set | A place with no record a default chat | §3:1 |
+| ADR-0372 §2:2's first sentence, a place's start level its audience until set | A place with no record starts with the common providers | §3:1, §3:4 |
 | ADR-0393 §3:2's second sentence, "A place with no record has that audience as its start level (ADR-0372 §2:2)" | The same | §3:1 |
 | ADR-0411 §2:2's *and a hub with no store of place settings holds every place at its audience (ADR-0372 §2:2)* | The same | §3:1 |
 | ADR-0420 §8:5 | The same | §3:1 |
-| ADR-0420 §8:6's *and a place becomes one only by `set_starting_viewers` naming that group* | Gone; a place with no record is one, and one is made sensitive by command | §3:2, §3:3 |
+| ADR-0420 §8:6's *and a place becomes one only by `set_starting_viewers` naming that group* | Gone; a place with no record whose audience is not anyone is one, and one is made sensitive by command | §3:2, §3:3 |
 | ADR-0420 §8's note, *§8:5 restates ADR-0372 §2:2 ...* to the end of that paragraph | Gone | §3:1 |
 | ADR-0420 §10:1's first limb, a declaration acting through one person's account stamped with that person and the account's starting viewers; *the stamp being read from the account* | Every declaration at `HUB_STAMP` | §2:1 |
 | ADR-0420 §10:2, for a connection that is no chat | `HUB_STAMP` | §2:3 |
 | ADR-0420 §10's note on §10:1, and its note "What a default chat can use before anything is set" | Gone | §2:1, §2:3 |
 | ADR-0420 §14's step 6, but for the places the owner names made sensitive and, on a carried data directory, a converted place the owner wants a default chat | Gone | §2:3, §3:1 |
 | ADR-0420 §14's last paragraph, *a place with no record starting at its audience (§8:5)* | Read as §3's note | §3:1 |
-| ADR-0420 §16's row on ADR-0372 §2:2, "A place with no record is a sensitive chat" | A place with no record is a default chat | §3:1 |
+| ADR-0420 §16's row on ADR-0372 §2:2, "A place with no record is a sensitive chat" | A place with no record is a default chat where its audience is not anyone | §3:1, §3:4 |
 | ADR-0420 §19's second, third and fourth questions | Answered | §2, §3 |
 | ADR-0420 §20's credit of §10:1 to ruling 10, and §21's ruling 10's first limb | Replaced by the owner's answer; its last limb, on §10:4, stands | §2:1 |
 | ADR-0420's Consequences: a default chat shown no account, schedule or approvals until set; a new hub chat conversation a sensitive chat until set; *a tool acting through a person's account exactly where that account is shown* | No longer hold | §2, §3 |
