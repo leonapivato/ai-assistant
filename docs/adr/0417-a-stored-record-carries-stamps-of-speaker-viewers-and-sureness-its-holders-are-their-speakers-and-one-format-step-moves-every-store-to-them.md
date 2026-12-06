@@ -358,8 +358,9 @@ What `WorkFor` decided is decided as ADR-0414 §14:4 lists, a work's requesters 
 authority it carries. A slice can hold a record its holder cannot see (ADR-0414 §3:3); whether an
 export shows such a record, and who exports Unknown's slice, which ADR-0414 §14:2 gives to "any one
 of those who may see it", are the powers decision's. A bound that sees by home, `SightBound`'s
-`domain`, retires with the home; how a sight reads stamps is the privacy-in-use decision's and the
-later decision on what the hub's own work may read (ADR-0414 §8, §14:5).
+`domain`, retires with the home; how an activation's sight reads stamps is the privacy-in-use
+decision's (ADR-0414 §8), and what the hub's own work reads and tends once a record has no home is
+ADR-0416's (ADR-0416 §7:1).
 
 ### 8. The format step
 
@@ -639,6 +640,12 @@ gives; it gives no entity or contact an identity itself (ADR-0415 §1:5), as §5
 that do; and its hub's voice stands at normal, as its stamp has it (ADR-0415 §8:2), which is
 `HUB_STAMP`. Nothing here changes a rule of it.
 
+**ADR-0416**, which merged while this decision was in review, was read the same way: the jobs it
+stops write none of the records §6 gives them while it stands (ADR-0416 §2:1), and §6 fixes their
+shapes for the types that remain; the episode carries everything the activation saw (ADR-0416
+§4:3), as §6's first row has it; and it is the decision ADR-0414 §14:5 waits on (ADR-0416 §7:1).
+Nothing here changes a rule of it.
+
 Read through and standing: ADR-0393 §4:1, §4:2, §5:3, §5:4 and §8:1, ADR-0395 §2:1 to §2:4 and
 ADR-0407 §5, as the stored form until the format step (ADR-0413 §1:3, ADR-0414 §1:3); ADR-0326
 whole; ADR-0353 §9:6, as a precedent only.
@@ -658,8 +665,8 @@ Lanes that touch `core` never run together.
    derivations, with no change in what the hub does. After 1, and after the owner's recorded ruling
    (§8:6). It and 2 are each a `core` lane, in either order.
 4. **The consumers**, each a lane of its own, after 3: what an activation writes and its episode's
-   parts (ADR-0414 §5, §4); stores that see by stamps and the slice (§7), after the later decision
-   on what the hub's own work may read (ADR-0414 §14:5); and each lane the check decision and the
+   parts (ADR-0414 §5, §4); stores that see by stamps and the slice (§7), the decision ADR-0414
+   §14:5 waits on being ADR-0416 (ADR-0416 §7:1); and each lane the check decision and the
    privacy-in-use decision scope.
 5. **The last lane.** §9:6's removals, after every consumer.
 
