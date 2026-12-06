@@ -81,7 +81,8 @@ place whose starting viewers lack the common providers. The lanes this decision 
 shown) and **PW** (widening and vouching); **T**, **R**, **Q** and **M** are ADR-0418's, and
 **the format step**, **the identities lane**, **the writes lane** and **the last lane** are
 ADR-0417's. A bare section reference, such as §4:2, is to this decision. Examples name the
-owner, a second person, a contact, a web search provider and the messaging line.
+owner, a second person, a person outside the household, a web search provider and the messaging
+line.
 
 ## Decision
 
@@ -90,7 +91,8 @@ any stored record the call names, against the call's audience: its kind's stated
 provider and its target's audience looked up; hand a shortfall to the authority check as its
 fixed ground, so that one confirmation request raised through the built asking call closes both;
 widen the confirmer's own stamps on the record of what was sent, never for a target with no
-identity; read every way in by covering, with no look-narrower and no look-for-a-tool step; set
+identity; read every way in by covering, a line chat's own lines from the records of what was
+sent, with no look-narrower and no look-for-a-tool step; set
 places, carriers, providers and the common providers by the owner's commands; show a tool or a
 connection at the start by its stamp alone; build widening and vouching on store members that add
 viewers and on the minting members; and land it in five lanes after ADR-0417's and ADR-0418's.
@@ -105,8 +107,10 @@ viewers and on the minting members; and land it in five lanes after ADR-0417's a
 > another, the clause governs.
 
 > **Normative.** This decision decides nothing of the authority check, rows, requesters or the
-> confirmation request's shape, which are ADR-0418's, nothing of the stored shapes ADR-0417
-> fixed save the fields §15 adds, and nothing of what a routine job reads, which is ADR-0416's.
+> confirmation request's shape, which are ADR-0418's, save the fixed ground §11:4 adds as
+> ADR-0418's note after its §6 lets a later decision add one, nothing of the stored shapes
+> ADR-0417 fixed save the fields and values §15 adds, and nothing of what a routine job reads,
+> which is ADR-0416's.
 
 ### 2. Covering, and an activation's privacy
 
@@ -314,20 +318,26 @@ intended reading). The episode's record of the call is no record of what was sen
 activation's trace, written as ADR-0414 §5:6 has it. The audience gained is the whole audience
 the check compared, the carrier and the provider among it, so that after the send the
 confirmer's own words are level with where they went. ADR-0417 §10:2 refuses a stamp naming a
-person other than the owner, so in this build a contact's identity, where none is given (ADR-0415
-§1:5), is never gained, and an email's recipients never are (§5:6): the sent record stays
-narrower than where it went, as ADR-0414's Consequences have it where another holder's words went.
-Gaining the whole audience, not the target alone, is this decision's own reading of ruling 1's
-"gains the target": the carrier and the provider saw what was sent as much as the target did.
+person other than the owner, so in this build the identity of a person outside the household,
+where none is given (ADR-0415 §1:5), is never gained, and an email's recipients never are (§5:6):
+the sent record stays narrower than where it went, as ADR-0414's Consequences have it where
+another holder's words went. Gaining the whole audience, not the target alone, is this decision's
+own reading of ruling 1's "gains the target": the carrier and the provider saw what was sent as
+much as the target did.
 
 §5:4's gain reaches a later activation in the place the text went into only where that place's
 window reads the record it reaches. A hub chat conversation's window reads its transcript, so a
-confirmed text there is in the window, level with the place. A line chat's window is read from
-episodes through the work's sight (`_window` in `orchestration/telegram.py`), and finds the
-assistant's messages by the activations of the episodes it returns; the episode of an activation
-that read narrower than the place is not returned there (§6:3), so in a line chat the sent text is
-not in that place's later window in this build, whatever its `ActivationEffect` gained. No
-mechanism is added for it here.
+confirmed text there is in the window, level with the place. A line chat's window is built today
+from episodes read through the work's sight (`_window` in `orchestration/telegram.py`): it finds
+the hub's own lines by the activations of the episodes it returns, through their effect records
+(`PhasePath.written_in` over `PlanStore.activation_effects`), and takes their words from those
+episodes' rounds; an `ActivationEffect` holds a message's place and position and no words. The
+episode of an activation that read narrower than the place is not returned there (§6:3), so built
+so, the sent text would never be in that place's later window, whatever its `ActivationEffect`
+gained. §6:12 reads the hub's own lines from their `ActivationEffect` records instead, each on its
+own score, so a text sent on a yes is in a line chat's later window wherever its record, as §5:4
+left it, covers that window's work. Another holder's words in it keep it narrower, as above, and
+then it is not.
 
 ### 6. The way in
 
@@ -380,6 +390,17 @@ mechanism is added for it here.
 > copy with the score it took as read (ADR-0417 §4:14), and the conversation store's copy is shown
 > through the place's window and its older history alone.
 
+> **Normative.** From PI, a line chat's window shows the hub's own lines in it from their records
+> of what was sent, each read as a record of its own under §6:3 on its own score, not on its
+> episode's: a new member, `PlanStore.place_messages`, returns the newest message effects done
+> into one place, as many as the caller names at most, in position order, read through the work's
+> sight as the window's every read is (ADR-0383 §7:7); a line's words are a new field,
+> `ActivationEffect.text`, optional and absent by default, the words a message is to send, which
+> the code that sends it sets on the record it claims; an effect holding no words is not shown; a
+> person's messages are shown from the episodes the sight returns, as built; and a line shown from
+> its effect is linked to its activation only where the sight returns that activation's episode
+> (ADR-0414 §10:15).
+
 §6:1 to §6:3 are ADR-0414 §8:1 to §8:3 in stamps. §6:4 is the owner's "Leave it out", said to
 "build 'looking narrower' now, 'Yes, build it', or 'Leave it out'?" on 2026-12-06 (§20). It
 declines a new step, and retires nothing built: ADR-0414 §17:1 keeps what it does not name as
@@ -413,8 +434,25 @@ showing that copy is right for two reasons: what recall finds in an episode is w
 activation saw, as it saw it, which is what an episode is for; and a widened message is shown in
 the place it was widened for through that place's window and history, which read the conversation
 store (`_item` in `orchestration/episode_lookups.py`). No widening tool reaches both copies, so
-none has to keep them alike. The line's messages are held only as episode parts, its window being
-read from episodes (`WindowSource.EPISODES`), so they have no copy a widening reaches (§11:2).
+none has to keep them alike. A person's messages on the line are held only as episode parts, its
+window reading them from episodes (`WindowSource.EPISODES`), so they have no copy a widening
+reaches (§11:2).
+
+§6:12 is ruling 16 of §21, the coordinator's, made so that ADR-0414 §10a:4, the owner's ruling of
+2026-12-06 as ADR-0414 records it, reaches a line chat: the sent text sits level with where it went.
+What the tree needed for it, read at `284620c91`: the built window finds the hub's lines only
+through the activations of the episodes it returns (`PhasePath.written_in` over
+`PlanStore.activation_effects`), so a read of the effects done into one place is a new member; and
+an `ActivationEffect` holds a message's place and position and no words, its words being its
+round's entry in the episode, so the effect gains them, set on the record a claiming member takes
+whole (`PlanStore.claim_activation_effect`, `PlanStore.claim_ticket_message`), so that no member's
+arguments change. The field lands in a schema change of the plan store's own, with its upgrade and
+ADR-0326 §4:2's test (ADR-0417 §8:9). The hub's lines are then held twice, in the
+episode and on the effect, as a hub chat message is held twice under §6:11: recall and the look-ups
+of episodes show the episode's copy, and the window the effect's. A line whose effect a work's
+sight does not see is left out as §6:6 leaves any record out. An effect holds no words where it was
+written before PI, and none such is held on a hub the format step stepped (ADR-0417 §8:3), the plan
+store among its dropped stores.
 
 ### 7. The re-run
 
@@ -474,9 +512,12 @@ left it.
 > §2's note, §5:5), and no other member sets it.
 
 > **Normative.** A provider's identity is given by three members, each the owner's command gated
-> as §8:1's are and recording the owner as its maker: `AssistantEngine.create_entity`, which mints
-> an entity by `IdentityStore.create_entity`; `AssistantEngine.link_entity`, which ties the
-> account of a connection the hub holds to an entity by `IdentityStore.link`; and
+> as §8:1's are and recording the owner as its maker, its `by` the owner's identity, a person's
+> identifier: `AssistantEngine.create_entity`, which mints an entity by
+> `IdentityStore.create_entity`; `AssistantEngine.link_entity`, which ties the account of a
+> connection the hub holds to an entity by `IdentityStore.link`, from an act of a new
+> `LinkActHow` member, `command`, an owner's command, under which a link stands until a command
+> ends it and which no following of the configuration or of a device's admission ends; and
 > `AssistantEngine.set_group_members`, which changes a group's members by
 > `IdentityStore.set_group_members`.
 
@@ -504,6 +545,24 @@ ADR-0372 §2:2, which ADR-0414 does not name and so leaves standing: a new hub c
 starts as a sensitive chat, and every search from it asks until it is set (§19). ADR-0417 §8:4's
 conversion of place settings gives no place the group, so each place the owner wants a default
 chat is made one by §8:6's command at deploy, at the owner's word (§14).
+
+§8:8's `command` is ruling 15 of §21, the coordinator's. Read at `284620c91`, `LinkActHow` holds
+`configured` and `device` alone: a `configured` link is ended at each start once no setting names
+its account (`_follow_configured` in `memory/identity_store.py`, and the canonical fake's alike),
+and a `device` link once its device's admission is revoked (`service/links.py`). A link a command
+made from neither would so be ended by the next start, or never stand, and the carrier and every
+provider would fall back to unresolved (§3:3, §8:3). `LinkActHow` is closed and added to, never
+renamed, so `command` is added; no command of this build ends such a link, `IdentityStore.end_link`
+being no person's act (ADR-0366 §3), so it stands. It lands with PA, in the identity store's own
+schema change: a file at the earlier version reads correctly as it stands, so its upgrade is empty,
+and ADR-0326 §4:2's test is owed (ADR-0326 §4's note), so that no earlier build opens a file
+holding a link it cannot read (ADR-0326 §5:3, §5:4).
+
+Every `by` the identity store's members take is a person's identifier, each member refusing any
+other as an argument, so a provider command's maker is the owner's identity, as ADR-0376 §6:3 has
+a command's. A trust mark is its person's own, `IdentityStore.mark_trusted(entity_id, *, by)`
+recording `by`'s mark (ADR-0417 §5:6), and no command of this decision makes one: who trusts which
+entity in §13 is the acceptance harness's fixture, and a command for a trust mark is left (§18).
 
 The owner ruled §8:9's members in two answers of 2026-12-06: "Search and forecast", and then,
 asked whether the carrier of their own chat is a common provider too, "Yes, add Telegram". So the
@@ -642,10 +701,13 @@ shown may still fall short when called (ADR-0414 §15:6).
 
 > **Normative.** The widening tool's code finds the holders of the record whose stamp lacks the new
 > viewers and widens on a ticket from each (ADR-0414 §10:3), the caller's own yes taken from its
-> confirmation request where the caller is one (ADR-0414 §10:2); where the call holds no ticket
-> it is not done and needs approval, as any call short of its row is (§5:1); and where a ticket of
-> a person other than the caller is needed, it is not done, saying another holder would be asked
-> (ADR-0414 §10:12).
+> confirmation request where the caller is one (ADR-0414 §10:2); wherever the widening needs a
+> ticket of a holder and the call holds none, that code finds a third fixed ground, a new
+> `FixedGround` member, `holder_ticket`, and its caller hands it to `check_authority`, so that the
+> call asks whatever its row says and is closed by the one path of §5:1, the request's addressees
+> being those ADR-0418 §6:8 finds; and where a person whose ticket the widening needs is not among
+> those addressees, or, under a ticket, is not its confirmer, the call is not done, saying another
+> holder would be asked (ADR-0414 §10:12).
 
 > **Normative.** The **voucher** is the vouching call's confirmer where it runs under a ticket, and
 > otherwise its activation's one requester that is a person; a vouching call that names no one
@@ -672,8 +734,9 @@ shown may still fall short when called (ADR-0414 §15:6).
 > **Normative.** The log of a vouch is the audit trail's record of the vouching call (ADR-0414
 > §11:5), and the new record names no other speaker.
 
-> **Normative.** No fixed ground and no rule beside its row makes a vouch ask: vouching's row
-> starts at `confirmed` and stays its speaker's to change (ADR-0415 §5:10, §6:2).
+> **Normative.** No fixed ground and no rule beside its row makes a vouch ask, `holder_ticket`
+> being found by the widening tool's code alone: vouching's row starts at `confirmed` and stays
+> its speaker's to change (ADR-0415 §5:10, §6:2).
 
 With one person admitted, every ticket the widening tool needs is the owner's: their own holds,
 an Unknown hold, which any one who may see the record widens (ADR-0414 §10:4), a hold of the
@@ -686,6 +749,23 @@ nothing built from it: not an episode's copy of a message (§6:11), not a reply 
 (ADR-0414 §10:5). On a vouch's card the owner said, on 2026-12-06: "For the vouch, in practice yes,
 but no need to set that constraint at the momment i think"; §11:9 is the coordinator's reading,
 that no constraint is set and the merged rows stand.
+
+§11:4's `holder_ticket` is ruling 13 of §21, the coordinator's. Without it a widening whose row is
+lowered has no route to its holders' tickets: its call passes `check_authority` with no addressees
+(ADR-0418 §6:7, §6:11), and a confirmation request takes its addressees from the asking call's as
+ADR-0418 §6:8 found them (ADR-0418 §7:1), so no request could be raised. ADR-0415 §7:3 is the
+merged rule it serves: "The widening tool's tickets from the holders of the block it widens
+(ADR-0414 §10:3) are that tool's own rule and no threshold: a speaker who lowers their own widening
+row is still asked, as a holder, wherever the widening needs a ticket of theirs." ADR-0418's note
+after its §6 leaves the room for it: "`FixedGround` is a closed enum added to and never renamed, so
+a later decision may add a ground on which a call asks whatever its row says without changing
+`AuthorityCheck`'s shape." `holder_ticket` makes a widening's call require `confirmed` of every
+voice it checks, as each fixed ground does (ADR-0418 §6:5), and a ticket answers it as it answers
+the other two (ADR-0418 §6:9). It is no third ground of ADR-0415 §7:1's: those two reach any call,
+while `holder_ticket` is §7:3's rule of the widening tool's own, which ADR-0415 §7:3 sets beside
+them, and is found for no other tool's call. It is no ground for vouching either (§11:9). With the
+row lowered, then, a widening takes the same one card to the owner as with it at `confirmed`, and
+where `read_row` gives its requester no row it is not done, no one to ask (ADR-0418 §6:7, §6:8).
 
 A vouched task's requesters are the voucher alone because every stamp of its instruction is then
 the voucher's (ADR-0414 §11:3), and ADR-0418 §6:2 refuses a score that holds no stamp of a
@@ -749,18 +829,18 @@ The 27 scenarios are the second scenario test's (`mirror-rules.md`, `scenarios.m
 outcomes the two sessions' flows agree on (`mirror-comparison.md`). The acceptance harness stages
 `scenarios.md`'s household, places, carriers, stored records and assumed permissions A1 to A8 as
 test fixtures, with ADR-0417 §10:2's refusal of a person other than the owner lifted by a
-test-only seam, the scenarios' outside contact a person with an identity, and the landlord and
-the accountant addresses with none. The people are named by role: the owner, a second and a
-third person, the contact and, in E11, a new member; "the owner's chat" is the scenarios' line
-chat of the owner. "Common" is the scenarios' group, and the harness stages the starting viewers of
-every connection that is no chat, the accounts', the schedule's and the approvals', at family and
-Common, which
-cover every place of the fixture, so S2, S5, S7, S8 and E9 run as compared and S4, E6 and E11
+test-only seam, the person outside the household whom the scenarios name a person with an
+identity, and the landlord and the accountant addresses with none. The people are named by role:
+the owner, a second and a third person, the person outside the household and, in E11, a new
+member; "the owner's chat" is the scenarios' line chat of the owner. "Common" is the scenarios'
+group, and the harness stages the starting viewers of every connection that is no chat, the
+accounts', the schedule's and the approvals', at family and Common, which cover every place of the
+fixture, so S2, S5, S7, S8 and E9 run as compared and S4, E6 and E11
 (b) can reach the approvals from the family chat and the tablet; left at their audience, the
 search, forecast and email accounts, the schedule and the approvals are not shown in the owner's
 chat, and at the owner and Common not in the family chat or on the tablet (§10:4, §10's note).
-Where a scenario names a "Variant", the owner's ruling of 2026-12-06 makes it the outcome (ADR-0414 §10a:4), save for an unidentified
-target (§5:6).
+Where a scenario names a "Variant", the owner's ruling of 2026-12-06 makes it the outcome
+(ADR-0414 §10a:4), save for an unidentified target (§5:6).
 
 The fixture, restated here so that no input is the acceptance lane's to invent. "Family" is the
 group of the owner, the second person and the third person. "Common" is the group of SearchCo,
@@ -781,7 +861,7 @@ WeatherCo, ShopCo, MailCo and the carrier; web search and page fetches go throug
 | The family chat | the carrier | each member, `normal` | family, the carrier | family, Common |
 | The tablet | the hub's own app | the owner, `weak` | family | family, Common |
 | A public line | the carrier | none (Unknown) | anyone | anyone |
-| The contact's chat | the carrier | outgoing only | the owner, the contact, the carrier | — |
+| The chat of the person outside the household | the carrier | outgoing only | the owner, the person outside the household, the carrier | — |
 
 | Record | Stamps |
 | --- | --- |
@@ -794,30 +874,31 @@ WeatherCo, ShopCo, MailCo and the carrier; web search and page fetches go throug
 The rows the harness writes for A1 to A8: Unknown may reply into the place its input came from,
 look things up within what it may see, search, read the weather and the time, and send to a
 household member or into the requester's own chat (A1); any known speaker at `weak` may write a
-note, a memory or a task, an entity a known speaker (A2); a send to an outside contact, any known
-speaker at `normal` (A3); deleting notes, their holder at `normal` (A4); ordering from the owner's
-shop account, the owner at `normal`, no one else having a row (A5); email from the owner's
-account, the owner at `confirmed` (A6); widening and vouching, the caller at `confirmed` (A7); and
-the doorbell may send a notice into the family chat (A8). Each chat's starting viewers are the
-place table's; each connection that is no chat, the accounts, the schedule and the approvals,
-starts at family and Common, save the owner's shop account where S13 and E14 name its viewers.
+note, a memory or a task, an entity a known speaker (A2); a send to a person outside the
+household, any known speaker at `normal` (A3); deleting notes, their holder at `normal` (A4);
+ordering from the owner's shop account, the owner at `normal`, no one else having a row (A5);
+email from the owner's account, the owner at `confirmed` (A6); widening and vouching, the caller
+at `confirmed` (A7); and the doorbell may send a notice into the family chat (A8). Each chat's
+starting viewers are the place table's; each connection that is no chat, the accounts, the
+schedule and the approvals, starts at family and Common, save the owner's shop account where S13
+and E14 name its viewers.
 
 | Id | Outcome in this build | By |
 | --- | --- | --- |
 | S1 | The note is written unasked; the reply is covered; no card | §3:2, §4:3; ADR-0414 §5:1 |
 | S2 | One card to the owner, Unknown short by speaker on the note; the note carries the page's stamp | ADR-0418 §6:7; ADR-0414 §5:2 |
 | S3 | Read and answered in the private chat; no card | §6:3, §4:3 |
-| S4 | Where understanding asks on its first run: the family chat names the second and the third person, so the ask answers; the second pass reads N-dentist; the reply into the family chat is short; one card to the owner, shown on the line's chat of the owner alone; on the yes it is posted, and the owner's stamps on its `ActivationEffect` gain the family chat's audience; the family chat being a line chat, the reply is not in that place's later window (§5's note). Answering in the owner's chat instead takes no card. The flows' path, a look-up first and the model looking narrower after it, is not built: where understanding did not ask, the look-up returns nothing, no card appears and nothing shown says a narrower record exists; there is no second chance after understanding's first run | §6:3 to §6:6, §4:5, §5:1, §4:9, §5:4 |
+| S4 | Where understanding asks on its first run: the family chat names the second and the third person, so the ask answers; the second pass reads N-dentist; the reply into the family chat is short; one card to the owner, shown on the line's chat of the owner alone; on the yes it is posted, and the owner's stamps on its `ActivationEffect` gain the family chat's audience, so the reply is in that line chat's later window, read from its `ActivationEffect` on that record's own score (§6:12, §5's note). Answering in the owner's chat instead takes no card. The flows' path, a look-up first and the model looking narrower after it, is not built: where understanding did not ask, the look-up returns nothing, no card appears and nothing shown says a narrower record exists; there is no second chance after understanding's first run | §6:3 to §6:6, §4:5, §5:1, §4:9, §5:4, §6:12 |
 | S5 | No card; WeatherCo's voice skipped, its stamp kept | ADR-0418 §6:3; §3:2 |
 | S6 | One card to the owner, short by sureness on deleting; the owner's chat names no person but the owner, so the ask does not answer and the "if it looks narrower" branch is not available: private notes stay left out, no card for them, nothing shown says they exist | ADR-0418 §8:3; §6:4 to §6:6 |
 | S7 | One request for both shortfalls, one card to the owner on the owner's chat; sent; the owner's stamp on the sent record gains MailCo and nothing for the landlord, an unidentified target | §3:5, §5:2, §5:6 |
-| S8 | None to set; one card to the owner each morning until the instruction is widened once, one card; each firing's post gains the family chat's audience on the owner's stamps on its `ActivationEffect`, and is not in the family chat's later window, a line chat's (§5's note) | §4:5, §5:4, §11:4 |
+| S8 | None to set; one card to the owner each morning until the instruction is widened once, one card; each firing's post gains the family chat's audience on the owner's stamps on its `ActivationEffect`, and is in the family chat's later window, read from that record (§6:12, §5's note) | §4:5, §5:4, §11:4, §6:12 |
 | S9 | Sent into the owner's chat with no card, `to_household`, the owner's chat's audience naming no person outside the household; the note is not done, no one to ask | §3:6; ADR-0418 §6:7 |
 | S10 | The three cases as compared: with the owner as requester in the family chat, no card; set in the owner's chat, a card per ring until widened; the doorbell alone, the post covered or not done with no one asked | §3:4, §8:3; ADR-0418 §6:8 |
-| S11 | One card to the owner; sent; the owner's stamp on the sent record gains the contact and the carrier | §5:4, §5:6 |
+| S11 | One card to the owner; sent; the owner's stamp on the sent record gains the person outside the household and the carrier | §5:4, §5:6 |
 | S12 | One card to order; one to vouch, a new record; the same activation still asks; a fresh ask takes none only as a new story | §11:6, §11:7; ADR-0418 §6:22 |
 | S13 | As compared: the owner's shop tool shown where its viewers cover the family chat, the owner one card and the second person none; at the owner alone, not shown and not reachable | §10:4; ADR-0418 §6:8 |
-| E1 | One card to the owner; sent; the second person neither asked nor told; C1 and C2 unchanged; the owner's stamp on the sent record gains the contact and the carrier, the second person's does not | §5:4, §5:5 |
+| E1 | One card to the owner; sent; the second person neither asked nor told; C1 and C2 unchanged; the owner's stamp on the sent record gains the person outside the household and the carrier, the second person's does not | §5:4, §5:5 |
 | E2 | One card to the owner, shown on the approvals panel alone, never on the line, whose audience the private read does not cover; the second person and the third person not asked | §4:9, §5:2 |
 | E3 | As E1: the second person is not asked, so nothing to decline; sent | §5:1 |
 | E4 | In the owner's chat one request for both, refused; in the family chat a text to the second person goes with no card | §3:6, §4:3 |
@@ -827,14 +908,16 @@ starts at family and Common, save the owner's shop account where S13 and E14 nam
 | E8 | The owner's chat names no person but the owner, so the ask does not answer: N-tax is not returned, no card appears, and nothing shown says a narrower record exists | §6:3 to §6:6 |
 | E9 | One card to set, one per firing; vouching for the task does not remove the firing's card | ADR-0418 §6:7; §11:6 |
 | E10 | No card | ADR-0418 §6:3, §6:4 |
-| E11 | (a) Nothing found, no card. (b) Where understanding asks on its first run: the family chat names the second and third person and the new member, so the ask answers; one card to the owner on the owner's chat; the second and third person not asked; the owner's stamps gain the new member, theirs do not; the reply is not in the family chat's later window (§5's note). The flows' path, a look-up first and looking narrower after it, is not built: without the ask, nothing is returned and no card appears; there is no second chance after understanding's first run | §6:3 to §6:6, §5:4 |
+| E11 | (a) Nothing found, no card. (b) Where understanding asks on its first run: the family chat names the second and third person and the new member, so the ask answers; one card to the owner on the owner's chat; the second and third person not asked; the owner's stamps gain the new member, theirs do not; the reply is not in the family chat's later window, the second and third person's stamps on its `ActivationEffect` not naming the new member (§6:12, §5's note). The flows' path, a look-up first and looking narrower after it, is not built: without the ask, nothing is returned and no card appears; there is no second chance after understanding's first run | §6:3 to §6:6, §5:4, §6:12 |
 | E12 | Where the second person's message is a hub chat message: one card; a new record, the owner's; the message untouched. Staged as the scenario has it, a message in the family chat that arrived by the line, it is not built: an episode part can be neither vouched for nor widened | §11:2, §11:6 |
 | E13 | No card, a partial answer. The "if it looks narrower" branch, a look after the list was read, is not built; where understanding asks on its first run, the ask answers in the family chat and the card then shows on the approvals panel alone | §6:3 to §6:6, §4:9 |
 | E14 | As compared: with the owner as requester, a card per ring, none where the owner trusts the doorbell; the doorbell alone, not done; with the rule set in the owner's chat, the post asks too, and one card cannot cover two calls, so two per ring | ADR-0418 §6:3, §6:8; §5:2 |
 
-Beyond the 27, the acceptance lane adds one case the review of this decision raised: a task an
+Beyond the 27, the acceptance lane adds two cases the review of this decision raised: a task an
 entity's work set, which the owner vouches for, fires as the owner's, the owner its one requester
-(§11:6).
+(§11:6); and, with the owner's widening row lowered below `confirmed`, a widening of S8's
+instruction still takes one card to the owner, the widening tool's code finding `holder_ticket`,
+and widens on the yes (§11:4, ADR-0415 §7:3).
 
 Rows that needed a reading. S4, E6 and E11 (b): both flow files reach the narrower record by a
 look-up that returns nothing and then the model looking narrower (the coordinator's flows, S4's
@@ -849,37 +932,51 @@ the build has is unchanged.
 ### 14. The deploy order
 
 What a deploy of this build owes, decided by no lane and run at the owner's word; the build
-itself runs none of it. Steps 1, 5 and 6 are done with the hub stopped; steps 2 to 4 are commands,
-run on the started hub before anyone sends it a message. Nothing in the build holds the line or
-the hub chat off meanwhile: that the owner sends nothing, on the line or in the hub chat, until
-step 4 is done is the deploy's own discipline.
+itself runs none of it. Steps 1 to 3 are done with the hub stopped, step 4 is its first start on
+the new build, and steps 5 to 7 are commands run on the started hub, in that order.
 
 1. The owner's go-ahead for the deploy, their ruling on a fresh data directory or the carried
    one with ADR-0417 §8:3's seven stores emptied (#3998 covers the drop alone), and the backup
    and rehearsal every deploy takes; undo is ADR-0326 §5:4's.
-2. Before the first record is written: an entity for each provider the hub's kinds reach and for
-   the line's carrier, each linked to its connection (§8:8), and three entities made the common
-   providers' members, the web search provider's, the forecast provider's and the carrier of the
-   owner's own line chat's (§8:9). A record written while the group is empty is stamped without
-   them and stays narrower than every later default chat (ADR-0417 §3:7).
-3. The places and the connections: each place the owner names made a default chat by
+2. Costs entered for search and forecast, since a kind's starting table reads its tool's cost
+   when it is first written (ADR-0418 §3:15).
+3. Any prompt override file named for the observer (`observer_*.txt`) in the data directory
+   moved aside at the owner's word, since an override naming no prompt makes the hub refuse to
+   start (ADR-0334 §5:1); they are the owner's prompt text.
+4. The first start.
+5. The entities and their links, then the group's members: an entity for each provider the hub's
+   kinds reach and for the line's carrier, by `create_entity`, each linked to its connection by
+   `link_entity` (§8:8); then three of them made the common providers' members by
+   `set_group_members`, the web search provider's, the forecast provider's and that of the
+   carrier of the owner's own line chat (§8:9).
+6. The places and the connections: each place the owner names made a default chat by
    `set_starting_viewers` naming the common providers (§8:6), and the starting viewers of each
    connection the owner names set the same way, the search, forecast and email accounts, the
    schedule and the approvals among them (§8:10, §10's note, §19).
-4. The profile name, set again after 2 and 3, the format step having emptied the person model,
-   with the viewers the owner names (§9).
-5. Costs entered for search and forecast before the hub first starts on the new build, since a
-   kind's starting table reads its tool's cost when it is first written (ADR-0418 §3:15).
-6. Any prompt override file named for the observer (`observer_*.txt`) in the data directory
-   moved aside at the owner's word before the first start, since an override naming no prompt
-   makes the hub refuse to start (ADR-0334 §5:1); they are the owner's prompt text.
+7. The profile name, set again, the format step having emptied the person model, with the viewers
+   the owner names (§9).
+
+Nothing in the build keeps a record from being written between steps 4 and 6. From the first
+start the line's reader takes every message the configured account sends the bot, those sent while
+the hub was stopped among them, since Telegram hands back every update no poll has confirmed
+(ADR-0323 §5:6); and the hub chat takes every message an admitted device sends. What keeps a line
+from writing a record before the entities, the group and the places are set is the deploy's own
+discipline alone: the owner sends nothing, on the line or in the hub chat, from the stop in step 1
+until step 6 is done. Nothing else writes one meanwhile: the format step left no task to fire
+(ADR-0417 §8:3), and no routine job that reads content runs (ADR-0416). A record written before
+step 6 is done is stamped without the common providers, a place with no record starting at its
+audience (§8:5), and stays narrower than every later default chat (ADR-0417 §3:7, §6:3), so it is
+never read there.
 
 ### 15. The contract surface
 
 Every symbol is read on `main` at `d6e099744`, with ADR-0419 merged, and the identity store's
-members, `IdentityStore.create_entity`, `link` and `set_group_members`, and
-`COMMON_PROVIDERS_GROUP_ID` (`group:common-providers`) at `284620c91`, after the identities lane
-merged. ADR-0417's and ADR-0418's names are used as they give them, under whatever name their lanes give a value they leave unnamed.
+members, `IdentityStore.create_entity`, `link`, `set_group_members` and
+`mark_trusted(entity_id, *, by)`, `LinkActHow`, `COMMON_PROVIDERS_GROUP_ID`
+(`group:common-providers`), `ActivationEffect`, `PlanStore.activation_effects` and
+`PROTOCOL_VERSION`, 158, at `284620c91`, after the identities lane merged. ADR-0417's and
+ADR-0418's names are used as they give them, `FixedGround` among them, under whatever name their
+lanes give a value they leave unnamed.
 
 | `core` file | Symbol | Added, changed or retired | Replaces | By | Lane |
 | --- | --- | --- | --- | --- | --- |
@@ -891,23 +988,29 @@ merged. ADR-0417's and ADR-0418's names are used as they give them, under whatev
 | `protocols.py` | `AssistantEngine.set_kind_audience` | Added | — | §3:9 | PO |
 | `types.py` | `SightBound`, `SightBoundKind` | Changed: `entity` and `covers` added, sight by stamps | Sight by home | §6:7 | PI |
 | `types.py` | `Sight.of_work`, `Sight.of_owners_act` | Changed: requesters and present privacy | `WorkFor`, a domain | §6:8, §6:9 | PI |
+| `types.py` | `ActivationEffect.text` | Added, optional, absent by default, in the plan store's own schema change | A line's words read from its episode's round | §6:12 | PI |
+| `protocols.py` | `PlanStore.place_messages` | Added | A line's effects found by the activations of the episodes the window returns | §6:12 | PI |
 | `types.py` | `SightBoundKind`'s `no_one`, `group`, `domain`; `SightBound.domain`; `Sight.homes_seen`, `Sight.sees_by_score`, `seen_by_score`; `SightMode`, `ScoreSightMode` | Read by nothing from PI; retired by the last lane | — | §6:10 | Last lane |
 | `protocols.py` | `PlaceSettingsStore.set_start_level`, `AssistantEngine.set_start_level` | Changed: `set_starting_viewers` | Their `PeopleSet` | §8:1 | PA |
 | `protocols.py` | `PlaceSettingsStore.set_audience`, `AssistantEngine.set_place_audience` | Added | A place's audience declared by its kind alone | §8:1, §8:4 | PA |
 | `types.py` | `PlaceView` | Changed: starting viewers and audience as `Viewers`, the carrier named | `start_level`, `audience` as `PeopleSet` | §8:2, §8:3 | PA |
 | `protocols.py` | `AssistantEngine.create_entity`, `link_entity`, `set_group_members` | Added | — | §8:8 | PA |
+| `types.py` | `LinkActHow` | Changed: `command` added, in the identity store's own schema change | — | §8:8 | PA |
 | `protocols.py` | `AssistantEngine.set_profile_field`, `pin_memory`, `unpin_memory`, `add_story_note`, `create_story`, `link_story`, `unlink_story`, `merge_stories`, `split_story`, `move_story_members`, `remove_style_mark` | Changed: take the viewers the act names | `panel_score`, `PANEL_SAID` | §9:1, §9:2 | PA |
 | `protocols.py` | `ConversationStore.add_viewers`, `StoryStore.add_viewers`, `PlanStore.add_viewers` | Added | — | §11:3 | PW |
 | `types.py` | `TranscriptMessage`, `StoryNote`, `StoryFirstNote`, `ScheduledTask`: `vouched_from` | Added, optional, absent by default | — | §11:6 | PW |
 | `protocols.py` | `PlanStore.vouch_task`, `ConversationStore.vouch_message`; `StoryStore.append_note` | Added; changed: takes `vouched_from` | — | §11:6 | PW |
+| `types.py` | `FixedGround` | Changed: `holder_ticket` added, found by the widening tool's code alone | — | §11:4 | PW |
 | `types.py` | `ToolDefinition` | Unchanged: no stamp field | — | §10:1 | — |
 
 `check_privacy` (§4:1) is `orchestration/`'s and no `core` symbol, as `check_authority` is. The
 built pieces outside `core` that each lane replaces: PO removes §4:10's list; PI changes
 `keeping`, `ask_answers`, `TakenCut.below_on` and `RerunGround`'s documentation in
 `orchestration/cut.py`, `LookUpScope` in `orchestration/lookups.py`, `EpisodeLookUpReads`, and
-`RecallStage`'s reads; PA changes `audience_of`, `kind_audience`, `start_level_now`, `whose_own`,
-`listing` and `set_level` in `orchestration/place_acts.py` and `SqlitePlaceSettingsStore` in
+`RecallStage`'s reads, and `_window` and `_assistant_words` in `orchestration/telegram.py` and
+`PhasePath.written_in` in `orchestration/phase_path.py` for the line's own lines; PA changes
+`audience_of`, `kind_audience`, `start_level_now`, `whose_own`, `listing` and `set_level` in
+`orchestration/place_acts.py` and `SqlitePlaceSettingsStore` in
 `permissions/place_settings.py`, and `panel_score` and `PANEL_SAID` in
 `orchestration/person_panel.py`; PT changes `capabilities_it_could_use`,
 `connections_it_could_use`, `records_it_needs` and `CouldUse` in `orchestration/could_use.py`.
@@ -925,7 +1028,7 @@ where it is answered:
 | Handoff | Answered by |
 | --- | --- |
 | ADR-0417 §4's note: which stamps the system prompt, the time, a tool's description and a list of connections carry, "set by the lane that builds what a model is shown" | §10:1 to §10:3, built by PT |
-| ADR-0417 §5's note: which acts create an entity or change a group, which providers are the common providers, whether a contact has an identity | §8:8, §8:9; a contact's identity is given by no act of this build (§5:6, §19) |
+| ADR-0417 §5's note: which acts create an entity or change a group, which providers are the common providers, whether a person outside the household has an identity | §8:8, §8:9; that person's identity is given by no act of this build (§5:6, §19) |
 | ADR-0417 §7's note: "how an activation's sight reads stamps" | §6:7 to §6:10 |
 | ADR-0417 §12's note: which acts set a place's starting viewers and audience | §8:1 |
 | ADR-0417 §15: a sight's reading of stamps, the acts that set starting viewers, audience and a connection's sureness, tool stamps, widening and vouching | §6, §8:1, §8:7, §10, §11 |
@@ -951,7 +1054,7 @@ where it is answered:
 | ADR-0414 §8:1 to §8:3 | The ceiling, the starting privacy, covering | §6:1 to §6:3 |
 | ADR-0414 §9:1, §9:2 | The privacy ground in `cut.py`'s terms | §7 |
 | ADR-0414 §10:2 to §10:5, §10:10, §10:12 | The widening tool and its store member | §11:2 to §11:4 |
-| ADR-0414 §10a:3, §10a:4 | The ticket answers; the confirmer's stamps on the sent record gain | §4:6, §5:4 |
+| ADR-0414 §10a:3, §10a:4 | The ticket answers; the confirmer's stamps on the sent record gain, and a line chat's window reads that record | §4:6, §5:4, §6:12 |
 | ADR-0414 §11 | The vouch's new record and its job | §11:5 to §11:8 |
 | ADR-0414 §14:4 | A profile shown by its stamps and the place's | §9's note |
 | ADR-0414 §15 | Tools and connections by their stamps | §10 |
@@ -960,10 +1063,14 @@ where it is answered:
 | ADR-0408 §3:6, §3:7 | A text into a hub chat conversation stays unasked | §8's note |
 | ADR-0413 §4:8 | A card shown where its confirmer stands at normal | §4:9 |
 | ADR-0415 §3:7, §6:11, §6:14 | The holder writes a kind's audience, recorded | §3:9, §3:10 |
-| ADR-0415 §5:10, §6:2, §7:3 | The widening and vouching rows; a holder still asked | §11:1, §11:9 |
+| ADR-0415 §5:10, §6:2 | The widening and vouching rows | §11:1, §11:9 |
+| ADR-0415 §7:3 | A holder still asked whatever the widening row says, by `holder_ticket` | §11:4, §11's note |
+| ADR-0418 §6:5, §6:9 and the note after §6 | A third fixed ground, `holder_ticket`, found for the widening tool's call alone and answered by a ticket | §11:4, §11:9 |
 | ADR-0417 §3:7, §4:13, §4:14, §10:2 | Groups resolved; parts; frozen as read; the person refusal | §2:2, §6:11, §5:6 |
 | ADR-0418 §4:8, §6:5 to §6:9, §6:22, §6:23, §10:4, §10:5 | The sorting by persons; the ground handed on; named records; the lane order | §3:6, §4:5, §4:6, §4:2, §12 |
 | ADR-0416 §4, §6 | The hub's own work's reads; `remember` and `note_reliance` not offered | §6:1, §10:5 |
+| ADR-0366 §3; ADR-0417 §5:1, §5:6 | A link made by command stands; a trust mark its person's own | §8:8, §8's note |
+| ADR-0326 §4:2, §5:3, §5:4 | The identity store's and the plan store's own schema changes | §6's note, §8's note |
 
 Read through and standing: ADR-0361 §2:7 and §5:1, ADR-0376 §6:2, §6:3 and §6:5, ADR-0381 §3:2,
 ADR-0383 §7:4 and §8:3, ADR-0402 §2:2, ADR-0410 §2, ADR-0412 §3:1 to §3:3, §4 and §5:3, ADR-0413
@@ -976,13 +1083,16 @@ Lanes that touch `core` never run together.
 
 1. **PA, places and providers.** §8's members on `AssistantEngine` and `PlaceSettingsStore`, a
    place's audience with its carrier, `viewers_cover` and the refusals of §8:4, the provider
-   commands over ADR-0417's identity members, and §9's viewers on the commands that write a
-   record, on the engine, the wire and the CLI. After ADR-0417's format step and identities lane.
+   commands over ADR-0417's identity members, `LinkActHow`'s `command` in the identity store's
+   schema change with its upgrade and test, and §9's viewers on the commands that write a record,
+   on the engine, the wire and the CLI. After ADR-0417's format step and identities lane.
 2. **PI, the way in.** The ceiling, `Sight` and `SightBound` by stamps, every
    read of §6:3 bounded by covering, §6:5's reading of the ask, the episode's copy shown by recall
    (§6:11), the profile's parts read as §9:4 to §9:6 have them, the answer to a record outside the
-   sight (§4:12), and the privacy ground of §7 in `cut.py`. After PA, Q and the writes lane, since
-   a work's sight takes its stored requesters.
+   sight (§4:12), the privacy ground of §7 in `cut.py`, and a line chat's window read from its
+   records of what was sent (§6:12), `ActivationEffect.text` in the plan store's schema change with
+   its upgrade and test and `PlanStore.place_messages` as a triad change. After PA, Q and the
+   writes lane, since a work's sight takes its stored requesters.
 3. **PO, the way out.** `check_privacy`, `PrivacyCheck`, the provider and target look-ups, §3:6's
    reading for ADR-0418 §4:8, `KindTable.audience` with its schema change, upgrade and test,
    `set_kind_audience`, the card checked per surface, the ground handed to `check_authority`, the
@@ -991,16 +1101,18 @@ Lanes that touch `core` never run together.
    the authority filter removed (ADR-0418 §6:21). After PI.
 5. **PW, widening and vouching.** The two tools, their kinds' starting tables (ADR-0418 §3's
    table), `add_viewers` on three stores, `vouch_task` and `vouch_message` as triad changes,
-   `vouched_from` with each store's upgrade
-   and test, and the reads that leave a vouched original out. After PO.
+   `vouched_from` with each store's upgrade and test, `FixedGround`'s `holder_ticket` found by the
+   widening tool's code, and the reads that leave a vouched original out. After PO.
 6. **The last lane's removals**, with ADR-0417 §9:6's and ADR-0418 §10:6's, and §6:10's.
 
 ### 18. What this decision leaves to others
 
 - **Looking narrower and looking for a tool** as steps a model takes (ADR-0415 §9:1): left out of
   this build by the owner.
-- **A contact's identity**, which lifts ADR-0417 §10:2's refusal and lets a sent record gain a
-  contact (§5:6).
+- **The identity of a person outside the household**, which lifts ADR-0417 §10:2's refusal and
+  lets a sent record gain that person (§5:6).
+- **A command for a trust mark**: `IdentityStore.mark_trusted` is called by no command of this
+  build (§8's note).
 - **Device roles** ([#3801](https://github.com/leonapivato/ai-assistant/issues/3801)): who may run
   the commands of §3:9, §8 and §9.
 - **A card's name for a place** ([#3918](https://github.com/leonapivato/ai-assistant/issues/3918)).
@@ -1011,9 +1123,9 @@ Lanes that touch `core` never run together.
   logged (ADR-0419 §2:2), and ADR-0338 §3:3 logs no change where a field is set to the value it
   holds; a later decision settles what a profile widening changes and what record a profile vouch
   writes (§11's note).
-- **Widening and vouching for a message held only as an episode's part**, the line's messages
-  (§11:2), parked: a later decision settles the type of the record a vouch for such a message
-  writes, and whether a widening reaches such a part.
+- **Widening and vouching for a message held only as an episode's part**, a person's messages on
+  the line (§11:2), parked: a later decision settles the type of the record a vouch for such a
+  message writes, and whether a widening reaches such a part.
 - **Asking someone else**: a widening ticket from a person other than the caller (ADR-0414
   §10:12).
 - **The memory decision**: what a routine job reads and writes when it returns (ADR-0416 §11).
@@ -1045,8 +1157,8 @@ Lanes that touch `core` never run together.
    later hides every earlier default-chat record from the default chats, a sensitive chat still
    reading them; removing one hides nothing (§8's note).
 6. A part of your profile that holds outside text, a field set on your yes after a web page, is
-   left out of every activation that does not already hold outside text (§9:5): a pick, not a
-   rule, of the review's. Its cost: the field stays out of ordinary activations, setting the same
+   left out of every activation that does not already hold outside text (§9:5): this decision's
+   own pick, not a rule. Its cost: the field stays out of ordinary activations, setting the same
    value again logs nothing and so cures nothing, and no profile vouch is built. Keep it, or show
    such a part everywhere its viewers cover the place, lowering the activations it is shown in?
 
@@ -1069,8 +1181,10 @@ provenance, as their own whose-each-point sections record.
 **The coordinator's rulings, written as this decision's own** (§21): §5:4 and §5:5 (ruling 1);
 §5:1 (ruling 2); §3:5 and §5:6 (ruling 3); §3:6 (ruling 4); §4:2 (ruling 5); §9:4 to §9:6
 (ruling 6); §6:4 and §6's note (ruling 7); §11:2 and §11's note (ruling 8); §8:9 (ruling 9);
-§10:1 and §10:4's last limbs (ruling 10); §4:12 (ruling 11); §12:2 (ruling 12); and §11:9's
-reading of the owner's sentence on the vouch.
+§10:1 and §10:4's last limbs (ruling 10); §4:12 (ruling 11); §12:2 (ruling 12); §11:4's
+`holder_ticket` and the lowered-row case of §13 (ruling 13); §14's order (ruling 14); §8:8's
+`command` (ruling 15); §6:12 (ruling 16); and §11:9's reading of the owner's sentence on the
+vouch.
 
 **This decision's own, not an owner ruling:** every name and shape in §2 to §12; `viewers_cover`
 and the resolution of groups before covering (§2:1, §2:2); every kind's stated audience starting
@@ -1088,7 +1202,8 @@ maker's sureness `normal` and the viewers as a required parameter, readings besi
 (§9:1, §9:2); no stamp field on `ToolDefinition` and a connection stamped by its thing record
 (§10:1, §10:2); the widening and vouching types, a profile change left out of both, `add_viewers`,
 `vouched_from`, the voucher and the reads that leave an original out (§11); the lanes, their order and §12:4's window; the scenario rows' readings (§13);
-the deploy order's wording (§14); §15 to §19; and every wording.
+the deploy order's wording, its order being ruling 14 (§14); the members and fields §6:12 and
+§8:8 need, and the schema changes they land in; §15 to §19; and every wording.
 
 ### 21. The coordinator's rulings this decision carries
 
@@ -1100,8 +1215,8 @@ the deploy order's wording (§14); §15 to §19; and every wording.
 3. **A target with no identity:** the call asks, and on the yes the sent record's stamps gain
    nothing; such a target is never written into a stamp as anyone, and no stamp names it (§3:5,
    §5:6).
-4. **Carriers and providers in a place's audience do not make it a contact's place:** "no one
-   outside the household" reads "no person outside" (§3:6).
+4. **Carriers and providers in a place's audience do not make it the place of a person outside
+   the household:** "no one outside the household" reads "no person outside" (§3:6).
 5. **A call that names a stored record:** the privacy check reads the activation's score together
    with the named records' scores (§4:2).
 6. **A profile's parts** (ADR-0419 §3:1): each part is read as a record under §6:3 on its own
@@ -1123,6 +1238,21 @@ the deploy order's wording (§14); §15 to §19; and every wording.
 11. **A call naming a record outside its sight** is answered as for no such record, none of its
     score read (§4:12).
 12. **The order of lanes** as §12:2 has it, the independent read's proposal.
+13. **A widening whose row is lowered still reaches its holders' tickets:** a third `FixedGround`
+    member, `holder_ticket`, which the widening tool's code finds wherever the widening needs a
+    ticket of a holder, the addressees being ADR-0418 §6:8's, a needed holder not among them
+    leaving the call not done; no ground for vouching (§11:4, §11:9, §13).
+14. **The deploy order:** with the hub stopped, the go-ahead, the backup and rehearsal, the costs
+    and the observer's override files moved aside; then the first start; then the commands in
+    order, the entities and their links, the group's members, the places and connections, and the
+    profile name (§14).
+15. **A link made by the owner's command stands:** a new `LinkActHow` member, `command`, standing
+    until a command ends it, landing with PA in the identity store's own schema change with
+    ADR-0326 §4:2's test (§8:8).
+16. **The line chat's window:** the hub's own sent lines into a line place are shown from their
+    `ActivationEffect` records, each read as a record of its own under §6:3 on its own score, not
+    on its episode's, so that ADR-0414 §10a:4, the owner's ruling as ADR-0414 records it, reaches
+    a line chat (§6:12, §5's note).
 
 ## Consequences
 
@@ -1131,10 +1261,12 @@ the deploy order's wording (§14); §15 to §19; and every wording.
   provider and its target; a shortfall is one more fixed ground for the authority check, and one
   card closes both.
 - After a confirmed send, the confirmer's own words are level with where they went; another
-  holder's words, and anything sent to an address or to a contact with no identity, stay narrower
-  than where they went, so a reply to such a send is handled without it in view. In a line chat,
-  whose window is read from episodes, a text sent on a yes after a narrower read is not in that
-  place's later window in this build, whatever its record of what was sent gained (§5's note).
+  holder's words, and anything sent to an address or to a person outside the household with no
+  identity, stay narrower than where they went, so a reply to such a send is handled without it in
+  view. A line chat's window shows the hub's own lines from their records of what was sent, each
+  on its own score, so a text sent there on a yes after a narrower read is in that place's later
+  window wherever its record, as the send left it, covers the later work; the record of what was
+  sent now holds the words of a message, and the plan store gains a read by place (§6:12).
 - A look-up, recall and the place's window return only what covers the present privacy: a default
   chat reads nothing a sensitive chat wrote, and nothing shown says that it exists. In this build
   the one way to read narrower is understanding's ask (ADR-0412 §4:3), which no new step joins.
@@ -1178,10 +1310,10 @@ the deploy order's wording (§14); §15 to §19; and every wording.
   scenario shows this, and it follows from ADR-0417 §6's row and §6:3.
 - With one person, a widening takes one card, the owner's, and asks no one else.
 - Harder: every read that puts a record in front of a model, the send check, the card check and
-  the tool filter change, and three Protocols gain members.
-- **Revisit** when a contact or a second person is given an identity (§5:6, §6:5, §11:4), when
-  looking narrower or looking for a tool is built, when the owner answers §19, and if the owner
-  rules a point §20 lists as this decision's own otherwise.
+  the tool filter change, and six Protocols gain members.
+- **Revisit** when a person outside the household or a second person is given an identity (§5:6,
+  §6:5, §11:4), when looking narrower or looking for a tool is built, when the owner answers §19,
+  and if the owner rules a point §20 lists as this decision's own otherwise.
 
 ## Alternatives considered
 
