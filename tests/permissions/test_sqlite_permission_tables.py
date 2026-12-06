@@ -55,6 +55,7 @@ from ai_assistant.permissions.lines import (
 from ai_assistant.permissions.tables import (
     PERMISSION_TABLES_SCHEMA_VERSION,
     SqlitePermissionTableStore,
+    _row_from,
 )
 
 if TYPE_CHECKING:
@@ -502,6 +503,90 @@ async def test_a_corrupt_removal_fails_the_read_rather_than_hide_its_row(
     finally:
         store.close()
     assert _count(path, "rows") == 4
+
+
+@pytest.mark.parametrize(
+    "column", ["id", "capability", "name", "subject", "threshold", "made_by", "made_at"]
+)
+async def test_the_file_refuses_a_column_that_holds_no_text(tmp_path: Path, column: str) -> None:
+    """A BLOB in a key a query filters on would hide its row; the file refuses it."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        changed(await store.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID))
+        history = await store.history(EMAIL)
+    finally:
+        store.close()
+
+    with pytest.raises(sqlite3.IntegrityError, match="cannot store BLOB"):
+        _sql(path, f"UPDATE rows SET {column} = CAST({column} AS BLOB) WHERE seq = 2")  # noqa: S608 — the test's own values
+
+    store = _open(path)
+    try:
+        assert await store.history(EMAIL) == history
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("column", range(9))
+def test_a_stored_value_that_is_not_text_is_a_corrupt_row(column: int) -> None:
+    """Read back, a non-text value is refused rather than coerced to text."""
+    stored: list[object] = [
+        "row:x",
+        "send_email",
+        "any",
+        SOMEONE,
+        "normal",
+        OWNER_PERSON_ID,
+        "2026-12-06T09:00:00+00:00",
+        None,
+        None,
+    ]
+    stored[column] = b"row:x"
+
+    with pytest.raises(PermissionTableStoreError, match="corrupt"):
+        _row_from(stored)
+
+
+@pytest.mark.parametrize("member", ["set_threshold", "set_default_rows"])
+async def test_a_replacement_that_fails_after_its_removal_keeps_the_row_standing(
+    tmp_path: Path, member: str
+) -> None:
+    """A replacement is one step: a fault after the removal undoes the removal (§2:7)."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path, new_id=_Minting())
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        changed(await store.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID))
+        tables = await store.tables()
+        history = await store.history(EMAIL)
+    finally:
+        store.close()
+
+    # Every identifier this handle mints is one a row already carries, so the replacement
+    # fails after its removal has been written inside the step.
+    store = _open(path, new_id=lambda: history[0].id)
+    try:
+        replace = (
+            store.set_threshold(EMAIL, SOMEONE, Sureness.NORMAL, by=OWNER_PERSON_ID)
+            if member == "set_threshold"
+            else store.set_default_rows(
+                EMAIL, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
+            )
+        )
+        with pytest.raises(PermissionTableStoreError, match="minted"):
+            await replace
+        assert await store.tables() == tables
+    finally:
+        store.close()
+
+    again = _open(path)
+    try:
+        assert await again.tables() == tables
+        assert await again.history(EMAIL) == history
+    finally:
+        again.close()
 
 
 async def test_standing_rows_that_make_no_table_are_the_seams_error(tmp_path: Path) -> None:

@@ -109,17 +109,21 @@ _MINT_BUDGET: Final = 8
 _DEFAULT_SUBJECT: Final = "any_known_speaker"
 _UNKNOWN_SUBJECT: Final = "unknown"
 
+#: Both tables are ``STRICT``, so the file itself refuses a value of another storage
+#: class in a ``TEXT`` column, a BLOB above all: a key a query filters on could otherwise
+#: hold a value no query matches, and a row it hid would read as no row. ``STRICT`` needs
+#: SQLite 3.37 or later.
 _SCHEMA: Final = (
     # One row per held kind, in the order first held: a kind is held from the step that
     # first writes its starting table, whatever its rows become (ADR-0418 §3:2).
     "CREATE TABLE kinds(seq INTEGER PRIMARY KEY AUTOINCREMENT, capability TEXT NOT NULL, "
-    "name TEXT NOT NULL, UNIQUE(capability, name))",
+    "name TEXT NOT NULL, UNIQUE(capability, name)) STRICT",
     # One row per row ever made, in the order made, kept when removed. `seq` orders; `id`
     # is unique among every row, removed ones included, so it is never reused. A
     # threshold is NULL exactly on Unknown's row.
     "CREATE TABLE rows(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, "
     "capability TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, threshold TEXT, "
-    "made_by TEXT NOT NULL, made_at TEXT NOT NULL, removed_by TEXT, removed_at TEXT)",
+    "made_by TEXT NOT NULL, made_at TEXT NOT NULL, removed_by TEXT, removed_at TEXT) STRICT",
     # At most one standing row naming one subject on one kind (ADR-0418 §2:9), held by
     # the file as well as by the code that writes it.
     "CREATE UNIQUE INDEX rows_standing ON rows(capability, name, subject) WHERE removed_at IS NULL",
@@ -130,6 +134,11 @@ _SCHEMA: Final = (
 _COLUMNS: Final = (
     "id, capability, name, subject, threshold, made_by, made_at, removed_by, removed_at"
 )
+_FIELDS: Final = tuple(name.strip() for name in _COLUMNS.split(","))
+
+#: The columns a row may hold NULL in: Unknown's row's threshold, and a standing row's
+#: removal.
+_NULLABLE: Final = frozenset({"threshold", "removed_by", "removed_at"})
 
 
 async def _run_to_completion[T](fn: Callable[..., T], /, *args: object) -> T:
@@ -382,6 +391,15 @@ def _row_from(stored: Sequence[Any]) -> Row:
     Raises:
         PermissionTableStoreError: If the record does not make a row.
     """
+    # Every column is text or, where a row may leave it empty, NULL. Anything else, a BLOB
+    # above all, is refused here rather than coerced: a row read back under an identifier
+    # the file does not hold could not be written to by that identifier.
+    if len(stored) != len(_FIELDS) or any(
+        not isinstance(value, str) and (value is not None or field not in _NULLABLE)
+        for field, value in zip(_FIELDS, stored, strict=False)
+    ):
+        msg = "a stored row is corrupt: a column holds no text"
+        raise PermissionTableStoreError(msg)
     try:
         (row_id, capability, name, subject, threshold, made_by, made_at, removed_by, gone) = stored
         return Row.model_validate(
@@ -645,10 +663,17 @@ class SqlitePermissionTableStore:
             one.model_copy(update={"removed_by": by, "removed_at": at}) for one in plan.remove
         )
         for one in removed:
-            conn.execute(
-                "UPDATE rows SET removed_by = ?, removed_at = ? WHERE id = ?",
+            cursor = conn.execute(
+                "UPDATE rows SET removed_by = ?, removed_at = ? "
+                "WHERE id = ? AND removed_at IS NULL",
                 (by, _instant(at), one.id),
             )
+            # The row was read standing in this step, so exactly one is removed; anything
+            # else is a file that does not hold what it was read as, and the step is undone
+            # rather than answered as a removal that did not happen.
+            if cursor.rowcount != 1:
+                msg = "a stored row is corrupt: its removal matched no standing row"
+                raise PermissionTableStoreError(msg)
         made = self._write(conn, kind, plan.make, _Step(by=by, at=at))
         _log.info("permission_rows_changed", made=len(made), removed=len(removed))
         return RowChange(kind=RowChangeKind.CHANGED, made=made, removed=removed)
