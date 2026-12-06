@@ -1,6 +1,6 @@
 # 420. Every call is checked on the whole score against its kind's audience, a look-up returns only what the present privacy covers, and the owner's commands set places and providers
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0422 (§3:9's, §8:1's, §8:8's and §8:12's gate and maker, and §9:1's maker and sureness, in a build of ADR-0422: each command is admitted by its kind's rows, its speaker is `by` and the maker, and a record it writes carries its one voice)
 - Date: 2026-12-06
 - Scope: the third contract decision of the one build of ADR-0413, ADR-0414 and ADR-0415, the
   one ADR-0417 and ADR-0418 call "the privacy-in-use decision". It fixes the types, Protocol
@@ -30,6 +30,7 @@
   adversarial and the architecture review. Building it is a breaking contract change under golden
   rule 5, landed by later lanes, each a triad change where it touches a Protocol (§17).
 - **Supersedes and amends nothing.** It writes no header note on any earlier ADR (§16).
+- Partially superseded: 2026-12-06 by [ADR-0422](0422-a-power-is-a-row-in-a-hub-commands-kind-whose-thing-a-command-acts-on-sorts-its-kind-changing-the-tables-is-a-kind-of-its-own-and-deleting-removes-only-ones-own-hold.md) — §3:9's, §8:1's, §8:8's and §8:12's gate and maker, and §9:1's maker and sureness: each of those members is admitted by the rows of its kind read for the one voice, and by no role, save the hub's own machine; `by` and the maker are the command's speaker, so a trust mark is its maker's own; and a record a command writes carries the command's one voice, its speaker at the sureness its device or connection establishes, a command of the hub's own machine keeping the stamp as built until device roles decide (ADR-0422 §2:4, §3:3, §3:11, §6:10). These take effect in a build of ADR-0422, not in the one build (ADR-0422 §1:3). Every other clause stands. This replacement takes effect on ratification of ADR-0422. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
