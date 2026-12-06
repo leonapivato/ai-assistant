@@ -54,7 +54,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration import story_tidy_up
 from ai_assistant.orchestration.bound_stores import BoundStores
-from ai_assistant.orchestration.matters_pass import MATTERS_PASS_PROMPT
+from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
 from ai_assistant.orchestration.story_tidy_up import (
     STORY_TIDY_UP_PROMPT,
     StoryTidyUp,
@@ -562,7 +562,7 @@ async def test_the_tidy_up_refuses_another_prompts_template() -> None:
             decisions=5,
             budget=_BUDGET,
             threshold=_ANY_MATCH,
-            prompt=default_prompt(MATTERS_PASS_PROMPT),
+            prompt=default_prompt(DIGESTING_PROMPT),
         )
 
 

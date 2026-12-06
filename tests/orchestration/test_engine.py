@@ -131,12 +131,10 @@ if TYPE_CHECKING:
     )
     from ai_assistant.orchestration.approval_calls import ApprovalsSeams
     from ai_assistant.orchestration.delivery import DeliveryOutbox
-    from ai_assistant.orchestration.matters_pass import MattersPass
     from ai_assistant.orchestration.person_block import PersonBlocks
     from ai_assistant.orchestration.phase_path import PhasePath
     from ai_assistant.orchestration.recall import RecallStage
     from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
-    from ai_assistant.orchestration.story_tidy_up import ScheduledTidyUp
     from ai_assistant.orchestration.task_manager import TaskSchedulerSeams
     from ai_assistant.orchestration.telegram import TelegramLineSeams
     from ai_assistant.orchestration.understanding import UnderstandingStage
@@ -314,12 +312,6 @@ class Harness:
         story_links: StoryLinksStage | None = None,
         # ADR-0303 §10:2's bound on the story summary view's notes.
         story_summary_notes: int = DEFAULT_STORY_SUMMARY_VIEW_NOTES,
-        # ADR-0300 §9:3's matters pass. `None` is every other case's deployment:
-        # `decide_story_flags` refuses, and nothing else reads it.
-        matters_pass: MattersPass | None = None,
-        # ADR-0358 §4's scheduled tidy-up. `None` is every other case's deployment:
-        # `tidy_stories` refuses, and nothing else reads it.
-        scheduled_tidy_up: ScheduledTidyUp | None = None,
         transcriber: SpeechTranscriber | None | _Default = _DEFAULT,
         synthesizer: SpeechSynthesizer | None | _Default = _DEFAULT,
         speakable_attested_sources: frozenset[str] = frozenset(),
@@ -478,8 +470,6 @@ class Harness:
             story_summary_notes=story_summary_notes,
             story_candidates=story_candidates,
             story_links=story_links,
-            matters_pass=matters_pass,
-            scheduled_tidy_up=scheduled_tidy_up,
             transcriber=self.transcriber,
             synthesizer=self.synthesizer,
             speakable_attested_sources=speakable_attested_sources,
@@ -2032,10 +2022,10 @@ async def test_a_result_too_large_to_return_records_the_refusal_not_a_success() 
 
 
 async def test_a_maintenance_report_is_not_measured_against_the_payload_limit() -> None:
-    """``checked`` is per operation, and the four maintenance ones are exempt.
+    """``checked`` is per operation, and the maintenance ones are exempt.
 
-    ADR-0085 §1 fixes the promoted ``AssistantEngine`` surface and none of
-    ``start``/``purge_expired``/``decide_story_flags`` is on it: their reports
+    ADR-0085 §1 fixes the promoted ``AssistantEngine`` surface and neither of
+    ``start``/``purge_expired`` is on it: their reports
     go to the hub's scheduler in-process and never cross a wire (ADR-0083 §8). They
     were never measured before this lane and they are not measured now — the flag
     exists so that stays a stated fact rather than an accident of which call site

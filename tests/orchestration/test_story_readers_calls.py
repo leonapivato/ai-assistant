@@ -1,10 +1,11 @@
-"""ADR-0356 §14:9: the matters pass and the tidy-up, over an episode before and after it.
+"""ADR-0356 §14:9: the tidy-up, over an episode before and after it.
 
-Both read an episode through ``core``'s one projection with owner-only records withheld
-(ADR-0312 §4:3), and show the assistant's reply as the episode records it, its
+The matters pass's half went with the pass (ADR-0416 §3:1, §5:1, §7:3). The tidy-up reads
+an episode through ``core``'s one projection with owner-only records withheld
+(ADR-0312 §4:3), and shows the assistant's reply as the episode records it, its
 ``outcome``: the words each message call delivered, as its entry holds them, after the
 decision (§8:9), and the messages its rounds' text wrote before. A round's notes are
-placed for the owner alone (ADR-0307 §4:4), so neither shows them, and neither reads
+placed for the owner alone (ADR-0307 §4:4), so it does not show them, and does not read
 them as the message.
 """
 
@@ -15,10 +16,6 @@ from typing import Any, Final
 
 import pytest
 from story_support import AT, episode, memory_of
-from test_matters_pass import _pass, _raise
-from test_matters_pass import _shown as _shown_to_the_pass
-from test_matters_pass import _stories as _pass_stories
-from test_matters_pass import _story as _pass_story
 from test_story_tidy_up import (
     _OWNERS,
     _OWNERS_SIGHT,
@@ -40,8 +37,6 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordedCall,
     RecordedDelivery,
-    StoryFlag,
-    StoryFlagKind,
 )
 from ai_assistant.testing import FakeModelProvider
 
@@ -103,22 +98,4 @@ async def test_the_tidy_up_shows_the_message_and_never_the_notes(recorded: Any, 
     shown = _shown(model)
     (rendered,) = shown["episodes"]
     assert rendered["assistants_reply"] == reply
-    assert _NOTES not in json.dumps(shown)
-
-
-@pytest.mark.parametrize(("recorded", "reply"), _SHAPES)
-async def test_the_matters_pass_shows_the_message_and_never_the_notes(
-    recorded: Any, reply: str
-) -> None:
-    stories = _pass_stories()
-    memory = await memory_of(recorded("a-1"), episode("a-2", text="Book the dentist."))
-    trip = await _pass_story(stories, "a-1", "a-2")
-    await _raise(stories, trip, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-    model = FakeModelProvider(json.dumps({"decision": "leave"}))
-
-    await _pass(model, stories, memory).run()
-
-    shown = _shown_to_the_pass(model)
-    first, _ = shown["episodes"]
-    assert first["assistants_reply"] == reply
     assert _NOTES not in json.dumps(shown)

@@ -2,8 +2,14 @@
 
 ADR-0130 §3's seam, concrete at last. Until a producer existed there was nothing
 to hold it — ``app/composition.py`` said so in as many words — and the seam
-therefore lived only as a Protocol and a canonical fake. ADR-0132's producer is
-the first holder, and this module is what it holds.
+therefore lived only as a Protocol and a canonical fake. ADR-0132's producer was
+the first holder, and this module is what it held.
+
+**Nothing holds it while ADR-0416 stands.** The upcoming-event producer and the
+engine's reconsideration, the two ruling paths named below, are removed (ADR-0416
+§3:1, §5:1), so no notification is ruled and the store receives nothing new. The
+stage, the pick and the handoff stay as ADR-0130 §3 and ADR-0131 §3b build them, for
+the producer a later decision returns (§5:2).
 
 **Two clauses meet here and neither is this module's own.** ADR-0130 §3 requires
 that the duplicate lookup, the cap check, the budget read, the ruling and the
@@ -16,9 +22,9 @@ disposition, the same call path calls ``NotificationOutbox.offer`` with that
 candidate before it returns to the producer." That call path is this one, and
 #964 is the record of it having had nowhere to land until now.
 
-**The handoff is spelled once and used twice** (:func:`hand_off`). The engine's
-reconsideration path rules a held record to ``INTERRUPT`` through the same store
-and owes the same handoff — §3b: "It is also the reconsideration path's answer
+**The handoff is spelled once and was used twice** (:func:`hand_off`). The engine's
+reconsideration path ruled a held record to ``INTERRUPT`` through the same store
+and owed the same handoff — §3b: "It is also the reconsideration path's answer
 without a second clause… so the same handoff runs" — and two copies of a
 four-line rule are two places for it to drift.
 

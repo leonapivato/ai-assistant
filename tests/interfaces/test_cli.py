@@ -84,7 +84,7 @@ from ai_assistant.orchestration import (
     GrantOperations,
     HeldSource,
 )
-from ai_assistant.orchestration.upcoming import NOTIFICATION_CLASS
+from ai_assistant.orchestration.disclosure import UPCOMING_NOTIFICATION_CLASS as NOTIFICATION_CLASS
 from ai_assistant.readers.calendar import CALENDAR_READER_NAME
 from ai_assistant.testing import (
     OWNERS_SCORE,

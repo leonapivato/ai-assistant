@@ -8,6 +8,9 @@ store through the stores bound to the run's sight of the domain its source's hom
 the owner's, so the cap and the duplicate lookup (§9's tests) count every record of that
 home and no other.
 
+The producer is removed while ADR-0416 stands (§3:1, §5:1). The write stage it held, which
+these cases drive, stays as ADR-0130 §3's seam, so its reads and writes keep their cases.
+
 Driven over the canonical fakes, built to withhold or to count (ADR-0383 §7:10): in the
 counting build every answer is as today and each read writes its ``sight_counted`` event,
 its reader ``run`` (or ``producer`` for the episode's pass); in a withholding one nothing of

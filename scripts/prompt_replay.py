@@ -143,7 +143,6 @@ from ai_assistant.models import (
 )
 from ai_assistant.models.follow_up import FOLLOW_UP_PROMPT, follow_up_round
 from ai_assistant.orchestration.digesting import DigestReply
-from ai_assistant.orchestration.matters_pass import MattersPassReply
 from ai_assistant.orchestration.renames import current_arguments
 from ai_assistant.orchestration.story_tidy_up import TidyUpReply
 from ai_assistant.service.lock import LOCK_FILENAME, InstanceLock
@@ -192,7 +191,6 @@ SOURCES: Final = ("understanding", "planning", "digesting")
 STRUCTURED: Final[dict[str, type[BaseModel]]] = {
     "understanding": ProposedActivationUnderstanding,
     "digesting": DigestReply,
-    "matters_pass": MattersPassReply,
     "story_tidy_up": TidyUpReply,
 }
 

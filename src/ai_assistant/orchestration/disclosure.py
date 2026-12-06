@@ -55,7 +55,6 @@ from ai_assistant.core.types import (
     record_attestation,
     record_band,
 )
-from ai_assistant.orchestration.upcoming import NOTIFICATION_CLASS, PRODUCER
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -63,6 +62,8 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import NotificationCandidate, SuppliedRecord
 
 __all__ = [
+    "UPCOMING_NOTIFICATION_CLASS",
+    "UPCOMING_PRODUCER",
     "BoundedAudienceSupply",
     "TurnSupply",
     "UnboundedAudienceSupply",
@@ -356,13 +357,25 @@ def speakable_sources() -> frozenset[MemorySource]:
 # and a reader auditing what this hub will say aloud reads one module.
 
 
+#: The upcoming-event producer's declared name (ADR-0130 §2, ADR-0132 §11), which the
+#: candidates it offered carry. The producer is removed while ADR-0416 stands (§3:1,
+#: §5:1), and the module that declared it with it, so the name lives here, where the
+#: notifications it offered and a store still holds are placed.
+UPCOMING_PRODUCER: Final = "calendar-upcoming"
+
+#: The one notification class the upcoming-event producer's candidates carried
+#: (ADR-0132 §7), held here for :data:`UPCOMING_PRODUCER`'s reason.
+UPCOMING_NOTIFICATION_CLASS: Final = "upcoming_event"
+
 #: The one triple ADR-0206 §3 places as speakable: a candidate's ``producer``, its
 #: ``notification_class`` and its ``sensitivity``, in that order.
 #:
 #: **The producer and the class are named rather than copied**, so this set and the
-#: producer it places cannot drift apart — ADR-0206 §3's argument is that the
-#: placement "is exactly the set ``orchestration/upcoming.py`` produces: three
-#: constants, none of them derived from an entry's title, location or duration".
+#: two constants cannot drift apart — ADR-0206 §3's argument is that the placement
+#: "is exactly the set ``orchestration/upcoming.py`` produces: three constants, none of
+#: them derived from an entry's title, location or duration". That module is removed
+#: (ADR-0416 §5:1); the placement keeps its subject in the notifications it produced
+#: that a store still holds, which a poll still delivers.
 #: ``tests/orchestration/test_spoken_disclosure.py`` pins the literal strings, so a
 #: lane that renamed either constant fails a test rather than silently moving what
 #: this hub speaks aloud.
@@ -375,8 +388,8 @@ def speakable_sources() -> frozenset[MemorySource]:
 #: tier did not come from the producer as built and is withheld, which is the
 #: fail-closed answer rather than an inversion of the example.
 _PLACED_NOTIFICATION: Final[tuple[str, str, DataTier]] = (
-    PRODUCER,
-    NOTIFICATION_CLASS,
+    UPCOMING_PRODUCER,
+    UPCOMING_NOTIFICATION_CLASS,
     DataTier.PERSONAL,
 )
 

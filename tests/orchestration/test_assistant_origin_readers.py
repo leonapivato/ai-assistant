@@ -36,7 +36,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingProducer,
 )
-from ai_assistant.orchestration import matters_pass, planning, story_tidy_up, understanding
+from ai_assistant.orchestration import planning, story_tidy_up, understanding
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
@@ -145,27 +145,18 @@ def test_understanding_attributes_an_earlier_step_as_work_the_assistant_schedule
     assert _INSTRUCTION not in rendered
 
 
-def test_the_matters_pass_and_the_tidy_up_attribute_it_and_never_show_it_as_the_users() -> None:
-    projection = _projection()
-
-    passed = matters_pass._Episode(
+def test_the_tidy_up_attributes_it_and_never_shows_it_as_the_users() -> None:
+    """The matters pass's half went with the pass (ADR-0416 §3:1, §5:1, §7:3)."""
+    rendered = story_tidy_up._Episode(
         activation_id="step",
-        home=RecordHome.owners(),
-        linked=(),
-        projection=projection,
-        placement=OWNERS_SCORE,
-    ).rendering("E1", {})
-    tidied = story_tidy_up._Episode(
-        activation_id="step",
-        projection=projection,
+        projection=_projection(),
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, LOWERS_NOTHING),
     ).rendering("E1")
 
-    for rendered in (passed, tidied):
-        assert "the assistant scheduled" in str(rendered["item"])
-        assert "the_users_own_input" not in rendered
-        assert _INSTRUCTION not in json.dumps(rendered, default=str)
+    assert "the assistant scheduled" in str(rendered["item"])
+    assert "the_users_own_input" not in rendered
+    assert _INSTRUCTION not in json.dumps(rendered, default=str)
 
 
 def test_planning_shows_an_earlier_steps_input_as_the_assistants_and_not_its_text() -> None:

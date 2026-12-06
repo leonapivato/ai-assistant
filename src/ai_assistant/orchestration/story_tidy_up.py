@@ -84,16 +84,15 @@ reader would be shown of them, of the records its sight sees.
 
 **Through a sight** (ADR-0383 §6:8, §7:7, ADR-0384 §6:1, §7:1). Every read and write of a
 run is of the story store and the memory store bound to the sight the run is handed,
-never made here (§9:2): a scheduled run's, made once for the run from the domain it tends
-(:func:`~ai_assistant.orchestration.upkeep.upkeep_run`), and planning's call's, its work's
-sight with a one-domain bound for the story's domain, made where the call starts the run
+never made here (§9:2): planning's call's, its work's sight with a one-domain bound for
+the story's domain, made where the call starts the run
 (:class:`~ai_assistant.orchestration.story_calls.StoryCalls`). So in a build whose stores
 withhold, a record that sight does not see is absent to the run (ADR-0384 §5:2): the
 story, a member episode, a story sharing an episode, an episode the look-alike search
 would find, the stories a recorded decision concerns, each read as one never written,
 shown, named and counted nowhere. In the counting build every read answers as the unbound
-store does and writes its count, its reader ``run`` for a scheduled run and ``work`` for
-planning's call (ADR-0383 §11:1).
+store does and writes its count, its reader ``work`` for planning's call (ADR-0383
+§11:1).
 
 **The domain a run tends** (ADR-0384 §4, §5, §6:2). Every run is handed the domain it
 tends, and writes only there: a story of another domain is absent to it, answered
@@ -120,44 +119,23 @@ starts one in the background does not await it.
 content (ADR-0275 §8). A reply carrying keys its shape does not name is read without them,
 and the run logs how many it dropped, never which (#3246).
 
-**The scheduled tidy-up** (ADR-0358 §4). Planning's tidy-up call is one caller of the
-operation; :class:`ScheduledTidyUp` is the other, the body of the scheduler's
-``scheduled_tidy_up`` row through ``Engine.tidy_stories``. It runs the same one
-:class:`StoryTidyUp`, so nothing about what a run reads, writes, checks or flags changes
-(§4:5), and a story planning is tidying answers busy to it (ADR-0300 §5:10). A story is
-due once the count planning is shown, its notes and episodes pending (ADR-0307 §6:3),
-reaches a threshold, or once that count is at least one and the newest of what is
-pending came longer ago than a quiet period (§4:2). A run takes the due stories oldest
-pending first, a story whose last run in this process wrote nothing after every one
-whose has not (§4:4), and stops at its bound on tidy-ups started or its budget (§4:3).
-It is background maintenance of the assistant's own records (§4:7): it starts no
-activation, records no episode and tells nobody.
-
-**A run for each domain** (ADR-0384 §5:1, §10). One firing of the row runs once for each
-domain :data:`~ai_assistant.orchestration.upkeep.UPKEEP_DOMAINS` names, the owner's
-first, and hands each tidy-up its run's domain and sight
-(:func:`~ai_assistant.orchestration.upkeep.upkeep_run`). A run finds what is due through
-the story store bound to its sight (ADR-0384 §7:1), and only the stories of its domain, so
-it starts no tidy-up of another's. The runs share one budget and each keeps its own bound
-on tidy-ups started (:class:`~ai_assistant.orchestration.upkeep.FiringBudget`); the
-firing's report and its one log line are the runs' counts added together.
+**Planning's call is its one caller** (ADR-0416 §4:5). The scheduled tidy-up that also
+ran it (ADR-0358 §4) is removed while ADR-0416 stands (§3:1, §5:1), with the order it
+kept of the runs that failed (§4:4).
 """
 
 from __future__ import annotations
 
 import asyncio
-import itertools
 import json
 import math
 from dataclasses import dataclass
-from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 import structlog
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ai_assistant.core.clock import checked_clock
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.errors import (
     MemoryStoreError,
@@ -202,11 +180,10 @@ from ai_assistant.orchestration.story_flags import (
     recorded_decisions,
 )
 from ai_assistant.orchestration.story_privacy import activation_of
-from ai_assistant.orchestration.upkeep import UPKEEP_DOMAINS, FiringBudget, upkeep_run
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
-    from datetime import datetime
+    from collections.abc import Mapping, Sequence
+    from datetime import timedelta
 
     from ai_assistant.core.prompts import PromptTemplate
     from ai_assistant.core.protocols import MemoryStore, StoryStore, StructuredCompleter
@@ -222,12 +199,9 @@ if TYPE_CHECKING:
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.story_flags import RecordedDecision
-    from ai_assistant.orchestration.upkeep import UpkeepRun
 
 __all__ = [
     "STORY_TIDY_UP_PROMPT",
-    "ScheduledTidyUp",
-    "ScheduledTidyUpReport",
     "StoryTidyUp",
     "TidyUpOutcome",
     "TidyUpReply",
@@ -277,33 +251,6 @@ class TidyUpResult(StrEnum):
 
     FAILED = "failed"
     """A store or the provider raised, or the run's budget expired."""
-
-
-#: The results of a run that started on its story and wrote nothing: a run with one of
-#: these is a failed attempt, which ADR-0358 §4:4 puts behind every story that has not
-#: failed. A reply that never parses is the case §4:4 names; a store's refusal and a
-#: member moved mid-run are counted with it, since each wrote nothing and may recur.
-_FAILED_RESULTS: Final = frozenset(
-    {
-        TidyUpResult.REFUSED,
-        TidyUpResult.STORE_REFUSED,
-        TidyUpResult.MEMBERS_MOVED,
-        TidyUpResult.FAILED,
-    }
-)
-
-#: The results of a run that did not start on its story, which a scheduled run passes
-#: over without counting it toward its bound (ADR-0358 §4:6): merged or gone, already
-#: being tidied, nothing but outside content, and nothing pending it can read, an open
-#: episode or one the memory store no longer holds, which made no completion either.
-_PASSED_OVER: Final = frozenset(
-    {
-        TidyUpResult.NO_STORY,
-        TidyUpResult.BUSY,
-        TidyUpResult.OUTSIDE_ONLY,
-        TidyUpResult.NOTHING_TO_READ,
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,29 +676,6 @@ class StoryTidyUp:
         self._budget = budget
         self._threshold = threshold
         self._running: set[str] = set()
-        # ADR-0358 §4:4: when each story's last run in this process failed, as a place
-        # in the order of attempts, cleared once a run on it writes.
-        self._attempts = itertools.count()
-        self._failed: dict[str, int] = {}
-
-    def last_failure(self, story_id: str) -> int | None:
-        """Where the story's last failed run falls in this process's order of attempts.
-
-        A failed run is one that started on the story and wrote nothing: its reply did
-        not parse or failed a check, the store refused the write, a member moved, or a
-        store or the provider raised. Whoever ran it, planning's call or a scheduled
-        run, counts. A later run that writes clears it; one that does not start leaves
-        it as it was. Held in the process, so a restart forgets it (ADR-0358 §4:4).
-
-        Args:
-            story_id: The story asked about.
-
-        Returns:
-            A number that is larger the more recent the failure, or ``None`` where no
-            run on the story has failed since the process started or since its last
-            write.
-        """
-        return self._failed.get(story_id)
 
     async def run(self, story_id: str, *, sight: Sight, tends: RecordHome) -> TidyUpOutcome:
         """Tidy one story's summary, unless a run on it is already running.
@@ -759,7 +683,7 @@ class StoryTidyUp:
         Args:
             story_id: The story whose summary is tidied.
             sight: The sight every read and write of the run is bound by (ADR-0383 §6:8):
-                a scheduled run's, or the tidy-up's a work asks for. Read, never made
+                the tidy-up's a work asks for. Read, never made
                 or changed here (§9:2).
             tends: The domain the run tends (ADR-0384 §4, §5, §6:2): a scheduled run's,
                 or the domain the asking work's records land in. A story of another
@@ -782,10 +706,6 @@ class StoryTidyUp:
             outcome = TidyUpOutcome(TidyUpResult.FAILED, error=exc)
         finally:
             self._running.discard(story_id)
-        if outcome.result is TidyUpResult.WRITTEN:
-            self._failed.pop(story_id, None)
-        elif outcome.result in _FAILED_RESULTS:
-            self._failed[story_id] = next(self._attempts)
         _log.info(
             "story_tidy_up",
             stage="tidy_up",
@@ -1163,215 +1083,6 @@ class StoryTidyUp:
                         chosen.setdefault(header.story_id, True)
 
 
-# --- the scheduled tidy-up (ADR-0358 §4) ---------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class ScheduledTidyUpReport:
-    """What one scheduled run did, in code-owned counts. Never persisted or carried on the wire.
-
-    Attributes:
-        due: The stories due when the run read the store (ADR-0358 §4:2).
-        tidied: The tidy-ups the run started, the count its bound limits (§4:3).
-        written: Of those, the ones that wrote a summary.
-        not_written: Of those, the ones that wrote nothing: a reply refused, a write
-            the store refused, a member moved, or a store or the provider failing.
-        passed_over: Due stories the tidy-up did not start on (§4:6), which the bound
-            does not count.
-        exhausted: Whether the run reached every due story, rather than stopping at
-            its bound or its budget.
-    """
-
-    due: int = 0
-    tidied: int = 0
-    written: int = 0
-    not_written: int = 0
-    passed_over: int = 0
-    exhausted: bool = True
-
-
-@dataclass(frozen=True, slots=True)
-class _Due:
-    """A due story, with what orders it in the run (ADR-0358 §4:4)."""
-
-    story_id: str
-    oldest: datetime
-    failed: int | None
-
-    def order(self) -> tuple[bool, int, datetime]:
-        """Oldest pending first; after every story that has not failed, the oldest failure first."""
-        return (self.failed is not None, self.failed or 0, self.oldest)
-
-
-class ScheduledTidyUp:
-    """ADR-0358 §4's scheduled tidy-up: the stories that have changed enough or gone quiet.
-
-    It holds the one :class:`StoryTidyUp` planning's call runs, the holder that binds the
-    story store it reads what is pending through (§4:8) to each run's sight, its three
-    bounds and its budget. It is not a Protocol, and it decides nothing itself: each
-    tidy-up is the operation's run.
-    """
-
-    def __init__(  # noqa: PLR0913 — the operation, the holder, the three bounds, the budget and the clock
-        self,
-        *,
-        tidy_up: StoryTidyUp,
-        stores: BoundStores,
-        threshold: int,
-        quiet: timedelta,
-        per_run: int,
-        budget: timedelta,
-        now: Callable[[], datetime],
-    ) -> None:
-        """Wire the run to the operation, the store and its bounds.
-
-        Args:
-            tidy_up: The one tidy-up operation, planning's call's own, so at most one
-                run is on a story at a time whoever started it (ADR-0300 §5:10).
-            stores: The holder giving the story store, the one ``tidy_up`` reads and
-                writes, bound to each run's sight (ADR-0383 §7:7, ADR-0384 §7:1).
-            threshold: The count of notes and episodes pending at which a story is due
-                (ADR-0358 §4:2).
-            quiet: How long ago the newest of what is pending must have come for a
-                story with anything pending to be due (§4:2).
-            per_run: The most tidy-ups one run starts (§4:3), each domain's run its own.
-            budget: The firing's budget, ``scheduler_run_budget``, shared by its run for
-                each domain: once it has passed, no further tidy-up starts but each
-                run's first, as the matters pass's run is bounded (§4:3).
-            now: The clock the quiet period is measured on.
-
-        Raises:
-            ValueError: If a bound or the budget is not positive.
-        """
-        if threshold < 1 or per_run < 1 or quiet <= timedelta(0) or budget <= timedelta(0):
-            msg = "the scheduled tidy-up's bounds are positive (ADR-0358 §4:3)"
-            raise ValueError(msg)
-        self._tidy_up = tidy_up
-        self._stores = stores
-        self._threshold = threshold
-        self._quiet = quiet
-        self._per_run = per_run
-        self._budget = budget
-        self._now = checked_clock(now, owner="ScheduledTidyUp")
-
-    async def run(self) -> ScheduledTidyUpReport:
-        """Tidy the stories due, a bounded run for each domain (ADR-0358 §4, ADR-0384 §5:1).
-
-        One run for each of :data:`~ai_assistant.orchestration.upkeep.UPKEEP_DOMAINS`,
-        in that order, each tending its domain alone and reading by its own sight.
-        **Discovery, then tidying**, as the matters pass runs: every story's header the
-        run's bound store gives back, and for a story of the run's domain its summary
-        state and, where an episode is pending on it, its view, are read, and only then
-        does the firing's budget start, so each run's first due story is always tried
-        and a run with nothing due spends none of it.
-
-        Returns:
-            What the runs did, their counts added together. Every count zero is a
-            **successful** firing over a store with no story due.
-
-        Raises:
-            StoryStoreError: If the story store cannot be read while finding what is
-                due. A tidy-up's own failure is its outcome, never raised (§5:11).
-        """
-        budget = FiringBudget(self._budget)
-        runs = [await self._tend(upkeep_run(domain), budget) for domain in UPKEEP_DOMAINS]
-        report = ScheduledTidyUpReport(
-            due=sum(run.due for run in runs),
-            tidied=sum(run.tidied for run in runs),
-            written=sum(run.written for run in runs),
-            not_written=sum(run.not_written for run in runs),
-            passed_over=sum(run.passed_over for run in runs),
-            exhausted=all(run.exhausted for run in runs),
-        )
-        _log.info(
-            "scheduled_tidy_up",
-            stage="scheduled_tidy_up",
-            due=report.due,
-            tidied=report.tidied,
-            written=report.written,
-            not_written=report.not_written,
-            passed_over=report.passed_over,
-            exhausted=report.exhausted,
-        )
-        return report
-
-    async def _tend(self, run: UpkeepRun, budget: FiringBudget) -> ScheduledTidyUpReport:
-        """One run, tending its domain by its sight: its due stories, under the firing's budget.
-
-        Its own bound on tidy-ups started (§4:3), and its first due story always tried.
-        """
-        due = sorted(
-            await self._due(run, self._stores.stories(run.sight), self._stores.memory(run.sight)),
-            key=_Due.order,
-        )
-        if due:
-            budget.start()
-        tidied = written = passed_over = 0
-        exhausted = True
-        for index, story in enumerate(due):
-            if tidied >= self._per_run or (index and budget.spent()):
-                exhausted = False
-                break
-            outcome = await self._tidy_up.run(story.story_id, sight=run.sight, tends=run.tends)
-            if outcome.result in _PASSED_OVER:
-                passed_over += 1
-                continue
-            tidied += 1
-            if outcome.result is TidyUpResult.WRITTEN:
-                written += 1
-        return ScheduledTidyUpReport(
-            due=len(due),
-            tidied=tidied,
-            written=written,
-            not_written=tidied - written,
-            passed_over=passed_over,
-            exhausted=exhausted,
-        )
-
-    async def _due(
-        self, run: UpkeepRun, stories: Bound[StoryStore], memory: Bound[MemoryStore]
-    ) -> list[_Due]:
-        """ADR-0358 §4:2: each unmerged story of the run's domain that has come due.
-
-        Read through the stores bound to the run's sight, the finding of what is due
-        included (ADR-0384 §7:1), so where the stores withhold no story of another
-        domain is given back. A story of another domain the store gives back, as the
-        counting build's does, is passed over on its header, before anything more of it
-        is read (ADR-0384 §5:1), so that build tidies what it tidied before.
-
-        **A pending episode counts only where the bound memory store gives it back.** The
-        count and the dates are made from the pending notes and from the pending
-        episodes whose episode that store holds and the run's sight sees: a member it
-        does not give back, withheld or no longer held, is one the run would not take in
-        (ADR-0384 §5's paragraph under §5:3), so it neither counts toward the threshold
-        nor dates the story (§5:2, ADR-0383 §8:2).
-        """
-        quiet_since = self._now() - self._quiet
-        found: list[_Due] = []
-        for story_id, header in (await read_headers(stories)).items():
-            if header.merged_into is not None or header.home != run.tends:
-                continue
-            state = await stories.current_summary(story_id)
-            if state is None or state.story.merged_into is not None:
-                continue
-            episodes = await _given_back(memory, state.pending_episodes)
-            pending = len(state.pending_notes) + len(episodes)
-            if pending == 0:
-                continue
-            came = [note.written_at for note in state.pending_notes]
-            if episodes:
-                came.extend(await _linked_at(stories, story_id, episodes))
-            if not came:
-                # Nothing pending could be dated: what is pending was read but its links
-                # were not, a race with an unlink. Only the count can make it due.
-                if pending >= self._threshold:
-                    found.append(_Due(story_id, self._now(), self._tidy_up.last_failure(story_id)))
-                continue
-            if pending >= self._threshold or max(came) < quiet_since:
-                found.append(_Due(story_id, min(came), self._tidy_up.last_failure(story_id)))
-        return found
-
-
 async def _given_back(memory: Bound[MemoryStore], pending: Sequence[str]) -> tuple[str, ...]:
     """Those of the ``pending`` activations whose episode the bound memory store gives back.
 
@@ -1387,27 +1098,6 @@ async def _given_back(memory: Bound[MemoryStore], pending: Sequence[str]) -> tup
         if isinstance(record := found.get(episode_address(activation)), EpisodicMemory)
         and activation_of(record) == activation
     )
-
-
-async def _linked_at(
-    stories: Bound[StoryStore], story_id: str, pending: Sequence[str]
-) -> list[datetime]:
-    """When each pending episode came to the story: the link that holds it there."""
-    wanted = set(pending)
-    came: list[datetime] = []
-    cursor: int | None = None
-    while True:
-        page = await stories.view(story_id, cursor=cursor, limit=MAX_STORY_PAGE)
-        if page is None:
-            return came
-        came.extend(
-            entry.linked_at
-            for entry in page.entries
-            if entry.member.kind is StoryMemberKind.ACTIVATION and entry.member.id in wanted
-        )
-        if page.next_cursor is None or page.next_cursor == cursor:
-            return came
-        cursor = page.next_cursor
 
 
 # --- the hub's checks (§5:6) ---------------------------------------------------------

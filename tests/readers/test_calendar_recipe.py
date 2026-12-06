@@ -29,7 +29,7 @@ import pytest
 
 from ai_assistant.core.config import Settings
 from ai_assistant.core.types import NotificationReach
-from ai_assistant.orchestration.upcoming import NOTIFICATION_CLASS
+from ai_assistant.orchestration.disclosure import UPCOMING_NOTIFICATION_CLASS as NOTIFICATION_CLASS
 from ai_assistant.readers import calendar
 from ai_assistant.readers.calendar import CALENDAR_READER_NAME
 from ai_assistant.wire import GRANTABLE_SCOPES

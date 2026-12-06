@@ -23,8 +23,6 @@ import pytest
 import structlog
 from test_engine import Harness
 from test_engine_delivery import NOW, RecordingOutbox, _Advancing, _wired
-from test_upcoming import Harness as UpcomingHarness
-from test_upcoming import _occurrence
 
 from ai_assistant.core import protocols as protocols_module
 from ai_assistant.core.errors import SpeechError, SpeechTimeoutError
@@ -33,18 +31,18 @@ from ai_assistant.core.types import (
     DataTier,
     NotificationCandidate,
     NotificationDelivery,
-    Placement,
     SpokenAudio,
     SpokenAudioFormat,
     SpokenRendering,
 )
+from ai_assistant.orchestration.disclosure import UPCOMING_NOTIFICATION_CLASS as NOTIFICATION_CLASS
+from ai_assistant.orchestration.disclosure import UPCOMING_PRODUCER as PRODUCER
 from ai_assistant.orchestration.disclosure import (
     notification_is_speakable,
     speakable_notification_triple,
 )
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.speech import DEFAULT_MAX_SPOKEN_AUDIO_BYTES
-from ai_assistant.orchestration.upcoming import NOTIFICATION_CLASS, PRODUCER
 from ai_assistant.testing import (
     OWNERS_SAY,
     FakeAssistantEngine,
@@ -289,13 +287,12 @@ class TestTheArgument:
 class TestTheRenderingIsProducedAtThePoll:
     """§1: produced inside the answering call, after selection, and never before."""
 
-    async def test_no_synthesizer_is_called_at_offer_or_at_reconsideration(self) -> None:
+    async def test_no_synthesizer_is_called_at_offer(self) -> None:
         """§1: "No entry is rendered in advance of a poll that asked for one."
 
-        Both of the two points before a poll that hold a candidate: the hand-off
-        that enqueues one, and the reconsideration run that re-rules a held record
-        to ``INTERRUPT`` and enqueues it by the same path (ADR-0131 §3b). Neither
-        has a ``plays`` to be given one, and neither reaches the seam.
+        The point before a poll that holds a candidate: the hand-off that enqueues one.
+        It has no ``plays`` to be given one, and does not reach the seam. The other such
+        point, the reconsideration run, is removed while ADR-0416 stands (§3:1, §5:1).
         """
         outbox = FakeNotificationOutbox(now=lambda: NOW)
         engine, seam = _speaking(
@@ -305,7 +302,7 @@ class TestTheRenderingIsProducedAtThePoll:
         )
 
         await outbox.offer(_placed())
-        assert await engine.reconsider_notifications() == 0
+        assert not hasattr(engine, "reconsider_notifications")
 
         assert seam is not None
         assert seam.calls == []
@@ -385,8 +382,9 @@ class TestThePlacement:
     def test_the_placed_triple_is_the_one_adr_0206_names(self) -> None:
         """§3's three literals, pinned against the constants the module names.
 
-        The predicate is built from ``orchestration/upcoming.py``'s own constants so
-        the placement and the producer cannot drift apart. That makes a *rename* of
+        The predicate is built from the producer's constants, which
+        ``orchestration/disclosure.py`` holds since the producer was removed (ADR-0416
+        §5:1), so the placement and the producer's name cannot drift apart. That makes a *rename* of
         either constant invisible to every other case here, and silently moves what
         this hub says out loud — so the literals ADR-0206 §3 fixes are asserted
         directly, once, here.
@@ -476,32 +474,6 @@ class TestThePlacement:
 
 class TestThePlacementsConditionOnTheStamp:
     """§3 (stamp): ADR-0204 §3's test stays on the producer, not on the delivery."""
-
-    async def test_the_placed_producers_proposals_carry_the_warrant_as_false(self) -> None:
-        """§3: "A producer whose inputs are not records of this store … writes ``False``."
-
-        The placed producer's inputs are what a ``Reader`` proposed over a configured
-        calendar source, and what it speaks is that proposal's own sentence: ADR-0206
-        §3's clause holds because the summary is the proposal's ``content`` byte for
-        byte, and the proposal carries the default placement. Both halves are
-        asserted, because either alone would leave the derivation open — a producer
-        that composed its summary from something else would satisfy the second and
-        break the clause.
-
-        **And the producer holds nothing it could inherit a stamp from**: ADR-0132 §1
-        enumerates its collaborators as a ``Reader``, a ``SourceGrants``, a clock and
-        the notification writer, and the signature is asserted so a lane that handed
-        it a ``MemoryStore`` would have to come back to this clause.
-        """
-        proposal = _occurrence(starts_in=timedelta(minutes=10))
-        harness = UpcomingHarness([proposal])
-
-        await harness.stage.notice()
-
-        assert proposal.proposed.placement == Placement()
-        assert [candidate.summary for candidate in harness.offered] == [proposal.proposed.content]
-        collaborators = set(inspect.signature(harness.stage.__class__).parameters)
-        assert collaborators == {"reader", "grants", "writer", "reads", "now", "lead"}
 
     async def test_the_delivery_path_issues_no_store_query_while_answering(self) -> None:
         """§3: "The delivery path issues no store query, holds no ``MemoryStore`` and

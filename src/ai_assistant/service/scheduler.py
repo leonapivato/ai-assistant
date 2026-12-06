@@ -163,78 +163,13 @@ def jobs_for(engine: Engine, settings: Settings) -> tuple[Job, ...]:
       run any number of times", and ADR-0076 §5 is explicit that the scheduler
       "inherits this method unchanged" — so this job is that method, not a copy of
       it.
-    * **Notification reconsideration** — ADR-0130 §5's required job, re-ruling
-      every held record whose ``reconsider_at`` has arrived. It is a **new row on
-      this table**, which ADR-0130 §12 records as an addition of the kind ADR-0093
-      §6 already made when it added the calendar reader, rather than an amendment
-      to ADR-0083. Three of §7's and §8's clauses are met rather than waived: the
-      body is a bound public engine method, it holds **no store** (the drain lives
-      on the concrete engine, where ADR-0083 §8 puts a maintenance surface — "not
-      `core` contract surface"), and §5's tolerance of a late reconsideration is
-      §7's own rule that a late tick is never a correctness bug, applied rather
-      than excepted.
-
-      **It ships enabled, and it is the only job here whose default is minutes.**
-      ADR-0130 §5 is explicit: "with no producers it rules nothing, and a held
-      record whose window has passed is the one thing this ADR cannot leave to a
-      later act". The two ways a record falls due are a quiet window ending and a
-      *user's own act* — raising a class's reach, or raising the budget — and the
-      second is why nothing else in the design would reach it: reach is not a
-      condition time resolves, so a record held because its class was at `hold`
-      carries no due instant from its ruling and would sit there until it expired
-      while the user waited to be interrupted as they had just asked.
-
-      That also makes the interval user-visible in a way no other job's is: a
-      candidate held behind a window closing at 08:00 is contacted at the first
-      run after that, so by 08:05 at the default. §5 rules ``reconsider_at`` a
-      floor rather than a deadline, so the remedy available to a deployment is a
-      shorter interval rather than a different guarantee.
-    * **The upcoming-event producer** — ADR-0132's job, and the one row that reads
-      a source. It is a new row of the kind ADR-0093 §6 and ADR-0130 §5 each
-      already added, and it adds no mechanism: the body is a bound public engine
-      method holding no store, no reader and no subsystem import (§7, §8).
-
-      **Disabled by default, and the reason is consent** (ADR-0093 §7): "nothing
-      may read a user's personal files because a default said so — not that
-      anything technical is missing", so ``calendar_upcoming_interval`` is
-      ``None`` until an operator sets it and the job is simply absent until then.
-      ``Settings`` refuses an interval whose source path is unset, and refuses a
-      lead window that is not strictly greater than this interval — a lead no
-      longer than the gap between ticks leaves occurrences that no tick ever sees,
-      silently, while the job runs and reports health.
-
-      **A late tick still opens a hole this table cannot close**, and ADR-0132 §4
-      names it rather than smoothing it over: §7 schedules from *completion*, so
-      the real gap is the interval plus the run, and the remedy available to a
-      deployment is a lead comfortably larger than its interval. That is this
-      producer's coverage argument and it is a bounded one.
-
-    * **The scheduled tidy-up** — ADR-0358 §4's row, tidying each story whose pending
-      notes and episodes have reached a count or gone quiet, so the flags the matters
-      pass decides are raised whether or not planning tidies. **Immediately before the
-      matters pass** (§4:1), on the same ``consolidation_interval`` and nothing of its
-      own, so it is **disabled wherever that setting is unset**, as the matters pass is,
-      and a flag its tidy-up raises is decided in the same tick. A bound public engine
-      method holding no store (ADR-0083 §8), like its neighbours. Its run is bounded by
-      ``scheduler_run_budget`` and by a composition-root number of tidy-ups (§4:3), so
-      it holds the loop no longer than the matters pass's does.
-
-    * **The matters pass** — ADR-0300 §9:3's background pass deciding the flags on
-      the stories, as ADR-0302 §5 builds it. §9:3 runs it "on the schedule of the
-      background memory work, consolidation", and that schedule outlived the
-      consolidation stage, whose row retired (ADR-0328 §14:2-§14:3): the row reads
-      ``consolidation_interval`` and nothing of its own, so it is **disabled by
-      default** and armed only by an operator setting that interval. It is the same
-      kind of row as the two above it — a bound public engine method holding no
-      store (ADR-0083 §8) — and the **last**, which is a scheduling decision rather
-      than a listing order: every job is due at the first tick, and this and the
-      scheduled tidy-up before it are the two whose runs are bounded by
-      ``scheduler_run_budget`` rather than by their backlog, so putting them last lets
-      each sibling have its turn at boot and a sibling waits behind them at most that
-      long each.
 
     **The observer has no row** (ADR-0416 §3:1, §5:1): it is removed, not disabled,
-    and returns only under the decision that rules what it may read (§5:2).
+    and returns only under the decision that rules what it may read (§5:2). **Nor do the
+    other four jobs §3:1 names**: the notification reconsideration, the upcoming-event
+    producer, the scheduled story tidy-up and the matters pass are removed with their
+    engine bodies, and no setting arms any of them (§5:1). Each returns only under a
+    later decision, none as it was built (§5:2).
 
     **No reader ingests on this table** (ADR-0294 §1). The calendar's and the email
     source's scheduled ingestion rows are retired and nothing replaces them here: a
@@ -256,18 +191,6 @@ def jobs_for(engine: Engine, settings: Settings) -> tuple[Job, ...]:
     table: tuple[tuple[str, timedelta | None, JobBody], ...] = (
         ("retention_purge", settings.retention_purge_interval, engine.purge_expired),
         ("conversation_sweep", settings.conversation_sweep_interval, engine.start),
-        (
-            "notification_reconsider",
-            settings.notification_reconsider_interval,
-            engine.reconsider_notifications,
-        ),
-        (
-            "calendar_upcoming",
-            settings.calendar_upcoming_interval,
-            engine.notice_upcoming_events,
-        ),
-        ("scheduled_tidy_up", settings.consolidation_interval, engine.tidy_stories),
-        ("matters_pass", settings.consolidation_interval, engine.decide_story_flags),
     )
     return tuple(
         Job(name=name, interval=interval, run=run)
