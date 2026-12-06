@@ -1,6 +1,6 @@
 # 414. Every block a model is shown has a stamp, privacy is the viewers of every hold, widening and vouching are calls, and a record has holders in place of a home
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-05
 - Scope: the owner's privacy design, settled in a design walk on 2026-12-04 and 2026-12-05 and
   checked by a scenario test, ADR-0413's other half. It states its status and scope (§1), stamps
