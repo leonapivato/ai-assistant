@@ -25,6 +25,7 @@
   [ADR-0289](0289-a-story-store-holds-which-experiences-belong-to-the-same-matter.md) (§3:1, in
   the addition alone), as §8 records.
 - Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §4:3, whole, and §2:3, §2:5, §3:2 and §7:1 in what they rule by a home: a record's home retires, and records are read by their stamps; the rest of each stands (ADR-0414 §14). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Note: 2026-12-06 by [ADR-0416](0416-for-now-no-routine-job-that-reads-content-runs-each-is-removed-with-a-return-and-remember-is-not-offered-while-the-observer-is-off.md) — §4 and §7 have no subject while ADR-0416 stands: for now the observer's pin pass and the upcoming-event producer do not run (ADR-0416 §3:1). Both are rewritten by none of it and re-decided by the decision that returns the job (ADR-0416 §7:3). Nothing here is superseded, and the ratified body below is preserved. This note takes effect on ratification of ADR-0416, and accompanies the numbered draft under ADR-0070 and ADR-0082.
 
 ## Context
 
