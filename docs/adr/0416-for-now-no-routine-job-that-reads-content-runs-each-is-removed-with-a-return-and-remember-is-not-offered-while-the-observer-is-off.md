@@ -4,8 +4,8 @@
 - Date: 2026-12-06
 - Scope: one ruling of the owner's of 2026-12-06, and what follows from it. It states its status
   and scope (§1), the rule (§2), the jobs that do not run (§3), what keeps running (§4), that not
-  running is a removal with a return (§5), `remember` (§6) and the decision ADR-0414 waits on
-  (§7); then the cases (§8), every clause it touches (§9), what building it would need (§10), what
+  running is a removal with a return (§5), `remember` and `note_reliance` (§6) and the decision
+  ADR-0414 waits on (§7); then the cases (§8), every clause it touches (§9), what building it would need (§10), what
   it leaves (§11) and whose each point is (§12).
 - Authorization: the owner's words of 2026-12-06, quoted verbatim in §12. §12 marks every point
   that is **this decision's own, not an owner ruling**. The coordinator assigned 0416 and ratifies
@@ -14,8 +14,8 @@
   migrates nothing. It rules which of the hub's own jobs run, so it takes the adversarial and the
   architecture review.
 - **Partially supersedes** ADR-0130 (§5:13, §5:14), ADR-0132 (§1:1), ADR-0300 (§9:3), ADR-0329
-  (§7:6, and §3:1 in that `remember` is offered) and ADR-0358 (§4:1), each in the scope §9 gives:
-  for as long as this decision stands.
+  (§7:6, §3:1 in that `remember` is offered, and §6:7 in that `note_reliance` is offered) and
+  ADR-0358 (§4:1), each in the scope §9 gives: for as long as this decision stands.
 
 ## Context
 
@@ -79,27 +79,39 @@ a calendar and the notifications made from it, lean on a record's home as the ot
 §3:4, ADR-0388 §7:1), and end in sends whose requesters a standing rule would need (ADR-0414 §16);
 the reconsideration's only producer is the upcoming-event job. With the observer goes its pin pass
 (ADR-0338 §9:6, ADR-0388 §4), so no `pinned` support is written; a pin still puts its memory in
-front of the models, read from the person model as built (ADR-0338 §6), with no observer. A pin
-points at a stored memory (ADR-0338 §4:2), so with memory begun empty there is none to pin until
-learning returns.
+front of the models, read from the person model as built (ADR-0338 §6), with no observer.
 
 ### 4. What keeps running
 
-> **Normative.** The retention purge and the conversation sweep keep running as built: the sweep
-> closes the episodes a dead process left open, carries out deletions, reclaims idle conversations,
-> recovers delivery leases and reconciles the outbox.
+Each thing the hub's own work keeps doing is stated here with what it reads and tends once a record
+has no home, so that nothing of it is left undecided (§7:1).
 
-> **Normative.** This decision changes nothing that is not a routine job: a task's firing, which
-> starts an activation; the episode hub code writes for an activation (ADR-0414 §5:6); and
-> planning's own matter calls inside an activation, a tidy-up it asks for among them, which are that
-> activation's calls and write as ADR-0414 §5:1 has an activation write.
+> **Normative.** The retention purge keeps running as built: it reads deadlines only, no content,
+> and tends by no home.
+
+> **Normative.** The conversation sweep keeps running as built, closing the episodes a dead process
+> left open, carrying out deletions, reclaiming idle conversations, recovering delivery leases and
+> reconciling the outbox: it selects what it acts on by a record's state, its deletion mark or its
+> instants, reads no content, and tends by no home.
+
+> **Normative.** The episode hub code writes for an activation is that activation's write and
+> carries its stamps, as ADR-0414 §5:6 has it: "it carries everything the activation saw".
+
+> **Normative.** A task's firing is no routine job: it starts an activation, whose requesters are
+> the task's as ADR-0413 §5:6 has them, "A task's work has as its requesters those of the activation
+> that set the task, a person, an entity, the hub or Unknown, and may do what they may", and which
+> goes as ADR-0414 §6:11 and §10:11 have a task go.
+
+> **Normative.** Planning's own matter calls inside an activation are that activation's calls: the
+> summary run a `tidy_matter` call starts (`StoryTidyUp`, reached from `orchestration/story_calls.py`)
+> is that activation's work, reads what the activation may read, and writes carrying the
+> activation's score as ADR-0414 §5:1 has it.
 
 > **Normative.** What this decision does not name stays as merged and built.
 
 So planning still tidies, moves, merges, splits and groups a matter inside a conversation
-(ADR-0358 §3), and `note_reliance` stays offered: its effect is none, and its calls stay on their
-rounds, though no track-record entry is written from them while the observer does not run
-(ADR-0329 §6:7, §14).
+(ADR-0358 §3). The domain a `tidy_matter` run is handed, the one it tends, has no meaning once there
+is no home, and goes with the build (§10).
 
 ### 5. A removal with a return
 
@@ -135,12 +147,20 @@ activation's score as any write does (ADR-0414 §5:1, §5:4), is both sessions' 
 owner's word, and would be taken by a one-clause amendment of ADR-0329 §2:1 and §2:3 and ADR-0345
 §2:4.
 
+> **Normative.** While the observer does not run, `note_reliance` is not offered either.
+
+A `note_reliance` call writes nothing, and only the observer reads it from its round, to decide a
+track-record entry (ADR-0329 §6:7, §14:1). The option not taken is to keep offering it so its calls
+wait on their rounds for a later return; it is not taken because nothing reads them while the
+observer is off, and the memory decision redesigns learning, the track record with it.
+
 ### 7. What ADR-0414 waits on
 
-> **Normative.** This decision is the one ADR-0414 §8:4 and §14:5 wait on: what upkeep and the hub's
-> other own work may read and tend once a record has no home is, for now, nothing for the jobs §3:1
-> names, which do not run, and the purge and the sweep run as built (§4:1); so the build that
-> retires a record's home may be deployed once this decision has merged `Accepted`.
+> **Normative.** This decision is the one ADR-0414 §8:4 and §14:5 wait on: once a record has no
+> home, the jobs §3:1 names read and tend nothing, as they do not run, and the hub's own work that
+> keeps running reads and tends as §4:1 to §4:5 state; so nothing of the hub's own work is left
+> undecided for ADR-0414 §14:5, and the build that retires a record's home may be deployed once this
+> decision has merged `Accepted`.
 
 > **Normative.** Once that build is deployed, ADR-0384 §3 to §6, ADR-0393 §6 and ADR-0399 §2 stand
 > as ADR-0414 §19 leaves them, and every record an activation reads is seen by its stamps
@@ -159,9 +179,9 @@ with this decision in it.
 | --- | --- | --- |
 | A conversation ends | Its episode is frozen and an observer run starts, and memories may be written from it once it leaves the window | Its episode is frozen and kept, and can be searched and read; nothing is learned from it (§3:1) |
 | A person says "remember this" | `remember` records a candidate, the reply may say it will be remembered (ADR-0358 §2:3), and the observer keeps it (ADR-0329 §11:1) | `remember` is not offered (§6:1); the words stay in the episode, and no memory is written |
-| A story grows, and planning tidies it | Planning's tidy-up call, and on a set interval the scheduled tidy-up and the matters pass | Planning's tidy-up call alone, writing as an activation writes (§4:2); a flag a tidy-up raises stays undecided |
+| A story grows, and planning tidies it | Planning's tidy-up call, and on a set interval the scheduled tidy-up and the matters pass | Planning's tidy-up call alone, writing as an activation writes (§4:5); a flag a tidy-up raises stays undecided |
 | An event is coming up | Where the calendar job is set, a notification is produced and may be reconsidered | Nothing announces it; no notification is produced or reconsidered (§3:1) |
-| The hub restarts | The sweep closes what a dead process left open, then the observer's row and the other rows arm | The sweep closes what was open, deletes, reclaims, recovers leases and reconciles the outbox; no job of §3:1 arms (§4:1) |
+| The hub restarts | The sweep closes what a dead process left open, then the observer's row and the other rows arm | The sweep closes what was open, deletes, reclaims, recovers leases and reconciles the outbox; no job of §3:1 arms (§4:2) |
 
 ### 9. Relationship to earlier decisions
 
@@ -177,6 +197,7 @@ Replaced, for as long as this decision stands, are the clauses that make a job r
 | --- | --- | --- |
 | ADR-0329 §7:6: a run on each frozen episode and on a scheduler row armed by default | No observer run starts, on either trigger | §3:1, §5:1 |
 | ADR-0329 §3:1, in that `remember` is offered | Not offered while the observer does not run | §6:1 |
+| ADR-0329 §6:7, in that `note_reliance` is offered | Not offered while the observer does not run | §6:2 |
 | ADR-0130 §5:13, §5:14: the reconsideration driven by a scheduler job, shipped enabled | No such job runs | §3:1, §5:1 |
 | ADR-0132 §1:1: the upcoming-event producer driven by a scheduler job | Not run | §3:1, §5:1 |
 | ADR-0358 §4:1: the job table gains the scheduled tidy-up | No such row | §3:1, §5:1 |
@@ -187,7 +208,7 @@ that say how a job runs, what it reads or writes, or where it lives:
 
 | Clause | Why |
 | --- | --- |
-| ADR-0329 §3 to §5 (§3:1 save as replaced above), §6:1 to §6:6, §6:9, and §8 to §18 save §18:2 | No candidate is recorded and no observer run starts; §6:7 and §6:8, noting reliance, keep their subject (§4), and §18:2's read stays and finds none (§10) |
+| ADR-0329 §3 to §5 (§3:1 save as replaced above), §6:1 save its story-note limb, §6:2 to §6:6, §6:7 save as replaced above, §6:8, §6:9, and §8 to §18 save §18:2 | No candidate is recorded, reliance is not noted and no observer run starts; §6:1's story-note limb keeps its subject in planning's matter calls (§4:5, ADR-0357 §7:2, ADR-0358 §2), and §18:2's read stays and finds none (§10) |
 | ADR-0338 §9 | The observer's reads of a person, its suggestions, its style marks and its pin pass |
 | ADR-0388 §4, §7 | The pin pass and the upcoming-event producer as runs |
 | ADR-0130 §5:8 to §5:12, and every notification it rules | No notification is produced; the rest of ADR-0130 stands |
@@ -210,19 +231,24 @@ Read on `main` at `377934495`, and made by none of this decision.
 
 - **The scheduler.** `service.scheduler.jobs_for` arms seven rows. The rows `notification_reconsider`,
   `calendar_upcoming`, `observer`, `scheduled_tidy_up` and `matters_pass` go; `retention_purge` and
-  `conversation_sweep` stay. What becomes of `observer_interval`, `consolidation_interval`,
-  `notification_reconsider_interval` and `calendar_upcoming_interval`, which arm only rows that go,
-  is the build's.
+  `conversation_sweep` stay.
+- **Settings.** A setting that does nothing but arm a removed job goes with that job, its validator
+  with it, such as `observer_interval`, `notification_reconsider_interval` and
+  `calendar_upcoming_interval`, and `consolidation_interval` where it arms nothing else. A
+  configuration that still names one loads as built, since `Settings` ignores names it does not
+  know (`extra="ignore"`). The build lane verifies both.
 - **The trigger after an activation.** The engine calls `_observe_soon` once an activation's episode
-  is frozen (ADR-0329 §7:6); it goes, with the engine's `observe_episodes`, the `Observer` the
-  composition root builds and hands the engine, and the pin pass inside its run. `Engine.start`
-  runs none of these jobs and is unchanged.
+  is frozen (ADR-0329 §7:6). It returns at once where no observer is wired, as `observe_episodes`
+  does, so not wiring the `Observer` the composition root builds stops both triggers, and the pin
+  pass inside its run with them. `Engine.start` runs none of these jobs and is unchanged.
 - **The other jobs' bodies.** `Engine.tidy_stories`, `Engine.decide_story_flags`,
   `Engine.reconsider_notifications`, `Engine.notice_upcoming_events` and the `UpcomingEventStage`
   the composition root builds go. `StoryTidyUp` stays, for planning's tidy-up call
-  (`orchestration/story_calls.py`).
-- **`remember`.** `REMEMBER_CANDIDATE` (`orchestration/remembering.py`) is not offered, and the
-  lines its description carries go with it. `AssistantEngine.pending_candidates` stays and reads
+  (`orchestration/story_calls.py`); the domain it is handed, `tends`, and `UPKEEP_DOMAINS`
+  (`orchestration/upkeep.py`, imported by `orchestration/story_tidy_up.py`) go with the home.
+- **`remember` and `note_reliance`.** `REMEMBER_CANDIDATE` (`orchestration/remembering.py`) and
+  `NOTE_RELIANCE` (`orchestration/reliance.py`) are not offered, and the lines their descriptions
+  carry go with them. `AssistantEngine.pending_candidates` stays and reads
   none, so no Protocol changes.
 - **Pins** stay: `standing_pins` is read in `orchestration/phase_path.py` without the observer.
 
@@ -251,8 +277,11 @@ The owner's words are verbatim, from the coordinator's record of 2026-12-06.
 **This decision's own, not an owner ruling:** §3:1's naming of the jobs, the owner having been shown
 the observer, the story tidy-up and the matters pass by name and told the calendar job is already
 off, and the two notification jobs added by the two sessions for the reasons §3 gives; §4, what keeps
-running, as built; §5:1 and §5:2, a removal with a return; §6:1, `remember` not offered, the default
-while the owner has not answered, and the one sentence on its alternative, both sessions' pick; §7,
+running, as built, and what each reads and tends, ruled by the coordinator on 2026-12-06; §5:1 and
+§5:2, a removal with a return; §6:1, `remember` not offered, the default while the owner has not
+answered, and the one sentence on its alternative, both sessions' pick; §6:2, `note_reliance` not
+offered, the coordinator's ruling of 2026-12-06, not shown to the owner; §10's note on settings, the
+coordinator's; §7,
 the reading of ADR-0414 §8:4 and §14:5; the pins, read from the source; that nothing is lost by
 stopping; the definition of reading content; the cases (§8); every clause §9 names; §10; §11; and
 every wording.
@@ -265,6 +294,8 @@ every wording.
   a conversation, so a story is tidied only when planning does it, and a flag a tidy-up raises stays
   undecided.
 - No notification is produced or reconsidered.
+- A pin points at a stored memory (ADR-0338 §4:2), so with memory begun empty there is none to pin
+  until learning returns.
 - As this decision's reading of the build, not spelled in ADR-0414: a summary planning writes in a
   narrow place carries that place's score, so a reader in a wider place gets the latest version it
   may see, or none.
