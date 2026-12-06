@@ -718,3 +718,50 @@ async def test_a_member_no_identity_holds_is_corrupt_with_no_mark_beside_it(
             await store.export()
     finally:
         store.close()
+
+
+async def test_a_link_to_a_group_is_corrupt_and_never_a_sender(tmp_path: Path) -> None:
+    """ADR-0417 §3:2: no group is a speaker, so a stored link tying an account to one is no
+    record any write made, and finding it refuses rather than naming the group."""
+    path = tmp_path / "identities.db"
+    _open(path, configured=(LINE,)).close()
+    _sql(path, "UPDATE links SET person_id = 'group:common-providers'")
+
+    store = _open(path)
+    try:
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.find_link(LINE)
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.identity(COMMON_PROVIDERS_GROUP_ID)
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.export()
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE group_changes SET made_by = 'entity:hub'",
+        "UPDATE identities SET created_by = 'group:anyone' WHERE created_by IS NOT NULL",
+    ],
+    ids=["a-change-by-an-entity", "an-entity-made-by-a-group"],
+)
+async def test_a_maker_that_is_no_person_is_corrupt(tmp_path: Path, statement: str) -> None:
+    """Every act is a person's, so a stored maker that is not a person's is corrupt."""
+    path = tmp_path / "identities.db"
+    entity = await _an_entity_grouped_and_trusted(path)
+    _sql(path, statement)
+
+    store = _open(path)
+    try:
+        with pytest.raises(IdentityStoreError, match="corrupt"):
+            await store.export()
+        if "group_changes" in statement:
+            with pytest.raises(IdentityStoreError, match="corrupt"):
+                await store.group(COMMON_PROVIDERS_GROUP_ID)
+        else:
+            with pytest.raises(IdentityStoreError, match="corrupt"):
+                await store.identity(entity)
+    finally:
+        store.close()

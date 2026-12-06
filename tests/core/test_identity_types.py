@@ -394,3 +394,28 @@ def test_the_closed_enumerations_name_what_they_name() -> None:
         "not_allowed",
         "not_a_lowering",
     ]
+
+
+def test_a_link_ties_an_account_to_a_person_or_an_entity_never_a_group() -> None:
+    """ADR-0417 §3:2, §5:1."""
+    held = _link("telegram").model_dump()
+    assert Link.model_validate({**held, "person_id": HUB_ENTITY_ID}).person_id == HUB_ENTITY_ID
+    with pytest.raises(ValidationError, match="never a group"):
+        Link.model_validate({**held, "person_id": COMMON_PROVIDERS_GROUP_ID})
+
+
+def test_every_maker_is_a_persons_identifier() -> None:
+    """ADR-0417 §5's note: every writing member records who made the act, a person."""
+    with pytest.raises(ValidationError, match="person"):
+        GroupChange(members=(), by=HUB_ENTITY_ID, made_at=_AT)
+    with pytest.raises(ValidationError, match="person"):
+        Identity(
+            id="entity:weather",
+            kind=IdentityKind.ENTITY,
+            created_at=_AT,
+            created_by=ANYONE_GROUP_ID,
+        )
+    made = Identity(
+        id="entity:weather", kind=IdentityKind.ENTITY, created_at=_AT, created_by=OWNER_PERSON_ID
+    )
+    assert made.created_by == OWNER_PERSON_ID
