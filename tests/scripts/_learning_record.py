@@ -1,10 +1,10 @@
-"""Observer files for the learning lane's tests (ADR-0333 §5:8).
+"""Observer files for the learning lane's and the overview's tests (ADR-0333 §5:8).
 
 The observer is removed while ADR-0416 stands (§3:1, §5:1), so nothing in the package
 writes an observer file any more; a record still holds the ones written before. These are
 such files, kept in ``learning_record/``: the ones the observer itself wrote over the
 canonical fakes, its model routes scripted, with ADR-0314's own store as its sink, on the
-tree that removed it. The activations' own files are written here, as understanding and
+build before it was removed. The activations' own files are written here, as understanding and
 the controller write them. No live model is called and no hub is contacted.
 
 The record holds four episodes the observer learned from, oldest first:
