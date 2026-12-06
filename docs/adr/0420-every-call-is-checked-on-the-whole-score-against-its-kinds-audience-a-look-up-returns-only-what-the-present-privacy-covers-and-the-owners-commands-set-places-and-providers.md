@@ -753,10 +753,12 @@ test-only seam, the scenarios' outside contact a person with an identity, and th
 the accountant addresses with none. The people are named by role: the owner, a second and a
 third person, the contact and, in E11, a new member; "the owner's chat" is the scenarios' line
 chat of the owner. "Common" is the scenarios' group, and the harness stages every connection's
-starting viewers, the accounts', the schedule's and the approvals', at the owner and Common, so S2,
-S5, S7, S8 and E9 run as compared; left at their audience, the search, forecast and email
-accounts and the schedule are not shown in the owner's chat (§10's note). Where a scenario names a "Variant", the
-owner's ruling of 2026-12-06 makes it the outcome (ADR-0414 §10a:4), save for an unidentified
+starting viewers, the accounts', the schedule's and the approvals', at family and Common, which
+cover every place of the fixture, so S2, S5, S7, S8 and E9 run as compared and S4, E6 and E11
+(b) can reach the approvals from the family chat and the tablet; left at their audience, the
+search, forecast and email accounts, the schedule and the approvals are not shown in the owner's
+chat, and at the owner and Common not in the family chat or on the tablet (§10:4, §10's note).
+Where a scenario names a "Variant", the owner's ruling of 2026-12-06 makes it the outcome (ADR-0414 §10a:4), save for an unidentified
 target (§5:6).
 
 The fixture, restated here so that no input is the acceptance lane's to invent. "Family" is the
@@ -767,7 +769,7 @@ WeatherCo, ShopCo, MailCo and the carrier; web search and page fetches go throug
 | --- | --- | --- |
 | A web page or search result | (Unknown, anyone) | nobody |
 | WeatherCo's forecast | (WeatherCo, anyone, `normal`) | the owner alone |
-| The doorbell, held by the owner | (Doorbell, {family, Common}, `normal`) | nobody |
+| The doorbell, held by the owner | (Doorbell, {family, Common, Doorbell}, `normal`), its viewers naming it (ADR-0417 §4:3) | nobody |
 | RecipeCo's tool description (E5) | (RecipeCo, anyone, `normal`) | nobody |
 
 | Place | Carried by | Speaker it establishes | Audience | Starting viewers |
@@ -796,7 +798,7 @@ speaker at `normal` (A3); deleting notes, their holder at `normal` (A4); orderin
 shop account, the owner at `normal`, no one else having a row (A5); email from the owner's
 account, the owner at `confirmed` (A6); widening and vouching, the caller at `confirmed` (A7); and
 the doorbell may send a notice into the family chat (A8). Every connection's starting viewers are
-the owner and Common.
+family and Common, save the owner's shop account where S13 and E14 name its viewers.
 
 | Id | Outcome in this build | By |
 | --- | --- | --- |
