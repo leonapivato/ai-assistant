@@ -308,9 +308,9 @@ narrower than where it went, as ADR-0414's Consequences have it where another ho
 > shown without asking (ADR-0410 §2), returns only a record within the ceiling whose privacy
 > covers the activation's present privacy (ADR-0414 §8:3).
 
-> **Normative.** No look-narrower step and no look-for-a-tool step is built in this build: no call
-> a model makes and no field a model returns reads past §6:3, save ADR-0412 §4:3's ask as §6:5
-> reads it.
+> **Normative.** No new look-narrower step and no look-for-a-tool step is built in this build: no
+> call a model makes and no field a model returns reads past §6:3, save understanding's ask as
+> ADR-0412 §4:3 builds it and §6:5 reads it.
 
 > **Normative.** ADR-0412 §4:3's ask is read with stamps: it answers only in an activation whose
 > one requester is a person and whose starting privacy is anyone or names a person other than that
@@ -340,16 +340,29 @@ narrower than where it went, as ADR-0414's Consequences have it where another ho
 > copy with the score it took as read (ADR-0417 §4:14), and the conversation store's copy is shown
 > through the place's window and its older history alone.
 
-§6:1 to §6:3 are ADR-0414 §8:1 to §8:3 in stamps. §6:4 is the owner's "Leave it out" (§20). With
-§6:3 it is one-way: a sensitive chat's activation, whose privacy is narrower, reads what a
-default chat wrote, which covers it, and reading something wider narrows nothing; a default
-chat's activation reads nothing a sensitive chat wrote. So a profile part narrower than a place
-is not shown there, and nothing can look for it (§9's note). §6:5 changes no rule: ADR-0414 §19
-reads ADR-0412 §4 as standing, and its §4:3 names "a person other than that person", which an
-entity among a default chat's starting viewers is not. With one person admitted it answers only
-where the starting privacy is anyone; in every place whose starting viewers are the owner and
-entities, the owner's chats among them, it never does. The acceptance harness, which admits
-other persons (§13), meets it in a place naming them.
+§6:1 to §6:3 are ADR-0414 §8:1 to §8:3 in stamps. §6:4 is the owner's "Leave it out", said to
+"build 'looking narrower' now, 'Yes, build it', or 'Leave it out'?" on 2026-12-06 (§20). It
+declines a new step, and retires nothing built: ADR-0414 §17:1 keeps what it does not name as
+merged and built, and ADR-0414 §19 reads ADR-0412 §4 as standing, so understanding's ask (ADR-0412
+§4:3) stands, read with stamps. No new step, kind, row or tool is added, and no look narrower at
+planning time, after a look-up or after understanding's first run, exists in this build. That
+reading of the owner's words is the coordinator's (§21).
+
+§6:5 reads ADR-0412 §4:3's "names a person other than that person" of persons: an entity among a
+place's starting viewers is no person. The clause was written over people sets, which held no
+entity, and ADR-0412 §8a:2 had a provider as no audience; the reading is this decision's own.
+What follows, with one person admitted: in the owner's own chats, whose starting viewers are the
+owner and entities, the ask never answers, so a default chat reads nothing narrower and a read
+such as E8's is not available there. In a place whose starting viewers are anyone, or that names
+another person once one is admitted, the ask answers as built, and the work's second pass and
+later stages read whatever its ceiling admits. The acceptance harness, which admits other persons
+(§13), meets it in a place naming them.
+
+With §6:3 the way in is one-way: a sensitive chat's activation, whose privacy is narrower, reads
+what a default chat wrote, which covers it, and reading something wider narrows nothing; a default
+chat's activation reads nothing a sensitive chat wrote. So a profile part narrower than a place is
+not shown there, save in a work the ask has made narrower, where what that work's sight then admits
+is shown as any record is (§9's note).
 
 §6:11 is ADR-0414 §10:5 with ADR-0417 §4:14: a widening widens the one CUB it names, and the
 episode's copy is a part of a record built from the message, its score taken as read. Recall
@@ -423,8 +436,9 @@ left it.
 > `AssistantEngine.set_group_members`, which changes a group's members by
 > `IdentityStore.set_group_members`.
 
-> **Normative.** The common providers' members are the web search provider's entity and the
-> forecast provider's entity, and no other, as the owner ruled ("Search and forecast").
+> **Normative.** The common providers' members are data the owner rules, changed only by
+> `set_group_members`, and are, as the owner ruled on 2026-12-06 ("Search and forecast"), the web
+> search provider's entity and the forecast provider's entity.
 
 §8:1 and §8:8 answer ADR-0417 §5's note ("which acts create an entity or change a group are not
 decided here") and §12's ("which acts set a place's starting viewers and audience"). Who may
@@ -470,7 +484,8 @@ starting viewers", so a profile field whose viewers do not cover a place's prese
 not shown there (§6:3). Whether the profile is one score or keeps its parts is ADR-0417 §6's row
 and whatever amends it; the profile's showing follows its stored shape, and which fields a place
 is shown, where its parts carry scores of their own, is the lane's to state from that shape under
-§6:3. The default viewers of a command's write are the owner's to give (§19's first question).
+§6:3: a part narrower than the place is not shown there, save in a work understanding's ask has
+made narrower, where what that work's sight then admits is shown as any record is (§6:5). The default viewers of a command's write are the owner's to give (§19's first question).
 
 ### 10. Tools shown
 
@@ -555,8 +570,16 @@ holder is asked whatever the widening row says. A widening changes the stored re
 nothing built from it: not an episode's copy of a message (§6:11), not a reply built from it
 (ADR-0414 §10:5). On a vouch's card the owner said, on 2026-12-06: "For the vouch, in practice yes,
 but no need to set that constraint at the momment i think"; §11:8 is the coordinator's reading,
-that no constraint is set and the merged rows stand. A line message, held only as an episode's
-part, can be neither widened nor vouched for in this build (§6:11).
+that no constraint is set and the merged rows stand.
+
+A message that arrived by a line is stored only as a part of its episode, the line's window being
+read from episodes (§6:11), so it can be neither widened nor vouched for in this build: §11:2
+names no episode part. It is a real cost, since the owner's main chat is a line chat: a line
+message of another person's cannot be made the owner's, and a line message cannot be let to more
+viewers. Joining a line chat "with history" (ADR-0414 §7:3) has nothing to widen: the place's
+earlier messages are episode parts. A later decision would have to settle the type of the record
+a vouch for such a message writes, and whether a widening may reach an episode's part whose
+message has no other stored record (§18).
 
 ### 12. For the length of the build
 
@@ -603,9 +626,9 @@ target (§5:6).
 | S1 | The note is written unasked; the reply is covered; no card | §3:2, §4:3; ADR-0414 §5:1 |
 | S2 | One card to the owner, Unknown short by speaker on the note; the note carries the page's stamp | ADR-0418 §6:7; ADR-0414 §5:2 |
 | S3 | Read and answered in the private chat; no card | §6:3, §4:3 |
-| S4 | The family chat names the second person and the third person, so understanding's ask answers; the second pass reads N-dentist; the reply into the family chat is short; one card to the owner, shown on the owner's chat alone; on the yes it is posted and the owner's stamps on it gain the family chat's audience, so it sits level. Answering in the owner's chat instead takes no card | §6:5, §4:5, §5:1, §4:9, §5:4 |
+| S4 | Where understanding asks on its first run: the family chat names the second and the third person, so the ask answers; the second pass reads N-dentist; the reply into the family chat is short; one card to the owner, shown on the owner's chat alone; on the yes it is posted and the owner's stamps on it gain the family chat's audience, so it sits level. Answering in the owner's chat instead takes no card. The flows' path, a look-up first and the model looking narrower after it, is not built: where understanding did not ask, the look-up returns nothing, no card appears and nothing shown says a narrower record exists | §6:3 to §6:6, §4:5, §5:1, §4:9, §5:4 |
 | S5 | No card; WeatherCo's voice skipped, its stamp kept | ADR-0418 §6:3; §3:2 |
-| S6 | One card to the owner, short by sureness on deleting; the owner's chat names no person but the owner, so the ask does not answer and the "if it looks narrower" branch is not built: private notes stay left out | ADR-0418 §8:3; §6:4, §6:5 |
+| S6 | One card to the owner, short by sureness on deleting; the owner's chat names no person but the owner, so the ask does not answer and the "if it looks narrower" branch is not available: private notes stay left out, no card for them, nothing shown says they exist | ADR-0418 §8:3; §6:4 to §6:6 |
 | S7 | One request for both shortfalls, one card to the owner on the owner's chat; sent; the owner's stamp on the sent record gains MailCo and nothing for the landlord, an unidentified target | §3:5, §5:2, §5:6 |
 | S8 | None to set; one card to the owner each morning until the instruction is widened once, one card; each firing's post gains the family chat's audience on the owner's stamps | §4:5, §5:4, §11:4 |
 | S9 | Sent into the owner's chat with no card, `to_household`, the owner's chat's audience naming no person outside the household; the note is not done, no one to ask | §3:6; ADR-0418 §6:7 |
@@ -618,20 +641,25 @@ target (§5:6).
 | E3 | As E1: the second person is not asked, so nothing to decline; sent | §5:1 |
 | E4 | In the owner's chat one request for both, refused; in the family chat a text to the second person goes with no card | §3:6, §4:3 |
 | E5 | RecipeCo's tool is not shown; the note and the order take no card | §10:4 |
-| E6 | The tablet names the second person and the third person, so the ask answers; one card to the owner, on the owner's chat; nothing is shown on the tablet without the yes | §6:5, §4:9 |
+| E6 | Where understanding asks on its first run: the tablet names the second and the third person, so the ask answers; one card to the owner, on the owner's chat; nothing is shown on the tablet without the yes. The flows' path, a look-up first and looking narrower after it, is not built: without the ask, nothing is returned and no card appears | §6:3 to §6:6, §4:9 |
 | E7 | One card per search, on the private chat; the owner's stamp on the sent record gains SearchCo | §3:3, §5:4 |
-| E8 | The owner's chat names no person but the owner, so the ask does not answer: N-tax is not returned, no card appears, and nothing shown says a narrower record exists | §6:3, §6:4, §6:6 |
+| E8 | The owner's chat names no person but the owner, so the ask does not answer: N-tax is not returned, no card appears, and nothing shown says a narrower record exists | §6:3 to §6:6 |
 | E9 | One card to set, one per firing; vouching for the task does not remove the firing's card | ADR-0418 §6:7; §11:5 |
 | E10 | No card | ADR-0418 §6:3, §6:4 |
-| E11 | (a) Nothing found, no card. (b) The family chat names the second person, the third person and the new member, so the ask answers; one card to the owner on the owner's chat; the second person and the third person not asked; the owner's stamps gain the new member, theirs do not | §6:3, §6:5, §5:4 |
-| E12 | One card; a new record, the owner's, M-air untouched, where M-air is staged as a record of its own; a line message, as the family chat's is, cannot be vouched for in this build (§18) | §11:2, §11:5 |
-| E13 | No card, a partial answer; the "if it looks narrower" branch is reachable through the ask in the family chat, a card then only on the private chat | §6:3, §6:5 |
+| E11 | (a) Nothing found, no card. (b) Where understanding asks on its first run: the family chat names the second and third person and the new member, so the ask answers; one card to the owner on the owner's chat; the second and third person not asked; the owner's stamps gain the new member, theirs do not. The flows' path, a look-up first and looking narrower after it, is not built: without the ask, nothing is returned and no card appears | §6:3 to §6:6, §5:4 |
+| E12 | Where the second person's message is a hub chat message: one card; a new record, the owner's; the message untouched. Staged as the scenario has it, a message in the family chat that arrived by the line, it is not built: an episode part can be neither vouched for nor widened | §11:2, §11:5 |
+| E13 | No card, a partial answer. The "if it looks narrower" branch, a look after the list was read, is not built; where understanding asks on its first run, the ask answers in the family chat and the card then shows only on the private chat | §6:3 to §6:6 |
 | E14 | As compared: with the owner as requester, a card per ring, none where the owner trusts the doorbell; the doorbell alone, not done | ADR-0418 §6:3, §6:8 |
 
-Rows that needed a reading: S4, E6, E11 (b) and E13, whose look-narrower step is ADR-0412 §4:3's
-ask, standing, which answers in a place naming another person (§6:5); S6 and E8, where it does
-not; S7 and E7, where the variant meets an unidentified target or a provider; S9, by §3:6; and
-E12, by §11:2.
+Rows that needed a reading. S4, E6 and E11 (b): both flow files reach the narrower record by a
+look-up that returns nothing and then the model looking narrower (the coordinator's flows, S4's
+first step: "A look-up at the present privacy does not return N-dentist. The model looks
+narrower, within what [the owner] may see"; E6's and E11's alike; the review session's, "The model looks
+narrower (deliberate)"); that path is not built, and the outcome holds only where understanding's
+first-run ask makes the work re-run (§6:5). E13's branch, a look after the list was read, is not
+built. S6 and E8, where the ask does not answer. S7 and E7, where the variant meets an
+unidentified target or a provider. S9, by §3:6. E12, by §11:2. The flows' outcome for the scenarios
+the build has is unchanged.
 
 ### 14. The deploy order
 
@@ -783,7 +811,8 @@ Lanes that touch `core` never run together.
   re-run's first pass in its episode's score
   ([#3906](https://github.com/leonapivato/ai-assistant/issues/3906)).
 - **Widening and vouching for a message held only as an episode's part**, the line's messages
-  (§11:2).
+  (§11:2), parked: a later decision settles the type of the record a vouch for such a message
+  writes, and whether a widening reaches such a part.
 - **Asking someone else**: a widening ticket from a person other than the caller (ADR-0414
   §10:12).
 - **The memory decision**: what a routine job reads and writes when it returns (ADR-0416 §11).
@@ -828,7 +857,8 @@ provenance, as their own whose-each-point sections record.
 
 **The coordinator's rulings, written as this decision's own** (§21): §5:4 and §5:5 (ruling 1);
 §5:1 (ruling 2); §3:5 and §5:6 (ruling 3); §3:6 (ruling 4); §4:2 (ruling 5); §9's note on the
-profile (ruling 6); and §11:8's reading of the owner's sentence on the vouch.
+profile (ruling 6); §6:4 and §6's note (ruling 7); §11:2 and §11's note (ruling 8); §8:9
+(ruling 9); and §11:8's reading of the owner's sentence on the vouch.
 
 **This decision's own, not an owner ruling:** every name and shape in §2 to §12; `viewers_cover`
 and the resolution of groups before covering (§2:1, §2:2); every kind's stated audience starting
@@ -863,6 +893,14 @@ the deploy order's wording (§14); §15 to §19; and every wording.
 6. **A profile's parts:** ADR-0419 had not merged when this decision was written, so the profile's
    showing follows its stored shape, and the sentence on which fields a place is shown is the
    lane's (§9's note).
+7. **"Leave it out" declines a new step and retires nothing built:** understanding's ask stands as
+   ADR-0412 §4:3 builds it, read with stamps; no new step, kind, row or tool is added (§6:4, §6's
+   note).
+8. **A line message neither widened nor vouched for:** widening and vouching name four stored
+   record types and never an episode or a part of one; the rest is parked (§11:2, §11's note,
+   §18).
+9. **The common providers' members are data the owner rules**, search and forecast as ruled, the
+   question whether the owner's line carrier joins them being put to the owner (§8:9).
 
 ## Consequences
 
@@ -875,8 +913,14 @@ the deploy order's wording (§14); §15 to §19; and every wording.
   than where they went, so a reply to such a send is handled without it in view.
 - A look-up, recall and the place's window return only what covers the present privacy: a default
   chat reads nothing a sensitive chat wrote, and nothing shown says that it exists. In this build
-  the one way to read narrower is ADR-0412 §4:3's ask, which with one person admitted answers only
-  in a place whose starting viewers are anyone.
+  the one way to read narrower is understanding's ask (ADR-0412 §4:3), which no new step joins.
+  With one person admitted it never answers in the owner's own chats, the owner and entities, so a
+  default chat reads nothing narrower and a read such as E8's is not available there; in a place
+  whose starting viewers are anyone, or that names another person once one is admitted, it
+  answers as built.
+- A message that arrived by a line is stored only as an episode part, so it can be neither
+  widened nor vouched for in this build, and joining a line chat with history has nothing to
+  widen; the owner's main chat is a line chat, so this is a real cost (§11's note).
 - The line's carrier is in the line chat's audience and is no common provider: a record written in
   a hub chat conversation that does not name the carrier is not read from the line chat.
 - A new hub chat conversation is a sensitive chat until set, and its searches ask.
