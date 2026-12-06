@@ -53,6 +53,10 @@ from _insight_record import THINKING as INSIGHT_THINKING
 from _learning_record import (
     ALONE_CLAIM,
     EVIDENCE_CLAIM,
+    KEPT_CLAIM,
+    NOT_KEPT_CLAIM,
+    NOT_KEPT_NOTE,
+    SAID,
     write_learning,
 )
 from _model_call_record import ADDED, CALLS, LABELS, ODD, ROUND_1_INPUT, write_calls
@@ -547,7 +551,7 @@ async def test_every_step_is_clickable_beside_the_model_call_inside_it(
         await expect(page.locator("#drawer-tabs")).to_be_hidden()
 
 
-# --- ADR-0333 §5: the learning lane --------------------------------------------------------
+# --- ADR-0333 §5: the learning lane and the learning overview ---------------------------
 
 
 @pytest.fixture
@@ -555,6 +559,46 @@ def learning(tmp_path: Path) -> Iterator[Any]:
     """The viewer over the activation record and the observer's files beside it."""
     with serving(write_learning(write_record(tmp_path))) as bound:
         yield bound
+
+
+async def test_the_overview_shows_each_findings_claim_and_outcome_newest_first(
+    learning: Any, gateway_browser: Browser
+) -> None:
+    async with _page(gateway_browser, width=1400) as page:
+        await page.goto(f"http://127.0.0.1:{learning.port}/#learning")
+        cards = page.locator(".ov-card")
+        await expect(cards).to_have_count(4, timeout=_SHOWN)
+        await expect(cards.first).to_contain_text(SAID["a-retried"])
+        kept = cards.nth(2)
+        await expect(kept.locator(".ov-finding .claim")).to_have_text([KEPT_CLAIM, NOT_KEPT_CLAIM])
+        await expect(kept.locator(".oc")).to_have_text(["memory created", "nothing kept"])
+        await expect(kept).to_contain_text(NOT_KEPT_NOTE)
+        await expect(cards.nth(1)).to_contain_text("own record absent")
+        await page.locator("#ov-filters button", has_text="Not kept").click()
+        await expect(page.locator(".ov-finding .claim")).to_have_text([NOT_KEPT_CLAIM])
+        await page.locator("#ov-filters button", has_text="All findings").click()
+        await page.locator("#ov-search").fill("vegetarian")
+        await expect(page.locator(".ov-finding")).to_have_count(1)
+
+
+async def test_a_finding_jumps_to_the_exact_prompt_and_reply_behind_it(
+    learning: Any, gateway_browser: Browser
+) -> None:
+    async with _page(gateway_browser, width=1400) as page:
+        await page.goto(f"http://127.0.0.1:{learning.port}/#learning")
+        row = page.locator(".ov-finding", has_text=NOT_KEPT_CLAIM)
+        await row.locator(".jump", has_text="Framing").click()
+        readable = page.locator("#drawer-read")
+        await expect(readable.locator(".call-head h2")).to_have_text(
+            "Observer · framing f2", timeout=_SHOWN
+        )
+        await expect(readable.locator("#call-did")).to_contain_text(NOT_KEPT_NOTE)
+        await page.locator("#tab-raw").click()
+        await expect(page.locator("#drawer-body")).to_contain_text("observer · given")
+        await page.locator("#drawer-close").click()
+        await row.locator(".jump", has_text="Outcome").click()
+        await expect(page.locator("#drawer-body")).to_contain_text("What framing decided")
+        await expect(page.locator("#drawer-tabs")).to_be_hidden()
 
 
 async def test_an_activations_page_shows_its_learning_by_attempt(
@@ -586,6 +630,18 @@ async def test_an_activation_whose_own_record_is_gone_shows_its_learning_alone(
         await expect(page.locator("#timeline-card")).to_be_hidden()
         await expect(page.locator("#rounds-card")).to_be_hidden()
         await expect(page.locator("#learning-card .ov-finding")).to_contain_text(ALONE_CLAIM)
+
+
+async def test_the_overview_reads_at_a_phones_width_with_no_sideways_scroll(
+    learning: Any, gateway_browser: Browser
+) -> None:
+    async with _page(gateway_browser, width=390) as page:
+        await page.goto(f"http://127.0.0.1:{learning.port}/#learning")
+        await expect(page.locator(".ov-card")).to_have_count(4, timeout=_SHOWN)
+        wide = await page.evaluate(
+            "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert wide <= 0
 
 
 # --- ADR-0335 §6:4-§6:5: a replay's results beside the call they replay ------------------
