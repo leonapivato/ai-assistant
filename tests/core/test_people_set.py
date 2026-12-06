@@ -20,6 +20,8 @@ from ai_assistant.core.types import (
     PeopleSetKind,
     PlaceSettings,
     RecordHome,
+    Viewers,
+    ViewersKind,
     home_people,
     people_meet,
     people_set_may_be_written,
@@ -290,7 +292,9 @@ def test_a_home_built_round_validation_with_no_id_is_a_value_error() -> None:
     ],
 )
 def test_a_place_string_is_held_verbatim(place: str) -> None:
-    assert PlaceSettings(place=place, start_level=OWNER).place == place
+    assert (
+        PlaceSettings(place=place, starting_viewers=Viewers.anyone(), audience=None).place == place
+    )
 
 
 @pytest.mark.parametrize(
@@ -310,19 +314,36 @@ def test_a_place_string_is_held_verbatim(place: str) -> None:
 )
 def test_what_is_not_a_place_string_is_refused(place: str) -> None:
     with pytest.raises(ValidationError):
-        PlaceSettings(place=place, start_level=OWNER)
+        PlaceSettings(place=place, starting_viewers=Viewers.anyone(), audience=None)
 
 
-def test_a_places_settings_hold_its_start_level_alone() -> None:
-    settings = PlaceSettings(place="conversation:chat-1", start_level=ANYONE)
+def test_a_places_settings_hold_their_starting_viewers_and_audience() -> None:
+    """ADR-0417 §6: values, no stamp; the built start level derived, never stored (§9:2)."""
+    settings = PlaceSettings(
+        place="conversation:chat-1", starting_viewers=Viewers.anyone(), audience=None
+    )
 
     assert settings.model_dump() == {
         "place": "conversation:chat-1",
-        "start_level": {"kind": PeopleSetKind.ANYONE, "people": (), "groups": ()},
+        "starting_viewers": {"kind": ViewersKind.ANYONE, "names": ()},
+        "audience": None,
     }
+    assert settings.start_level == ANYONE
     with pytest.raises(ValidationError):
-        PlaceSettings.model_validate(
-            {"place": "conversation:chat-1", "start_level": ANYONE, "audience": ANYONE}
+        PlaceSettings.model_validate({"place": "conversation:chat-1", "start_level": ANYONE})
+
+
+def test_a_places_audience_is_inside_its_starting_viewers() -> None:
+    """ADR-0414 §7:2, ADR-0417 §6: an audience wider than the starting viewers is refused."""
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    held = PlaceSettings(
+        place="conversation:chat-1", starting_viewers=Viewers.anyone(), audience=owner
+    )
+
+    assert held.audience == owner
+    with pytest.raises(ValidationError):
+        PlaceSettings(
+            place="conversation:chat-1", starting_viewers=owner, audience=Viewers.anyone()
         )
 
 

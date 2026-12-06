@@ -166,6 +166,7 @@ from ai_assistant.core.types import (
     ThingKey,
     ThingKind,
     Unknown,
+    Viewers,
     WholeTextReply,
     approval_choice,
     belief_summary,
@@ -6526,7 +6527,7 @@ class Engine:
             conversations=self._stores.conversations(self._owners_sight(None)),
         )
 
-    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
         """Set a place's start level to its own audience or anyone, and nothing else.
 
         ADR-0393 §3:6. The arguments are checked well-formed before anything else, and
@@ -6535,9 +6536,9 @@ class Engine:
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If ``place`` is not a place string, or ``level`` is not a people
-                set a write may carry (§2:3).
-            StartLevelRefusedError: If the level is neither the place's audience nor
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not anyone,
+                the owner or no one (§2:3).
+            StartLevelRefusedError: If the viewers give neither the place's audience nor
                 anyone, or the hub has no such place.
             PlaceSettingsStoreError: If the store of place settings cannot be read or
                 written.
@@ -6547,19 +6548,19 @@ class Engine:
                 limit.
         """
         self._reject_if_closing()
-        named, checked = start_level_arguments(place, level)
+        named, checked = start_level_arguments(place, viewers)
         check_arguments(
-            "set_start_level", max_bytes=self._max_payload_bytes, place=named, level=checked
+            "set_start_level", max_bytes=self._max_payload_bytes, place=named, viewers=checked
         )
         return await self._tracked(
             self._set_start_level(named, checked), "set_start_level", checked=True
         )
 
-    async def _set_start_level(self, place: str, level: PeopleSet) -> PlaceView:
+    async def _set_start_level(self, place: str, viewers: Viewers) -> PlaceView:
         return await place_acts.set_level(
             self._place_settings_store(),
             place,
-            level,
+            viewers,
             held=self._held_places,
             conversations=self._stores.conversations(self._owners_sight(None)),
         )

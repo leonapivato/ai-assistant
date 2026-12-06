@@ -22,7 +22,7 @@ from structlog.testing import capture_logs
 
 from ai_assistant.app import composition
 from ai_assistant.core.errors import UnderstandingError
-from ai_assistant.core.types import PeopleSet
+from ai_assistant.core.types import PeopleSet, converted_viewers
 from ai_assistant.orchestration.activation_state import active_state
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import Block, BlockKind, CutMode
@@ -76,7 +76,9 @@ async def _two_turns(
     try:
         conversation = await built.start_conversation()
         if level is not None:
-            await built.engine.set_start_level(f"conversation:{conversation}", level=level)
+            await built.engine.set_start_level(
+                f"conversation:{conversation}", viewers=converted_viewers(level)
+            )
         with capture_logs() as logs:
             await built.say("Is the camping trip still on?", conversation)
             first = list(handed)
@@ -152,7 +154,9 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+        await built.engine.set_start_level(
+            f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
+        )
         first = await built.say("Is the camping trip still on?", conversation)
         await built.memory.add(
             memory(
@@ -205,7 +209,9 @@ async def test_a_round_s_own_briefing_narrows_the_mark_its_calls_are_checked_at(
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+        await built.engine.set_start_level(
+            f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
+        )
         with capture_logs() as logs:
             await built.say("Is the camping trip still on?", conversation)
         answered = await built.answered(conversation)

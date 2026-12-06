@@ -317,7 +317,9 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     Unknown,
     UserMessage,
+    Viewers,
     check_story_page,
+    converted_viewers,
     encodable_text,
     identity_kind,
     secret_value,
@@ -3524,7 +3526,7 @@ def place_set(
 
     async def write(engine: AssistantEngine) -> int:
         try:
-            start_level_arguments(place, PeopleSet.anyone())
+            start_level_arguments(place, Viewers.anyone())
         except ValueError:
             _print(
                 f"Refused: {_safe(place)} is not a place. A place is written as "
@@ -3539,7 +3541,7 @@ def place_set(
                 return _EXIT_ERROR
             chosen = found.audience
         try:
-            view = await engine.set_start_level(place, level=chosen)
+            view = await engine.set_start_level(place, viewers=converted_viewers(chosen))
         except StartLevelRefusedError as exc:
             _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
             return _EXIT_ERROR

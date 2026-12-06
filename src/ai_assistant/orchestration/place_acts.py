@@ -52,6 +52,8 @@ from ai_assistant.core.types import (
     PlaceString,
     PlaceView,
     ThingKind,
+    Viewers,
+    derived_people,
     describe_untrusted,
 )
 from ai_assistant.orchestration.approvals import APPROVALS_KIND
@@ -334,15 +336,17 @@ async def _hub_has(
 async def set_level(
     store: PlaceSettingsStore,
     place: str,
-    level: PeopleSet,
+    viewers: Viewers,
     *,
     held: Iterable[str],
     conversations: Bound[ConversationStore],
 ) -> PlaceView:
-    """Set ``place``'s start level to ``level``, and nothing else (§3:6).
+    """Set ``place``'s start level to ``viewers``, and nothing else (§3:6).
 
-    ``place`` and ``level`` are already checked well-formed
-    (:func:`~ai_assistant.core.types.start_level_arguments`). The level is the place's
+    ``place`` and ``viewers`` are already checked well-formed
+    (:func:`~ai_assistant.core.types.start_level_arguments`). The record stores them as
+    the place's starting viewers (ADR-0417 §6), and the level they give
+    (:func:`~ai_assistant.core.types.derived_people`, §9:2) is judged as before: the place's
     own audience or anyone, or it is refused before anything is read (ADR-0372 §2:1);
     the place is one the hub has, or it is refused having written nothing. The store's
     one step then writes the record, changing no audience and writing no lapse (§3:5).
@@ -350,7 +354,7 @@ async def set_level(
     Args:
         store: The store of place settings.
         place: The place, by its place string.
-        level: Its new start level.
+        viewers: Its new starting viewers.
         held: The places among the connections the hub holds (:func:`held_places`).
         conversations: The conversation store, bound to the owner's sight.
 
@@ -358,12 +362,13 @@ async def set_level(
         The place as now held.
 
     Raises:
-        StartLevelRefusedError: If ``level`` is neither the place's audience nor anyone,
+        StartLevelRefusedError: If ``viewers`` give neither the place's audience nor anyone,
             or ``place`` names no place the hub has.
         PlaceSettingsStoreError: If the store cannot be read or written.
         ConversationStoreError: If the conversation store cannot be read.
     """
     audience = audience_of(place)
+    level = derived_people(viewers)
     if not (level.is_anyone or level == audience):
         msg = (
             f"the start level of {describe_untrusted(place)} can be only its own audience or anyone"
@@ -372,5 +377,5 @@ async def set_level(
     if not await _hub_has(place, held=held, conversations=conversations):
         msg = f"the assistant has no place {describe_untrusted(place)}"
         raise StartLevelRefusedError(msg)
-    settings = await store.set_start_level(place, level)
+    settings = await store.set_start_level(place, viewers)
     return _view(place, settings.start_level)

@@ -24,6 +24,7 @@ from ai_assistant.core.types import (
     SCHEDULE_CONNECTION,
     PeopleSet,
     PlaceView,
+    converted_viewers,
 )
 from ai_assistant.permissions import SqlitePlaceSettingsStore
 
@@ -71,7 +72,9 @@ async def test_a_level_the_owner_sets_survives_a_restart(tmp_path: Path) -> None
     settings = Settings(embedder=EmbedderKind.HASHING)
     first = build_engine(settings, data_dir=tmp_path)
     try:
-        await first.set_start_level(SCHEDULE_CONNECTION, level=PeopleSet.anyone())
+        await first.set_start_level(
+            SCHEDULE_CONNECTION, viewers=converted_viewers(PeopleSet.anyone())
+        )
     finally:
         await first.aclose()
 

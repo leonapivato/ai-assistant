@@ -16,7 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from ai_assistant.core.config import Settings
-from ai_assistant.core.types import PeopleSet, RecordHome, ThingKey, ThingKind
+from ai_assistant.core.types import PeopleSet, RecordHome, ThingKey, ThingKind, converted_viewers
 from ai_assistant.interfaces import cli
 from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine, FakeConversationStore
 
@@ -63,7 +63,9 @@ def test_place_list_shows_each_place_its_kind_its_audience_and_its_start_level(
 ) -> None:
     """§3:6, §3:7: each place with its kind, who can see it, and its level."""
     engine, conversation = _engine()
-    asyncio.run(engine.place_settings.set_start_level(_SENSOR, PeopleSet.anyone()))
+    asyncio.run(
+        engine.place_settings.set_start_level(_SENSOR, converted_viewers(PeopleSet.anyone()))
+    )
     _wire(monkeypatch, engine)
 
     result = CliRunner().invoke(cli.app, ["place", "list"])
@@ -102,7 +104,7 @@ def test_place_set_own_after_anyone_returns_the_level_to_the_audience(
 ) -> None:
     """§3:7: ``own`` is the place's own audience, read from the listing and sent back."""
     engine, _ = _engine()
-    asyncio.run(engine.set_start_level(_LINE, level=PeopleSet.anyone()))
+    asyncio.run(engine.set_start_level(_LINE, viewers=converted_viewers(PeopleSet.anyone())))
     _wire(monkeypatch, engine)
 
     result = CliRunner().invoke(cli.app, ["place", "set", _LINE, "--level", "own"])

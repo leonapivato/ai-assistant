@@ -3067,7 +3067,13 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``EpisodicMemory.processing_record``, admits ``confirmed`` (§10:2), which a peer at
 #:     158 refuses; and a ``ToolDefinition`` may carry ``kinds``, which a peer at 158
 #:     refuses as extra (§4:1). So a frame carrying either is invalid for the older peer.
-PROTOCOL_VERSION: Final[int] = 159
+#: 160: ADR-0124 §9:2 advances the version, as ADR-0417 §8:10 has each lane of its build
+#:     do, once, in the change that lands ADR-0417's format step (§6, §8, §12): on the
+#:     method-set limb, ``set_start_level`` takes ``viewers``, the place's starting viewers,
+#:     in place of ``level``, a people set, which a hub at 159 refuses as an unknown
+#:     argument and one at 160 refuses as missing. The record types the format step moves
+#:     ride on this one step wherever a frame carries them.
+PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

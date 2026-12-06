@@ -3429,9 +3429,9 @@ async def _read_thing_records(directory: Path) -> Records:
 #: The start levels the writer sets (ADR-0393 §3:1): a conversation opened to anyone, and
 #: the line's chat opened and then returned to its audience, so its record is a replaced one.
 _WRITTEN_LEVELS: Final = (
-    ("conversation:upgrade-chat", PeopleSet.anyone()),
-    ("telegram:upgrade-line", PeopleSet.anyone()),
-    ("telegram:upgrade-line", PeopleSet.owner()),
+    ("conversation:upgrade-chat", Viewers.anyone()),
+    ("telegram:upgrade-line", Viewers.anyone()),
+    ("telegram:upgrade-line", Viewers.named((OWNER_PERSON_ID,))),
 )
 
 
@@ -3443,6 +3443,25 @@ async def _write_place_settings(directory: Path, moment: Moment) -> None:
             await store.set_start_level(place, level)
     finally:
         store.close()
+
+
+def _place_settings_viewers_carry(records: Records) -> Records:
+    """ADR-0417 §8:4: what the head's upgrade of a shape-1 place settings store reads back.
+
+    Every place's start level is carried as its starting viewers, anyone as anyone and
+    named people as named persons, and its audience is left unset.
+    """
+    return {key: _settings_of_level(value) for key, value in records.items()}
+
+
+def _settings_of_level(value: Json) -> Json:
+    """One read-back place's settings with its start level carried as viewers (§8:4)."""
+    if not isinstance(value, dict):
+        return value
+    carried = _viewers_of_label({"update_id": None, "label": value.get("start_level")})
+    if not isinstance(carried, dict) or "viewers" not in carried:
+        return value
+    return {"place": value.get("place"), "starting_viewers": carried["viewers"], "audience": None}
 
 
 async def _read_place_settings(directory: Path) -> Records:
@@ -3614,6 +3633,8 @@ STORES: Final[tuple[Store, ...]] = (
         (PLACE_SETTINGS_FILENAME,),
         _write_place_settings,
         _read_place_settings,
+        shape=2,
+        carries={1: _place_settings_viewers_carry},
     ),
     Store("devices", (ENROLMENTS_FILENAME,), _write_devices, _read_devices),
 )

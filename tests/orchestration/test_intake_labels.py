@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     RecordHome,
     TextChannelPayload,
     WholeTextReply,
+    converted_viewers,
     home_people,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -86,7 +87,7 @@ async def test_a_place_with_no_record_reads_its_audience() -> None:
 
 async def test_a_place_set_to_anyone_reads_anyone() -> None:
     store = FakePlaceSettingsStore()
-    await store.set_start_level("conversation:chat-1", _ANYONE)
+    await store.set_start_level("conversation:chat-1", converted_viewers(_ANYONE))
     assert await start_level_now(store, "conversation:chat-1") == _ANYONE
 
 
@@ -176,11 +177,11 @@ async def test_a_label_fixed_at_the_transcript_write_does_not_move(
     place = f"conversation:{conversation}"
     over = hold_start_waits(harness, monkeypatch)
 
-    await settings.set_start_level(place, _ANYONE)
+    await settings.set_start_level(place, converted_viewers(_ANYONE))
     await harness.engine.write_message(conversation, message=_said("m-1", "first"))
-    await settings.set_start_level(place, _OWNER)
+    await settings.set_start_level(place, converted_viewers(_OWNER))
     await harness.engine.write_message(conversation, message=_said("m-2", "second"))
-    await settings.set_start_level(place, _ANYONE)
+    await settings.set_start_level(place, converted_viewers(_ANYONE))
     over.set()
     await _answered(harness, conversation, 1)
 
@@ -207,7 +208,7 @@ async def test_a_message_the_work_sends_is_scored_for_its_home_s_people() -> Non
     settings = FakePlaceSettingsStore()
     harness = _harness(place_settings=settings)
     conversation = await _conversation(harness)
-    await settings.set_start_level(f"conversation:{conversation}", _ANYONE)
+    await settings.set_start_level(f"conversation:{conversation}", converted_viewers(_ANYONE))
 
     await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
     written = await _answered(harness, conversation, 1)
@@ -237,7 +238,7 @@ async def test_a_works_episode_is_scored_for_its_home_s_people() -> None:
     settings = FakePlaceSettingsStore()
     harness = _harness(place_settings=settings)
     conversation = await _conversation(harness)
-    await settings.set_start_level(f"conversation:{conversation}", _ANYONE)
+    await settings.set_start_level(f"conversation:{conversation}", converted_viewers(_ANYONE))
 
     await harness.engine.write_message(conversation, message=_said("m-1", "hi"))
     await _answered(harness, conversation, 1)
@@ -263,7 +264,7 @@ async def test_a_repeat_fixes_no_label_so_a_level_set_since_never_reaches_it(
     over = hold_start_waits(harness, monkeypatch)
 
     await harness.engine.write_message(conversation, message=_said("m-1", "first"))
-    await settings.set_start_level(place, _ANYONE)
+    await settings.set_start_level(place, converted_viewers(_ANYONE))
     again = await harness.engine.write_message(conversation, message=_said("m-1", "first"))
     assert again.position == 1
     (stored,) = await _messages(harness.conversation_store, conversation)
@@ -293,7 +294,7 @@ async def test_an_event_records_its_places_start_level_when_it_arrived() -> None
     """ADR-0372 §3:1: an informational event's place declares no audience, so it is anyone,
     and a record naming a narrower level reads as the people of both (ADR-0372 §2:2)."""
     settings = FakePlaceSettingsStore()
-    await settings.set_start_level("informational_event:thermostat-1", _OWNER)
+    await settings.set_start_level("informational_event:thermostat-1", converted_viewers(_OWNER))
     harness = phases_harness(place_settings=settings)
 
     _, episode = await event(harness)
@@ -332,10 +333,10 @@ async def test_a_message_is_taken_in_at_the_label_its_write_stored(
     harness = _harness(place_settings=settings)
     conversation = await _conversation(harness)
     place = f"conversation:{conversation}"
-    await settings.set_start_level(place, _ANYONE)
+    await settings.set_start_level(place, converted_viewers(_ANYONE))
     over = hold_start_waits(harness, monkeypatch)
     await harness.engine.write_message(conversation, message=_said("m-1", "first"))
-    await settings.set_start_level(place, _OWNER)
+    await settings.set_start_level(place, converted_viewers(_OWNER))
 
     waiting = await harness.conversation_store.untaken_messages(conversation)
     assert [one.placement.reach for one in waiting] == [_ANYONE]
@@ -359,10 +360,10 @@ async def test_a_restart_takes_a_message_in_at_the_label_its_write_stored() -> N
     )
     conversation = await _conversation(before)
     place = f"conversation:{conversation}"
-    await settings.set_start_level(place, _ANYONE)
+    await settings.set_start_level(place, converted_viewers(_ANYONE))
     await before.engine.write_message(conversation, message=_said("m-1", "written open"))
     await before.engine.aclose()
-    await settings.set_start_level(place, _OWNER)
+    await settings.set_start_level(place, converted_viewers(_OWNER))
 
     after = _harness(store=conversations, memory=memory, place_settings=settings)
     await after.engine.start()

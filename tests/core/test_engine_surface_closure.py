@@ -494,6 +494,9 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         # ADR-0417 §5:5: ``lower_link`` lowers a link to weak or to Unknown, and a
         # standing lowering and a listed link's level may be Unknown, said by its one value.
         "Unknown",
+        # ADR-0417 §12: ``set_start_level`` takes a place's starting viewers.
+        "Viewers",
+        "ViewersKind",
     }
 )
 
@@ -2181,6 +2184,11 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     ``CheckOutcome.bar`` admits ``confirmed`` and ``ToolDefinition`` gains ``kinds``,
     each of which a peer at 158 refuses (ADR-0124 §9:2).
 
+    **160 is ADR-0417's format step, on the method set** (ADR-0417 §8:10, §12).
+    ``set_start_level`` takes ``viewers`` in place of ``level``, which a hub at 159
+    refuses as an unknown argument; every record type the step moves rides on it.
+    **The method set's size does not move and stays at 81.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2189,7 +2197,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 159), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 160), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

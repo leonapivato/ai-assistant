@@ -125,6 +125,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     Unknown,
+    Viewers,
     WholeTextReply,
     approval_choice,
     belief_view,
@@ -2783,17 +2784,17 @@ class FakeAssistantEngine:
         )
         return self._checked(listed, "places")
 
-    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
         """Set a place's start level, as the engine does, over :attr:`place_settings`.
 
         ADR-0393 §3:6. The call is recorded only once its arguments are known
         well-formed.
         """
-        named, checked = start_level_arguments(place, level)
+        named, checked = start_level_arguments(place, viewers)
         check_arguments(
-            "set_start_level", max_bytes=self._max_payload_bytes, place=named, level=checked
+            "set_start_level", max_bytes=self._max_payload_bytes, place=named, viewers=checked
         )
-        self.calls.append(("set_start_level", {"place": named, "level": checked}))
+        self.calls.append(("set_start_level", {"place": named, "viewers": checked}))
         view = await place_acts.set_level(
             self.place_settings,
             named,

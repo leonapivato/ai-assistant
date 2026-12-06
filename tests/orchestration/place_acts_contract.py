@@ -23,6 +23,7 @@ import pytest
 
 from ai_assistant.core.errors import StartLevelRefusedError
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     PeopleSet,
@@ -30,6 +31,8 @@ from ai_assistant.core.types import (
     RecordHome,
     ThingKey,
     ThingKind,
+    Viewers,
+    converted_viewers,
 )
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -197,8 +200,8 @@ class PlaceActsContract:
         still of the hub chat's kind, whose audience is the owner.
         """
         subject = place_acts_subject
-        await subject.settings.set_start_level(_SENSOR, _ANYONE)
-        await subject.settings.set_start_level("conversation:gone", _ANYONE)
+        await subject.settings.set_start_level(_SENSOR, converted_viewers(_ANYONE))
+        await subject.settings.set_start_level("conversation:gone", converted_viewers(_ANYONE))
 
         listed = {one.place: one for one in await subject.engine.places()}
 
@@ -216,8 +219,8 @@ class PlaceActsContract:
         alike, so the listing reads what it holds as the decision does.
         """
         subject = place_acts_subject
-        await subject.settings.set_start_level(LINE, _NO_ONE)
-        await subject.settings.set_start_level(_SENSOR, _OWNER)
+        await subject.settings.set_start_level(LINE, converted_viewers(_NO_ONE))
+        await subject.settings.set_start_level(_SENSOR, converted_viewers(_OWNER))
 
         listed = {one.place: one for one in await subject.engine.places()}
 
@@ -233,7 +236,7 @@ class PlaceActsContract:
         subject = place_acts_subject
         place = await _conversation(subject)
 
-        answered = await subject.engine.set_start_level(place, level=_ANYONE)
+        answered = await subject.engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
 
         expected = _view(place, "conversation", _OWNER, _ANYONE)
         assert answered == expected
@@ -248,9 +251,9 @@ class PlaceActsContract:
     ) -> None:
         """§3:6: the place's own audience is the other level it takes."""
         subject = place_acts_subject
-        await subject.engine.set_start_level(LINE, level=_ANYONE)
+        await subject.engine.set_start_level(LINE, viewers=converted_viewers(_ANYONE))
 
-        answered = await subject.engine.set_start_level(LINE, level=_OWNER)
+        answered = await subject.engine.set_start_level(LINE, viewers=converted_viewers(_OWNER))
 
         assert answered == _view(LINE, "telegram", _OWNER)
         listed = {one.place: one for one in await subject.engine.places()}
@@ -262,7 +265,9 @@ class PlaceActsContract:
         """§3:6: every connection the hub holds that is a place is one the hub has."""
         subject = place_acts_subject
         for place in (LINE, SCHEDULE, APPROVALS, MAIL):
-            answered = await subject.engine.set_start_level(place, level=_ANYONE)
+            answered = await subject.engine.set_start_level(
+                place, viewers=converted_viewers(_ANYONE)
+            )
             assert answered.start_level == _ANYONE
 
     async def test_setting_one_place_sets_nothing_else(
@@ -273,7 +278,7 @@ class PlaceActsContract:
         place = await _conversation(subject)
         before = {one.place: one for one in await subject.engine.places()}
 
-        await subject.engine.set_start_level(place, level=_ANYONE)
+        await subject.engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
 
         after = {one.place: one for one in await subject.engine.places()}
         assert after.keys() == before.keys()
@@ -298,7 +303,7 @@ class PlaceActsContract:
         subject = place_acts_subject
 
         with pytest.raises(StartLevelRefusedError):
-            await subject.engine.set_start_level(place, level=level)
+            await subject.engine.set_start_level(place, viewers=converted_viewers(level))
 
         assert await subject.settings.export() == ()
 
@@ -313,7 +318,9 @@ class PlaceActsContract:
         subject = place_acts_subject
         gone = await _conversation(subject)
         assert await subject.chat.stamp_deleted(gone.removeprefix("conversation:"))
-        await subject.settings.set_start_level("conversation:stored-only", _OWNER)
+        await subject.settings.set_start_level(
+            "conversation:stored-only", converted_viewers(_OWNER)
+        )
         held = await subject.settings.export()
 
         for place in (
@@ -323,7 +330,7 @@ class PlaceActsContract:
             "conversation:stored-only",
         ):
             with pytest.raises(StartLevelRefusedError):
-                await subject.engine.set_start_level(place, level=_ANYONE)
+                await subject.engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
 
         assert await subject.settings.export() == held
 
@@ -343,20 +350,26 @@ class PlaceActsContract:
         subject = place_acts_subject
 
         with pytest.raises(ValueError, match="place"):
-            await subject.engine.set_start_level(place, level=_ANYONE)
+            await subject.engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
 
         assert await subject.settings.export() == ()
 
     async def test_a_level_no_write_may_carry_is_a_value_error(
         self, place_acts_subject: PlaceActsSubject
     ) -> None:
-        """§2:3: a level naming another person or a group, refused before anything is read."""
+        """§2:3: viewers naming another person, a group or an entity, or not viewers.
+
+        Refused before anything is read: the act takes the three values it took before
+        the format step (:func:`~ai_assistant.core.types.start_level_arguments`).
+        """
         subject = place_acts_subject
         for level in (
-            PeopleSet.named(people=("someone-else",)),
-            PeopleSet.named(people=(OWNER_PERSON_ID,), groups=("household",)),
+            Viewers.named(("person:someone-else",)),
+            Viewers.named((OWNER_PERSON_ID, "group:household")),
+            Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
+            PeopleSet.owner(),
         ):
-            with pytest.raises(ValueError, match="start level"):
-                await subject.engine.set_start_level(LINE, level=level)
+            with pytest.raises(ValueError, match="starting viewers"):
+                await subject.engine.set_start_level(LINE, viewers=level)  # type: ignore[arg-type]  # a people set among the refused
 
         assert await subject.settings.export() == ()

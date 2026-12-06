@@ -209,7 +209,6 @@ if TYPE_CHECKING:
         OccurrenceState,
         OfferedTool,
         PendingCandidate,
-        PeopleSet,
         PermissionDecision,
         PermissionRuling,
         PersonModel,
@@ -13952,8 +13951,11 @@ class AssistantEngine(Protocol):
         """
         ...
 
-    async def set_start_level(self, place: str, *, level: PeopleSet) -> PlaceView:
+    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
         """Set the start level of the place ``place`` names, and nothing else (§3:6).
+
+        Its value is the place's starting viewers (ADR-0417 §12), which the record stores
+        (§6); the start level it lists is the people set they give (§9:2).
 
         **An owner's act** (§3:7, ADR-0385 §7), as :meth:`places` is: no tool a work is
         offered sets a level.
@@ -13975,16 +13977,17 @@ class AssistantEngine(Protocol):
 
         Args:
             place: The place, by its place string, matched exactly.
-            level: The start level: the place's own audience, or anyone.
+            viewers: The starting viewers: the place's own audience, or anyone, as viewers
+                (:func:`~ai_assistant.core.types.start_level_arguments`).
 
         Returns:
             The place as now held, as :meth:`places` lists it.
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If ``place`` is not a place string, or ``level`` is not a people
-                set a write may carry (ADR-0393 §2:3), before any I/O.
-            StartLevelRefusedError: If ``level`` is neither the place's audience nor
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not anyone,
+                the owner or no one (ADR-0393 §2:3), before any I/O.
+            StartLevelRefusedError: If ``viewers`` are neither the place's audience nor
                 anyone, or ``place`` names no place the hub has; nothing is written.
             PlaceSettingsStoreError: If the store of place settings cannot be read or
                 written; the place's settings are then as they stood (§3:5).
@@ -17036,19 +17039,26 @@ class PlaceSettingsStore(Protocol):
         """
         ...
 
-    async def set_start_level(self, place: str, level: PeopleSet) -> PlaceSettings:
-        """Set the start level of the place ``place`` names, and nothing else (§3:1, §3:6).
+    async def set_start_level(self, place: str, viewers: Viewers) -> PlaceSettings:
+        """Set the starting viewers of the place ``place`` names, and nothing else.
+
+        ADR-0393 §3:1, §3:6, with ADR-0417 §6's starting viewers in place of the start
+        level. A place's audience, where its record holds one, stands as it was; viewers
+        that would leave it outside them are refused (ADR-0414 §7:2). Where the place has
+        no record, the one written sets no audience (ADR-0417 §8:4).
 
         Args:
             place: The place, by its place string.
-            level: Its start level: anyone, the owner or no one, in this milestone (§2:3).
+            viewers: Its starting viewers, viewers
+                :func:`~ai_assistant.core.types.stamp_may_be_stored` allows (ADR-0417 §10:1).
 
         Returns:
             The place's settings as now held.
 
         Raises:
-            ValueError: If ``place`` is not a place string, or ``level`` is not a people
-                set ADR-0393 §2:3 lets a write carry.
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not
+                viewers a write may store, or would leave the standing audience outside
+                them.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).

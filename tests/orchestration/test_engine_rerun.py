@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     ControllerStage,
     PeopleSet,
     StageOutcome,
+    converted_viewers,
 )
 from ai_assistant.orchestration.cut import GROUNDS_RERAN, RUN_DECIDED, BlockKind, CutMode
 from ai_assistant.orchestration.planning import PlanningStage
@@ -101,7 +102,9 @@ class _Chat:
         if self.secret:
             await self.store.add(memory("m-secret", OWNERS_WORDS, placement=OWNERS_SCORE))
         self.conversation = await open_conversation(self.harness)
-        await self.settings.set_start_level(f"conversation:{self.conversation}", self.level)
+        await self.settings.set_start_level(
+            f"conversation:{self.conversation}", converted_viewers(self.level)
+        )
         return self
 
     async def turn(self, text: str = ASKED, *, message_id: str = "m-1") -> EpisodicMemory:

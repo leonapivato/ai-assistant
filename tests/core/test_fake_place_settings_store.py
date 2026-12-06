@@ -19,7 +19,7 @@ from place_settings_store_contract import (
 )
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
-from ai_assistant.core.types import PeopleSet
+from ai_assistant.core.types import PeopleSet, converted_viewers
 from ai_assistant.testing import FakePlaceSettingsStore
 
 if TYPE_CHECKING:
@@ -45,12 +45,12 @@ class TestFakePlaceSettingsStoreContract(PlaceSettingsStoreContract):
 
 async def test_an_arranged_fault_fails_the_next_member_and_changes_nothing() -> None:
     store = FakePlaceSettingsStore()
-    standing = await store.set_start_level(CHAT, PeopleSet.anyone())
+    standing = await store.set_start_level(CHAT, converted_viewers(PeopleSet.anyone()))
 
     for call in (
         lambda: store.settings(CHAT),
-        lambda: store.set_start_level(CHAT, PeopleSet.owner()),
-        lambda: store.set_start_level(LINE, PeopleSet.owner()),
+        lambda: store.set_start_level(CHAT, converted_viewers(PeopleSet.owner())),
+        lambda: store.set_start_level(LINE, converted_viewers(PeopleSet.owner())),
         store.export,
     ):
         store.fail_next()

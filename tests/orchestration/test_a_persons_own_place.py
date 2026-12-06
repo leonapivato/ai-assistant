@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     Say,
     Sureness,
+    converted_viewers,
 )
 from ai_assistant.orchestration import authorizer, place_acts
 from ai_assistant.orchestration.approvals import AskedFrom
@@ -176,7 +177,7 @@ async def test_a_place_whose_audience_is_the_owner_alone_is_the_owners_own(place
     as their audience; with no record, or a record at that audience, the start level is it."""
     store = FakePlaceSettingsStore()
     assert await place_acts.whose_own(store, place) == OWNER_PERSON_ID
-    await store.set_start_level(place, _OWNER)
+    await store.set_start_level(place, converted_viewers(_OWNER))
     assert await place_acts.whose_own(store, place) == OWNER_PERSON_ID
 
 
@@ -190,7 +191,7 @@ async def test_a_place_with_no_store_of_settings_is_held_at_its_audience(place: 
 async def test_a_place_set_to_anyone_is_no_persons_own(place: str) -> None:
     """§2:2, §3:2: a chat whose start level the owner set to anyone is not their own."""
     store = FakePlaceSettingsStore()
-    await store.set_start_level(place, PeopleSet.anyone())
+    await store.set_start_level(place, converted_viewers(PeopleSet.anyone()))
     assert await place_acts.whose_own(store, place) is None
 
 
@@ -596,7 +597,7 @@ async def test_the_phases_read_whose_own_each_messages_place_is_failing_closed()
     """§2:2 as the phases read it for a round: each place once; one set to anyone, or whose
     level cannot be read, is no one's own."""
     places = FakePlaceSettingsStore()
-    await places.set_start_level(_OTHER, PeopleSet.anyone())
+    await places.set_start_level(_OTHER, converted_viewers(PeopleSet.anyone()))
     harness = phases_harness(place_settings=places)
     path = cast("PhasePath", harness.engine._phases)
 

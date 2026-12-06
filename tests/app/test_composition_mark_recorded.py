@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
     PlacementSetter,
     RecordHome,
     TranscriptMessage,
+    converted_viewers,
 )
 from ai_assistant.orchestration.cut import CutMode
 from ai_assistant.orchestration.send_check import SendCheckMode
@@ -44,7 +45,9 @@ async def _turn(built: Phased) -> tuple[EpisodicMemory, list[TranscriptMessage]]
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(f"conversation:{conversation}", level=ANYONE)
+        await built.engine.set_start_level(
+            f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
+        )
         turn = await built.say("Is the camping trip still on?", conversation)
         episode = await built.stored(turn.address)
         messages = await built.messages(conversation)

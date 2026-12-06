@@ -4060,20 +4060,43 @@ given."""
 class PlaceSettings(BaseModel):
     """One place's settings, as the store of place settings keeps them (ADR-0393 §3:1).
 
-    Keyed by its place string and holding its start level alone (ADR-0372 §2): no audience,
-    which is what the place's kind declares and nothing derives (§3:2), and no lapse,
-    which no build of this milestone writes (§3:5). A place with no record has its
-    audience as its start level (ADR-0372 §2:2); that reading is its reader's, not this
-    record's.
+    Keyed by its place string and holding values, no stamp (ADR-0417 §6's place settings
+    row): its starting viewers, and its audience where one is set, inside them (ADR-0414
+    §7:1, §7:2). No lapse, which no build writes (§3:5). A place with no record has its
+    kind's audience as its start level (ADR-0372 §2:2); that reading is its reader's, not
+    this record's.
+
+    For the length of the build (ADR-0417 §9:2) the built ``start_level`` is a read-only
+    value derived from the starting viewers (:func:`derived_people`), never stored or
+    sent.
 
     Attributes:
         place: The place, by its place string.
-        start_level: Its start level.
+        starting_viewers: Its starting viewers.
+        audience: Its audience, inside its starting viewers, or ``None`` where none is
+            set; no act of this build sets one (ADR-0417 §8:4).
+
+    Raises:
+        ValueError: If the audience is not inside the starting viewers.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     place: PlaceString
-    start_level: PeopleSet
+    starting_viewers: Viewers
+    audience: Viewers | None
+
+    @model_validator(mode="after")
+    def _audience_inside_the_starting_viewers(self) -> Self:
+        audience = self.audience
+        if audience is not None and viewers_meet(audience, self.starting_viewers) != audience:
+            msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
+            raise ValueError(msg)
+        return self
+
+    @property
+    def start_level(self) -> PeopleSet:
+        """The built start level, derived from :attr:`starting_viewers` (ADR-0417 §9:2)."""
+        return derived_people(self.starting_viewers)
 
 
 class PlaceView(BaseModel):
@@ -4102,22 +4125,26 @@ class PlaceView(BaseModel):
 _PLACE_STRING: Final = TypeAdapter[str](PlaceString)
 
 
-def start_level_arguments(place: object, level: object) -> tuple[str, PeopleSet]:
+def start_level_arguments(place: object, viewers: object) -> tuple[str, Viewers]:
     """``set_start_level``'s two arguments, checked before any I/O (ADR-0393 §3:6, §2:3).
 
     The one check the engine, the canonical fake and the wire client each make, so all
     three refuse the same values with ``ValueError`` and none is more permissive
     (ADR-0085 §9). The place must be exactly a ``str`` that is a place string, held
-    verbatim; the level a people set a write may carry (:func:`people_set_may_be_written`),
-    judged by its stored fields, so a value built round validation is refused. Whether the
-    hub has the place, and whether the level is one the place may take, are the engine's.
+    verbatim. The value is the place's starting viewers (ADR-0417 §12): viewers a write
+    may store (:func:`stamp_may_be_stored`), judged by their stored fields, so a value
+    built round validation is refused, and, as the act stood before the format step,
+    anyone, the owner or no one: which acts set a place's starting viewers is the
+    privacy-in-use decision's (ADR-0417 §12's note), so this act takes no wider value
+    than it took. Whether the hub has the place, and whether the viewers are ones the
+    place may take, are the engine's.
 
     Args:
         place: The value the act was handed as its place.
-        level: The value it was handed as its level.
+        viewers: The value it was handed as its starting viewers.
 
     Returns:
-        The place, unchanged, and the level, as a people set validated here.
+        The place, unchanged, and the viewers, validated here.
 
     Raises:
         ValueError: If either is malformed.
@@ -4130,14 +4157,17 @@ def start_level_arguments(place: object, level: object) -> tuple[str, PeopleSet]
     except ValueError:  # pydantic's refusal is one
         msg = f"a place is <channel type>:<instance id>, got {describe_untrusted(place)}"
         raise ValueError(msg) from None
-    if not isinstance(level, PeopleSet) or not people_set_may_be_written(level):
+    if (
+        not isinstance(viewers, Viewers)
+        or not stamp_may_be_stored(viewers)
+        or not set(viewers.names) <= {OWNER_PERSON_ID}
+    ):
         msg = (
-            "in this milestone a start level is anyone, the owner or no one "
-            f"(ADR-0393 §2:3), got {describe_untrusted(level)}"
+            "a place's starting viewers are anyone, the owner or no one "
+            f"(ADR-0393 §2:3), got {describe_untrusted(viewers)}"
         )
         raise ValueError(msg)
-    checked = PeopleSet(kind=level.kind, people=level.people, groups=level.groups)
-    return held, checked
+    return held, Viewers(kind=viewers.kind, names=viewers.names)
 
 
 # --- the say, and the two forms that pass (ADR-0395 §2) --------------------------------
@@ -31926,3 +31956,25 @@ class RowChange(BaseModel):
             msg = "a row a change removed carries its removal"
             raise ValueError(msg)
         return self
+
+
+# --- the record types §6 moves, made whole once the stamp types are defined ------------
+#
+# ADR-0417 §6 gives record types defined early in this module a field of a stamp type
+# defined late in it (:class:`Viewers`, :class:`Score`), so each such model, and every
+# model holding one, is rebuilt here, after both, rather than left to rebuild itself
+# lazily on its first use. A model incomplete for another reason stays as it was.
+
+
+def _rebuilt_whole() -> None:
+    for value in tuple(globals().values()):
+        if (
+            isinstance(value, type)
+            and issubclass(value, BaseModel)
+            and value.__module__ == __name__
+            and not value.__pydantic_complete__
+        ):
+            value.model_rebuild(raise_errors=False)
+
+
+_rebuilt_whole()

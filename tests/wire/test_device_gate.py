@@ -58,6 +58,7 @@ from ai_assistant.core.types import (
     ThingKey,
     ThingKind,
     WithdrawLoweringOutcome,
+    converted_viewers,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.person_block import PersonBlocks
@@ -693,10 +694,14 @@ async def test_the_acts_on_a_place_are_refused_to_a_device_without_the_command_r
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as listing:
             await client.places()
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as setting:
-            await client.set_start_level("telegram:gate-line", level=PeopleSet.anyone())
+            await client.set_start_level(
+                "telegram:gate-line", viewers=converted_viewers(PeopleSet.anyone())
+            )
         with acting_for("phone"):
             listed = await client.places()
-            answered = await client.set_start_level("telegram:gate-line", level=PeopleSet.anyone())
+            answered = await client.set_start_level(
+                "telegram:gate-line", viewers=converted_viewers(PeopleSet.anyone())
+            )
     assert listing.value.reason is DeviceRefusal.NOT_ALLOWED
     assert setting.value.reason is DeviceRefusal.NOT_ALLOWED
     assert [one.place for one in listed] == ["telegram:gate-line"]
