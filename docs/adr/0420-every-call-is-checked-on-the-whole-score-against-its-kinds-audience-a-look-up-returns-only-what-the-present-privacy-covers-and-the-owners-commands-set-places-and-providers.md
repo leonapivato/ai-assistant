@@ -781,9 +781,11 @@ checked by §4:8 alone.
 > **Normative.** The log of a vouch is the audit trail's record of the vouching call (ADR-0414
 > §11:5), and the new record names no other speaker.
 
-> **Normative.** No fixed ground and no rule beside its row makes a vouch ask, `holder_ticket`
-> being found by the widening tool's code alone: vouching's row starts at `confirmed` and stays
-> its speaker's to change (ADR-0415 §5:10, §6:2).
+> **Normative.** No ground of vouching's own and no rule beside its row makes a vouch ask, and
+> `holder_ticket` is never found for a vouching call, being found by the widening tool's code
+> alone: vouching's row starts at `confirmed` and stays its speaker's to change (ADR-0415 §5:10,
+> §6:2), while `privacy_shortfall` and `deliberate_repeat` reach a vouching call as they reach any
+> call (§4:5, ADR-0418 §6:5, §6:6).
 
 With one person admitted, every ticket the widening tool needs is the owner's: their own holds,
 an Unknown hold, which any one who may see the record widens (ADR-0414 §10:4), a hold of the
@@ -920,8 +922,10 @@ start the line's reader takes every message the configured account sends the bot
 the hub was stopped among them, since Telegram hands back every update no poll has confirmed
 (ADR-0323 §5:6); and the hub chat takes every message an admitted device sends. What keeps a line
 from writing a record before the entities, the group and the places are set is the deploy's own
-discipline alone: the owner sends nothing, on the line or in the hub chat, from the stop in step 1
-until step 6 is done. Nothing else writes one meanwhile: the format step left no task to fire
+discipline alone: the owner stops sending, on the line and in the hub chat, before step 1; the
+hub is stopped in step 1 only once every message sent before it has been taken in, the last of
+them answered, since an update a poll was interrupted before taking comes back at step 4
+(ADR-0323 §5:6); and the owner sends nothing from then until step 6 is done. Nothing else writes one meanwhile: the format step left no task to fire
 (ADR-0417 §8:3), and no routine job that reads content runs (ADR-0416). A record written before
 step 6 is done is stamped without the common providers, a place with no record starting at its
 audience (§8:5), and stays narrower than every later default chat (ADR-0417 §3:7, §6:3), so it is
