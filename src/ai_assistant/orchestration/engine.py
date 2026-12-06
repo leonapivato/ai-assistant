@@ -178,7 +178,6 @@ from ai_assistant.core.types import (
     describe_untrusted,
     episode_summary,
     episode_view,
-    home_people,
     home_score,
     message_said,
     named_domain,
@@ -4686,39 +4685,16 @@ class Engine:
         check_arguments(method, max_bytes=self._max_payload_bytes, person_id=named, **{name: other})
         return named, other
 
-    async def guard(self, record_id: Identifier) -> Placement | None:
-        """Keep the record ``record_id`` names for the owner alone (ADR-0217 §7).
-
-        The narrowing half of the owner's act after the fact. What it writes and
-        when it declines to write are :meth:`_place_once`'s, which is the whole of
-        §3's precedence for both directions in one place — the two members differ in
-        exactly one argument, and writing the rule twice is how the widening
-        direction acquires a clause the narrowing one does not have.
-
-        Args:
-            record_id: The record's id, taken as opaque.
-
-        Returns:
-            The placement the record carries after the act, or ``None`` where the id
-            named nothing live.
-
-        Raises:
-            RuntimeError: If the engine is shutting down.
-            MemoryStoreError: If memory cannot be read or written, including where
-                §7's two-attempt bound was exhausted.
-        """
-        self._reject_if_closing()
-        named = identifier(record_id, name="record_id")
-        check_arguments("guard", max_bytes=self._max_payload_bytes, record_id=named)
-        return await self._tracked(self._place(named, guarding=True), "guard", checked=True)
-
     async def unguard(self, record_id: Identifier) -> Placement | None:
         """Let the record ``record_id`` names be spoken to anyone again (ADR-0217 §7).
 
-        The widening half, and the one the conditional write below exists for: a
-        stale ``unguard`` writing reach ``ANYONE`` over a ``DERIVED`` placement that
-        landed since the read is the in-place clearing ADR-0204 §5's closing
-        prohibition forbids, and it is a disclosure rather than a lost merge.
+        The owner's act after the fact, which widens; the narrowing act beside it,
+        ``guard``, retired (ADR-0414 §5:7), and this one stands as built (§17:2). What
+        it writes and when it declines to write are :meth:`_place_once`'s. The
+        conditional write below exists for it: a stale ``unguard`` writing reach
+        ``ANYONE`` over a ``DERIVED`` placement that landed since the read is the
+        in-place clearing ADR-0204 §5's closing prohibition forbids, and it is a
+        disclosure rather than a lost merge.
 
         Args:
             record_id: The record's id, taken as opaque.
@@ -4736,10 +4712,10 @@ class Engine:
         self._reject_if_closing()
         named = identifier(record_id, name="record_id")
         check_arguments("unguard", max_bytes=self._max_payload_bytes, record_id=named)
-        return await self._tracked(self._place(named, guarding=False), "unguard", checked=True)
+        return await self._tracked(self._place(named), "unguard", checked=True)
 
-    async def _place(self, record_id: str, *, guarding: bool) -> Placement | None:
-        """One act's read-modify-write, re-run once if the store moved under it.
+    async def _place(self, record_id: str) -> Placement | None:
+        """The act's read-modify-write, re-run once if the store moved under it.
 
         **Two attempts in all** (ADR-0217 §7), written as two statements rather than
         as a loop so the bound is the code rather than a constant the code consults
@@ -4758,7 +4734,7 @@ class Engine:
 
         **Livelock is refused rather than made improbable** (§7). An act that cannot
         land while another writer rewrites the same record in a tight loop is a
-        failure the caller can see, and the bound is safe because both acts are
+        failure the caller can see, and the bound is safe because the act is
         idempotent: a caller that meant it repeats it.
         """
         # ADR-0385 §3:1: both attempts read and write through the memory store bound to
@@ -4766,45 +4742,36 @@ class Engine:
         # live, as one never written.
         memory = self._stores.memory(self._owners_sight(None))
         try:
-            return await self._place_once(memory, record_id, guarding=guarding)
+            return await self._place_once(memory, record_id)
         except MemoryStoreStaleError:
             # Nothing was written — ADR-0219 §3's all-or-nothing — so there is no
             # partial state to unwind before the decision runs again.
-            return await self._place_once(memory, record_id, guarding=guarding)
+            return await self._place_once(memory, record_id)
 
-    async def _place_once(
-        self, memory: Bound[MemoryStore], record_id: str, *, guarding: bool
-    ) -> Placement | None:
+    async def _place_once(self, memory: Bound[MemoryStore], record_id: str) -> Placement | None:
         """Decide ADR-0217 §3's precedence over the record as read, and write once.
 
-        A ``guard`` writes the record's home's people, by name, and an ``unguard``
-        anyone (ADR-0393 §4:1, ADR-0390 §8): the two acts on a memory's score, a
-        person's own, so an ``unguard`` still writes anyone.
+        The act writes reach anyone (ADR-0393 §4:1, ADR-0390 §8): it is a person's own
+        act on a memory's score, so it still writes anyone.
 
         **The read is in the call that writes**, never one read earlier (§7): the act
         follows the stored value and not the one a rendered list or a confirmation
-        card showed, so a ``guard`` offered against a ``PROPOSED`` placement and
+        card showed, so an ``unguard`` offered against a ``PROPOSED`` placement and
         performed on a record the derivation has since placed ``DERIVED`` leaves
         ``DERIVED`` and writes nothing.
 
         Two refusals and nothing else, both returning the placement the record
         already carries rather than raising:
 
-        - **the setter is ``DERIVED``.** §3's closing clause is not lifted by an act
-          in either direction. Widening is the case that clause is about; narrowing
-          is refused for a different reason and with the same effect — §3's total
-          order puts ``DERIVED`` above ``OWNER_ACT`` at the same reach, so a
-          ``guard`` here would write a setter *weaker* than the one that in fact
-          made the narrowing, which no implementation may record;
+        - **the setter is ``DERIVED``.** §3's closing clause is not lifted by an act,
+          and widening is the case that clause is about;
         - **the act would change neither the reach nor the setter.** This is what
-          makes both operations idempotent in the strict sense: nothing is written,
+          makes the act idempotent in the strict sense: nothing is written,
           so the instant does not move and the second call returns exactly what the
           first returned.
 
-        Everything else writes, including the two cases a reader is most likely to
-        expect to be no-ops: a ``guard`` on reach ``OWNER`` with setter ``PROPOSED``
-        writes, because it changes the setter from one the owner may lift to one §3
-        calls final; and an ``unguard`` on the default placement writes, because it
+        Everything else writes, including the case a reader is most likely to expect
+        to be a no-op: an ``unguard`` on the default placement writes, because it
         records reach ``ANYONE`` as an **act** — which is what makes the record an
         ineligible side against a later proposal in §3's fold, rather than a
         placement a model may narrow by duplication.
@@ -4815,7 +4782,7 @@ class Engine:
         standing = record.placement
         if standing.set_by is PlacementSetter.DERIVED:
             return standing
-        reach = home_people(record.home) if guarding else PeopleSet.anyone()
+        reach = PeopleSet.anyone()
         if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
             return standing
         acted = Placement(reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self._placed_at())
@@ -4842,7 +4809,7 @@ class Engine:
         "each subsystem translates at its own boundary" and the reading takes "the
         error of the stage that read the clock". This reading exists only to stamp a
         placement being written to memory, and ADR-0217 §7 declares exactly two
-        errors for the acts that carry it, so a non-conforming reading has to arrive
+        errors for the act that carries it, so a non-conforming reading has to arrive
         as one of them or the exhaustive ``Raises`` list is false.
 
         Raises:

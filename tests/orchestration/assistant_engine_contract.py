@@ -2132,7 +2132,8 @@ class AssistantEngineContract(
         assert await engine.belief("no-such-record") is None
         assert await engine.conversation("no-such-conversation") is None
 
-    # --- ADR-0217 §7: the owner's placement acts ----------------------------
+    # --- ADR-0217 §7: the owner's placement act ------------------------------
+    # ``guard`` retired with ADR-0414 §5:7; ``unguard`` stands as built (§17:2).
 
     async def test_an_act_on_an_id_naming_nothing_live_answers_none_rather_than_raising(
         self, engine: AssistantEngine
@@ -2143,57 +2144,30 @@ class AssistantEngineContract(
         not there — which is the failure the alternative invites, since ``Placement``'s
         own default is a legal value and would read as "nothing has narrowed this".
         """
-        assert await engine.guard("no-such-record") is None
         assert await engine.unguard("no-such-record") is None
 
-    @pytest.mark.parametrize("method", ["guard", "unguard"])
-    async def test_a_blank_id_is_refused_by_both_acts(
-        self, engine: AssistantEngine, method: str
-    ) -> None:
-        """§7's ``ValueError``, and §3c's refusal reaching two more members.
+    async def test_a_blank_id_is_refused_by_the_act(self, engine: AssistantEngine) -> None:
+        """§7's ``ValueError``, and §3c's refusal reaching one more member.
 
         Locally rather than at the store, so an implementation that would have written
         is stopped before it reads anything at all.
         """
         with pytest.raises(self.refuses_a_malformed_argument_with, match=r"\w"):
-            await getattr(engine, method)("   ")
+            await engine.unguard("   ")
 
-    @pytest.mark.parametrize("method", ["guard", "unguard"])
-    async def test_an_oversized_id_is_refused_by_both_acts(
-        self, tiny_engine: AssistantEngine, method: str
+    async def test_an_oversized_id_is_refused_by_the_act(
+        self, tiny_engine: AssistantEngine
     ) -> None:
         """§7's inherited bound, stated because §7's ``Raises`` list is exhaustive.
 
         ``OversizedValueError`` is "**inherited, not exempted**": the surface declares
         it of every method and does not repeat it, on the ground that ``Identifier``
         carries no maximum length, "so even ``forget`` can be handed an oversized
-        argument". These two are no different, and the exhaustive list is not read as
-        an exemption from ADR-0085 §8's bound.
+        argument". This one is no different, and the exhaustive list is not read as an
+        exemption from ADR-0085 §8's bound.
         """
         with pytest.raises(OversizedValueError, match=r"\w"):
-            await getattr(tiny_engine, method)("z" * (_TINY_LIMIT * 4))
-
-    async def test_a_guard_places_a_record_for_the_owner_and_stamps_the_act(
-        self, beliefs: BeliefSubject
-    ) -> None:
-        """§7's narrowing act on a record carrying §6's default.
-
-        The default placement's setter is ``None``, and §7 rules that a ``guard``
-        there **does** write "because it changes the setter from one the owner may lift
-        to one this ADR calls final". The instant is asserted present rather than
-        equal to anything: §1's table makes it *required* beside ``OWNER_ACT``, and an
-        implementation that wrote the act with no stamp would be refused by the type
-        rather than caught here — so what this pins is that the act ran at all and
-        recorded who made it.
-        """
-        record_id = await beliefs.hold("the office is in Boston")
-
-        placed = await beliefs.engine.guard(record_id)
-
-        assert placed is not None
-        assert placed.reach == PeopleSet.owner()
-        assert placed.set_by is PlacementSetter.OWNER_ACT
-        assert placed.set_at is not None
+            await tiny_engine.unguard("z" * (_TINY_LIMIT * 4))
 
     async def test_an_unguard_on_the_default_placement_records_the_owner_s_act(
         self, beliefs: BeliefSubject
@@ -2224,29 +2198,10 @@ class AssistantEngineContract(
         assert released.set_at is not None
         assert await beliefs.engine.unguard(record_id) == released
 
-    async def test_a_second_guard_returns_the_first_s_value_and_moves_no_instant(
-        self, beliefs: BeliefSubject
-    ) -> None:
-        """§7's idempotence "in the strict sense that the second call returns exactly
-        what the first returned".
-
-        The **instant** is the half that matters and the half a weaker assertion would
-        miss: an implementation that rewrote the placement on every call would return
-        the right reach and the right setter every time, and the only observable
-        difference is a stamp that moved. So the two values are compared whole.
-        """
-        record_id = await beliefs.hold("the office is in Boston")
-
-        first = await beliefs.engine.guard(record_id)
-        second = await beliefs.engine.guard(record_id)
-
-        assert first is not None
-        assert first == second
-
     async def test_an_unguard_lifts_the_owner_s_own_write_time_guard(
         self, beliefs: BeliefSubject
     ) -> None:
-        """§7's two acts composing: the write-time flag, then the act after the fact.
+        """The write-time flag, then the act after the fact that widens it (§7).
 
         The record is held as §7's write-time act left it — ``learn``'s ``guarded``
         was that act's route until ADR-0293 §11 retired it — and ``unguard`` is the act
@@ -2255,11 +2210,6 @@ class AssistantEngineContract(
         it is one the owner can release.
         """
         record_id = await beliefs.hold("the office is in Boston", guarded=True)
-
-        standing = await beliefs.engine.guard(record_id)
-        assert standing is not None
-        assert standing.reach == PeopleSet.owner()
-        assert standing.set_by is PlacementSetter.OWNER_ACT
 
         lifted = await beliefs.engine.unguard(record_id)
 
@@ -2279,62 +2229,18 @@ class AssistantEngineContract(
         because it would make an act the system declines on ratified grounds
         indistinguishable, on ADR-0197's routed path, from an operation that failed.
 
-        The **instant is asserted unmoved** as well as the reach and the setter,
-        because an implementation that rewrote the placement with the same reach and
-        setter would satisfy every other half of this clause while restamping a
-        narrowing nobody made.
+        The **instant is asserted unmoved** as well as the reach and the setter, across
+        a second ``unguard``, because an implementation that rewrote the placement with
+        the same reach and setter would satisfy every other half of this clause while
+        restamping a narrowing nobody made.
         """
-        before = await derived_placement.engine.guard(derived_placement.record_id)
-        assert before is not None
-        assert before.set_by is PlacementSetter.DERIVED
-
         after = await derived_placement.engine.unguard(derived_placement.record_id)
 
         assert after is not None
         assert after.reach == PeopleSet.owner()
         assert after.set_by is PlacementSetter.DERIVED
-        assert after == before
-
-    async def test_a_guard_on_a_derived_placement_changes_nothing_and_is_not_an_error(
-        self, derived_placement: DerivedPlacementSubject
-    ) -> None:
-        """§10's arm, and it is the *narrowing* direction of the same refusal.
-
-        A reader expects this one to write, since guarding is what the record already
-        is — and §3's total order is why it must not: ``DERIVED`` is stronger than
-        ``OWNER_ACT`` at the same reach, so writing here would record a setter weaker
-        than the one that in fact made the narrowing, which "no implementation records".
-        The observable consequence is the case below.
-        """
-        first = await derived_placement.engine.guard(derived_placement.record_id)
-        second = await derived_placement.engine.guard(derived_placement.record_id)
-
-        assert first is not None
-        assert first.reach == PeopleSet.owner()
-        assert first.set_by is PlacementSetter.DERIVED
-        assert first == second
-
-    async def test_a_guard_and_unguard_pair_cannot_launder_a_derived_placement(
-        self, derived_placement: DerivedPlacementSubject
-    ) -> None:
-        """§10 in terms: the two refusals composed, which is what they are *for*.
-
-        "An ``unguard`` on a ``DERIVED`` placement leaves the setter ``DERIVED``, so a
-        later ``guard`` and ``unguard`` pair cannot launder it to ``OWNER_ACT`` and
-        then to ``ANYONE``." Each refusal alone is checkable above; only together do
-        they close the route, and an implementation that let the ``guard`` write would
-        pass both of those cases and fail this one — with a record ADR-0204 §5 narrowed
-        left speakable to anyone.
-        """
-        engine = derived_placement.engine
-        await engine.guard(derived_placement.record_id)
-        await engine.unguard(derived_placement.record_id)
-
-        standing = await engine.guard(derived_placement.record_id)
-
-        assert standing is not None
-        assert standing.reach == PeopleSet.owner()
-        assert standing.set_by is PlacementSetter.DERIVED
+        assert after.set_at is not None
+        assert await derived_placement.engine.unguard(derived_placement.record_id) == after
 
     # --- clause 6: an error's structured state survives (§10a) --------------
 

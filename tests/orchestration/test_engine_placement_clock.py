@@ -1,13 +1,13 @@
-"""ADR-0217 §7's two acts against a clock that will not read (issue #1862).
+"""ADR-0217 §7's ``unguard`` against a clock that will not read (issue #1862).
 
 ``Engine._placed_at`` reads the injected clock for a placement act's ``set_at`` and
 translates a non-conforming reading into ``MemoryStoreError`` — deliberately *not*
 ``Engine._now``'s ``TraceStoreError``, because §7 declares an **exhaustive** two
-errors for ``guard`` and ``unguard`` and a third arriving there would falsify that
-list. ADR-0026 §4 is the ground: "each subsystem translates at its own boundary",
-and the reading takes "the error of the stage that read the clock" — this reading
-exists only to stamp a placement being written to memory, so it is the write's own
-error.
+errors for ``unguard`` and a third arriving there would falsify that list. ``guard``,
+the narrowing act beside it, retired with ADR-0414 §5:7. ADR-0026 §4 is the ground:
+"each subsystem translates at its own boundary", and the reading takes "the error of
+the stage that read the clock" — this reading exists only to stamp a placement being
+written to memory, so it is the write's own error.
 
 **Why here rather than in ``tests/test_clock_seams.py``.** That module drives the
 engine's clock seam through ``purge_expired``, the retention sweep, and pins its
@@ -89,10 +89,9 @@ _NON_CONFORMING: tuple[tuple[str, datetime], ...] = (
     ("outside the localizable range", datetime.max.replace(tzinfo=UTC)),
 )
 
-#: Both members of §7's pair. Neither is the other's alias: they differ in the reach
-#: they write, and a translation added to one and not the other would leave half the
-#: declared error list false.
-_ACTS = ("guard", "unguard")
+#: The act §7 left standing: ``guard`` retired with ADR-0414 §5:7 and ``unguard`` stays
+#: (§17:2). Kept as a parametrization so each case names the act it drives.
+_ACTS = ("unguard",)
 
 
 class _WaveringClock:
@@ -288,9 +287,9 @@ async def test_an_act_that_writes_nothing_never_reads_the_clock_at_all(
 ) -> None:
     """What makes "raised before writing" a statement about §3 rather than luck.
 
-    A ``DERIVED`` placement is §3's closing clause: neither act lifts it, both answer
-    with the placement the record already carries, and neither writes. So neither
-    stamps — and an implementation that read the clock before deciding, or that
+    A ``DERIVED`` placement is §3's closing clause: the act does not lift it, answers
+    with the placement the record already carries, and writes nothing. So it does not
+    stamp — and an implementation that read the clock before deciding, or that
     stamped a placement it was about to discard, would turn a refusal the owner is
     entitled to into an error, on a record it was never going to touch.
     """

@@ -8,7 +8,8 @@ the cut's half of a note's and a summary's showing being the deciding filter's a
 posture's half :class:`~ai_assistant.orchestration.story_privacy.PostureVisibility`'s
 (§5:2); and the rows that stand are pinned as standing: the two postures and
 ``admitted_to_understanding``, ``_speakable``'s fourth read as whether the score is
-anyone, ``SuppliedRecords.withheld``, and ``guard`` and ``unguard``.
+anyone, ``SuppliedRecords.withheld``, and ``unguard``; ``guard``, which the row also kept,
+retired with ADR-0414 §5:7, and ``unguard`` stays (§17:2).
 """
 
 from __future__ import annotations
@@ -517,11 +518,13 @@ def test_supplied_records_withheld_stands(posture: TurnSupply) -> None:
     assert held.withheld(posture)
 
 
-def test_guard_and_unguard_stand_on_the_engine() -> None:
-    """§5's last row: ``guard`` and ``unguard`` stand as the acts on a memory's score."""
-    for act in ("guard", "unguard"):
-        assert act in AssistantEngine.__dict__
-        assert inspect.iscoroutinefunction(getattr(engine.Engine, act))
+def test_unguard_stands_on_the_engine_and_guard_is_retired() -> None:
+    """§5's last row, as ADR-0414 §5:7 and §17:2 leave it: ``unguard`` stands as the act
+    on a memory's score, and ``guard``, the narrowing after the fact, is gone."""
+    assert "unguard" in AssistantEngine.__dict__
+    assert inspect.iscoroutinefunction(engine.Engine.unguard)
+    assert "guard" not in AssistantEngine.__dict__
+    assert not hasattr(engine.Engine, "guard")
 
 
 # --- the engine as the composition root builds it -------------------------------------------
