@@ -89,8 +89,9 @@ changes only by a hub command.
 > coordinator's planning, and nothing in it changes what the running hub reads, shows, offers,
 > allows, asks, sends or writes before that build is deployed.
 
-> **Normative.** A build of ADR-0413, ADR-0414 and this decision is one change to what is stored,
-> scoped as a milestone the owner agrees.
+> **Normative.** How a build of this decision is staged is the owner's, under a milestone they
+> agree; of the stored shape, the merged texts bind only that it changes once, for authority and
+> privacy together (ADR-0413 §1:3, ADR-0414 §1:3).
 
 > **Normative.** This decision wipes, migrates and re-labels no stored record and no line.
 
@@ -110,7 +111,14 @@ changes only by a hub command.
 > which its code lists and no model chooses (ADR-0368 §3:7), are no tool call a model makes, and
 > stay as ADR-0368 §7:5 has them.
 
+> **Normative.** A `request_approval` call is ruled by the call it asks about alone and is never
+> itself asked about (ADR-0361 §2:9, ADR-0397 §5:4), and a `run_approved` call by its ticket's call,
+> checked at confirmed (ADR-0413 §4:4): neither has a kind or rows of its own, and the card a
+> request shows is checked on privacy as a send onto its connection (ADR-0414 §6:3).
+
 §2:3 matches the build: tending a domain makes no call the check runs (`orchestration/upkeep.py`).
+§2:4 keeps a confirmation request from needing one: were `request_approval` a kind with rows, a
+speaker who set their own row for it at confirmed could never be asked anything.
 A tool call a model makes in an activation the hub requests is a permission's matter, read as
 §8:1 gives.
 
@@ -129,9 +137,11 @@ A tool call a model makes in an activation the hub requests is a permission's ma
 
 > **Normative.** A kind with no rows is one nobody may call.
 
-> **Normative.** A kind may be sorted by what the call's named target is, which the hub looks up
-> (ADR-0414 §6:13): a message to a household member is one kind and a message to an outside
-> contact another.
+> **Normative.** A kind may be sorted by facts the hub looks up about the call's named target
+> (ADR-0414 §6:13): who it reaches, so that a message to a household member is one kind and a
+> message to an outside contact another; and whether it is a place an input of the activation
+> came from (ADR-0397 §6:3), so that a reply is a kind of its own. No value a model wrote, beyond
+> the call's parameters, sorts a call.
 
 > **Normative.** A kind's audience is written by "the holder of the tool with the power", in the
 > owner's words, as its rows are (§6:1); who holds which power is the powers work (§13).
@@ -233,8 +243,8 @@ the row the hub reads; ADR-0413 §3:1's "its tool and its values together" is th
 > with its default row at confirmed and Unknown may not.
 
 > **Normative.** Every other kind, a catch-all save as §5:13 gives, starts at what its tool's
-> default line has today, read as §5:6 reads it; a reply, a card and an ordinary look-up stay open
-> to anyone.
+> default line has today, read as §5:6 reads it; a reply and an ordinary look-up stay open to
+> anyone.
 
 > **Normative.** A one-off task and a task set to fall due again and again, by `spawn_task`'s
 > `rule`, are two kinds, each starting with its default row at weak and Unknown may not.
@@ -269,8 +279,8 @@ weak (§4:6). Capabilities are named as a line names them (ADR-0376 §2:2).
 | The nine matter calls, `stop_work`, `answer_offer`, `cancel_task` | The default line at weak | Weak |
 | `spawn_task`: a one-off task; a task with a `rule` | The default line at weak, a `rule` refused in a work that carries no person's authority | Weak, each |
 | The look-ups, `list_tasks`, `note_reliance` | The default line at none | Anyone |
-| `request_approval` | The default line at none; the call it asks about checked as itself | Anyone; the call it asks about checked as its own kind |
-| `run_approved` | Its ticket's call, checked for its tapper | No kind of its own: its ticket's call, checked at confirmed (ADR-0413 §4:4) |
+| `request_approval` | The default line at none; never itself asked about; the call it asks about checked as itself | No kind of its own: the call it asks about checked as its own kind; its card checked on privacy as a send (§2:4) |
+| `run_approved` | Its ticket's call, checked for its tapper | No kind of its own: its ticket's call, checked at confirmed (§2:4) |
 | `keep_private` | The default line at none | No row: retired (ADR-0414 §5:7) |
 | Widening; vouching | Not built | Confirmed (ADR-0414 §10:2, §11:1) |
 | `report_current_time`, never offered to a model | The default line at none | Anyone |
@@ -477,6 +487,7 @@ This decision is the permissions decision that ADR-0413 §2:3, §2:8, §6:16 and
 
 Read through and standing: ADR-0021 §2 and the rest of §5 as ADR-0413 left them; ADR-0321 §6:1,
 a fixed ground (§7:1); ADR-0350 §6:7 and ADR-0361 §6:7, a work's list of places (§5:15);
+ADR-0361 §2:9, ADR-0364 §7:7 and ADR-0397 §5:4, a request never itself asked about (§2:4);
 ADR-0364 §9:4; ADR-0366 §2:1, a contact a person with an identity; ADR-0367 §3:6 and §3:7 read
 of rows, §4:1, §4:5, §5:1 read of a row's threshold, §6:1, §6:3 and §6:4, §7:1 to §7:5, §7:8 to
 §7:10, §7:12, §9:1 to §9:3 read of rows, §10 and §11; ADR-0368 §3:7 and §7:5, an upkeep job's
@@ -509,7 +520,14 @@ Each built piece the permissions machinery holds, and what becomes of it:
 
 Named so a build can be scoped, each read on `main` at `377934495`, and made by none of this
 decision. Golden rule 5 makes each `core` change breaking. ADR-0413 §11's and ADR-0414 §20's
-lists are not built either, and a build of the three is one change (§1:3).
+lists are not built either, and the stored shape changes once, for authority and privacy
+together (§1:3).
+
+Which of this decision's own parts need stamps on stored blocks, a reading that is this decision's
+own: kinds, rows, the read order (§4:3), Unknown's row, the commands that change a row (§6:7) and
+the mapping of the build's ways of asking (§5:1 to §5:6) need none; a kind's audience and the check
+against it (§3:7, ADR-0414 §6:2), the ground of a shortfall on privacy (§7:1), and a row or a voice
+for an entity that is not a person (§4:13, §8:4) need ADR-0414's stamps.
 
 - **A table per kind in place of lines and defaults in code.** `PermissionLine` and its parts
   (`LineParts`: a kind of grant or limit, `who`, `action`, `thing`, `how`, `bar`, `condition`) in
@@ -592,9 +610,10 @@ owner's that names a person is cited and its words are not reproduced.
 | A tool someone adds (§9) | "Tools will have to be connected to domains somehow, so I think thats who fills it in, well go over it more when audience is done", 2026-12-04, to who fills in a table the first time; and the 2026-12-04 sentence quoted for §4:3 |
 
 **This decision's own, not an owner ruling:** §2:3, upkeep outside because it makes no tool call a
-model makes, the coordinator's inference; §3:4 and §3:5, a catch-all kind and a kind with no rows,
-the sessions'; §3:6, a kind sorted by its named target's audience, from the owner's §5:7 ruling and
-ADR-0414 §6:13; §4:6's derivation, the coordinator's; §4:13's naming of rows by identity, the
+model makes, the coordinator's inference; §2:4, a request and a ticket's run with no kind of their
+own, this decision's, from ADR-0361 §2:9; §3:4 and §3:5, a catch-all kind and a kind with no rows,
+the sessions'; §3:6, a kind sorted by facts the hub looks up about its named target, its audience and whether
+an input came from it, from the owner's §5:7 ruling, ADR-0414 §6:13 and ADR-0397 §6:3; §4:6's derivation, the coordinator's; §4:13's naming of rows by identity, the
 sessions'; the wording of the mapping in §5:1 to §5:5, the sessions', which the owner said yes to;
 §5:6's wording, of which none becoming Unknown may and strong having no place restate ADR-0413
 §2:2; §5:11 to §5:15, every other kind as built, the two task kinds, a catch-all with no rows,
@@ -612,7 +631,8 @@ for the hub, the sessions'; §9:2 and §9's notes on whose thing, the task split
 a speaker's own row, and a tool's suggested values, the sessions'; the reading of widening and
 vouching rows as rows a speaker may change (§11's row on ADR-0414), from the owner's §6:3 and the
 "Yes" of §7:1, the review session's, told to the owner; and, as this decision's: the cases (§10)
-and their reading of a household's shared chat; every clause §11 names and what it reads as
+and their reading of a household's shared chat; §12's passage on which parts need stamps; every
+clause §11 names and what it reads as
 standing; §12; §13's list; and every wording.
 
 **Shown to the owner on 2026-12-06 and not ruled:** where §5:7 and §5:8 differ from the build;
