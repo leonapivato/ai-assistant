@@ -209,18 +209,39 @@ class _Holding:
         return f"row:held-{self._minted}"
 
 
-async def _contend[T](
-    first: Callable[[], Awaitable[T]], second: Callable[[], Awaitable[T]], holding: _Holding
-) -> tuple[T, T]:
-    """Run ``first`` until it holds its step, start ``second`` on another handle, release.
+class _Watching:
+    """What one handle's connection began running, as SQLite traces each statement."""
 
-    ``second`` reaches its own step while ``first`` is inside its one: a write that read
-    and then wrote outside one step would see the same absence ``first`` saw.
+    def __init__(self, store: SqlitePermissionTableStore) -> None:
+        self.began = threading.Event()
+        self.read = threading.Event()
+        # The trace runs as each statement starts, before a ``BEGIN`` waits for a lock.
+        store._conn.set_trace_callback(self._saw)
+
+    def _saw(self, statement: str) -> None:
+        if statement.startswith("BEGIN"):
+            self.began.set()
+        elif statement.startswith("SELECT"):
+            self.read.set()
+
+
+async def _contend[T](
+    first: Callable[[], Awaitable[T]],
+    second: Callable[[], Awaitable[T]],
+    holding: _Holding,
+    watching: _Watching,
+) -> tuple[T, T]:
+    """Hold ``first`` inside its step until ``second`` has begun its own, then release.
+
+    ``second`` is seen to begin its step while ``first`` holds its one, and seen to read
+    nothing until ``first`` lets go: a write that read and then wrote outside one step
+    would read the absence ``first`` is about to fill, and fail here.
     """
     one: asyncio.Future[T] = asyncio.ensure_future(first())
     assert await asyncio.to_thread(holding.entered.wait, 5)
     other: asyncio.Future[T] = asyncio.ensure_future(second())
-    await asyncio.sleep(0.2)
+    assert await asyncio.to_thread(watching.began.wait, 5)
+    assert not await asyncio.to_thread(watching.read.wait, 0.3)
     holding.release.set()
     return await one, await other
 
@@ -238,6 +259,7 @@ async def test_two_handles_contending_for_one_kinds_starting_table_write_it_once
             lambda: one.write_starting_tables([SEARCH_START]),
             lambda: other.write_starting_tables([SEARCH_START]),
             holding,
+            _Watching(other),
         )
 
         assert written == ((SEARCH,), ())
@@ -263,6 +285,7 @@ async def test_two_handles_contending_for_one_speakers_row_make_one(tmp_path: Pa
             lambda: one.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
             lambda: other.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
             holding,
+            _Watching(other),
         )
 
         assert first.kind is RowChangeKind.CHANGED
@@ -587,6 +610,42 @@ async def test_a_replacement_that_fails_after_its_removal_keeps_the_row_standing
         assert await again.history(EMAIL) == history
     finally:
         again.close()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "UPDATE rows SET capability = '' WHERE seq = 2",
+        "UPDATE rows SET name = 'other' WHERE seq = 2",
+    ],
+    ids=["blank-capability", "unheld-kind"],
+)
+async def test_a_row_of_no_held_kind_fails_the_read_rather_than_hide(
+    tmp_path: Path, damage: str
+) -> None:
+    """A stricter own row moved out of its kind never leaves its speaker the default."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([SEARCH_START])
+        changed(await store.add_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID))
+        changed(await store.set_threshold(SEARCH, SOMEONE, Sureness.CONFIRMED, by=OWNER_PERSON_ID))
+    finally:
+        store.close()
+    _sql(path, damage)
+
+    store = _open(path)
+    try:
+        for member in (
+            store.tables,
+            lambda: store.table(SEARCH),
+            lambda: store.add_row(SEARCH, SOMEONE, by=OWNER_PERSON_ID),
+            lambda: store.set_default_rows(SEARCH, None, unknown_may=False, by=OWNER_PERSON_ID),
+        ):
+            with pytest.raises(PermissionTableStoreError, match="corrupt"):
+                await member()
+    finally:
+        store.close()
 
 
 async def test_standing_rows_that_make_no_table_are_the_seams_error(tmp_path: Path) -> None:

@@ -601,10 +601,21 @@ class SqlitePermissionTableStore:
         the file holds corrupt must fail the read, not hide a row that may be stricter
         than the default it would leave a speaker reading.
 
+        A row the file holds under no held kind, its kind's text damaged or its kind's
+        record gone, is a fault too: no query by kind would ever read it, so it would be
+        a row hidden rather than a row refused.
+
         Raises:
             PermissionTableStoreError: If a stored row is corrupt, or the rows standing do
                 not make a table.
         """
+        orphaned = conn.execute(
+            "SELECT 1 FROM rows WHERE NOT EXISTS (SELECT 1 FROM kinds "
+            "WHERE kinds.capability = rows.capability AND kinds.name = rows.name) LIMIT 1"
+        ).fetchone()
+        if orphaned is not None:
+            msg = "a stored row is corrupt: it is of no kind the store holds"
+            raise PermissionTableStoreError(msg)
         stored = conn.execute(
             f"SELECT {_COLUMNS} FROM rows WHERE capability = ? AND name = ? "  # noqa: S608 — only constants are interpolated
             "ORDER BY seq",
