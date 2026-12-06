@@ -73,7 +73,7 @@ score, a thing's privacy, a place's starting viewers and audience, the common pr
 a row, a requester, a confirmation request, a ticket, `FixedGround`. New here: a viewers value
 **covers** another where everyone the other names may see what the first lets see (§2:1); an
 activation's **present privacy** is the privacy of its score as it stands (§2:3); a call's
-**audience** is §3:7's; a target is **unidentified** where the hub can name no identity for it
+**audience** is §3:8's; a target is **unidentified** where the hub can name no identity for it
 (§3:5); a place's **carrier** is the provider entity a service outside the hub that carries the
 place is (§8:3); and a **default chat** is §8:6's. A **sensitive chat** is ADR-0414 §6:7's, a
 place whose starting viewers lack the common providers. The lanes this decision names are
@@ -137,27 +137,34 @@ stamp's viewers name no group (ADR-0417 §3:7), so a privacy names none and §2:
 > call of a kind the running hub declares that someone will see is a provider or a target, which
 > §3:3 and §3:4 add.
 
-> **Normative.** A call of a kind reached over a connection adds its **provider**: the entity the
-> identity store links to the connection the call acts through, its thing as ADR-0376 §2:3
-> derives it (ADR-0414 §6:12), and, where no entity is linked to that connection, anyone.
+> **Normative.** A call of a kind reached over a connection outside the hub adds its **provider**
+> (ADR-0414 §6:12): the entity the identity store links to the connection the tool's code beside
+> its declaration names as the service its values travel to, which for `search_web` and
+> `read_forecast` is the account connection registered for their account kind and for
+> `send_email` the email account it acts through; where no entity is linked to that connection,
+> the provider is **unresolved**.
 
 > **Normative.** A call of a kind that sends to a target adds its **target's audience**, the
 > tool's code beside its declaration naming which parameter names the target (ADR-0414 §6:13):
 > for a place, the place's audience as §8:2 and §8:3 give it; for an address or any other target
 > the identity store holds no identity for, unidentified (§3:5).
 
-> **Normative.** An **unidentified** target reads as anyone for the check (§4:3), so a call to it
-> is short wherever the activation's privacy is not anyone, and a place whose audience cannot be
-> read is an unidentified target.
+> **Normative.** An **unidentified** target and an unresolved provider are covered only by a
+> privacy of anyone (§4:3), so a call to either is short wherever the activation's privacy is not
+> anyone, and a place whose audience cannot be read is an unidentified target.
 
 > **Normative.** ADR-0418 §4:8's sorting of a `send_text` call reads, of its target's audience,
 > the persons it names alone: an entity it names, a carrier or a provider, is no one outside the
 > household, and ADR-0418 §4:8's other limbs, an audience of anyone and a target it cannot read,
 > stand as they are.
 
-> **Normative.** A call's **audience** is its stated audience, its provider and its target's
-> audience together: anyone where any of them is anyone or unidentified, and otherwise every
-> identifier any of them names.
+> **Normative.** A call adds no provider through a connection the hub carries itself, a hub chat
+> conversation, the schedule and the approvals among them, and a `send_text` call adds none by
+> §3:3, its place's carrier coming with its target's audience (§8:3).
+
+> **Normative.** A call's **audience** is one `core` record, `CallAudience`, holding its three
+> parts apart: its stated audience; its provider, an entity's identifier, none or unresolved; and
+> its target's audience, a `Viewers`, none or unidentified.
 
 > **Normative.** A kind's stated audience is written only by whoever acts for the hub (ADR-0415
 > §3:7, §6:11), by one member, `AssistantEngine.set_kind_audience`, which calls one member of the
@@ -198,12 +205,14 @@ audience changes nothing of that.
 > parameters and as each stands when the call is checked (ADR-0418 §6:22, §6:23), and the privacy
 > it compares is `privacy_of` that score.
 
-> **Normative.** A call is **covered** where `viewers_cover(privacy, audience)` holds, and
+> **Normative.** A call is **covered** where the privacy covers its stated audience, its provider
+> where it names one, and its target's audience where it is a `Viewers`, each by `viewers_cover`,
+> and has no unresolved provider or unidentified target unless the privacy is anyone; it is
 > **short** on privacy otherwise.
 
 > **Normative.** The outcome is one `core` record, `PrivacyCheck`: its `kind`; the `privacy` it
-> compared; the call's `audience`; `unidentified`, whether a target read as unidentified; and a
-> `PrivacyVerdict`, a closed `core` enum of `covered`, `short` and `answered_by_ticket`.
+> compared; the call's `CallAudience`, whole; and a `PrivacyVerdict`, a closed `core` enum of
+> `covered`, `short` and `answered_by_ticket`.
 
 > **Normative.** Where a call is short, its caller hands `FixedGround.PRIVACY_SHORTFALL` to
 > `check_authority` (ADR-0418 §6:5), and nothing else sets that ground (ADR-0418 §6:6).
@@ -267,10 +276,11 @@ addresses it reads.
 > **Normative.** A stored record a call passed on unchanged keeps its stamps when the call runs,
 > and nothing it was built from is widened (ADR-0414 §10:10).
 
-> **Normative.** A confirmer's stamp gains, of the call's audience, each person and entity
-> `stamp_may_be_stored` admits, anyone where the audience is anyone and no part of it is
-> unidentified, and nothing for an unidentified target, which is never written into a stamp as
-> anyone and which no stamp names.
+> **Normative.** A confirmer's stamp gains, from each part of the call's `CallAudience` that is
+> known, its stated audience, a named provider and a target's audience that is a `Viewers`, each
+> person and entity it names that `stamp_may_be_stored` admits, or anyone where that known part is
+> anyone; and nothing for an unresolved provider or an unidentified target, which is never written
+> into a stamp as anyone and which no stamp names.
 
 §5:1 is ruling 2 of §21 and matches the build: `check_authority`'s verdict `asks` (ADR-0418
 §6:7) is what the built "needs you" verdict is, and planning tells the model, by `_ASK_BY_REQUEST`,
@@ -324,9 +334,11 @@ narrower than where it went, as ADR-0414's Consequences have it where another ho
 > privacy is anyone or names that identity, an `anyone` bound one whose privacy is anyone, and a
 > new kind, `covers`, holding a `Viewers`, one whose privacy covers it.
 
-> **Normative.** `Sight.of_work` takes a work's requesters and its present privacy and makes one
-> bound per requester, `anyone` for Unknown or the hub, and one `covers` bound, and a work's sight
-> sees a record where every bound does or the activation made it (ADR-0383 §7:4).
+> **Normative.** `Sight.of_work` takes a work's requesters, its present privacy and whether
+> understanding's ask has answered for it, and makes one bound per requester, `anyone` for Unknown
+> or the hub, and one `covers` bound, which it leaves out once the ask has answered, so that the
+> second pass and every later stage read within the ceiling alone (§6:5); a work's sight sees a
+> record where every bound does or the activation made it (ADR-0383 §7:4).
 
 > **Normative.** `Sight.of_owners_act` makes one `person` bound for the owner, so an owner's own
 > act sees what the owner may see.
@@ -412,7 +424,7 @@ left it.
 > entity the identity store links to the place's connection, where a service outside the hub
 > carries the place, as the line's chat is carried; a place the hub carries itself, a hub chat
 > conversation and the approvals panel among them, has none; and a place carried from outside to
-> whose connection no entity is linked has the audience anyone.
+> whose connection no entity is linked is an unidentified target (§3:5).
 
 > **Normative.** `set_starting_viewers` refuses viewers that do not cover the place's audience
 > with its carrier, and `set_place_audience` refuses an audience that, with the carrier, its
@@ -529,10 +541,10 @@ audience, the owner, is shown only in a sensitive chat at the owner (§19's four
 > **Normative.** Widening and vouching are each one tool declaring one kind, `any`, whose starting
 > rows ADR-0418 §3's table gives (ADR-0415 §5:10), and whose stated audience is no one (§3:2).
 
-> **Normative.** The widening tool and the vouching tool each name one stored record that is a CUB
-> of its own, by its label, of four types: a `TranscriptMessage`, a `StoryNote` or
-> `StoryFirstNote`, a `ScheduledTask`'s instruction and a `ProfileChange`; neither names an
-> episode or a part of one.
+> **Normative.** The widening tool names one stored record that is a CUB of its own, by its label,
+> of four types: a `TranscriptMessage`, a `StoryNote` or `StoryFirstNote`, a `ScheduledTask`'s
+> instruction and a `ProfileChange`; the vouching tool names one of the first three; neither names
+> an episode or a part of one.
 
 > **Normative.** Each store holding a type §11:2 names gains one member, `add_viewers`, of a
 > record's identifier, a set of speakers, the viewers to add and `by`, which adds those viewers to
@@ -545,14 +557,20 @@ audience, the owner, is shown only in a sensitive chat at the owner (§19's four
 > other than the caller is needed, it is not done, saying another holder would be asked (ADR-0414
 > §10:12).
 
-> **Normative.** A vouch writes its new record by the minting member of the store holding the
-> named record, as a record of the same type, carrying the named record's score converted as
-> ADR-0414 §11:3 has it and a new field, `vouched_from`, naming the named record, which stays as it
-> was (ADR-0414 §11:2, §11:6).
+> **Normative.** A vouch writes one new record of the named record's type, carrying the named
+> record's score converted as ADR-0414 §11:3 has it and a new field, `vouched_from`, naming the
+> named record, which stays as it was (ADR-0414 §11:2, §11:6): for a story note by
+> `StoryStore.append_note` in the same story; for a task by a new member,
+> `PlanStore.vouch_task`, which in one atomic step mints a task with the named task's text,
+> schedule, rule and requesters and ends the named task's falling due, its text and stamps
+> unchanged; and for a hub chat message by a new member, `ConversationStore.vouch_message`, which
+> keeps the new record beside the original in its conversation and never shows it there as a
+> message of the place.
 
 > **Normative.** A read for an activation one of whose requesters wrote a vouch leaves out the
-> record that vouch's `vouched_from` names, and where the named record is a task or a profile
-> change, the new record takes its place in that job (ADR-0414 §11:2).
+> record that vouch's `vouched_from` names and every copy of it an episode holds as a part, and
+> shows the vouch's record wherever that read would have shown the named record (ADR-0414
+> §11:2).
 
 > **Normative.** The log of a vouch is the audit trail's record of the vouching call (ADR-0414
 > §11:5), and the new record names no other speaker.
@@ -571,6 +589,13 @@ nothing built from it: not an episode's copy of a message (§6:11), not a reply 
 (ADR-0414 §10:5). On a vouch's card the owner said, on 2026-12-06: "For the vouch, in practice yes,
 but no need to set that constraint at the momment i think"; §11:8 is the coordinator's reading,
 that no constraint is set and the merged rows stand.
+
+A profile change can be widened and not vouched for in this build: ADR-0338 §3:3 logs no change
+where a field is set to the value it already holds, so the profile store's minting member writes
+no new change for a vouch, and an equal-valued change would break the change's own rule that its
+old and new values differ; the record a profile vouch writes is left to a later decision (§18).
+A vouch for a hub chat message leaves the episode's copy as it was (§6:11) and §11:6 keeps that
+copy from being shown to the voucher's later work.
 
 A message that arrived by a line is stored only as a part of its episode, the line's window being
 read from episodes (§6:11), so it can be neither widened nor vouched for in this build: §11:2
@@ -695,8 +720,8 @@ give them, under whatever name their lanes give a value they leave unnamed.
 | `types.py` | `PrivacyCheck`, `PrivacyVerdict` | Added | `SendCheckOutcome`, `SendKind` | §4:4 | PO |
 | `types.py` | `RecordedCall.privacy` | Added | — | §4:7 | PO |
 | `types.py` | `KindTable.audience`, `StartingTable.audience` | Added, at no one for every kind | A place's declared audience, for a kind | §3:1, §3:2, §12:3 | PO |
-| `protocols.py` | `PermissionTableStore.set_audience` | Added | — | §3:9 | PO |
-| `protocols.py` | `AssistantEngine.set_kind_audience` | Added | — | §3:8 | PO |
+| `protocols.py` | `PermissionTableStore.set_audience` | Added | — | §3:10 | PO |
+| `protocols.py` | `AssistantEngine.set_kind_audience` | Added | — | §3:9 | PO |
 | `types.py` | `SightBound`, `SightBoundKind` | Changed: `entity` and `covers` added, sight by stamps | Sight by home | §6:7 | PI |
 | `types.py` | `Sight.of_work`, `Sight.of_owners_act` | Changed: requesters and present privacy | `WorkFor`, a domain | §6:8, §6:9 | PI |
 | `types.py` | `SightBoundKind`'s `no_one`, `group`, `domain`; `SightBound.domain`; `Sight.homes_seen`, `Sight.sees_by_score`, `seen_by_score`; `SightMode`, `ScoreSightMode` | Read by nothing from PI; retired by the last lane | — | §6:10 | Last lane |
@@ -706,7 +731,8 @@ give them, under whatever name their lanes give a value they leave unnamed.
 | `protocols.py` | `AssistantEngine.create_entity`, `link_entity`, `set_group_members` | Added | — | §8:8 | PA |
 | `protocols.py` | `AssistantEngine.set_profile_field`, `pin_memory`, `unpin_memory`, `add_story_note`, `create_story`, `link_story`, `unlink_story`, `merge_stories`, `split_story`, `move_story_members`, `remove_style_mark` | Changed: take the viewers the act names | `panel_score`, `PANEL_SAID` | §9:1, §9:2 | PA |
 | `protocols.py` | `ConversationStore.add_viewers`, `StoryStore.add_viewers`, `PlanStore.add_viewers`, `PersonModelStore.add_viewers` | Added | — | §11:3 | PW |
-| `types.py` | `TranscriptMessage`, `StoryNote`, `StoryFirstNote`, `ScheduledTask`, `ProfileChange`: `vouched_from` | Added, optional, absent by default | — | §11:5 | PW |
+| `types.py` | `TranscriptMessage`, `StoryNote`, `StoryFirstNote`, `ScheduledTask`: `vouched_from` | Added, optional, absent by default | — | §11:5 | PW |
+| `protocols.py` | `PlanStore.vouch_task`, `ConversationStore.vouch_message`; `StoryStore.append_note` | Added; changed: takes `vouched_from` | — | §11:5 | PW |
 | `types.py` | `ToolDefinition` | Unchanged: no stamp field | — | §10:1 | — |
 
 `check_privacy` (§4:1) is `orchestration/`'s and no `core` symbol, as `check_authority` is. The
@@ -741,7 +767,7 @@ where it is answered:
 | ADR-0418 §6:21: the removal of `could_use`'s authority filter | §10:5, by PT |
 | ADR-0418 §6:23: how the privacy check reads a named record's score | §4:2 |
 | ADR-0418 §7's note: where a request may be shown and what its card shows; #3906 and #3978 | §4:9, §5:3; §7's note |
-| ADR-0418 §9:5: the member that writes a kind's audience | §3:8, §3:9 |
+| ADR-0418 §9:5: the member that writes a kind's audience | §3:9, §3:10 |
 | ADR-0418 §10:5: `KindTable.audience`'s values and the lane that lands it | §3:2, §12:3 |
 | ADR-0418 §15: how a shortfall is found and shown, a kind's audience and its starting values, where a request may be shown, how a target's audience is looked up, the tool filter's replacement; #3988 | §3, §4, §5, §10:5; #3988 in §5's notes |
 
@@ -765,7 +791,7 @@ where it is answered:
 | ADR-0372 §2:2 | A place with no record is a sensitive chat | §8:5 |
 | ADR-0408 §3:6, §3:7 | A text into a hub chat conversation stays unasked | §8's note |
 | ADR-0413 §4:8 | A card shown where its confirmer stands at normal | §4:9 |
-| ADR-0415 §3:7, §6:11, §6:14 | The holder writes a kind's audience, recorded | §3:8, §3:9 |
+| ADR-0415 §3:7, §6:11, §6:14 | The holder writes a kind's audience, recorded | §3:9, §3:10 |
 | ADR-0415 §5:10, §6:2, §7:3 | The widening and vouching rows; a holder still asked | §11:1, §11:8 |
 | ADR-0417 §3:7, §4:13, §4:14, §10:2 | Groups resolved; parts; frozen as read; the person refusal | §2:2, §6:11, §5:6 |
 | ADR-0418 §4:8, §6:5 to §6:9, §6:22, §6:23, §10:4, §10:5 | The sorting by persons; the ground handed on; named records; the lane order | §3:6, §4:5, §4:6, §4:2, §12 |
@@ -794,7 +820,8 @@ Lanes that touch `core` never run together.
 4. **PT, tools shown.** The stamps of §10:1 to §10:3 on what a model is shown, §10:4's rule, and
    the authority filter removed (ADR-0418 §6:21). After R and the writes lane.
 5. **PW, widening and vouching.** The two tools, their kinds' starting tables (ADR-0418 §3's
-   table), `add_viewers` on four stores as triad changes, `vouched_from` with each store's upgrade
+   table), `add_viewers` on four stores, `vouch_task` and `vouch_message` as triad changes,
+   `vouched_from` with each store's upgrade
    and test, and the reads that leave a vouched original out. After PO and Q.
 6. **The last lane's removals**, with ADR-0417 §9:6's and ADR-0418 §10:6's, and §6:10's.
 
@@ -805,11 +832,14 @@ Lanes that touch `core` never run together.
 - **A contact's identity**, which lifts ADR-0417 §10:2's refusal and lets a sent record gain a
   contact (§5:6).
 - **Device roles** ([#3801](https://github.com/leonapivato/ai-assistant/issues/3801)): who may run
-  the commands of §3:8, §8 and §9.
+  the commands of §3:9, §8 and §9.
 - **A card's name for a place** ([#3918](https://github.com/leonapivato/ai-assistant/issues/3918)).
 - **The re-run's cost** ([#3978](https://github.com/leonapivato/ai-assistant/issues/3978)) and a
   re-run's first pass in its episode's score
   ([#3906](https://github.com/leonapivato/ai-assistant/issues/3906)).
+- **Vouching for a profile change**: ADR-0338 §3:3 logs no change where a field is set to the
+  value it holds, so no new `ProfileChange` can carry a vouch, and the profile's stored shape is
+  under amendment; a later decision settles the record a profile vouch writes (§11's note).
 - **Widening and vouching for a message held only as an episode's part**, the line's messages
   (§11:2), parked: a later decision settles the type of the record a vouch for such a message
   writes, and whether a widening reaches such a part.
@@ -839,7 +869,8 @@ Lanes that touch `core` never run together.
    is set (§8:5, ADR-0372 §2:2). Should a new conversation start as a default chat instead? That
    would take an amending decision.
 6. Which providers get an entity at deploy: search, forecast, email, the messaging line's carrier?
-   A connection with none has the audience anyone, so every call through it asks (§3:3, §8:3).
+   A call through a connection with none, or into a place whose carrier has none, is short
+   wherever the activation's privacy is not anyone, so it asks (§3:3, §3:5, §8:3).
 
 ### 20. Whose each point is
 
@@ -864,7 +895,7 @@ profile (ruling 6); §6:4 and §6's note (ruling 7); §11:2 and §11's note (rul
 and the resolution of groups before covering (§2:1, §2:2); every kind's stated audience starting
 at no one and the provider and target added by look-up (§3:1 to §3:4); a connection with no
 entity linked read as anyone (§3:3, §8:3); the member that writes a kind's audience and its record
-(§3:8, §3:9); `PrivacyCheck`, `RecordedCall.privacy`, a ticketed call recorded as answered, the
+(§3:9, §3:10); `PrivacyCheck`, `RecordedCall.privacy`, a ticketed call recorded as answered, the
 round's own message read as a reply, a card checked per surface and not written where no surface
 covers it (§4); the records of what was sent (§5:4); the ceiling for Unknown and the hub (§6:1);
 §6:5's reading of ADR-0412 §4:3 with stamps; a read leaving no trace (§6:6); the sight's bounds
@@ -896,9 +927,10 @@ the deploy order's wording (§14); §15 to §19; and every wording.
 7. **"Leave it out" declines a new step and retires nothing built:** understanding's ask stands as
    ADR-0412 §4:3 builds it, read with stamps; no new step, kind, row or tool is added (§6:4, §6's
    note).
-8. **A line message neither widened nor vouched for:** widening and vouching name four stored
-   record types and never an episode or a part of one; the rest is parked (§11:2, §11's note,
-   §18).
+8. **A line message neither widened nor vouched for:** widening and vouching name stored records
+   and never an episode or a part of one; the rest is parked (§11:2, §11's note, §18). That
+   vouching names three of widening's four types, a profile change being parked, is this
+   decision's own (§11's note).
 9. **The common providers' members are data the owner rules**, search and forecast as ruled, the
    question whether the owner's line carrier joins them being put to the owner (§8:9).
 
