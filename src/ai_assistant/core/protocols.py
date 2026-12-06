@@ -137,6 +137,7 @@ if TYPE_CHECKING:
         BeliefBand,
         BeliefSummary,
         BoundEgressCall,
+        CallKind,
         CarriedProvenance,
         ChannelEpisode,
         ChannelEpisodeId,
@@ -177,6 +178,7 @@ if TYPE_CHECKING:
         Identifier,
         Identity,
         IdentityExport,
+        KindTable,
         LevelField,
         LineMaking,
         LineParts,
@@ -239,6 +241,8 @@ if TYPE_CHECKING:
         RecordHome,
         RemoveLineResult,
         RoundResponse,
+        Row,
+        RowChange,
         RulePush,
         SayField,
         ScheduledDue,
@@ -259,6 +263,7 @@ if TYPE_CHECKING:
         SpokenAudio,
         SpokenAudioFormat,
         SpokenReply,
+        StartingTable,
         StoryActor,
         StoryExport,
         StoryFirstNote,
@@ -16761,6 +16766,249 @@ class PermissionLineStore(Protocol):
         Raises:
             ValueError: If ``line_id`` or ``by`` is not a non-blank ``str``.
             PermissionLineStoreError: If the store cannot be read or written.
+        """
+        ...
+
+
+@runtime_checkable
+class PermissionTableStore(Protocol):
+    """Every kind's table of rows, and every change to them (ADR-0418 §3, ADR-0415 §4, §6:14).
+
+    **What it holds**: for each kind it holds, every row ever made, standing or removed,
+    each under an identifier never another row's, with who made it and when and, once
+    removed, who removed it and when. A kind is **held** from the step that first writes
+    its starting table (§3:2), whatever its rows become: a held kind's table may hold no
+    rows. It records; it does not decide. Nothing here sorts a call into a kind (§4), says
+    whether a kind is one any declaration names or whether a speaker has an identity (the
+    row commands', §9:3), or decides a call (the check's, §6).
+
+    **It starts empty**: no kind is held until :meth:`write_starting_tables` writes it.
+
+    **A row never changes** (§2:7): a new threshold, or a new default row, is the standing
+    row removed and a new row made, in one step, so an identifier names one threshold for
+    as long as the store keeps it. Each table it returns holds at most one row naming each
+    speaker, one default row and one row for Unknown, and never a default row above
+    ``weak`` while Unknown's row stands (§2:9), so every write that would break that is
+    refused or unwritable.
+
+    **Each write is one atomic step**, observing the store, deciding and writing against
+    every other member, across processes as well as coroutines; a write that changes
+    nothing, or is refused, writes nothing. A write that makes or removes rows records
+    one reading of the store's clock on every row it makes or removes. **Every read
+    returns a detached snapshot**: the exchanged types are frozen pydantic models.
+
+    **Each writing member but** :meth:`write_starting_tables` takes ``by``, the identifier
+    of whoever made the change, a person or an entity, and answers a
+    :class:`~ai_assistant.core.types.RowChange` (§3:8). Its refusals are checked in this
+    order, the first that holds answering: ``kind_not_held``; ``not_a_rows_speaker`` (a
+    speaker named that is Unknown, the hub or a group, ADR-0418 §2:4); then the member's
+    own. The store never answers ``unknown_kind`` or ``unknown_speaker``, which are the row
+    commands' (§3:9).
+
+    Every member raises :class:`~ai_assistant.core.errors.PermissionTableStoreError` for a
+    store fault, a stored row that is not a row included. A malformed argument is a
+    ``ValueError``, raised before anything is read; a model argument is validated again
+    whole, since ``model_copy`` and ``model_construct`` skip validation. Cancelling any
+    member is governed by this module's cancellation clause (ADR-0060). Every argument is
+    immutable or copied before the first await, so input observation (ADR-0065) asks
+    nothing further of it.
+
+    A store of ``permissions/`` under ADR-0326 in the hub's data directory: the line
+    store's successor in its file, ``permission_lines.db``, whose schema change advances
+    that file's label (§3:12). Stepping a file the line store wrote is its upgrade's
+    (§3:13), which this Protocol says nothing of.
+
+    **A BREAKING contract change under golden rule 5**, named by ADR-0418 §12's rows for
+    lane T, landing with its conformance suite, its canonical fake in
+    :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` → "Adding a Protocol",
+    ADR-0137 §2, ADR-0418 §3:11).
+    """
+
+    async def tables(self) -> tuple[KindTable, ...]:
+        """Every held kind's table, by kind in code-point order of capability, then name.
+
+        Returns:
+            One table per held kind, with its standing rows; none on a store that holds
+            no kind.
+
+        Raises:
+            PermissionTableStoreError: If the store cannot be read, or a stored row is
+                corrupt.
+        """
+        ...
+
+    async def table(self, kind: CallKind) -> KindTable | None:
+        """One kind's table.
+
+        Args:
+            kind: The kind.
+
+        Returns:
+            Its table, with its standing rows; ``None`` where the kind is not held.
+
+        Raises:
+            ValueError: If ``kind`` is not a valid ``CallKind``.
+            PermissionTableStoreError: If the store cannot be read, or a stored row is
+                corrupt.
+        """
+        ...
+
+    async def row(self, row_id: str) -> Row | None:
+        """One row by its identifier, standing or removed.
+
+        Args:
+            row_id: The row's identifier, as given.
+
+        Returns:
+            The row, with its removal where it was removed; ``None`` where no row was ever
+            made under ``row_id``.
+
+        Raises:
+            ValueError: If ``row_id`` is not a non-blank ``str``.
+            PermissionTableStoreError: If the store cannot be read, or a stored row is
+                corrupt.
+        """
+        ...
+
+    async def history(self, kind: CallKind) -> tuple[Row, ...]:
+        """Every row ever made for one kind, removed ones included, in the order made.
+
+        Args:
+            kind: The kind.
+
+        Returns:
+            Its rows, each as now kept; none where the kind is not held or holds none.
+
+        Raises:
+            ValueError: If ``kind`` is not a valid ``CallKind``.
+            PermissionTableStoreError: If the store cannot be read, or a stored row is
+                corrupt.
+        """
+        ...
+
+    async def write_starting_tables(self, tables: Sequence[StartingTable]) -> tuple[CallKind, ...]:
+        """Write the starting rows of each kind never held, made by the hub, in one step.
+
+        ADR-0418 §3:2: each kind of ``tables`` the store has never held becomes held, with
+        a default row at its starting table's threshold where it gives one, and Unknown's
+        row where Unknown may, each made by :data:`~ai_assistant.core.types.HUB_ENTITY_ID`
+        at one reading of the store's clock. A kind already held is left as it is,
+        whatever its rows have become, so no kind's table is written twice. A kind named
+        twice with the same starting table is written once.
+
+        Args:
+            tables: The starting tables, in any order.
+
+        Returns:
+            The kinds this step wrote, in the order ``tables`` first names them; none
+            where every kind was already held.
+
+        Raises:
+            ValueError: If an item is not a valid ``StartingTable``, or two name one kind
+                with different starting rows.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def add_row(self, kind: CallKind, speaker: str | Unknown, *, by: str) -> RowChange:
+        """Make a row naming ``speaker`` on a held kind, in one step (ADR-0418 §3:4).
+
+        The row is made at the default row's threshold, or at ``weak`` where the kind has
+        no default row.
+
+        Args:
+            kind: The kind.
+            speaker: A person's or an entity's identifier.
+            by: Whoever makes the change, by their person's or entity's identifier.
+
+        Returns:
+            ``changed`` with the row made; ``unchanged`` where a row naming ``speaker``
+            already stands; or ``refused`` with ``kind_not_held`` or
+            ``not_a_rows_speaker``.
+
+        Raises:
+            ValueError: If ``kind`` is not a valid ``CallKind``, ``speaker`` is neither
+                an identifier of the scheme nor ``UNKNOWN``, or ``by`` is not a person's
+                or an entity's identifier.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def set_threshold(
+        self, kind: CallKind, speaker: str | Unknown, threshold: Sureness, *, by: str
+    ) -> RowChange:
+        """Replace the standing row naming ``speaker`` by one at ``threshold`` (§3:5).
+
+        The standing row is removed and a new one made at ``threshold``, in one step
+        (§2:7).
+
+        Args:
+            kind: The kind.
+            speaker: A person's or an entity's identifier.
+            threshold: ``weak``, ``normal`` or ``confirmed``.
+            by: Whoever makes the change, by their person's or entity's identifier.
+
+        Returns:
+            ``changed`` with the row removed and the row made; ``unchanged`` where the
+            standing row already holds ``threshold``; or ``refused`` with
+            ``kind_not_held``, ``not_a_rows_speaker`` or ``no_such_row``.
+
+        Raises:
+            ValueError: If an argument is malformed, ``threshold`` being ``none`` or
+                ``strong`` among them.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def remove_row(self, kind: CallKind, speaker: str | Unknown, *, by: str) -> RowChange:
+        """Remove the standing row naming ``speaker`` on a kind, keeping it (§3:6).
+
+        Args:
+            kind: The kind.
+            speaker: A person's or an entity's identifier.
+            by: Whoever makes the change, by their person's or entity's identifier.
+
+        Returns:
+            ``changed`` with the row removed; or ``refused`` with ``kind_not_held``,
+            ``not_a_rows_speaker`` or ``no_such_row``.
+
+        Raises:
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def set_default_rows(
+        self,
+        kind: CallKind,
+        default_threshold: Sureness | None,
+        *,
+        unknown_may: bool,
+        by: str,
+    ) -> RowChange:
+        """Set a kind's default row's threshold or none, and whether Unknown may, together.
+
+        ADR-0418 §3:7. A default row whose threshold changes is removed and, unless the
+        threshold asked for is ``None``, a new one made; Unknown's row is made or removed
+        as ``unknown_may`` asks; all in one step.
+
+        Args:
+            kind: The kind.
+            default_threshold: The default row's threshold, ``weak``, ``normal`` or
+                ``confirmed``, or ``None`` for no default row.
+            unknown_may: Whether Unknown's row stands.
+            by: Whoever makes the change, by their person's or entity's identifier.
+
+        Returns:
+            ``changed`` with the rows removed, then those made, each the default row
+            before Unknown's; ``unchanged`` where the table already holds both; or
+            ``refused`` with ``kind_not_held``, or ``stricter_than_unknowns`` for a
+            default row above ``weak`` asked for while Unknown may (§2:9).
+
+        Raises:
+            ValueError: If an argument is malformed, ``default_threshold`` being ``none``
+                or ``strong`` among them.
+            PermissionTableStoreError: If the store cannot be read or written.
         """
         ...
 

@@ -1,0 +1,544 @@
+"""SqlitePermissionTableStore passes the shared suite, and what only a file owes (ADR-0418 §3).
+
+The binding runs the store through
+:class:`~permission_table_store_contract.PermissionTableStoreContract`. Below it, what only
+a persistent store has: an owner-only file that holds no kind until its starting tables
+are written, kinds and rows and removals that survive a reopen, two handles on one file
+deciding as one store, the schema label that advances the line store's file's (§3:12),
+**a file the line store wrote refused untouched** (its upgrade is §3:13's, not this
+store's), the seam's error for a backend fault and a corrupt row, identifiers minted again
+rather than reused, and a cancelled call that keeps the connection until its worker is
+done.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import sqlite3
+import stat
+import threading
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+import pytest
+from permission_table_store_contract import (
+    EMAIL,
+    EMAIL_START,
+    SEARCH,
+    SEARCH_START,
+    SOMEONE,
+    START,
+    PermissionTableStoreContract,
+    PermissionTableStoreFactory,
+    changed,
+    ticking,
+)
+
+from ai_assistant.core.errors import PermissionTableStoreError
+from ai_assistant.core.types import (
+    ANYONE_GROUP_ID,
+    OWNER_PERSON_ID,
+    UNKNOWN,
+    GrantHow,
+    LineParts,
+    PermissionLineKind,
+    RowChange,
+    RowChangeKind,
+    Sureness,
+)
+from ai_assistant.permissions.lines import (
+    PERMISSION_LINES_SCHEMA_VERSION,
+    SqlitePermissionLineStore,
+)
+from ai_assistant.permissions.tables import (
+    PERMISSION_TABLES_SCHEMA_VERSION,
+    SqlitePermissionTableStore,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
+
+    from ai_assistant.core.protocols import PermissionTableStore
+
+pytestmark = pytest.mark.anyio
+
+
+class TestSqlitePermissionTableStoreContract(PermissionTableStoreContract):
+    """Runs SqlitePermissionTableStore through the shared PermissionTableStore suite."""
+
+    @pytest.fixture
+    def opened(self) -> Iterator[list[SqlitePermissionTableStore]]:
+        held: list[SqlitePermissionTableStore] = []
+        yield held
+        for store in held:
+            store.close()
+
+    @pytest.fixture
+    def factory(
+        self, tmp_path: Path, opened: list[SqlitePermissionTableStore]
+    ) -> PermissionTableStoreFactory:
+        def build(*, now: Callable[[], datetime]) -> PermissionTableStore:
+            store = SqlitePermissionTableStore(
+                path=tmp_path / f"permission_lines-{len(opened)}.db", now=now
+            )
+            opened.append(store)
+            return store
+
+        return build
+
+
+def _open(
+    path: Path | str,
+    *,
+    now: Callable[[], datetime] | None = None,
+    new_id: Callable[[], str] | None = None,
+) -> SqlitePermissionTableStore:
+    """The store at ``path``, on a ticking clock from ``START`` where none is named."""
+    if new_id is None:
+        return SqlitePermissionTableStore(path=path, now=now or ticking())
+    return SqlitePermissionTableStore(path=path, now=now or ticking(), new_id=new_id)
+
+
+def _sql(path: Path, *statements: str) -> None:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        for statement in statements:
+            conn.execute(statement)
+        conn.commit()
+
+
+def _count(path: Path, table: str) -> int:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        found: int = conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]  # noqa: S608 — the test's own table names
+        return found
+
+
+# --- persistence -------------------------------------------------------------------
+
+
+async def test_the_file_is_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "permission_lines.db"
+    journal = tmp_path / "permission_lines.db-journal"
+    journal.write_bytes(b"")
+    journal.chmod(0o644)
+
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+    finally:
+        store.close()
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    with contextlib.suppress(FileNotFoundError):
+        assert stat.S_IMODE(journal.stat().st_mode) == 0o600
+
+
+async def test_no_opening_holds_a_kind(tmp_path: Path) -> None:
+    """A kind is held from the step that writes its starting table, never from an opening."""
+    path = tmp_path / "permission_lines.db"
+    _open(path).close()
+    _open(path).close()
+
+    assert _count(path, "kinds") == _count(path, "rows") == 0
+
+
+async def test_every_kind_row_and_removal_survives_a_reopen(tmp_path: Path) -> None:
+    path = tmp_path / "permission_lines.db"
+    first = _open(path)
+    try:
+        await first.write_starting_tables([EMAIL_START, SEARCH_START])
+        (row,) = changed(await first.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID)).made
+        (gone,) = changed(
+            await first.set_threshold(EMAIL, SOMEONE, Sureness.NORMAL, by=OWNER_PERSON_ID)
+        ).removed
+        changed(await first.set_default_rows(SEARCH, None, unknown_may=True, by=OWNER_PERSON_ID))
+        tables = await first.tables()
+        history = await first.history(EMAIL)
+    finally:
+        first.close()
+
+    again = _open(path)
+    try:
+        assert await again.tables() == tables
+        assert await again.history(EMAIL) == history
+        assert await again.row(row.id) == gone
+        # What the reopened store holds still decides.
+        assert await again.write_starting_tables([EMAIL_START]) == ()
+        repeat = await again.set_threshold(EMAIL, SOMEONE, Sureness.NORMAL, by=OWNER_PERSON_ID)
+        assert repeat == RowChange(kind=RowChangeKind.UNCHANGED)
+    finally:
+        again.close()
+
+
+async def test_two_handles_on_one_file_share_one_store(tmp_path: Path) -> None:
+    """Each write's one step holds across handles, as across processes."""
+    path = tmp_path / "permission_lines.db"
+    one = _open(path)
+    other = _open(path)
+    try:
+        assert await one.write_starting_tables([EMAIL_START]) == (EMAIL,)
+        assert await other.write_starting_tables([EMAIL_START]) == ()
+        (row,) = changed(await one.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID)).made
+        again = await other.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID)
+        (gone,) = changed(await other.remove_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID)).removed
+
+        assert again == RowChange(kind=RowChangeKind.UNCHANGED)
+        assert gone.id == row.id
+        assert await one.row(row.id) == gone
+    finally:
+        one.close()
+        other.close()
+
+
+def test_a_new_store_advances_the_line_stores_label(tmp_path: Path) -> None:
+    """ADR-0418 §3:12: the table store's schema change advances the file's label."""
+    path = tmp_path / "permission_lines.db"
+    _open(path).close()
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        assert (
+            conn.execute("PRAGMA user_version").fetchone()[0]
+            == PERMISSION_TABLES_SCHEMA_VERSION
+            == PERMISSION_LINES_SCHEMA_VERSION + 1
+        )
+
+
+# --- a file the line store wrote (ADR-0418 §3:12, §3:13, §14 item 1) ---------------
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+async def test_a_file_the_line_store_wrote_is_refused_and_left_whole(tmp_path: Path) -> None:
+    """Stepping the line store's file, which drops its lines, is the upgrade's (§3:13).
+
+    This store opens its own label alone, so a file at the line store's label is refused
+    before anything is written: its bytes, its label and every line in it, standing or
+    removed, are as the line store left them, and the line store still reads them.
+    """
+    path = tmp_path / "permission_lines.db"
+    lines = SqlitePermissionLineStore(path=path, now=ticking())
+    try:
+        grant = LineParts(
+            kind=PermissionLineKind.GRANT,
+            who=ANYONE_GROUP_ID,
+            action="search_memories",
+            how=GrantHow.ALLOWED,
+            bar=Sureness.WEAK,
+        )
+        limit = LineParts(kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_email")
+        kept = (await lines.record_making(grant, by=OWNER_PERSON_ID)).line
+        made = (await lines.record_making(limit, by=OWNER_PERSON_ID)).line
+        gone = (await lines.record_removal(made.id, by=OWNER_PERSON_ID)).line
+    finally:
+        lines.close()
+    before = _digest(path)
+
+    with pytest.raises(PermissionTableStoreError, match="schema version 1"):
+        _open(path)
+
+    assert _digest(path) == before
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        names = {
+            one[0] for one in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        assert "kinds" not in names
+        assert "rows" not in names
+    again = SqlitePermissionLineStore(path=path, now=ticking())
+    try:
+        assert await again.standing() == (kept,)
+        assert await again.line(made.id) == gone
+    finally:
+        again.close()
+
+
+@pytest.mark.parametrize("version", [0, 1, PERMISSION_TABLES_SCHEMA_VERSION + 1, 7])
+async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, version: int) -> None:
+    path = tmp_path / "permission_lines.db"
+    _sql(path, "CREATE TABLE lines(id TEXT PRIMARY KEY)", f"PRAGMA user_version = {version}")
+
+    with pytest.raises(PermissionTableStoreError, match=f"schema version {version}"):
+        _open(path)
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        tables = {
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        assert tables == {"lines"}
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+
+
+@pytest.mark.parametrize("version", [1, PERMISSION_TABLES_SCHEMA_VERSION, 7])
+def test_a_labelled_file_with_no_tables_is_refused_untouched(tmp_path: Path, version: int) -> None:
+    """ADR-0326 §5:3: a label is refused where the file holds no table, its own included."""
+    path = tmp_path / "permission_lines.db"
+    _sql(path, f"PRAGMA user_version = {version}")
+
+    with pytest.raises(PermissionTableStoreError, match=f"schema version {version}"):
+        _open(path)
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+
+
+# --- faults ------------------------------------------------------------------------
+
+
+def test_a_path_that_cannot_be_opened_is_the_seams_error(tmp_path: Path) -> None:
+    with pytest.raises(PermissionTableStoreError):
+        _open(str(tmp_path / "bad\0name.db"))
+    with pytest.raises(PermissionTableStoreError):
+        _open(tmp_path / "missing" / "permission_lines.db")
+
+
+async def test_a_closed_backend_is_the_seams_error() -> None:
+    store = SqlitePermissionTableStore(path=":memory:")
+    store.close()
+
+    for member in (
+        store.tables,
+        lambda: store.table(EMAIL),
+        lambda: store.row("row:1"),
+        lambda: store.history(EMAIL),
+        lambda: store.write_starting_tables([EMAIL_START]),
+        lambda: store.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
+        lambda: store.set_threshold(EMAIL, SOMEONE, Sureness.WEAK, by=OWNER_PERSON_ID),
+        lambda: store.remove_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
+        lambda: store.set_default_rows(EMAIL, None, unknown_may=False, by=OWNER_PERSON_ID),
+    ):
+        with pytest.raises(PermissionTableStoreError):
+            await member()
+
+
+_A_ROW = (
+    "INSERT INTO rows(id, capability, name, subject, threshold, made_by, made_at) "
+    "VALUES ('row:x', 'send_email', 'any', {subject}, {threshold}, {made_by}, {made_at})"
+)
+
+
+def _row(**values: str) -> str:
+    fields = {
+        "subject": "'person:someone-else'",
+        "threshold": "'normal'",
+        "made_by": "'person:owner'",
+        "made_at": "'2026-12-06T09:00:00+00:00'",
+    }
+    return _A_ROW.format(**(fields | values))
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        _row(subject="'entity:hub'"),
+        _row(subject="'group:household'"),
+        _row(subject="'someone'"),
+        _row(threshold="'strong'"),
+        _row(threshold="NULL"),
+        _row(subject="'unknown'"),
+        _row(made_by="'group:household'"),
+        _row(made_at="'not-an-instant'"),
+    ],
+    ids=[
+        "hub",
+        "group",
+        "not-an-identifier",
+        "threshold",
+        "no-threshold",
+        "unknown-with-a-threshold",
+        "maker",
+        "instant",
+    ],
+)
+async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) -> None:
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+    finally:
+        store.close()
+    _sql(path, statement)
+
+    store = _open(path)
+    try:
+        for member in (
+            store.tables,
+            lambda: store.table(EMAIL),
+            lambda: store.row("row:x"),
+            lambda: store.history(EMAIL),
+            lambda: store.add_row(EMAIL, OWNER_PERSON_ID, by=OWNER_PERSON_ID),
+        ):
+            with pytest.raises(PermissionTableStoreError, match="corrupt"):
+                await member()
+    finally:
+        store.close()
+    assert _count(path, "rows") == 2
+
+
+async def test_standing_rows_that_make_no_table_are_the_seams_error(tmp_path: Path) -> None:
+    """A default row above weak beside Unknown's row is no table (§2:9)."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+    finally:
+        store.close()
+    _sql(path, _row(subject="'unknown'", threshold="NULL"))
+
+    store = _open(path)
+    try:
+        with pytest.raises(PermissionTableStoreError, match="do not make a table"):
+            await store.table(EMAIL)
+    finally:
+        store.close()
+
+
+async def test_a_write_whose_clock_fails_writes_nothing(tmp_path: Path) -> None:
+    readings = iter([START, datetime(2026, 12, 6)])  # noqa: DTZ001  # the naive reading under test
+    path = tmp_path / "permission_lines.db"
+    store = _open(path, now=lambda: next(readings))
+    try:
+        await store.write_starting_tables([SEARCH_START])
+        before = await store.tables()
+
+        with pytest.raises(PermissionTableStoreError, match="clock"):
+            await store.set_default_rows(SEARCH, None, unknown_may=False, by=OWNER_PERSON_ID)
+
+        assert await store.tables() == before
+    finally:
+        store.close()
+    assert _count(path, "rows") == 2
+
+
+async def test_a_starting_step_whose_clock_fails_holds_no_kind(tmp_path: Path) -> None:
+    path = tmp_path / "permission_lines.db"
+    store = _open(path, now=lambda: datetime(2026, 12, 6))  # noqa: DTZ001  # the naive reading under test
+    try:
+        with pytest.raises(PermissionTableStoreError, match="clock"):
+            await store.write_starting_tables([EMAIL_START])
+
+        assert await store.tables() == ()
+    finally:
+        store.close()
+    assert _count(path, "kinds") == 0
+
+
+# --- identifiers and cancellation --------------------------------------------------
+
+
+class _Minting:
+    """A ``new_id`` that mints the identifiers given in turn, then fresh ones."""
+
+    def __init__(self, *ids: str) -> None:
+        self._ids = list(ids)
+        self._fresh = 0
+
+    def __call__(self) -> str:
+        if self._ids:
+            return self._ids.pop(0)
+        self._fresh += 1
+        return f"row:fresh-{self._fresh}"
+
+
+async def test_an_identifier_a_removed_row_carries_is_minted_again(tmp_path: Path) -> None:
+    """ADR-0418 §2:5: an identifier is never reused, a removed row's included."""
+    store = _open(tmp_path / "permission_lines.db", new_id=_Minting("row:one", "row:one"))
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        (start,) = await store.history(EMAIL)
+        changed(await store.set_default_rows(EMAIL, None, unknown_may=True, by=OWNER_PERSON_ID))
+        (unknowns,) = (one for one in await store.history(EMAIL) if one.subject is UNKNOWN)
+    finally:
+        store.close()
+
+    assert start.id == "row:one"
+    assert unknowns.id == "row:fresh-1"
+
+
+async def test_one_step_never_mints_one_identifier_twice(tmp_path: Path) -> None:
+    store = _open(tmp_path / "permission_lines.db", new_id=_Minting("row:a", "row:a"))
+    try:
+        await store.write_starting_tables([SEARCH_START])
+        ids = [one.id for one in await store.history(SEARCH)]
+    finally:
+        store.close()
+
+    assert ids == ["row:a", "row:fresh-1"]
+
+
+async def test_a_factory_that_keeps_minting_a_held_identifier_fails_untouched(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "permission_lines.db"
+    store = _open(path, new_id=lambda: "row:one")
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        before = await store.tables()
+
+        with pytest.raises(PermissionTableStoreError, match="minted"):
+            await store.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID)
+        with pytest.raises(PermissionTableStoreError, match="minted"):
+            await store.write_starting_tables([SEARCH_START])
+
+        assert await store.tables() == before
+    finally:
+        store.close()
+    assert _count(path, "rows") == 1
+    assert _count(path, "kinds") == 1
+
+
+@pytest.mark.parametrize("minted", ["", "  ", 7])
+async def test_a_minted_identifier_that_is_not_one_is_the_seams_error(
+    tmp_path: Path, minted: object
+) -> None:
+    store = _open(tmp_path / "permission_lines.db", new_id=lambda: minted)  # type: ignore[arg-type, return-value]  # the malformed factory under test
+    try:
+        with pytest.raises(PermissionTableStoreError, match="not one"):
+            await store.write_starting_tables([EMAIL_START])
+
+        assert await store.tables() == ()
+    finally:
+        store.close()
+
+
+async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
+    tmp_path: Path,
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    minted = iter(["row:start", "row:slow", "row:second"])
+
+    def slow_id() -> str:
+        attempt = next(minted)
+        if attempt == "row:slow":
+            entered.set()
+            release.wait(timeout=5)
+        return attempt
+
+    store = _open(tmp_path / "permission_lines.db", new_id=slow_id)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        first = asyncio.create_task(store.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID))
+        await asyncio.to_thread(entered.wait, 5)
+        first.cancel()
+        second = asyncio.create_task(store.add_row(EMAIL, OWNER_PERSON_ID, by=OWNER_PERSON_ID))
+        await asyncio.sleep(0.05)
+        assert not second.done()  # the lock is still held for the running worker
+
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        (made,) = changed(await second).made
+        assert made.id == "row:second"
+        assert [one.id for one in await store.history(EMAIL)] == [
+            "row:start",
+            "row:slow",
+            "row:second",
+        ]
+    finally:
+        release.set()
+        store.close()
