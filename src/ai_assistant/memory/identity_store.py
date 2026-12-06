@@ -732,7 +732,13 @@ class SqliteIdentityStore:
                 f"SELECT {_CHANGE_COLUMNS} FROM group_changes WHERE group_id = ? ORDER BY seq",  # noqa: S608 — only constants are interpolated
                 (group_id,),
             ).fetchall()
-        return _group_from(group_id, changes)
+            group = _group_from(group_id, changes)
+            # A member no identity row holds is no record any write made (a change names
+            # only held identities), so it is never read as a member.
+            named = {member for change in group.changes for member in change.members}
+            if not all(self._holds(conn, one) for one in named):
+                raise _corrupt("group change")
+        return group
 
     async def trusted_by(self, person_id: str) -> tuple[str, ...]:
         """The entities ``person_id`` has marked trusted and not withdrawn (ADR-0417 §5:6).
@@ -751,7 +757,14 @@ class SqliteIdentityStore:
                 "WHERE person_id = ? AND withdrawn_at IS NULL ORDER BY seq",
                 (person_id,),
             ).fetchall()
-        return tuple(_mark_from(one).entity for one in rows)
+            marks = tuple(_mark_from(one) for one in rows)
+            # A mark whose person or entity no identity row holds is no record any write
+            # made, so it is never read as trust, as the export refuses it too.
+            if marks and not all(
+                self._holds(conn, one) for one in (person_id, *(mark.entity for mark in marks))
+            ):
+                raise _corrupt("trust mark")
+        return tuple(one.entity for one in marks)
 
     async def export(self) -> IdentityExport:
         """Return every record the store holds, from one consistent reading.
@@ -790,12 +803,16 @@ class SqliteIdentityStore:
         groups = [one.id for one in exported if one.kind is IdentityKind.GROUP]
         if any(row[0] not in groups for row in changes):
             raise _corrupt("group change")
+        read_groups = tuple(_group_from(one, changes) for one in groups)
+        named = {member for group in read_groups for one in group.changes for member in one.members}
+        if not named <= known:
+            raise _corrupt("group change")
         if any(row[0] not in known or row[1] not in known for row in marks):
             raise _corrupt("trust mark")
         try:
             return IdentityExport(
                 identities=exported,
-                groups=tuple(_group_from(one, changes) for one in groups),
+                groups=read_groups,
                 trust_marks=tuple(_mark_from(one) for one in marks),
             )
         except ValidationError as exc:

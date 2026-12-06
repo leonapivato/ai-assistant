@@ -108,6 +108,22 @@ async def test_an_id_a_held_record_carries_is_never_minted_again() -> None:
     assert await store.export() == before
 
 
+@pytest.mark.parametrize(
+    "minted",
+    ["entity:\ud800", "  ", "person:minted", "entity"],
+    ids=["unencodable", "blank", "a-persons", "not-of-the-scheme"],
+)
+async def test_an_entity_minted_that_is_no_entitys_id_changes_nothing(minted: str) -> None:
+    """A minted id the store cannot hold is a store fault, raised before anything changes."""
+    store = FakeIdentityStore(now=ticking(), new_id=lambda _kind: minted)
+    before = await store.export()
+
+    with pytest.raises(IdentityStoreError, match="minted"):
+        await store.create_entity(by=OWNER_PERSON_ID)
+
+    assert await store.export() == before
+
+
 async def _with_sam() -> tuple[FakeIdentityStore, str, str]:
     """A store holding Sam beside the owner, with a link of each and a lowering by each."""
     store = FakeIdentityStore(now=ticking())

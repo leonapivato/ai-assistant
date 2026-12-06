@@ -308,9 +308,14 @@ class FakeIdentityStore:
         """A new record's id, never one a held identity, link or lowering carries.
 
         Raises:
-            IdentityStoreError: If the id minted is one a held record already carries.
+            IdentityStoreError: If the id minted is not a non-blank encodable id, or is one
+                a held record already carries.
         """
-        minted = self._new_id(kind)
+        try:
+            minted = _checked(self._new_id(kind), name="a minted id")
+        except ValueError as exc:
+            msg = f"the identity store minted an id that is not one: {kind}"
+            raise IdentityStoreError(msg) from exc
         held = {
             *self._identities,
             *self._links,
@@ -494,8 +499,11 @@ class FakeIdentityStore:
         if minted_kind is not IdentityKind.ENTITY:
             msg = "the identity store minted an entity's id that is not one"
             raise IdentityStoreError(msg)
-        self._identities[entity_id] = (self._now(), maker)
-        return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=entity_id)
+        # Read and built before anything held changes, so a fault changes nothing.
+        created = self._now()
+        written = LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=entity_id)
+        self._identities[entity_id] = (created, maker)
+        return written
 
     async def set_group_members(
         self, group_id: str, members: Collection[str], *, by: str
