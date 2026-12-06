@@ -31825,8 +31825,10 @@ def stamp_may_be_stored(value: Stamp | Viewers) -> bool:
 def checked_stamps(score: object) -> Score:
     """``score``, where a writer may store every stamp it holds (ADR-0417 §10:1).
 
-    Each stamp judged by :func:`stamp_may_be_stored`, so a store refuses before any I/O
-    a score naming a person other than the owner, or built round its type's validation.
+    Each stamp judged by :func:`stamp_may_be_stored`, and the stamps held once each in the
+    one order (§4:4), so a store refuses before any I/O a score naming a person other than
+    the owner, or built round its type's validation, which would otherwise store one way
+    and read back another.
 
     Args:
         score: The score a write would store.
@@ -31847,6 +31849,9 @@ def checked_stamps(score: object) -> Score:
         raise ValueError(msg)
     if not all(stamp_may_be_stored(one) for one in stamps):
         msg = "a score holding a stamp ADR-0417 §10 refuses may not be stored"
+        raise ValueError(msg)
+    if Score(stamps=stamps).stamps != stamps:
+        msg = "a score holds each stamp once, in its one order (ADR-0417 §4:4)"
         raise ValueError(msg)
     return score
 

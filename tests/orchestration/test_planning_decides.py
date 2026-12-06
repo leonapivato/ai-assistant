@@ -35,7 +35,6 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryState,
     Viewers,
-    converted_score,
 )
 from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
 from ai_assistant.orchestration.planning import (
@@ -452,7 +451,9 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
 
 async def test_the_place_s_person_is_named_only_where_their_profile_is_kept() -> None:
 
-    profile = profile_of(name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, NO_ONES))
+    # A person's reach of no one converts to that person alone (ADR-0417 §9's note), so the
+    # profile below the cut is stamped with Unknown's voice, viewers naming no one.
+    profile = profile_of(name="Robin", score=NO_ONES_STAMPS)
     _, briefing, _ = await _planned(
         _deciding(person_id=None, place_name="Robin", place_profile=profile)
     )

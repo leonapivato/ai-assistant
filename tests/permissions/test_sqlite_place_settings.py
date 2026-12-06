@@ -31,6 +31,7 @@ from place_settings_store_contract import (
 )
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
+from ai_assistant.core.types import Viewers
 from ai_assistant.permissions import SqlitePlaceSettingsStore
 from ai_assistant.permissions.place_settings import PLACE_SETTINGS_SCHEMA_VERSION
 
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ai_assistant.core.protocols import PlaceSettingsStore
-    from ai_assistant.core.types import PlaceSettings, Viewers
+    from ai_assistant.core.types import PlaceSettings
 
 pytestmark = pytest.mark.anyio
 
@@ -350,3 +351,32 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
     finally:
         release.set()
         store.close()
+
+
+async def test_a_standing_audience_stands_and_bounds_every_later_write(tmp_path: Path) -> None:
+    """ADR-0414 §7:2, ADR-0417 §6: starting viewers that keep the standing audience inside
+    them are written, the audience as it was; ones that would leave it outside are refused
+    with nothing changed. No member sets an audience, so the case writes one into the file."""
+    path = tmp_path / "place_settings.db"
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        await store.set_start_level(CHAT, OWNER)
+    finally:
+        store.close()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute(
+            "UPDATE settings SET audience = ? WHERE place = ?", (OWNER.model_dump_json(), CHAT)
+        )
+        conn.commit()
+
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        widened = await store.set_start_level(CHAT, ANYONE)
+        with pytest.raises(ValueError, match="audience"):
+            await store.set_start_level(CHAT, Viewers.no_one())
+        held = await store.settings(CHAT)
+    finally:
+        store.close()
+
+    assert widened.audience == OWNER
+    assert held == widened

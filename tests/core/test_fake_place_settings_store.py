@@ -19,7 +19,13 @@ from place_settings_store_contract import (
 )
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
-from ai_assistant.core.types import PeopleSet, converted_viewers
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    PeopleSet,
+    PlaceSettings,
+    Viewers,
+    converted_viewers,
+)
 from ai_assistant.testing import FakePlaceSettingsStore
 
 if TYPE_CHECKING:
@@ -69,3 +75,19 @@ async def test_a_malformed_argument_is_refused_before_an_arranged_fault() -> Non
         await store.settings("no-separator")
     with pytest.raises(PlaceSettingsStoreError, match="told to fail"):
         await store.export()
+
+
+async def test_a_standing_audience_stands_and_bounds_every_later_write() -> None:
+    """ADR-0414 §7:2, ADR-0417 §6: starting viewers that keep the standing audience inside
+    them are written, the audience as it was; ones that would leave it outside are refused
+    with nothing changed. No member sets an audience, so the case plants one."""
+    store = FakePlaceSettingsStore()
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    store._settings[CHAT] = PlaceSettings(place=CHAT, starting_viewers=owner, audience=owner)
+
+    widened = await store.set_start_level(CHAT, Viewers.anyone())
+    with pytest.raises(ValueError, match="audience"):
+        await store.set_start_level(CHAT, Viewers.no_one())
+
+    assert widened.audience == owner
+    assert await store.settings(CHAT) == widened

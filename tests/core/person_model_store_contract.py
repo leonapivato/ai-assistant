@@ -105,6 +105,17 @@ REFUSED_SCORES: Final[dict[str, Score]] = {
             ),
         )
     ),
+    "a-stamp-twice": Score.model_construct(stamps=(HUB_STAMP, HUB_STAMP)),
+    "stamps-out-of-order": Score.model_construct(
+        stamps=(
+            Stamp(
+                speaker=OWNER_PERSON_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID,)),
+                sureness=Sureness.NORMAL,
+            ),
+            HUB_STAMP,
+        )
+    ),
     "not-a-score": cast("Score", OWNERS_SCORE),
 }
 
