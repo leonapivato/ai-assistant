@@ -61,7 +61,8 @@ store list is `scripts/upgrade_stores.py`'s `STORES`.
 requester; a CUB, a stamp, its hold and holder, viewers, a thing's privacy, a place's starting
 viewers and audience, the common providers. The **check decision** and the **privacy-in-use
 decision** are the later contract decisions of this build that implement ADR-0413 §3 to §7 and
-ADR-0414 §6 to §11 and §15; the **permissions decision** is ADR-0413's and ADR-0414's term. The
+ADR-0414 §6 to §11 and §15; the **permissions decision** is ADR-0413's and ADR-0414's term for
+ADR-0415, which merged while this decision was drafted and which §13 reads beside it. The
 **format step** is §8's; the **last lane** is the build's lane that removes what §9 keeps. A bare
 section reference, such as §4:2, is to this decision. Examples name the owner and a second person.
 
@@ -95,9 +96,9 @@ ruling, and keep the built fields as values derived from the stamps until the bu
 > stands holds `confirmed`, a stamp's among them, so that no stored record carries it as a voice's
 > (ADR-0413 §2:6); what a check reads it from is the check decision's.
 
-A requirement is not a voice: a grant "at a bar of confirmed" (ADR-0413 §3:6) is a stored
-requirement, and whether and where a requirement of `confirmed` is stored is the permissions
-decision's, which §2:2 neither allows nor forbids.
+A requirement is not a voice: a row's least sureness, which may be confirmed (ADR-0415 §4:1), is
+a stored requirement, which §2:2 neither allows nor forbids; how a row stores its threshold is the
+permissions decision's build.
 
 > **Normative.** A built person at `none` is held as Unknown, and a built `strong` is read as
 > `normal`, wherever §9's conversion meets one.
@@ -493,8 +494,8 @@ that moves its call site.
 > revision, and anyone.
 
 > **Normative.** `stamp_may_be_stored` refuses a stamp or viewers naming a person other than the
-> owner, as ADR-0393 §2:3 refuses a people set and ADR-0395 §2:5 a say, until a decision admits a
-> second person.
+> owner, as ADR-0393 §2:3 refuses a people set and ADR-0395 §2:5 a say, until a later act or build
+> gives a person other than the owner an identity, an outside contact among them.
 
 > **Normative.** Until the last lane, `people_set_may_be_written`, `say_may_be_written` and
 > `home_may_be_written` stay and judge the built values §9 derives.
@@ -503,7 +504,9 @@ ADR-0414 §19 reads ADR-0393 §2:3 as standing, "its writers' refusals until a b
 This build lifts the group limb, in the format step's lane, since ADR-0414 §6:7 puts the common
 providers in a default chat's starting viewers and ADR-0414 §3:1 lets viewers name an entity; the
 limb refusing a person other than the owner is not lifted, since neither ADR-0413 §1:4 nor ADR-0414
-§1:5 admits a person and this build admits none. Each derived value of §9 names only the owner, a
+§1:5 admits a person, ADR-0415 §1:5 gives no contact an identity, and this build gives none. Once
+one is given, ADR-0414 §10a:4's target gained by a confirmer's stamp can be a contact, and the limb
+has to go with that act or build. Each derived value of §9 names only the owner, a
 stranger, anyone or no one, so the built refusals of §10:3 admit all of them.
 
 ### 11. Worked examples
@@ -611,6 +614,14 @@ that change does it with.
 | ADR-0399 | Precedent for a rule that holds while a build is under way | §9 |
 | ADR-0393 §8 | Precedent for one format step across stores | §8:1 |
 
+**ADR-0415**, the permissions decision, merged while this decision was drafted, and was read
+for conflict: it stores a row's least sureness, confirmed among its values (ADR-0415 §4:1), a
+requirement §2:2 leaves alone; it counts an entity as a known speaker (ADR-0415 §4:8) and names a
+row's speaker by stable identity, an outside contact's as a person's (ADR-0415 §4:13), which §3
+gives; it gives no entity or contact an identity itself (ADR-0415 §1:5), as §5 leaves the acts
+that do; and its hub's voice stands at normal, as its stamp has it (ADR-0415 §8:2), which is
+`HUB_STAMP`. Nothing here changes a rule of it.
+
 Read through and standing: ADR-0393 §4:1, §4:2, §5:3, §5:4 and §8:1, ADR-0395 §2:1 to §2:4 and
 ADR-0407 §5, as the stored form until the format step (ADR-0413 §1:3, ADR-0414 §1:3); ADR-0326
 whole; ADR-0353 §9:6, as a precedent only.
@@ -641,13 +652,14 @@ Lanes that touch `core` never run together.
   `WorkFacts`, a task's author fields, a request's addressees and its tap (§6's note).
 - **The privacy-in-use decision:** a sight's reading of stamps, the acts that set starting viewers,
   audience and a connection's sureness, tool stamps, widening and vouching.
-- **The permissions decision:** a line's and a grant's `bar`, and every row.
+- **The permissions decision's build:** a line's and a grant's `bar`, every row, and a kind's
+  audience, stored as `Viewers`.
 - **The powers decision:** who may export and delete a slice, a record Unknown holds, and who may
   change a group or mark an entity trusted (ADR-0414 §14:2, §22).
 - **Groups** beyond §5:3's revisions, and whether a group can be a speaker: ADR-0414 §10:7 speaks
   of a group as a requester and as a holder, and no clause says how a group speaks.
 - **Leaving out a part** of a combined CUB (ADR-0414 §4:1, §22).
-- **Admitting a second person**, which lifts §10:2's refusal.
+- **Giving a person other than the owner an identity**, which lifts §10:2's refusal.
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
 > another.
@@ -665,7 +677,8 @@ Lanes that touch `core` never run together.
    (ADR-0326 §4:6)?
 5. Which providers are the common providers? Until you say, the group has no member, so a default
    chat's searches ask.
-6. Does an outside contact get an identity of its own, and of which kind?
+6. Does this build give an outside contact an identity, a person's (ADR-0415 §4:13), so that a
+   send's target can be named among viewers?
 7. Who may change a group's membership, and mark an entity trusted?
 
 ### 17. Whose each point is
