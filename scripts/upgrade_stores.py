@@ -76,10 +76,13 @@ from ai_assistant.app.composition import (
 from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
     ANYONE_GROUP_ID,
+    COMMON_PROVIDERS_GROUP_ID,
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ActionRequest,
     ActivationEffect,
@@ -3150,24 +3153,40 @@ def _identities(directory: Path) -> SqliteIdentityStore:
 async def _write_identities(directory: Path, moment: Moment) -> None:
     del moment  # the store stamps its own instants
     store = _identities(directory)
+    by_the_owner = LinkAct(how=LinkActHow.DEVICE, by=OWNER_PERSON_ID)
     try:
         made = await store.link(
             OWNER_PERSON_ID,
             Account(kind="conversation", identifier="laptop.tailnet.example"),
-            act=LinkAct(how=LinkActHow.DEVICE, by=OWNER_PERSON_ID),
+            act=by_the_owner,
         )
         if made.record_id is not None:
-            withdrawn = await store.lower(made.record_id, Sureness.NONE, by=OWNER_PERSON_ID)
+            withdrawn = await store.lower(made.record_id, UNKNOWN, by=OWNER_PERSON_ID)
             if withdrawn.record_id is not None:
                 await store.withdraw_lowering(withdrawn.record_id, by=OWNER_PERSON_ID)
             await store.lower(made.record_id, Sureness.WEAK, by=OWNER_PERSON_ID)
         revoked = await store.link(
             OWNER_PERSON_ID,
             Account(kind="conversation", identifier="phone.tailnet.example"),
-            act=LinkAct(how=LinkActHow.DEVICE, by=OWNER_PERSON_ID),
+            act=by_the_owner,
         )
         if revoked.record_id is not None:
             await store.end_link(revoked.record_id)
+        # An entity, its account, a member of the common providers, and the owner's trust
+        # mark on it, withdrawn and made again (ADR-0417 §5).
+        entity = await store.create_entity(by=OWNER_PERSON_ID)
+        if entity.record_id is not None:
+            await store.link(
+                entity.record_id,
+                Account(kind="telegram", identifier="777000"),
+                act=by_the_owner,
+            )
+            await store.set_group_members(
+                COMMON_PROVIDERS_GROUP_ID, (entity.record_id,), by=OWNER_PERSON_ID
+            )
+            await store.mark_trusted(entity.record_id, by=OWNER_PERSON_ID)
+            await store.withdraw_trust(entity.record_id, by=OWNER_PERSON_ID)
+            await store.mark_trusted(entity.record_id, by=OWNER_PERSON_ID)
     finally:
         store.close()
 
@@ -3176,9 +3195,86 @@ async def _read_identities(directory: Path) -> Records:
     store = _identities(directory)
     try:
         exported = await store.export()
-        return {f"identity/{identity.id}": to_json(identity) for identity in exported.identities}
+        records: Records = {
+            f"identity/{identity.id}": to_json(identity) for identity in exported.identities
+        }
+        records.update({f"group/{group.id}": to_json(group) for group in exported.groups})
+        records.update(
+            {
+                f"trust_mark/{index}": to_json(mark)
+                for index, mark in enumerate(exported.trust_marks)
+            }
+        )
+        return records
     finally:
         store.close()
+
+
+def _identities_entities_carry(records: Records) -> Records:
+    """ADR-0417 §5, §8:5: what the head's step reads back from a shape-1 identity store.
+
+    Every identity, link and lowering is carried whole, a lowering to none as one to
+    Unknown, and the file gains the hub's entity and the common providers' group, with no
+    member, each at the owner's identity's instant, which a store first created holds
+    (§5:2, §5:4). An identity gains its kind and a maker of none, which the head may read
+    back as fields added. A shape-1 store held no group and no trust mark.
+
+    Raises:
+        ValueError: If the base read back no owner's identity, or a lowering to a level
+            the step does not carry.
+    """
+    owner = records.get(f"identity/{OWNER_PERSON_ID}")
+    if not isinstance(owner, dict):
+        msg = "identities: the base read back no owner's identity, which every file holds"
+        raise ValueError(msg)
+    created = owner["created_at"]
+    carried: Records = {key: _lowerings_carried(value) for key, value in records.items()}
+    carried[f"identity/{HUB_ENTITY_ID}"] = {
+        "id": HUB_ENTITY_ID,
+        "kind": "entity",
+        "created_at": created,
+        "created_by": None,
+        "links": [],
+    }
+    carried[f"identity/{COMMON_PROVIDERS_GROUP_ID}"] = {
+        "id": COMMON_PROVIDERS_GROUP_ID,
+        "kind": "group",
+        "created_at": created,
+        "created_by": None,
+        "links": [],
+    }
+    carried[f"group/{COMMON_PROVIDERS_GROUP_ID}"] = {
+        "id": COMMON_PROVIDERS_GROUP_ID,
+        "members": [],
+        "changes": [],
+    }
+    return carried
+
+
+def _lowerings_carried(identity: Json) -> Json:
+    """``identity`` with each lowering to none carried as one to Unknown (ADR-0417 §8:5).
+
+    Raises:
+        ValueError: If a lowering holds a level the step does not carry.
+    """
+    if not isinstance(identity, dict) or not isinstance(identity.get("links"), list):
+        return identity
+    links: list[Json] = []
+    for link in cast("list[Json]", identity["links"]):
+        if not isinstance(link, dict) or not isinstance(link.get("lowerings"), list):
+            links.append(link)
+            continue
+        lowerings: list[Json] = []
+        for lowering in cast("list[Json]", link["lowerings"]):
+            if isinstance(lowering, dict):
+                level = lowering.get("level")
+                if level not in {"none", "weak"}:
+                    msg = f"identities: a lowering to {json.dumps(level)}, which no release wrote"
+                    raise ValueError(msg)
+                lowering = {**lowering, "level": "unknown" if level == "none" else level}  # noqa: PLW2901 — the carried copy
+            lowerings.append(lowering)
+        links.append({**link, "lowerings": lowerings})
+    return {**identity, "links": links}
 
 
 # --- permission_lines.db -------------------------------------------------------------
@@ -3464,7 +3560,14 @@ STORES: Final[tuple[Store, ...]] = (
             ),
         ),
     ),
-    Store("identities", (IDENTITIES_FILENAME,), _write_identities, _read_identities),
+    Store(
+        "identities",
+        (IDENTITIES_FILENAME,),
+        _write_identities,
+        _read_identities,
+        shape=2,
+        carries={1: _identities_entities_carry},
+    ),
     Store(
         "permission_lines",
         (PERMISSION_LINES_FILENAME,),

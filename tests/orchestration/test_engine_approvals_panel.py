@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ApprovalCardState,
     ApprovalChoice,
@@ -216,7 +217,7 @@ async def test_a_tap_from_a_device_whose_link_stands_at_none_is_anyone_elses() -
     identities = FakeIdentityStore(configured=(_PHONE,))
     link = await identities.find_link(_PHONE)
     assert link is not None
-    await identities.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+    await identities.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
 
     answer, held = await _tapped_from("phone", identities)
 

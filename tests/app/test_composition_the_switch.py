@@ -44,6 +44,7 @@ from ai_assistant.app import build_engine, composition
 from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     Conversation,
     EpisodicMemory,
@@ -245,7 +246,10 @@ async def _link(phased: Phased) -> str:
 async def _lower(phased: Phased, level: Sureness) -> None:
     identities = phased.engine._identities
     assert identities is not None
-    await identities.lower(await _link(phased), level, by=OWNER_PERSON_ID)
+    lowered_to = (
+        UNKNOWN if level is Sureness.NONE else level
+    )  # a lowering to none is one to Unknown (ADR-0417 §5:5)
+    await identities.lower(await _link(phased), lowered_to, by=OWNER_PERSON_ID)
 
 
 async def _second_work(

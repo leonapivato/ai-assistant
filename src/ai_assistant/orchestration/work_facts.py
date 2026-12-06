@@ -149,6 +149,7 @@ from ai_assistant.core.types import (
     LineConnection,
     RecordHome,
     Sureness,
+    Unknown,
     WorkAuthority,
     WorkFacts,
     WorkFor,
@@ -313,7 +314,12 @@ async def sender_of(
         return unread(account, stage=stage, reason="defect")
     if link is None:
         return NO_LINK
-    return InputSender(person=link.person_id, level=link_level(link))
+    level = link_level(link)
+    # A link lowered to Unknown establishes no speaker (ADR-0417 §5:5): held as the built
+    # record holds a person at none, unidentified, whom the link names kept, as a lowering
+    # to none was read before it (ADR-0417 §2:3, #3642).
+    held = Sureness.NONE if isinstance(level, Unknown) else level
+    return InputSender(person=link.person_id, level=held)
 
 
 def unread(account: Account, *, stage: str, reason: str) -> InputSender:

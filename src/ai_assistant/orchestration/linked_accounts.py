@@ -54,7 +54,7 @@ from ai_assistant.core.types import (
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import IdentityStore
-    from ai_assistant.core.types import Link, LinkWrite, Sureness
+    from ai_assistant.core.types import Link, LinkWrite, Sureness, Unknown
 
 __all__ = ["linked_accounts", "lower_link", "withdraw_lowering"]
 
@@ -79,7 +79,7 @@ def entry(link: Link) -> LinkedAccount:
     )
 
 
-def _shown(lowering_id: str, level: Sureness, by: str) -> StandingLowering:
+def _shown(lowering_id: str, level: Sureness | Unknown, by: str) -> StandingLowering:
     return StandingLowering(id=lowering_id, level=level, by=by)
 
 
@@ -130,7 +130,9 @@ def _unexpected(write: LinkWrite, act: str) -> IdentityStoreError:
     return IdentityStoreError(f"the identity store answered {said} to the owner's {act}")
 
 
-async def lower_link(store: IdentityStore | None, link_id: str, level: Sureness) -> LowerLinkResult:
+async def lower_link(
+    store: IdentityStore | None, link_id: str, level: Sureness | Unknown
+) -> LowerLinkResult:
     """Lower one of the owner's links to ``level``, by the owner's act (ADR-0373 §2:3, §2:4).
 
     The caller has validated both arguments.
@@ -138,7 +140,7 @@ async def lower_link(store: IdentityStore | None, link_id: str, level: Sureness)
     Args:
         store: The identity store, or ``None`` where the hub holds none.
         link_id: The link, by id.
-        level: The level to lower it to.
+        level: What to lower it to: ``weak`` or Unknown (ADR-0417 §5:5).
 
     Returns:
         ``refused`` ``unknown_link``; ``unchanged`` with the standing lowering and the

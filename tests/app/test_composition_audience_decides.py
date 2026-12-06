@@ -43,6 +43,7 @@ from test_composition_audience_switch import audience_switched, counting, unders
 from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ApprovalChoice,
     ApprovalRequestState,
@@ -300,7 +301,10 @@ async def lower(phased: Phased, level: Sureness) -> str:
     assert identities is not None
     link = await identities.find_link(_PHONE_ACCOUNT)
     assert link is not None
-    lowered = await identities.lower(link.id, level, by=OWNER_PERSON_ID)
+    lowered_to = (
+        UNKNOWN if level is Sureness.NONE else level
+    )  # a lowering to none is one to Unknown (ADR-0417 §5:5)
+    lowered = await identities.lower(link.id, lowered_to, by=OWNER_PERSON_ID)
     assert lowered.record_id is not None
     return lowered.record_id
 

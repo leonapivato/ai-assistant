@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     TELEGRAM_MESSAGE_LIMIT,
+    UNKNOWN,
     Account,
     ActionRequest,
     ActivationEffect,
@@ -56,6 +57,7 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     ToolResult,
+    Unknown,
     telegram_length,
 )
 from ai_assistant.orchestration.approval_calls import (
@@ -427,7 +429,7 @@ async def test_a_tap_approves_answers_edits_the_card_and_wakes_the_sensor() -> N
 # --- who tapped, and how sure (ADR-0377 §2, §4) --------------------------------------------
 
 
-async def _lowered(store: FakeIdentityStore, level: Sureness) -> None:
+async def _lowered(store: FakeIdentityStore, level: Sureness | Unknown) -> None:
     """Lower the line account's link to ``level``, by the owner's act (ADR-0373 §2:3)."""
     link = await store.find_link(_LINE_ACCOUNT)
     assert link is not None
@@ -469,7 +471,7 @@ async def test_a_tap_whose_link_stands_at_none_is_an_unidentified_senders_and_de
     store = FakeIdentityStore(configured=(_LINE_ACCOUNT,))
     rig = _Rig(identities=store)
     _, request = await rig.ask()
-    await _lowered(store, Sureness.NONE)
+    await _lowered(store, UNKNOWN)
 
     await rig.tapped(rig.tap(request, approve=approve), 9)
 

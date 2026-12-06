@@ -42,6 +42,7 @@ from telegram_support import (
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ActivationEffect,
     ApprovalGiver,
@@ -76,6 +77,7 @@ from ai_assistant.core.types import (
     TelegramMessage,
     TelegramQuotedMessage,
     TelegramUpdate,
+    Unknown,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -1410,7 +1412,7 @@ async def test_a_stop_behind_a_full_page_waits_and_is_acted_on_when_a_poll_retur
 _LINE_ACCOUNT: Final = Account(kind=LINE_ACCOUNT_KIND, identifier=str(CHAT))
 
 
-async def _lowered_to(level: Sureness) -> FakeIdentityStore:
+async def _lowered_to(level: Sureness | Unknown) -> FakeIdentityStore:
     """The owner's accounts, the line's link lowered to ``level`` by the owner's act."""
     store = owners_identities()
     link = await store.find_link(_LINE_ACCOUNT)
@@ -1441,7 +1443,7 @@ async def _stop_not_carried_out(line: _Line, running: str | None) -> None:
 @pytest.mark.parametrize("running", [True, False], ids=["while-one-runs", "nothing-running"])
 async def test_a_stop_whose_link_stands_at_none_does_nothing(running: bool) -> None:
     """§5:2, §5:4: at none its sender is unidentified (the owner's pick, 2026-11-24)."""
-    line = _Line(identities=await _lowered_to(Sureness.NONE))
+    line = _Line(identities=await _lowered_to(UNKNOWN))
     if running:
         activation = await _running(line)
     else:
@@ -1496,7 +1498,7 @@ async def test_a_stop_read_at_its_poll_is_read_at_the_level_that_then_stands() -
     await line.until(lambda: line.sent() == [NOTHING_RUNNING_LINE], what="the first stop")
     link = await store.find_link(_LINE_ACCOUNT)
     assert link is not None
-    await store.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+    await store.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
 
     line.fake.hold(stop_command(2))
     await line.until(

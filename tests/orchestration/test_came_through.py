@@ -20,6 +20,7 @@ from ai_assistant.core.errors import IdentityStoreError, OversizedValueError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ChatChanges,
     InputSender,
@@ -32,6 +33,7 @@ from ai_assistant.core.types import (
     Sureness,
     TranscriptMessage,
     TranscriptPage,
+    Unknown,
     UserMessage,
     home_score,
 )
@@ -90,7 +92,7 @@ async def _identities() -> FakeIdentityStore:
     return store
 
 
-async def _lower(store: FakeIdentityStore, device: str, level: Sureness) -> None:
+async def _lower(store: FakeIdentityStore, device: str, level: Sureness | Unknown) -> None:
     account = chat_account(device)
     assert account is not None
     link = await store.find_link(account)
@@ -134,7 +136,7 @@ async def test_both_links_tie_the_owner_at_the_lower_level() -> None:
     assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == InputSender(
         person=OWNER_PERSON_ID, level=Sureness.WEAK
     )
-    await _lower(store, _BROWSER, Sureness.NONE)
+    await _lower(store, _BROWSER, UNKNOWN)
     lowered = await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t")
     assert lowered == InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
     assert not lowered.identified
@@ -144,7 +146,7 @@ async def test_a_lowering_of_the_gateway_binds_what_comes_through_it() -> None:
     """ADR-0378 §4 prose: a lowering of the connecting device's link binds every message
     through it, whatever the named device's link says."""
     store = await _identities()
-    await _lower(store, _GATEWAY, Sureness.NONE)
+    await _lower(store, _GATEWAY, UNKNOWN)
     assert await chat_sender_of(store, _BROWSER, _BROWSER, stage="t") == _OWNER
     assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == InputSender(
         person=OWNER_PERSON_ID, level=Sureness.NONE

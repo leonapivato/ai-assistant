@@ -254,6 +254,7 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     SECRET_VALUE_MAX_BYTES,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
+    UNKNOWN,
     ActivationEnding,
     ActivationStop,
     ApprovalEnd,
@@ -314,6 +315,7 @@ from ai_assistant.core.types import (
     TapOnCard,
     ToolOutcome,
     TranscriptMessage,
+    Unknown,
     UserMessage,
     check_story_page,
     encodable_text,
@@ -3373,16 +3375,28 @@ def _a_built_level(value: Sureness) -> Sureness:
     return value
 
 
+class _LowerTo(Enum):
+    """What ``links lower`` lowers a link to: weak, or unknown (ADR-0417 §5:5)."""
+
+    WEAK = "weak"
+    UNKNOWN = "unknown"
+
+
+#: What each choice hands ``lower_link``.
+_LOWERED_TO: Final[dict[_LowerTo, Sureness | Unknown]] = {
+    _LowerTo.WEAK: Sureness.WEAK,
+    _LowerTo.UNKNOWN: UNKNOWN,
+}
+
 #: ``assistant links lower``'s level, required with no default, as ``lower_link`` takes
-#: it (ADR-0373 §2:3): hoisted to module scope for the reason the ``beliefs`` enum
-#: options are (ruff's B008).
+#: it (ADR-0373 §2:3, ADR-0417 §5:5): hoisted to module scope for the reason the
+#: ``beliefs`` enum options are (ruff's B008).
 _LINK_LEVEL_OPTION = typer.Option(
     ...,
     "--level",
-    callback=_a_built_level,
     help=(
-        "How sure a message by it should make me that it is from you, at most: "
-        "'none' makes it count as from someone I cannot identify."
+        "What to lower it to: 'weak' makes me less sure a message by it is from you, "
+        "and 'unknown' makes it count as from someone I cannot identify."
     ),
 )
 
@@ -3392,16 +3406,16 @@ def links_lower(
     link_id: str = typer.Argument(
         ..., callback=_present_id, help="The link, by the id 'assistant links list' shows."
     ),
-    level: Sureness = _LINK_LEVEL_OPTION,
+    level: _LowerTo = _LINK_LEVEL_OPTION,
 ) -> None:
     """Lower how sure one of your linked accounts makes me, until you withdraw it.
 
     It bears on messages that arrive by the account from now on, never on one already
-    received. Lowering a link to a level you already lowered it to changes nothing.
+    received. Lowering a link to what you already lowered it to changes nothing.
     """
 
     async def write(engine: AssistantEngine) -> int:
-        result = await engine.lower_link(link_id, level=level)
+        result = await engine.lower_link(link_id, level=_LOWERED_TO[level])
         done = link_inspection.render_lowered(console, link_id, result)
         return _EXIT_OK if done else _EXIT_ERROR
 

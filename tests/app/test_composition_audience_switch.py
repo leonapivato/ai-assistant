@@ -44,6 +44,7 @@ from structlog.testing import capture_logs
 from ai_assistant.app import composition
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     MessageAuthor,
     PeopleSet,
@@ -241,7 +242,10 @@ async def owners_second_work(  # noqa: PLR0913 — the build, its level, and wha
             assert identities is not None
             link = await identities.find_link(_PHONE_ACCOUNT)
             assert link is not None
-            await identities.lower(link.id, level, by=OWNER_PERSON_ID)
+            lowered_to = (
+                UNKNOWN if level is Sureness.NONE else level
+            )  # a lowering to none is one to Unknown (ADR-0417 §5:5)
+            await identities.lower(link.id, lowered_to, by=OWNER_PERSON_ID)
         models, rounds = len(phased.model.calls), len(phased.completer.calls)
         second = await phased.say(_ASKED, conversation)
         inputs = rendered(phased, models, rounds)
@@ -387,7 +391,7 @@ async def owners_work_after_an_unidentified_turn(
         assert identities is not None
         link = await identities.find_link(_PHONE_ACCOUNT)
         assert link is not None
-        lowered = await identities.lower(link.id, Sureness.NONE, by=OWNER_PERSON_ID)
+        lowered = await identities.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
         assert lowered.record_id is not None
         await phased.say("the gate code is 4410", conversation)
         await identities.withdraw_lowering(lowered.record_id, by=OWNER_PERSON_ID)

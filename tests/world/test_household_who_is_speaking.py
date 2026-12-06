@@ -26,6 +26,7 @@ from household_harness import Household, Person, TelegramAccount, Work
 from ai_assistant.core.channel_validation import most_sureness
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    UNKNOWN,
     AuthorityKind,
     InputSender,
     ProposedCall,
@@ -212,7 +213,7 @@ async def test_a_link_lowered_to_none_is_an_unidentified_senders_until_withdrawn
             if platform == "device"
             else await home.telegram(home.owner)
         )
-        lowering = await home.lower(account, Sureness.NONE)
+        lowering = await home.lower(account, UNKNOWN)
         lowered = await home.say(account, "first")
         await home.withdraw(lowering)
         restored = await home.say(account, "second")

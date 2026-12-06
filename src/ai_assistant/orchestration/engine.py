@@ -165,6 +165,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     ThingKey,
     ThingKind,
+    Unknown,
     WholeTextReply,
     approval_choice,
     belief_summary,
@@ -178,6 +179,7 @@ from ai_assistant.core.types import (
     episode_summary,
     episode_view,
     home_score,
+    lowering_level,
     message_said,
     named_domain,
     owners_act_may_name,
@@ -194,7 +196,6 @@ from ai_assistant.core.types import (
     story_move_members,
     story_note_ids,
     story_note_text,
-    sureness_level,
     user_message,
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
@@ -8017,18 +8018,22 @@ class Engine:
             owners_links.linked_accounts(self._identities), "linked_accounts", checked=True
         )
 
-    async def lower_link(self, link_id: Identifier, *, level: Sureness) -> LowerLinkResult:
-        """Lower one of the owner's links, by the owner's act (ADR-0373 §2:3, §2:4).
+    async def lower_link(
+        self, link_id: Identifier, *, level: Sureness | Unknown
+    ) -> LowerLinkResult:
+        """Lower one of the owner's links to weak or Unknown, by the owner's act.
+
+        ADR-0373 §2:3, §2:4; ADR-0417 §5:5.
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If ``link_id`` is not an identifier, or ``level`` is not one of
-                the four.
+            ValueError: If ``link_id`` is not an identifier, or ``level`` is neither
+                ``weak`` nor Unknown.
             IdentityStoreError: If the identity store cannot be read or written.
         """
         self._reject_if_closing()
         named = identifier(link_id, name="link_id")
-        lowered = sureness_level(level)
+        lowered = lowering_level(level)
         check_arguments(
             "lower_link", max_bytes=self._max_payload_bytes, link_id=named, level=lowered
         )

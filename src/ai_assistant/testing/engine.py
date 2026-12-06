@@ -124,6 +124,7 @@ from ai_assistant.core.types import (
     SupportPart,
     Sureness,
     TextChannelPayload,
+    Unknown,
     WholeTextReply,
     approval_choice,
     belief_view,
@@ -136,6 +137,7 @@ from ai_assistant.core.types import (
     encodable_text,
     episode_view,
     home_score,
+    lowering_level,
     message_said,
     named_domain,
     owners_act_may_name,
@@ -150,7 +152,6 @@ from ai_assistant.core.types import (
     story_move_members,
     story_note_ids,
     story_note_text,
-    sureness_level,
     user_message,
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
@@ -1306,10 +1307,12 @@ class FakeAssistantEngine:
         self.calls.append(("linked_accounts", {}))
         return self._checked(await owners_links.linked_accounts(self.identities), "linked_accounts")
 
-    async def lower_link(self, link_id: Identifier, *, level: Sureness) -> LowerLinkResult:
-        """Lower one of the owner's links, by the owner's act (ADR-0373 §2:3, §2:4)."""
+    async def lower_link(
+        self, link_id: Identifier, *, level: Sureness | Unknown
+    ) -> LowerLinkResult:
+        """Lower one of the owner's links to weak or Unknown, by the owner's act (§2:3)."""
         named = identifier(link_id, name="link_id")
-        lowered = sureness_level(level)
+        lowered = lowering_level(level)
         check_arguments(
             "lower_link", max_bytes=self._max_payload_bytes, link_id=named, level=lowered
         )

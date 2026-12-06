@@ -108,6 +108,7 @@ from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ChatDevice,
     DeviceAccess,
@@ -123,6 +124,7 @@ from ai_assistant.core.types import (
     TelegramForwardOrigin,
     TextChannelPayload,
     TranscriptMessage,
+    Unknown,
     UserMessage,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
@@ -447,7 +449,7 @@ class Household:
         return _written(await self.identities.link(person.id, account, act=act))
 
     async def lower(
-        self, account: HouseholdAccount, level: Sureness, *, by: Person | None = None
+        self, account: HouseholdAccount, level: Sureness | Unknown, *, by: Person | None = None
     ) -> str:
         """Lower ``account``'s link to ``level`` (ADR-0366 §5:5).
 
@@ -461,7 +463,9 @@ class Household:
         """
         assert account.link_id is not None, "only a linked account can be lowered"
         maker = by or self.owner
-        return _written(await self.identities.lower(account.link_id, level, by=maker.id))
+        # A lowering to none is one to Unknown (ADR-0417 §5:5).
+        lowered_to = UNKNOWN if level is Sureness.NONE else level
+        return _written(await self.identities.lower(account.link_id, lowered_to, by=maker.id))
 
     async def withdraw(self, lowering_id: str, *, by: Person | None = None) -> None:
         """Withdraw a lowering, by whoever made it; the owner by default."""

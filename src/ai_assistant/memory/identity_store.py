@@ -1,7 +1,8 @@
 """A persistent :class:`~ai_assistant.core.protocols.IdentityStore` on SQLite (ADR-0366 §11).
 
-The hub's identities and the accounts linked to them (§2, §3), with each link's
-lowerings (§5:5), on a file of its own in the hub's data directory.
+The hub's identities, persons, entities and groups, and the accounts linked to them (§2,
+§3; ADR-0417 §5), with each link's lowerings (§5:5), each group's changes of membership
+and each trust mark, on a file of its own in the hub's data directory.
 
 **Why it lives in ``memory/``.** Beside the other stores whose contracts are their own
 Protocols, as the person-model store is: the architecture map names no subsystem for
@@ -10,8 +11,12 @@ holds no fact about a person (§2:2): only identities, the accounts tied to them
 lowered which link when. Every id and account identifier is held verbatim and compared
 as given, since SQLite's text comparison is exact.
 
-**The owner, from the start** (§2:5). The transaction that first creates the file's
-tables also creates the one identity :data:`~ai_assistant.core.types.OWNER_PERSON_ID`.
+**The owner, the hub and the common providers, from the start** (§2:5; ADR-0417 §5:2,
+§5:4). The transaction that first creates the file's tables also creates the identity
+:data:`~ai_assistant.core.types.OWNER_PERSON_ID`, the hub's entity
+:data:`~ai_assistant.core.types.HUB_ENTITY_ID` and the common providers' group
+:data:`~ai_assistant.core.types.COMMON_PROVIDERS_GROUP_ID`, with no member, at one
+reading of the clock. ``group:anyone`` is never stored (§5:8).
 **Every open then follows the owner's configured accounts** in that same step: each
 standing ``configured`` link whose account the composition root no longer hands over is
 ended, since the setting it was recorded from no longer names it, and each account handed
@@ -34,12 +39,15 @@ database file, restricted before the first write (ADR-0004 §4).
   rest, and nothing is registered.
 * *Purge* (ADR-0126 §1): the unit is the directory, with no per-store list, so deleting
   the owner's data destroys this file with everything else, and nothing is registered.
-* *Upgrades* (ADR-0326): the schema is version 1, written as ``PRAGMA user_version`` when
-  the tables are created. A file carrying tables under any other version is refused
-  before anything is written: a later version is one this code does not understand
-  (§5:3), and no release wrote an earlier one. Every later schema change ships its
-  upgrade from the version it replaces (§4:1). The upgrade check covers it (§7:3,
-  ``scripts/upgrade_stores.py``).
+* *Upgrades* (ADR-0326): the schema is version 2, written as ``PRAGMA user_version``. A
+  version-1 file, the only earlier one a release wrote, is stepped to version 2 in the
+  transaction that opens it, before any read or write is admitted, carrying every record
+  (:mod:`ai_assistant.memory._identity_upgrade`, ADR-0417 §8:5). A file first created
+  takes the same step over the version-1 tables it has just made, so both have one
+  schema. A file carrying tables under any other version is refused before anything is
+  written: a later version is one this code does not understand (§5:3), and no release
+  wrote another. Every later schema change ships its upgrade from the version it
+  replaces (§4:1). The upgrade check covers it (§7:3, ``scripts/upgrade_stores.py``).
 
 Where the file goes, and which accounts are configured, are the composition root's.
 """
@@ -48,8 +56,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import sqlite3
 import threading
+from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -62,10 +72,16 @@ from ai_assistant.core.channel_validation import most_sureness
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
+    ANYONE_GROUP_ID,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
+    Group,
+    GroupChange,
     Identity,
     IdentityExport,
+    IdentityKind,
     Link,
     LinkAct,
     LinkActHow,
@@ -74,9 +90,13 @@ from ai_assistant.core.types import (
     LinkWriteKind,
     Lowering,
     Sureness,
+    TrustMark,
+    Unknown,
     describe_untrusted,
     encodable_text,
+    identity_kind,
 )
+from ai_assistant.memory._identity_upgrade import VERSION_1_SCHEMA, upgrade_to_2
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -93,35 +113,22 @@ _OWNER_ONLY: Final = 0o600
 #: the database does, so ADR-0004 §4 reaches them too (#490).
 _SIDECARS: Final = ("-journal", "-wal", "-shm")
 
-#: The schema this code writes and the only one it opens (ADR-0326 §5:3). No release
-#: wrote an earlier version, so there is none to upgrade from yet.
-IDENTITY_SCHEMA_VERSION: Final = 1
+#: The schema this code writes (ADR-0326 §5:3). Version 1, the one earlier version a
+#: release wrote, is stepped to it when the store opens (ADR-0417 §8:5).
+IDENTITY_SCHEMA_VERSION: Final = 2
+
+#: The earlier version this code steps, and the step.
+_STEPPED_FROM: Final = 1
 
 #: How many times a write re-mints an id that a held record already carries before it
 #: fails as a store fault.
 _MINT_BUDGET: Final = 8
 
-_SCHEMA: Final = (
-    # One row per identity, in the order created. `seq` orders; `id` is the identity's.
-    "CREATE TABLE identities(seq INTEGER PRIMARY KEY AUTOINCREMENT, "
-    "id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)",
-    # One row per link, kept when ended. A standing link ties an account, its kind and
-    # identifier together, to one identity at most, which the partial unique index
-    # holds; an ended one ties nothing. `act` is the `LinkAct` as JSON.
-    "CREATE TABLE links(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, "
-    "person_id TEXT NOT NULL, kind TEXT NOT NULL, account TEXT NOT NULL, "
-    "act TEXT NOT NULL, made_at TEXT NOT NULL, ended_at TEXT)",
-    "CREATE UNIQUE INDEX links_standing ON links(kind, account) WHERE ended_at IS NULL",
-    "CREATE INDEX links_by_person ON links(person_id)",
-    # One row per lowering, kept when withdrawn (§5:5).
-    "CREATE TABLE lowerings(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, "
-    "link_id TEXT NOT NULL, level TEXT NOT NULL, made_by TEXT NOT NULL, "
-    "made_at TEXT NOT NULL, withdrawn_at TEXT)",
-    "CREATE INDEX lowerings_by_link ON lowerings(link_id)",
-)
-
 _LINK_COLUMNS: Final = "id, person_id, kind, account, act, made_at, ended_at"
 _LOWERING_COLUMNS: Final = "id, link_id, level, made_by, made_at, withdrawn_at"
+_IDENTITY_COLUMNS: Final = "id, created_at, created_by"
+_CHANGE_COLUMNS: Final = "group_id, members, made_by, made_at"
+_MARK_COLUMNS: Final = "person_id, entity_id, made_at, withdrawn_at"
 
 #: The act every configured account is linked by: the owner's own configuration.
 _CONFIGURED: Final = LinkAct(how=LinkActHow.CONFIGURED, by=OWNER_PERSON_ID)
@@ -205,12 +212,73 @@ def _validated[M: BaseModel](value: object, kind: type[M], *, name: str) -> M:
         raise ValueError(msg) from exc
 
 
-def _level(value: object) -> Sureness:
-    """``value`` where it is a level, or a ``ValueError`` before any I/O."""
-    if not isinstance(value, Sureness):
-        msg = f"level must be a Sureness, got {describe_untrusted(value)}"
+def _lowered_to(value: object) -> Sureness | Unknown:
+    """``weak`` or Unknown, what a link is lowered to, or a ``ValueError`` before any I/O.
+
+    ADR-0417 §5:5: never ``none`` nor another level.
+    """
+    if value is Sureness.WEAK or value is UNKNOWN:
+        return value
+    msg = f"level must be Sureness.WEAK or UNKNOWN (ADR-0417 §5:5), got {describe_untrusted(value)}"
+    raise ValueError(msg)
+
+
+def _identifier(value: object, *, name: str, kinds: Collection[IdentityKind]) -> str:
+    """A non-blank identifier of one of ``kinds``, or a ``ValueError`` before any I/O.
+
+    ADR-0417 §3:1: every person, entity and group is named ``<kind>:<name>``.
+    """
+    checked = _checked(value, name=name)
+    try:
+        kind = identity_kind(checked)
+    except ValueError as exc:
+        msg = f"{name} must be an identifier <kind>:<name> (ADR-0417 §3:1)"
+        raise ValueError(msg) from exc
+    if kind not in kinds:
+        allowed = " or ".join(sorted(one.value for one in kinds))
+        msg = f"{name} must be a {allowed}'s identifier, not a {kind.value}'s"
         raise ValueError(msg)
-    return value
+    return checked
+
+
+def _person(value: object, *, name: str) -> str:
+    """A person's identifier, whose act a write records, or a ``ValueError``."""
+    return _identifier(value, name=name, kinds=(IdentityKind.PERSON,))
+
+
+def _speaker(value: object, *, name: str) -> str:
+    """A person's or an entity's identifier, which a link ties to, or a ``ValueError``."""
+    return _identifier(value, name=name, kinds=(IdentityKind.PERSON, IdentityKind.ENTITY))
+
+
+def _stored_group(value: object) -> str:
+    """A group's identifier the store may hold, never ``group:anyone`` (ADR-0417 §5:8)."""
+    group_id = _identifier(value, name="group_id", kinds=(IdentityKind.GROUP,))
+    if group_id == ANYONE_GROUP_ID:
+        msg = "group_id must not be group:anyone, which is not stored (ADR-0417 §5:8)"
+        raise ValueError(msg)
+    return group_id
+
+
+def _trusted_entity(value: object) -> str:
+    """An entity's identifier a trust mark may name, never the hub's (ADR-0417 §5:7)."""
+    entity_id = _identifier(value, name="entity_id", kinds=(IdentityKind.ENTITY,))
+    if entity_id == HUB_ENTITY_ID:
+        msg = "entity_id must not be the hub's, which every requester trusts (ADR-0417 §5:7)"
+        raise ValueError(msg)
+    return entity_id
+
+
+def _members(value: object) -> tuple[str, ...]:
+    """A group's members, each once in code-point order, or a ``ValueError`` before any I/O.
+
+    ADR-0417 §5:3: persons and entities, never a group.
+    """
+    if isinstance(value, str | bytes) or not isinstance(value, Collection):
+        msg = f"members must be a collection of identifiers, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    named = {_speaker(one, name="members") for one in value}
+    return tuple(sorted(named))
 
 
 def _refused(refusal: LinkRefusal) -> LinkWrite:
@@ -260,16 +328,46 @@ def _link_from(row: Sequence[Any], lowerings: Sequence[Sequence[Any]]) -> Link:
 
 
 def _identity_from(row: Sequence[Any], links: Sequence[Link]) -> Identity:
+    """An identity from its row and every link the caller read, its own picked out."""
     try:
         return Identity.model_validate(
             {
                 "id": row[0],
+                "kind": identity_kind(row[0]),
                 "created_at": row[1],
+                "created_by": row[2],
                 "links": [one for one in links if one.person_id == row[0]],
             }
         )
-    except ValidationError as exc:
+    except (ValueError, TypeError) as exc:  # a ValidationError is a ValueError
         raise _corrupt("identity") from exc
+
+
+def _change_from(row: Sequence[Any]) -> GroupChange:
+    try:
+        return GroupChange.model_validate(
+            {"members": json.loads(row[1]), "by": row[2], "made_at": row[3]}
+        )
+    except (ValueError, TypeError) as exc:  # a JSONDecodeError is a ValueError too
+        raise _corrupt("group change") from exc
+
+
+def _group_from(group_id: str, changes: Sequence[Sequence[Any]]) -> Group:
+    """A group from its id and its changes' rows, in the order made."""
+    made = tuple(_change_from(one) for one in changes if one[0] == group_id)
+    try:
+        return Group(id=group_id, members=made[-1].members if made else (), changes=made)
+    except ValidationError as exc:
+        raise _corrupt("group") from exc
+
+
+def _mark_from(row: Sequence[Any]) -> TrustMark:
+    try:
+        return TrustMark.model_validate(
+            {"person": row[0], "entity": row[1], "made_at": row[2], "withdrawn_at": row[3]}
+        )
+    except ValidationError as exc:
+        raise _corrupt("trust mark") from exc
 
 
 class SqliteIdentityStore:
@@ -295,8 +393,9 @@ class SqliteIdentityStore:
                 hub's start, such as a tool reading the file, follows nothing and leaves
                 every link as it is; only the composition root hands the configuration.
             now: The clock every instant the store records is read from.
-            new_id: Mints a record's id from its kind (``link`` or ``lowering``). An id
-                a held record already carries is minted again.
+            new_id: Mints a record's id from its kind (``link``, ``lowering`` or
+                ``entity``). An id a held record already carries is minted again; an
+                entity's is refused as a store fault unless it is ``entity:<name>``.
 
         Raises:
             ValueError: If an entry of ``configured`` is not a valid ``Account``.
@@ -354,34 +453,44 @@ class SqliteIdentityStore:
         return conn
 
     def _prepare(self, conn: sqlite3.Connection) -> None:
-        """Check the file's version; create the tables and the owner if new.
+        """Check the file's version; create the tables and the first identities if new.
+
+        A version-1 file is stepped to version 2 here, in the opening transaction
+        (ADR-0417 §8:5, ADR-0326 §4:1, §4:3).
 
         Raises:
-            IdentityStoreError: If the file carries tables under another version, or the
-                clock's reading for the owner's creation is not an aware instant.
+            IdentityStoreError: If the file carries tables under another version, a
+                version-1 file holds no owner's identity, or the clock's reading for the
+                first identities' creation is not an aware instant.
         """
         tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         # A file is created only where it holds no table and no label. Every other label
-        # is refused before anything is written, a table-free file's included: a newer
-        # one is a label this code does not understand (ADR-0326 §5:3), and a file that
-        # holds tables under any other version, or a label with no tables, is not one
-        # any release wrote.
+        # is refused before anything is written, a table-free file's included, save the
+        # one earlier label a release wrote, which is stepped: a newer one is a label this
+        # code does not understand (ADR-0326 §5:3), and a file that holds tables under any
+        # other version, or a label with no tables, is not one any release wrote.
         if tables[0] or version != 0:
-            if not tables[0] or version != IDENTITY_SCHEMA_VERSION:
+            if not tables[0] or version not in {_STEPPED_FROM, IDENTITY_SCHEMA_VERSION}:
                 msg = (
                     f"the identity store at {self._path!r} has schema version {version}; "
-                    f"this build opens only version {IDENTITY_SCHEMA_VERSION}"
+                    f"this build opens versions {_STEPPED_FROM} and {IDENTITY_SCHEMA_VERSION}"
                 )
                 raise IdentityStoreError(msg)
+            if version == _STEPPED_FROM:
+                carried = upgrade_to_2(conn, path=str(self._path))
+                _log.info("identity_store_upgraded", to=2, lowerings_to_unknown=carried)
             return
-        for statement in _SCHEMA:
+        # The version-1 tables, the owner's identity, then the step every version-1 file
+        # takes, which adds the hub's entity and the common providers at the owner's
+        # instant: one reading of the clock for all three (ADR-0417 §5:2, §5:4).
+        for statement in VERSION_1_SCHEMA:
             conn.execute(statement)
-        conn.execute(f"PRAGMA user_version = {IDENTITY_SCHEMA_VERSION}")
         conn.execute(
             "INSERT INTO identities(id, created_at) VALUES (?, ?)",
             (OWNER_PERSON_ID, _instant(self._now())),
         )
+        upgrade_to_2(conn, path=str(self._path))
         _log.info("identity_store_created")
 
     def _follow_configured(self, conn: sqlite3.Connection) -> None:
@@ -483,7 +592,7 @@ class SqliteIdentityStore:
             raise IdentityStoreError(msg) from exc
 
     def _mint(self, conn: sqlite3.Connection, kind: str) -> str:
-        """A new record's id that no link or lowering carries, withdrawn ones included.
+        """A new record's id that no identity, link or lowering carries, ended ones included.
 
         Raises:
             IdentityStoreError: If the factory kept minting a held id, or minted
@@ -497,7 +606,8 @@ class SqliteIdentityStore:
                 raise IdentityStoreError(msg) from exc
             held = conn.execute(
                 "SELECT 1 FROM links WHERE id = ?1 UNION ALL "
-                "SELECT 1 FROM lowerings WHERE id = ?1 LIMIT 1",
+                "SELECT 1 FROM lowerings WHERE id = ?1 UNION ALL "
+                "SELECT 1 FROM identities WHERE id = ?1 LIMIT 1",
                 (minted,),
             ).fetchone()
             if held is None:
@@ -553,28 +663,33 @@ class SqliteIdentityStore:
 
     # --- reads ---------------------------------------------------------------------
 
-    async def identity(self, person_id: str) -> Identity | None:
-        """Read one identity, with every link and every lowering of each.
+    async def identity(self, identity_id: str) -> Identity | None:
+        """Read one identity of any kind, with every link and every lowering of each.
 
         Raises:
-            ValueError: If ``person_id`` is not a non-blank ``str``.
+            ValueError: If ``identity_id`` is not a non-blank identifier of the scheme.
             IdentityStoreError: If the store cannot be read, or a row is corrupt.
         """
-        person = _checked(person_id, name="person_id")
-        return await self._run(self._identity_sync, person)
+        held = _identifier(
+            identity_id,
+            name="identity_id",
+            kinds=(IdentityKind.PERSON, IdentityKind.ENTITY, IdentityKind.GROUP),
+        )
+        return await self._run(self._identity_sync, held)
 
-    def _identity_sync(self, person_id: str) -> Identity | None:
+    def _identity_sync(self, identity_id: str) -> Identity | None:
         with self._transaction("read an identity", immediate=False) as conn:
             row = conn.execute(
-                "SELECT id, created_at FROM identities WHERE id = ?", (person_id,)
+                f"SELECT {_IDENTITY_COLUMNS} FROM identities WHERE id = ?",  # noqa: S608 — only constants are interpolated
+                (identity_id,),
             ).fetchone()
             if row is None:
                 return None
             links = conn.execute(
                 f"SELECT {_LINK_COLUMNS} FROM links WHERE person_id = ? ORDER BY seq",  # noqa: S608 — only constants are interpolated
-                (person_id,),
+                (identity_id,),
             ).fetchall()
-            lowerings = self._lowerings_where(conn, "person_id", person_id)
+            lowerings = self._lowerings_where(conn, "person_id", identity_id)
         return _identity_from(row, [_link_from(one, lowerings) for one in links])
 
     async def find_link(self, account: Account) -> Link | None:
@@ -599,6 +714,45 @@ class SqliteIdentityStore:
             lowerings = self._lowerings_where(conn, "id", row[0])
         return _link_from(row, lowerings)
 
+    async def group(self, group_id: str) -> Group | None:
+        """Read one group's present members and every change of them (ADR-0417 §5:3).
+
+        Raises:
+            ValueError: If ``group_id`` is not a group's identifier.
+            IdentityStoreError: If the store cannot be read, or a row is corrupt.
+        """
+        held = _identifier(group_id, name="group_id", kinds=(IdentityKind.GROUP,))
+        return await self._run(self._group_sync, held)
+
+    def _group_sync(self, group_id: str) -> Group | None:
+        with self._transaction("read a group", immediate=False) as conn:
+            if not self._holds(conn, group_id):
+                return None
+            changes = conn.execute(
+                f"SELECT {_CHANGE_COLUMNS} FROM group_changes WHERE group_id = ? ORDER BY seq",  # noqa: S608 — only constants are interpolated
+                (group_id,),
+            ).fetchall()
+        return _group_from(group_id, changes)
+
+    async def trusted_by(self, person_id: str) -> tuple[str, ...]:
+        """The entities ``person_id`` has marked trusted and not withdrawn (ADR-0417 §5:6).
+
+        Raises:
+            ValueError: If ``person_id`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read, or a row is corrupt.
+        """
+        person = _person(person_id, name="person_id")
+        return await self._run(self._trusted_by_sync, person)
+
+    def _trusted_by_sync(self, person_id: str) -> tuple[str, ...]:
+        with self._transaction("read a person's trust marks", immediate=False) as conn:
+            rows = conn.execute(
+                f"SELECT {_MARK_COLUMNS} FROM trust_marks "  # noqa: S608 — only constants are interpolated
+                "WHERE person_id = ? AND withdrawn_at IS NULL ORDER BY seq",
+                (person_id,),
+            ).fetchall()
+        return tuple(_mark_from(one).entity for one in rows)
+
     async def export(self) -> IdentityExport:
         """Return every record the store holds, from one consistent reading.
 
@@ -610,63 +764,84 @@ class SqliteIdentityStore:
     def _export_sync(self) -> IdentityExport:
         with self._transaction("export the identities", immediate=False) as conn:
             identities = conn.execute(
-                "SELECT id, created_at FROM identities ORDER BY seq"
+                f"SELECT {_IDENTITY_COLUMNS} FROM identities ORDER BY seq"  # noqa: S608 — only constants are interpolated
             ).fetchall()
             links = conn.execute(f"SELECT {_LINK_COLUMNS} FROM links ORDER BY seq").fetchall()  # noqa: S608 — only constants are interpolated
             lowerings = conn.execute(
                 f"SELECT {_LOWERING_COLUMNS} FROM lowerings ORDER BY seq"  # noqa: S608 — only constants are interpolated
             ).fetchall()
+            changes = conn.execute(
+                f"SELECT {_CHANGE_COLUMNS} FROM group_changes ORDER BY seq"  # noqa: S608 — only constants are interpolated
+            ).fetchall()
+            marks = conn.execute(
+                f"SELECT {_MARK_COLUMNS} FROM trust_marks ORDER BY seq"  # noqa: S608 — only constants are interpolated
+            ).fetchall()
         held = [_link_from(one, lowerings) for one in links]
-        # A link or a lowering whose holder is not held is no record any write made, and
-        # an export that left it out would not carry every record the file holds.
+        # A link, a lowering, a change or a mark whose holder is not held is no record any
+        # write made, and an export that left it out would not carry every record the file
+        # holds.
         known = {row[0] for row in identities}
         if any(one.person_id not in known for one in held):
             raise _corrupt("link")
         linked = {one.id for one in held}
         if any(row[1] not in linked for row in lowerings):
             raise _corrupt("lowering")
-        return IdentityExport(identities=tuple(_identity_from(row, held) for row in identities))
+        exported = tuple(_identity_from(row, held) for row in identities)
+        groups = [one.id for one in exported if one.kind is IdentityKind.GROUP]
+        if any(row[0] not in groups for row in changes):
+            raise _corrupt("group change")
+        if any(row[0] not in known or row[1] not in known for row in marks):
+            raise _corrupt("trust mark")
+        try:
+            return IdentityExport(
+                identities=exported,
+                groups=tuple(_group_from(one, changes) for one in groups),
+                trust_marks=tuple(_mark_from(one) for one in marks),
+            )
+        except ValidationError as exc:
+            raise _corrupt("identity") from exc
 
     # --- writes --------------------------------------------------------------------
 
-    async def link(self, person_id: str, account: Account, *, act: LinkAct) -> LinkWrite:
-        """Tie ``account`` to ``person_id``'s identity by ``act``, in one step.
+    async def link(self, identity_id: str, account: Account, *, act: LinkAct) -> LinkWrite:
+        """Tie ``account`` to a person's or an entity's identity by ``act``, in one step.
 
         Raises:
             ValueError: If an argument is malformed.
             IdentityStoreError: If the store cannot be read or written.
         """
-        person = _checked(person_id, name="person_id")
+        held = _speaker(identity_id, name="identity_id")
         checked = _validated(account, Account, name="account")
         made = _validated(act, LinkAct, name="act")
-        return await self._run(self._link_sync, person, checked, made)
+        _person(made.by, name="act.by")
+        return await self._run(self._link_sync, held, checked, made)
 
-    def _link_sync(self, person_id: str, account: Account, act: LinkAct) -> LinkWrite:
+    def _link_sync(self, identity_id: str, account: Account, act: LinkAct) -> LinkWrite:
         with self._transaction("make a link") as conn:
-            if not self._holds(conn, person_id) or not self._holds(conn, act.by):
+            if not self._holds(conn, identity_id) or not self._holds(conn, act.by):
                 return _refused(LinkRefusal.UNKNOWN_PERSON)
             row = self._held_link_row(conn, account)
             if row is not None:
-                if row[1] != person_id:
+                if row[1] != identity_id:
                     return _refused(LinkRefusal.ALREADY_LINKED)
                 return LinkWrite(kind=LinkWriteKind.UNCHANGED, record_id=row[0])
             at = self._now()
-            link_id = self._insert_link(conn, person_id, account, act, at)
+            link_id = self._insert_link(conn, identity_id, account, act, at)
         return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=link_id)
 
-    async def lower(self, link_id: str, level: Sureness, *, by: str) -> LinkWrite:
-        """Lower a link's level, by the owner or the person it identifies, in one step.
+    async def lower(self, link_id: str, level: Sureness | Unknown, *, by: str) -> LinkWrite:
+        """Lower a link to ``weak`` or Unknown, by the owner or its person, in one step.
 
         Raises:
             ValueError: If an argument is malformed.
             IdentityStoreError: If the store cannot be read or written.
         """
         held = _checked(link_id, name="link_id")
-        lowered = _level(level)
-        maker = _checked(by, name="by")
+        lowered = _lowered_to(level)
+        maker = _person(by, name="by")
         return await self._run(self._lower_sync, held, lowered, maker)
 
-    def _lower_sync(self, link_id: str, level: Sureness, by: str) -> LinkWrite:
+    def _lower_sync(self, link_id: str, level: Sureness | Unknown, by: str) -> LinkWrite:
         with self._transaction("lower a link") as conn:
             row = conn.execute(
                 "SELECT person_id, kind FROM links WHERE id = ? AND ended_at IS NULL", (link_id,)
@@ -684,7 +859,10 @@ class SqliteIdentityStore:
             ).fetchone()
             if same is not None:
                 return LinkWrite(kind=LinkWriteKind.UNCHANGED, record_id=same[0])
-            if level >= most_sureness(row[1]):
+            # Unknown is below every level but none, at which a person is Unknown already
+            # (ADR-0417 §2:3), so it lowers a link of a kind declaring none no further.
+            below = Sureness.NONE if isinstance(level, Unknown) else level
+            if below >= most_sureness(row[1]):
                 return _refused(LinkRefusal.NOT_A_LOWERING)
             at = self._now()
             lowering_id = self._mint(conn, "lowering")
@@ -725,7 +903,7 @@ class SqliteIdentityStore:
             IdentityStoreError: If the store cannot be read or written.
         """
         held = _checked(lowering_id, name="lowering_id")
-        maker = _checked(by, name="by")
+        maker = _person(by, name="by")
         return await self._run(self._withdraw_sync, held, maker)
 
     def _withdraw_sync(self, lowering_id: str, by: str) -> LinkWrite:
@@ -746,3 +924,126 @@ class SqliteIdentityStore:
                 (_instant(self._now()), lowering_id),
             )
         return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=lowering_id)
+
+    async def create_entity(self, *, by: str) -> LinkWrite:
+        """Mint an entity's identity, by ``by``'s act, in one step (ADR-0417 §5:1).
+
+        Raises:
+            ValueError: If ``by`` is not a person's identifier.
+            IdentityStoreError: If the store cannot be read or written, or mints an id
+                that is not an entity's.
+        """
+        maker = _person(by, name="by")
+        return await self._run(self._create_entity_sync, maker)
+
+    def _create_entity_sync(self, by: str) -> LinkWrite:
+        with self._transaction("create an entity") as conn:
+            if not self._holds(conn, by):
+                return _refused(LinkRefusal.UNKNOWN_PERSON)
+            entity_id = self._mint(conn, "entity")
+            try:
+                minted_kind = identity_kind(entity_id)
+            except ValueError:
+                minted_kind = None
+            if minted_kind is not IdentityKind.ENTITY:
+                msg = "the identity store minted an entity's id that is not one"
+                raise IdentityStoreError(msg)
+            conn.execute(
+                "INSERT INTO identities(id, created_at, created_by) VALUES (?, ?, ?)",
+                (entity_id, _instant(self._now()), by),
+            )
+        return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=entity_id)
+
+    async def set_group_members(
+        self, group_id: str, members: Collection[str], *, by: str
+    ) -> LinkWrite:
+        """Set a group's members, recording who changed them and when (ADR-0417 §5:3).
+
+        Raises:
+            ValueError: If an argument is malformed.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        group = _stored_group(group_id)
+        named = _members(members)
+        maker = _person(by, name="by")
+        return await self._run(self._set_members_sync, group, named, maker)
+
+    def _set_members_sync(self, group_id: str, members: tuple[str, ...], by: str) -> LinkWrite:
+        with self._transaction("change a group's members") as conn:
+            if not self._holds(conn, group_id):
+                return _refused(LinkRefusal.UNKNOWN_RECORD)
+            if not all(self._holds(conn, one) for one in (by, *members)):
+                return _refused(LinkRefusal.UNKNOWN_PERSON)
+            last = conn.execute(
+                f"SELECT {_CHANGE_COLUMNS} FROM group_changes "  # noqa: S608 — only constants are interpolated
+                "WHERE group_id = ? ORDER BY seq DESC LIMIT 1",
+                (group_id,),
+            ).fetchone()
+            present = () if last is None else _change_from(last).members
+            if present == members:
+                return LinkWrite(kind=LinkWriteKind.UNCHANGED, record_id=group_id)
+            conn.execute(
+                "INSERT INTO group_changes(group_id, members, made_by, made_at) "
+                "VALUES (?, ?, ?, ?)",
+                (group_id, json.dumps(list(members)), by, _instant(self._now())),
+            )
+        return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=group_id)
+
+    async def mark_trusted(self, entity_id: str, *, by: str) -> LinkWrite:
+        """Record ``by``'s trust mark on an entity, in one step (ADR-0417 §5:6).
+
+        Raises:
+            ValueError: If an argument is malformed.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        entity = _trusted_entity(entity_id)
+        person = _person(by, name="by")
+        return await self._run(self._mark_sync, entity, person)
+
+    def _mark_sync(self, entity_id: str, by: str) -> LinkWrite:
+        with self._transaction("mark an entity trusted") as conn:
+            if not self._holds(conn, by) or not self._holds(conn, entity_id):
+                return _refused(LinkRefusal.UNKNOWN_PERSON)
+            standing = conn.execute(
+                "SELECT 1 FROM trust_marks WHERE person_id = ? AND entity_id = ? "
+                "AND withdrawn_at IS NULL",
+                (by, entity_id),
+            ).fetchone()
+            if standing is not None:
+                return LinkWrite(kind=LinkWriteKind.UNCHANGED)
+            conn.execute(
+                "INSERT INTO trust_marks(person_id, entity_id, made_at) VALUES (?, ?, ?)",
+                (by, entity_id, _instant(self._now())),
+            )
+        return LinkWrite(kind=LinkWriteKind.WRITTEN)
+
+    async def withdraw_trust(self, entity_id: str, *, by: str) -> LinkWrite:
+        """Withdraw ``by``'s standing trust mark on an entity, in one step (ADR-0417 §5:6).
+
+        Raises:
+            ValueError: If an argument is malformed.
+            IdentityStoreError: If the store cannot be read or written.
+        """
+        entity = _trusted_entity(entity_id)
+        person = _person(by, name="by")
+        return await self._run(self._withdraw_trust_sync, entity, person)
+
+    def _withdraw_trust_sync(self, entity_id: str, by: str) -> LinkWrite:
+        with self._transaction("withdraw a trust mark") as conn:
+            if not self._holds(conn, by):
+                return _refused(LinkRefusal.UNKNOWN_PERSON)
+            marks = conn.execute(
+                "SELECT seq, withdrawn_at FROM trust_marks WHERE person_id = ? AND entity_id = ?",
+                (by, entity_id),
+            ).fetchall()
+            if not marks:
+                return _refused(LinkRefusal.UNKNOWN_RECORD)
+            standing = [row[0] for row in marks if row[1] is None]
+            if not standing:
+                return LinkWrite(kind=LinkWriteKind.UNCHANGED)
+            at = _instant(self._now())
+            conn.executemany(
+                "UPDATE trust_marks SET withdrawn_at = ? WHERE seq = ?",
+                [(at, one) for one in standing],
+            )
+        return LinkWrite(kind=LinkWriteKind.WRITTEN)

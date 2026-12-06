@@ -1,4 +1,4 @@
-"""Shared conformance suite for the IdentityStore Protocol (ADR-0366 §2, §3, §5:5).
+"""Shared conformance suite for the IdentityStore Protocol (ADR-0366 §2, §3, §5:5; ADR-0417 §5).
 
 Every ``IdentityStore`` implementation must pass this suite (CONTRIBUTING, "Protocol
 conformance suites"). A concrete test subclasses :class:`IdentityStoreContract` and
@@ -12,8 +12,11 @@ configured accounts followed by the owner's act as the store opens, linked when 
 named and ended when no longer (#3642); a link recorded from an act naming whose it is,
 a standing link tying an account to one identity at most, and a link ended when its act
 no longer stands (§3:1); finding the standing link an account is tied to, exactly
-(§4:1); a lowering, its repetition, its withdrawal, and the level that results (§5:3,
-§5:5); the export; and malformed arguments refused before anything is read. What only
+(§4:1); a lowering, to weak or to Unknown, its repetition, its withdrawal, and the level
+that results (§5:3, §5:5; ADR-0417 §5:5); the hub's entity and the common providers'
+group from the start, an entity minted and linked, a group's members and their changes,
+and trust marks (ADR-0417 §5); the export; and malformed arguments refused before
+anything is read. What only
 one implementation owes — a persistent store's file, what survives its reopening, its
 upgrade under ADR-0326, a backend fault; the fake's arranged fault — is that
 implementation's own test, and so is every rule naming a second identity (§5:5's
@@ -34,20 +37,28 @@ import pytest
 from ai_assistant.core.channel_validation import link_level
 from ai_assistant.core.protocols import IdentityStore
 from ai_assistant.core.types import (
+    ANYONE_GROUP_ID,
+    COMMON_PROVIDERS_GROUP_ID,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
+    Group,
+    GroupChange,
+    IdentityKind,
     LinkAct,
     LinkActHow,
     LinkRefusal,
     LinkWrite,
     LinkWriteKind,
     Sureness,
+    TrustMark,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from ai_assistant.core.types import Link
+    from ai_assistant.core.types import Link, Unknown
 
 pytestmark = pytest.mark.anyio
 
@@ -160,10 +171,60 @@ class IdentityStoreContract:
 
         assert owner is not None
         assert owner.id == OWNER_PERSON_ID
+        assert owner.kind is IdentityKind.PERSON
         assert owner.created_at == START
+        assert owner.created_by is None
         assert owner.links == ()
         exported = await store.export()
-        assert [one.id for one in exported.identities] == [OWNER_PERSON_ID]
+        assert [one.id for one in exported.identities] == [
+            OWNER_PERSON_ID,
+            HUB_ENTITY_ID,
+            COMMON_PROVIDERS_GROUP_ID,
+        ]
+
+    async def test_it_holds_the_hubs_entity_from_the_start(
+        self, factory: IdentityStoreFactory
+    ) -> None:
+        """ADR-0417 §5:2: the hub's entity, held as the owner's identity is."""
+        store = factory(now=ticking())
+
+        hub = await store.identity(HUB_ENTITY_ID)
+
+        assert hub is not None
+        assert (hub.id, hub.kind, hub.created_at, hub.created_by, hub.links) == (
+            HUB_ENTITY_ID,
+            IdentityKind.ENTITY,
+            START,
+            None,
+            (),
+        )
+
+    async def test_it_holds_the_common_providers_with_no_member_from_the_start(
+        self, factory: IdentityStoreFactory
+    ) -> None:
+        """ADR-0417 §5:4: the group, with no member until the owner rules its members."""
+        store = factory(now=ticking())
+
+        providers = await store.identity(COMMON_PROVIDERS_GROUP_ID)
+        group = await store.group(COMMON_PROVIDERS_GROUP_ID)
+
+        assert providers is not None
+        assert (providers.kind, providers.created_at, providers.links) == (
+            IdentityKind.GROUP,
+            START,
+            (),
+        )
+        assert group == Group(id=COMMON_PROVIDERS_GROUP_ID, members=(), changes=())
+        exported = await store.export()
+        assert exported.groups == (group,)
+        assert exported.trust_marks == ()
+
+    async def test_the_anyone_group_is_not_stored(self, store: IdentityStore) -> None:
+        """ADR-0417 §5:8: anyone is a form of viewers, never a stored group."""
+        assert await store.identity(ANYONE_GROUP_ID) is None
+        assert await store.group(ANYONE_GROUP_ID) is None
+        with pytest.raises(ValueError, match="group_id"):
+            await store.set_group_members(ANYONE_GROUP_ID, (OWNER_PERSON_ID,), by=OWNER_PERSON_ID)
 
     async def test_an_identity_it_does_not_hold_reads_as_none(self, store: IdentityStore) -> None:
         assert await store.identity(STRANGER) is None
@@ -384,7 +445,7 @@ class IdentityStoreContract:
         written_id(await store.end_link(link_id))
         before = await store.export()
 
-        refused = await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID)
+        refused = await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID)
 
         assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_RECORD)
         assert await store.export() == before
@@ -451,27 +512,35 @@ class IdentityStoreContract:
     async def test_the_lowest_standing_lowering_sets_the_level(self, store: IdentityStore) -> None:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
         written_id(await store.lower(link_id, Sureness.WEAK, by=OWNER_PERSON_ID))
-        lowest = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        lowest = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
 
-        assert link_level(await linked(store, LINE)) is Sureness.NONE
+        assert link_level(await linked(store, LINE)) is UNKNOWN
 
         written_id(await store.withdraw_lowering(lowest, by=OWNER_PERSON_ID))
 
         assert link_level(await linked(store, LINE)) is Sureness.WEAK
 
+    async def test_a_lowering_to_unknown_puts_the_link_at_unknown(
+        self, store: IdentityStore
+    ) -> None:
+        """ADR-0417 §5:5: a link lowered to Unknown establishes no speaker."""
+        link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
+
+        lowering_id = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
+
+        found = await linked(store, LINE)
+        assert [(one.id, one.level) for one in found.lowerings] == [(lowering_id, UNKNOWN)]
+        assert link_level(found) is UNKNOWN
+
     @pytest.mark.parametrize(
         ("account", "level"),
-        [
-            (LINE, Sureness.NORMAL),
-            (LINE, Sureness.STRONG),
-            (MAIL, Sureness.NONE),
-            (MAIL, Sureness.WEAK),
-        ],
-        ids=["normal-on-the-line", "strong-on-the-line", "none-on-mail", "weak-on-mail"],
+        [(MAIL, UNKNOWN), (MAIL, Sureness.WEAK)],
+        ids=["unknown-on-mail", "weak-on-mail"],
     )
     async def test_a_level_not_below_the_kinds_most_is_no_lowering(
-        self, store: IdentityStore, account: Account, level: Sureness
+        self, store: IdentityStore, account: Account, level: Sureness | Unknown
     ) -> None:
+        """Unknown is below every level but none, at which a person is Unknown already."""
         link_id = written_id(await store.link(OWNER_PERSON_ID, account, act=BY_THE_OWNER))
         before = await store.export()
 
@@ -508,7 +577,7 @@ class IdentityStoreContract:
         self, store: IdentityStore
     ) -> None:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        lowering_id = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        lowering_id = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
 
         withdrawn = await store.withdraw_lowering(lowering_id, by=OWNER_PERSON_ID)
 
@@ -524,7 +593,7 @@ class IdentityStoreContract:
         self, store: IdentityStore
     ) -> None:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        lowering_id = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        lowering_id = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
         written_id(await store.withdraw_lowering(lowering_id, by=OWNER_PERSON_ID))
         before = await store.export()
 
@@ -537,9 +606,9 @@ class IdentityStoreContract:
         lowered = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
         written_id(await store.link(OWNER_PERSON_ID, PHONE, act=BY_THE_OWNER))
 
-        written_id(await store.lower(lowered, Sureness.NONE, by=OWNER_PERSON_ID))
+        written_id(await store.lower(lowered, UNKNOWN, by=OWNER_PERSON_ID))
 
-        assert link_level(await linked(store, LINE)) is Sureness.NONE
+        assert link_level(await linked(store, LINE)) is UNKNOWN
         assert (await linked(store, PHONE)).lowerings == ()
         assert link_level(await linked(store, PHONE)) is Sureness.NORMAL
 
@@ -548,7 +617,7 @@ class IdentityStoreContract:
     ) -> None:
         before = await store.export()
 
-        refused = await store.lower("link:missing", Sureness.NONE, by=OWNER_PERSON_ID)
+        refused = await store.lower("link:missing", UNKNOWN, by=OWNER_PERSON_ID)
 
         assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_RECORD)
         assert await store.export() == before
@@ -559,7 +628,7 @@ class IdentityStoreContract:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
         before = await store.export()
 
-        refused = await store.lower(link_id, Sureness.NONE, by=STRANGER)
+        refused = await store.lower(link_id, UNKNOWN, by=STRANGER)
 
         assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_PERSON)
         assert await store.export() == before
@@ -575,14 +644,14 @@ class IdentityStoreContract:
         self, store: IdentityStore
     ) -> None:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        lowering_id = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        lowering_id = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
         before = await store.export()
 
         refused = await store.withdraw_lowering(lowering_id, by=STRANGER)
 
         assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_PERSON)
         assert await store.export() == before
-        assert link_level(await linked(store, LINE)) is Sureness.NONE
+        assert link_level(await linked(store, LINE)) is UNKNOWN
 
     # --- the export (ADR-0004 §6) ------------------------------------------------------
 
@@ -591,28 +660,30 @@ class IdentityStoreContract:
     ) -> None:
         store = factory(configured=(PHONE,), now=ticking())
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        withdrawn = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        withdrawn = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
         written_id(await store.withdraw_lowering(withdrawn, by=OWNER_PERSON_ID))
         standing = written_id(await store.lower(link_id, Sureness.WEAK, by=OWNER_PERSON_ID))
 
         exported = await store.export()
 
         owner = await store.identity(OWNER_PERSON_ID)
-        assert exported.identities == (owner,)
+        hub = await store.identity(HUB_ENTITY_ID)
+        providers = await store.identity(COMMON_PROVIDERS_GROUP_ID)
+        assert exported.identities == (owner, hub, providers)
         assert owner is not None
         assert [one.account for one in owner.links] == [PHONE, LINE]
         assert [one.id for one in owner.links[1].lowerings] == [withdrawn, standing]
 
     # --- malformed arguments, refused before anything is read --------------------------
 
-    @pytest.mark.parametrize("person_id", ["", "   ", 7, None])
+    @pytest.mark.parametrize("identity_id", ["", "   ", 7, None, "owner", "robot:hub", "person:"])
     async def test_a_malformed_identity_id_is_a_value_error(
-        self, store: IdentityStore, person_id: object
+        self, store: IdentityStore, identity_id: object
     ) -> None:
-        with pytest.raises(ValueError, match="person_id"):
-            await store.identity(person_id)  # type: ignore[arg-type]  # the malformed argument under test
-        with pytest.raises(ValueError, match="person_id"):
-            await store.link(person_id, PHONE, act=BY_THE_OWNER)  # type: ignore[arg-type]  # the malformed argument under test
+        with pytest.raises(ValueError, match="identity_id"):
+            await store.identity(identity_id)  # type: ignore[arg-type]  # the malformed argument under test
+        with pytest.raises(ValueError, match="identity_id"):
+            await store.link(identity_id, PHONE, act=BY_THE_OWNER)  # type: ignore[arg-type]  # the malformed argument under test
 
     @pytest.mark.parametrize(
         "account",
@@ -645,7 +716,20 @@ class IdentityStoreContract:
             await store.link(OWNER_PERSON_ID, PHONE, act=act)  # type: ignore[arg-type]  # the malformed argument under test
         assert await store.find_link(PHONE) is None
 
-    @pytest.mark.parametrize("level", ["none", 0, None])
+    @pytest.mark.parametrize(
+        "level",
+        [
+            "none",
+            "weak",
+            "unknown",
+            0,
+            None,
+            Sureness.NONE,
+            Sureness.NORMAL,
+            Sureness.STRONG,
+            Sureness.CONFIRMED,
+        ],
+    )
     async def test_a_level_that_is_not_one_is_a_value_error(
         self, store: IdentityStore, level: object
     ) -> None:
@@ -660,12 +744,12 @@ class IdentityStoreContract:
         self, store: IdentityStore, blank: object
     ) -> None:
         link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
-        lowering_id = written_id(await store.lower(link_id, Sureness.NONE, by=OWNER_PERSON_ID))
+        lowering_id = written_id(await store.lower(link_id, UNKNOWN, by=OWNER_PERSON_ID))
 
         with pytest.raises(ValueError, match="link_id"):
-            await store.lower(blank, Sureness.NONE, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+            await store.lower(blank, UNKNOWN, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
         with pytest.raises(ValueError, match="by"):
-            await store.lower(link_id, Sureness.NONE, by=blank)  # type: ignore[arg-type]  # the malformed argument under test
+            await store.lower(link_id, UNKNOWN, by=blank)  # type: ignore[arg-type]  # the malformed argument under test
         with pytest.raises(ValueError, match="lowering_id"):
             await store.withdraw_lowering(blank, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
         with pytest.raises(ValueError, match="by"):
@@ -673,3 +757,353 @@ class IdentityStoreContract:
         with pytest.raises(ValueError, match="link_id"):
             await store.end_link(blank)  # type: ignore[arg-type]  # the malformed argument under test
         assert [one.id for one in (await linked(store, LINE)).standing_lowerings] == [lowering_id]
+
+    # --- entities (ADR-0417 §5:1) ----------------------------------------------------
+
+    async def test_an_entity_is_minted_recording_who_made_it(self, store: IdentityStore) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        entity = await store.identity(entity_id)
+
+        assert entity is not None
+        assert entity_id.startswith("entity:")
+        assert entity_id != HUB_ENTITY_ID
+        assert (entity.kind, entity.created_at, entity.created_by, entity.links) == (
+            IdentityKind.ENTITY,
+            START + STEP,
+            OWNER_PERSON_ID,
+            (),
+        )
+        exported = await store.export()
+        assert [one.id for one in exported.identities][-1] == entity_id
+
+    async def test_each_entity_minted_has_an_identifier_of_its_own(
+        self, store: IdentityStore
+    ) -> None:
+        first = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        second = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        assert first != second
+        exported = await store.export()
+        assert [one.id for one in exported.identities][-2:] == [first, second]
+
+    async def test_an_entity_by_an_identity_it_does_not_hold_is_refused(
+        self, store: IdentityStore
+    ) -> None:
+        before = await store.export()
+
+        refused = await store.create_entity(by=STRANGER)
+
+        assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_PERSON)
+        assert await store.export() == before
+
+    async def test_an_account_is_linked_to_an_entity_and_lowered_on_it(
+        self, store: IdentityStore
+    ) -> None:
+        """ADR-0417 §5:1: links tie an entity's connections' accounts to it, as a person's."""
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        link_id = written_id(await store.link(entity_id, MAIL, act=BY_THE_OWNER))
+        lowering_on_line = written_id(await store.link(entity_id, LINE, act=BY_THE_OWNER))
+        written_id(await store.lower(lowering_on_line, Sureness.WEAK, by=OWNER_PERSON_ID))
+
+        found = await linked(store, MAIL)
+        assert (found.id, found.person_id) == (link_id, entity_id)
+        entity = await store.identity(entity_id)
+        assert entity is not None
+        assert [one.id for one in entity.links] == [link_id, lowering_on_line]
+        assert link_level(await linked(store, LINE)) is Sureness.WEAK
+        owner = await store.identity(OWNER_PERSON_ID)
+        assert owner is not None
+        assert owner.links == ()
+
+    async def test_an_account_linked_to_an_entity_is_not_linked_to_a_person(
+        self, store: IdentityStore
+    ) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        written_id(await store.link(entity_id, LINE, act=BY_THE_OWNER))
+
+        refused = await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER)
+
+        assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.ALREADY_LINKED)
+
+    async def test_an_account_is_linked_to_no_group(self, store: IdentityStore) -> None:
+        """ADR-0417 §3:2: no group is a speaker, so no account is tied to one."""
+        with pytest.raises(ValueError, match="identity_id"):
+            await store.link(COMMON_PROVIDERS_GROUP_ID, PHONE, act=BY_THE_OWNER)
+        assert await store.find_link(PHONE) is None
+
+    async def test_an_act_by_anyone_but_a_person_is_a_value_error(
+        self, store: IdentityStore
+    ) -> None:
+        """Every writing member records who made the act, and only a person acts."""
+        link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
+        before = await store.export()
+
+        with pytest.raises(ValueError, match="act"):
+            await store.link(
+                OWNER_PERSON_ID, PHONE, act=LinkAct(how=LinkActHow.DEVICE, by=HUB_ENTITY_ID)
+            )
+        with pytest.raises(ValueError, match="by"):
+            await store.lower(link_id, UNKNOWN, by=HUB_ENTITY_ID)
+        with pytest.raises(ValueError, match="by"):
+            await store.create_entity(by=HUB_ENTITY_ID)
+        with pytest.raises(ValueError, match="by"):
+            await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, (), by=HUB_ENTITY_ID)
+        assert await store.export() == before
+
+    # --- groups (ADR-0417 §5:3, §5:4) -------------------------------------------------
+
+    async def test_a_groups_members_are_set_with_who_set_them_and_when(
+        self, store: IdentityStore
+    ) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        written = await store.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, [OWNER_PERSON_ID, entity_id], by=OWNER_PERSON_ID
+        )
+
+        assert written == LinkWrite(kind=WRITTEN, record_id=COMMON_PROVIDERS_GROUP_ID)
+        members = tuple(sorted((OWNER_PERSON_ID, entity_id)))
+        group = await store.group(COMMON_PROVIDERS_GROUP_ID)
+        assert group == Group(
+            id=COMMON_PROVIDERS_GROUP_ID,
+            members=members,
+            changes=(GroupChange(members=members, by=OWNER_PERSON_ID, made_at=START + 2 * STEP),),
+        )
+        assert (await store.export()).groups == (group,)
+
+    async def test_every_change_of_membership_is_recorded_in_the_order_made(
+        self, store: IdentityStore
+    ) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        written_id(
+            await store.set_group_members(
+                COMMON_PROVIDERS_GROUP_ID, [entity_id], by=OWNER_PERSON_ID
+            )
+        )
+        written_id(
+            await store.set_group_members(
+                COMMON_PROVIDERS_GROUP_ID, [entity_id, OWNER_PERSON_ID], by=OWNER_PERSON_ID
+            )
+        )
+        written_id(await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, (), by=OWNER_PERSON_ID))
+
+        group = await store.group(COMMON_PROVIDERS_GROUP_ID)
+
+        assert group is not None
+        assert group.members == ()
+        assert [(one.members, one.made_at) for one in group.changes] == [
+            ((entity_id,), START + 2 * STEP),
+            (tuple(sorted((entity_id, OWNER_PERSON_ID))), START + 3 * STEP),
+            ((), START + 4 * STEP),
+        ]
+
+    async def test_setting_the_members_a_group_has_changes_nothing(
+        self, store: IdentityStore
+    ) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        written_id(
+            await store.set_group_members(
+                COMMON_PROVIDERS_GROUP_ID, [OWNER_PERSON_ID, entity_id], by=OWNER_PERSON_ID
+            )
+        )
+        before = await store.export()
+
+        again = await store.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, {entity_id, OWNER_PERSON_ID}, by=OWNER_PERSON_ID
+        )
+        empty = await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, (), by=OWNER_PERSON_ID)
+        emptied = await store.export()
+        again_empty = await store.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, [], by=OWNER_PERSON_ID
+        )
+
+        assert again == LinkWrite(kind=UNCHANGED, record_id=COMMON_PROVIDERS_GROUP_ID)
+        assert empty.kind is WRITTEN
+        assert again_empty == LinkWrite(kind=UNCHANGED, record_id=COMMON_PROVIDERS_GROUP_ID)
+        assert await store.export() == emptied
+        assert emptied != before
+
+    async def test_a_group_that_was_never_changed_set_to_no_member_changes_nothing(
+        self, store: IdentityStore
+    ) -> None:
+        before = await store.export()
+
+        again = await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, (), by=OWNER_PERSON_ID)
+
+        assert again == LinkWrite(kind=UNCHANGED, record_id=COMMON_PROVIDERS_GROUP_ID)
+        assert await store.export() == before
+
+    @pytest.mark.parametrize(
+        ("group_id", "members", "by", "refusal"),
+        [
+            ("group:nobody", (), OWNER_PERSON_ID, LinkRefusal.UNKNOWN_RECORD),
+            (COMMON_PROVIDERS_GROUP_ID, (STRANGER,), OWNER_PERSON_ID, LinkRefusal.UNKNOWN_PERSON),
+            (
+                COMMON_PROVIDERS_GROUP_ID,
+                ("entity:nobody",),
+                OWNER_PERSON_ID,
+                LinkRefusal.UNKNOWN_PERSON,
+            ),
+            (COMMON_PROVIDERS_GROUP_ID, (OWNER_PERSON_ID,), STRANGER, LinkRefusal.UNKNOWN_PERSON),
+        ],
+        ids=["a-group-not-held", "a-person-not-held", "an-entity-not-held", "by-a-person-not-held"],
+    )
+    async def test_a_change_naming_what_it_does_not_hold_is_refused(
+        self,
+        store: IdentityStore,
+        group_id: str,
+        members: tuple[str, ...],
+        by: str,
+        refusal: LinkRefusal,
+    ) -> None:
+        before = await store.export()
+
+        refused = await store.set_group_members(group_id, members, by=by)
+
+        assert refused == LinkWrite(kind=REFUSED, refusal=refusal)
+        assert await store.export() == before
+
+    async def test_a_group_it_does_not_hold_reads_as_none(self, store: IdentityStore) -> None:
+        assert await store.group("group:nobody") is None
+
+    @pytest.mark.parametrize(
+        "members",
+        ["person:owner", [COMMON_PROVIDERS_GROUP_ID], ["owner"], [7], None],
+        ids=["a-str", "a-group", "not-of-the-scheme", "not-text", "none"],
+    )
+    async def test_malformed_members_are_a_value_error(
+        self, store: IdentityStore, members: object
+    ) -> None:
+        before = await store.export()
+
+        with pytest.raises(ValueError, match="members"):
+            await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, members, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+        assert await store.export() == before
+
+    @pytest.mark.parametrize("group_id", [OWNER_PERSON_ID, HUB_ENTITY_ID, "", None, "group"])
+    async def test_a_malformed_group_id_is_a_value_error(
+        self, store: IdentityStore, group_id: object
+    ) -> None:
+        with pytest.raises(ValueError, match="group_id"):
+            await store.group(group_id)  # type: ignore[arg-type]  # the malformed argument under test
+        with pytest.raises(ValueError, match="group_id"):
+            await store.set_group_members(group_id, (), by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+
+    # --- trust marks (ADR-0417 §5:6, §5:7) ---------------------------------------------
+
+    async def test_a_trust_mark_is_the_persons_and_stands(self, store: IdentityStore) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        marked = await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)
+
+        assert marked == LinkWrite(kind=WRITTEN)
+        assert await store.trusted_by(OWNER_PERSON_ID) == (entity_id,)
+        assert (await store.export()).trust_marks == (
+            TrustMark(person=OWNER_PERSON_ID, entity=entity_id, made_at=START + 2 * STEP),
+        )
+
+    async def test_marking_an_entity_already_marked_changes_nothing(
+        self, store: IdentityStore
+    ) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        assert (await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)).kind is WRITTEN
+        before = await store.export()
+
+        again = await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)
+
+        assert again == LinkWrite(kind=UNCHANGED)
+        assert await store.export() == before
+
+    async def test_a_withdrawn_mark_is_kept_and_stands_no_more(self, store: IdentityStore) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        assert (await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)).kind is WRITTEN
+
+        withdrawn = await store.withdraw_trust(entity_id, by=OWNER_PERSON_ID)
+
+        assert withdrawn == LinkWrite(kind=WRITTEN)
+        assert await store.trusted_by(OWNER_PERSON_ID) == ()
+        (mark,) = (await store.export()).trust_marks
+        assert (mark.withdrawn_at, mark.standing) == (START + 3 * STEP, False)
+        before = await store.export()
+        assert await store.withdraw_trust(entity_id, by=OWNER_PERSON_ID) == LinkWrite(
+            kind=UNCHANGED
+        )
+        assert await store.export() == before
+
+    async def test_an_entity_marked_again_is_a_new_mark(self, store: IdentityStore) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        assert (await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)).kind is WRITTEN
+        assert (await store.withdraw_trust(entity_id, by=OWNER_PERSON_ID)).kind is WRITTEN
+
+        again = await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)
+
+        assert again == LinkWrite(kind=WRITTEN)
+        assert await store.trusted_by(OWNER_PERSON_ID) == (entity_id,)
+        marks = (await store.export()).trust_marks
+        assert [(one.made_at, one.standing) for one in marks] == [
+            (START + 2 * STEP, False),
+            (START + 4 * STEP, True),
+        ]
+
+    async def test_the_entities_a_person_trusts_are_read_in_the_order_marked(
+        self, store: IdentityStore
+    ) -> None:
+        first = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        second = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        assert (await store.mark_trusted(second, by=OWNER_PERSON_ID)).kind is WRITTEN
+        assert (await store.mark_trusted(first, by=OWNER_PERSON_ID)).kind is WRITTEN
+
+        assert await store.trusted_by(OWNER_PERSON_ID) == (second, first)
+        assert await store.trusted_by(STRANGER) == ()
+
+    async def test_withdrawing_a_mark_never_made_is_refused(self, store: IdentityStore) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        refused = await store.withdraw_trust(entity_id, by=OWNER_PERSON_ID)
+
+        assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_RECORD)
+
+    async def test_a_mark_naming_what_it_does_not_hold_is_refused(
+        self, store: IdentityStore
+    ) -> None:
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+        before = await store.export()
+
+        on_nothing = await store.mark_trusted("entity:nobody", by=OWNER_PERSON_ID)
+        by_no_one = await store.mark_trusted(entity_id, by=STRANGER)
+        withdrawn_by_no_one = await store.withdraw_trust(entity_id, by=STRANGER)
+
+        unknown = LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_PERSON)
+        assert (on_nothing, by_no_one, withdrawn_by_no_one) == (unknown, unknown, unknown)
+        assert await store.export() == before
+
+    @pytest.mark.parametrize(
+        "entity_id",
+        [HUB_ENTITY_ID, OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID, "", None, "hub"],
+        ids=["the-hub", "a-person", "a-group", "blank", "none", "not-of-the-scheme"],
+    )
+    async def test_a_mark_on_what_is_no_trustable_entity_is_a_value_error(
+        self, store: IdentityStore, entity_id: object
+    ) -> None:
+        """ADR-0417 §5:7: no trust mark is stored for the hub, which every requester trusts."""
+        with pytest.raises(ValueError, match="entity_id"):
+            await store.mark_trusted(entity_id, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+        with pytest.raises(ValueError, match="entity_id"):
+            await store.withdraw_trust(entity_id, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+        assert (await store.export()).trust_marks == ()
+
+    async def test_a_mark_by_anyone_but_a_person_is_a_value_error(
+        self, store: IdentityStore
+    ) -> None:
+        """ADR-0417 §5:6: only a person makes a trust mark."""
+        entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+
+        with pytest.raises(ValueError, match="by"):
+            await store.mark_trusted(entity_id, by=entity_id)
+        with pytest.raises(ValueError, match="by"):
+            await store.withdraw_trust(entity_id, by=HUB_ENTITY_ID)
+        with pytest.raises(ValueError, match="person_id"):
+            await store.trusted_by(entity_id)
+        assert (await store.export()).trust_marks == ()

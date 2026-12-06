@@ -26,6 +26,7 @@ import ai_assistant
 from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     LinkRefusal,
     LinkWrite,
@@ -154,7 +155,7 @@ async def test_a_link_that_ends_before_the_write_is_an_unknown_link() -> None:
     held = FakeIdentityStore(configured=(_LINE,))
     store = _Answering(held, lower=lambda: _refused(LinkRefusal.UNKNOWN_RECORD))
 
-    result = await owners_links.lower_link(store, await _line(held), Sureness.NONE)  # type: ignore[arg-type]
+    result = await owners_links.lower_link(store, await _line(held), UNKNOWN)  # type: ignore[arg-type]
 
     assert result.outcome is LowerLinkOutcome.REFUSED
     assert result.refusal is LowerLinkRefusal.UNKNOWN_LINK
@@ -170,12 +171,12 @@ async def test_a_refusal_the_owners_lowering_cannot_meet_is_a_store_fault(
     store = _Answering(held, lower=lambda: _refused(refusal))
 
     with pytest.raises(IdentityStoreError, match=refusal.value):
-        await owners_links.lower_link(store, await _line(held), Sureness.NONE)  # type: ignore[arg-type]
+        await owners_links.lower_link(store, await _line(held), UNKNOWN)  # type: ignore[arg-type]
 
 
 async def test_a_lowering_withdrawn_before_the_write_is_not_standing() -> None:
     held = FakeIdentityStore(configured=(_LINE,))
-    made = await held.lower(await _line(held), Sureness.NONE, by=OWNER_PERSON_ID)
+    made = await held.lower(await _line(held), UNKNOWN, by=OWNER_PERSON_ID)
     assert made.record_id is not None
     store = _Answering(
         held, withdraw=lambda: LinkWrite(kind=LinkWriteKind.UNCHANGED, record_id=made.record_id)
@@ -189,7 +190,7 @@ async def test_a_lowering_withdrawn_before_the_write_is_not_standing() -> None:
 async def test_a_withdrawal_the_owner_may_not_make_is_a_store_fault() -> None:
     """Every lowering is the owner's (§4:3), so ``not_allowed`` is the store's fault."""
     held = FakeIdentityStore(configured=(_LINE,))
-    made = await held.lower(await _line(held), Sureness.NONE, by=OWNER_PERSON_ID)
+    made = await held.lower(await _line(held), UNKNOWN, by=OWNER_PERSON_ID)
     assert made.record_id is not None
     store = _Answering(held, withdraw=lambda: _refused(LinkRefusal.NOT_ALLOWED))
 

@@ -21,6 +21,7 @@ from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     LinkedAccount,
     StandingLowering,
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
 
 _HUB_CHAT: Final = Account(kind="conversation", identifier=HUB_DEVICE_ID)
 _LINE: Final = Account(kind="telegram", identifier="424242")
+#: A kind that declares no most (ADR-0366 §5:2), so nothing lowers a link of it.
+_MAIL: Final = Account(kind="email", identifier="owner@example.invalid")
 
 
 @pytest.fixture
@@ -91,24 +94,24 @@ def test_an_empty_listing_says_so(monkeypatch: pytest.MonkeyPatch, output: Strin
     assert output.getvalue().strip() == link_inspection.NONE_LINKED
 
 
-def test_lowering_the_line_to_none_shows_the_lowering_and_the_level(
+def test_lowering_the_line_to_unknown_shows_the_lowering_and_the_level(
     monkeypatch: pytest.MonkeyPatch, output: StringIO
 ) -> None:
     """#3642's live step at the terminal: lower the Telegram link, by the owner's act."""
     engine, identities = _engine()
     _wire(monkeypatch, engine)
 
-    assert _invoke("lower", "link:2", "--level", "none") == 0
+    assert _invoke("lower", "link:2", "--level", "unknown") == 0
 
     assert output.getvalue().splitlines() == [
         "Lowered. The lowering stands until you withdraw it.",
         'Link "link:2": "telegram" account "424242"',
-        "  Level: none (its kind gives at most normal)",
-        '  Lowering "lowering:1": to none, made by you',
+        "  Level: unknown (its kind gives at most normal)",
+        '  Lowering "lowering:1": to unknown, made by you',
     ]
-    assert engine.calls == [("lower_link", {"link_id": "link:2", "level": Sureness.NONE})]
+    assert engine.calls == [("lower_link", {"link_id": "link:2", "level": UNKNOWN})]
     held = _lowerings_on(identities, _LINE)
-    assert [(one.by, one.level) for one in held] == [(OWNER_PERSON_ID, Sureness.NONE)]
+    assert [(one.by, one.level) for one in held] == [(OWNER_PERSON_ID, UNKNOWN)]
 
 
 def _lowerings_on(identities: FakeIdentityStore, account: Account) -> list[StandingLowering]:
@@ -139,12 +142,18 @@ def test_a_repeated_lowering_is_said_unchanged_and_exits_zero(
     [
         (
             "link:9",
-            "none",
+            "unknown",
             'Refused: none of your linked accounts has the link id "link:9". Nothing was changed.',
         ),
         (
-            "link:2",
-            "strong",
+            "link:3",
+            "weak",
+            "Refused: that level is not below the most this account's kind gives, so it "
+            "would lower nothing. Nothing was changed.",
+        ),
+        (
+            "link:3",
+            "unknown",
             "Refused: that level is not below the most this account's kind gives, so it "
             "would lower nothing. Nothing was changed.",
         ),
@@ -153,7 +162,8 @@ def test_a_repeated_lowering_is_said_unchanged_and_exits_zero(
 def test_a_refused_lowering_says_why_and_exits_non_zero(
     monkeypatch: pytest.MonkeyPatch, output: StringIO, link_id: str, level: str, said: str
 ) -> None:
-    engine, _ = _engine()
+    engine = FakeAssistantEngine()
+    engine.identities = FakeIdentityStore(configured=(_HUB_CHAT, _LINE, _MAIL))
     _wire(monkeypatch, engine)
 
     assert _invoke("lower", link_id, "--level", level) == 1
@@ -167,12 +177,16 @@ def test_a_refused_lowering_says_why_and_exits_non_zero(
         ["lower", "link:2"],
         ["lower", "link:2", "--level", "low"],
         ["lower", "link:2", "--level", "confirmed"],
+        ["lower", "link:2", "--level", "none"],
+        ["lower", "link:2", "--level", "normal"],
+        ["lower", "link:2", "--level", "strong"],
     ],
 )
-def test_a_level_is_required_and_one_of_the_four(
+def test_a_level_is_required_and_weak_or_unknown(
     monkeypatch: pytest.MonkeyPatch, output: StringIO, args: list[str]
 ) -> None:
-    """§2:3: ``level`` has no default; a usage error, and nothing is sent."""
+    """§2:3, ADR-0417 §5:5: ``level`` has no default and is weak or unknown; any other is
+    a usage error, and nothing is sent."""
     engine, _ = _engine()
     _wire(monkeypatch, engine)
 
@@ -185,7 +199,7 @@ def test_a_blank_id_is_a_usage_error(monkeypatch: pytest.MonkeyPatch, output: St
     _wire(monkeypatch, engine)
 
     assert _invoke("withdraw", "  ") == 2
-    assert _invoke("lower", "", "--level", "none") == 2
+    assert _invoke("lower", "", "--level", "unknown") == 2
     assert engine.calls == []
 
 
@@ -193,7 +207,7 @@ def test_withdrawing_restores_the_level(monkeypatch: pytest.MonkeyPatch, output:
     """#3642: withdraw the lowering and see the level restored."""
     engine, _ = _engine()
     _wire(monkeypatch, engine)
-    assert _invoke("lower", "link:2", "--level", "none") == 0
+    assert _invoke("lower", "link:2", "--level", "unknown") == 0
     output.truncate(0)
     output.seek(0)
 

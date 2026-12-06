@@ -87,7 +87,7 @@ from ai_assistant.core.types import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from ai_assistant.core.types import ChannelTarget, Link
+    from ai_assistant.core.types import ChannelTarget, Link, Unknown
 
 _REPLY = TypeAdapter[ReplyCapability | None](ReplyCapability | None)
 
@@ -392,17 +392,19 @@ def most_sureness(channel_type: str) -> Sureness:
     return _MOST_SURENESS.get(channel_type, Sureness.NONE)
 
 
-def link_level(link: Link) -> Sureness:
+def link_level(link: Link) -> Sureness | Unknown:
     """A link's level: its kind's declared most, or its lowest standing lowering.
 
     Whichever is lower (ADR-0366 §5:3, §5:5): nothing raises a link above its kind's
-    most, and a link of a kind that declares none is at none.
+    most, and a link of a kind that declares none is at none. A link a lowering to
+    Unknown stands on is at :data:`~ai_assistant.core.types.UNKNOWN`, and establishes no
+    speaker (ADR-0417 §5:5).
 
     Args:
         link: The link, with its lowerings.
 
     Returns:
-        The level.
+        The level, or Unknown.
     """
     return link.level(most_sureness(link.account.kind))
 

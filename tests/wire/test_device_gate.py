@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     HUB_REQUESTING_DEVICE,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ApprovalChoice,
     ApprovalPanelTapAnswer,
@@ -413,7 +414,7 @@ async def test_the_owners_links_are_refused_to_a_device_without_the_command_role
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as listed:
             await client.linked_accounts()
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as lowered:
-            await client.lower_link(line.id, level=Sureness.NONE)
+            await client.lower_link(line.id, level=UNKNOWN)
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as withdrawn:
             await client.withdraw_lowering("lowering:1")
         with acting_for("phone"):
@@ -443,7 +444,7 @@ async def test_the_hubs_own_machine_withdraws_whatever_level_every_link_stands_a
     roster = _Roster(devices={None: HUB_REQUESTING_DEVICE})
     async with _client(engine, roster, tmp_path) as client:
         made = [
-            await client.lower_link(one.link_id, level=Sureness.NONE)
+            await client.lower_link(one.link_id, level=UNKNOWN)
             for one in await client.linked_accounts()
         ]
         lowered = await client.linked_accounts()
@@ -453,7 +454,7 @@ async def test_the_hubs_own_machine_withdraws_whatever_level_every_link_stands_a
             restored.append(await client.withdraw_lowering(one.lowering.id))
         after = await client.linked_accounts()
     assert {one.account for one in lowered} == {_HUB_CHAT, _LINE}
-    assert {one.level for one in lowered} == {Sureness.NONE}
+    assert {one.level for one in lowered} == {UNKNOWN}
     assert {one.outcome for one in restored} == {WithdrawLoweringOutcome.WITHDRAWN}
     assert {one.level for one in after} == {Sureness.NORMAL}
     assert {one for one, _ in roster.asked} == {HUB_DEVICE_ID}
