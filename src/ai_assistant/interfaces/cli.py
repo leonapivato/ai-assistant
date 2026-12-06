@@ -3357,12 +3357,29 @@ def links_list() -> None:
     raise typer.Exit(asyncio.run(_links(read)))
 
 
+def _a_built_level(value: Sureness) -> Sureness:
+    """Refuse ``confirmed`` as a usage error, before anything is sent (ADR-0417 §2:2).
+
+    The four levels the option took before ``confirmed`` was added; the engine refuses it
+    too (:func:`~ai_assistant.core.types.sureness_level`), but only after the hub is
+    reached, and with an error no command here renders.
+
+    Raises:
+        typer.BadParameter: If it is ``confirmed``.
+    """
+    if value is Sureness.CONFIRMED:
+        msg = "must be one of none, weak, normal and strong"
+        raise typer.BadParameter(msg)
+    return value
+
+
 #: ``assistant links lower``'s level, required with no default, as ``lower_link`` takes
 #: it (ADR-0373 §2:3): hoisted to module scope for the reason the ``beliefs`` enum
 #: options are (ruff's B008).
 _LINK_LEVEL_OPTION = typer.Option(
     ...,
     "--level",
+    callback=_a_built_level,
     help=(
         "How sure a message by it should make me that it is from you, at most: "
         "'none' makes it count as from someone I cannot identify."
@@ -3619,6 +3636,7 @@ _GRANT_HOW_OPTION = typer.Option(
 _GRANT_BAR_OPTION = typer.Option(
     ...,
     "--bar",
+    callback=_a_built_level,
     help="How sure I must be that the work is the person's, at least, for it to apply.",
 )
 _GRANT_ASKED_THROUGH_OPTION = typer.Option(
