@@ -47,6 +47,7 @@ from ai_assistant.core.types import (
     TelegramForwardOrigin,
     TelegramQuotedMessage,
     ToolOutcome,
+    Viewers,
     parties_are_outside,
     parties_are_persons_own,
 )
@@ -315,13 +316,13 @@ async def test_an_input_whose_label_cannot_be_fixed_is_not_admitted_and_is_taken
     fixing = line.intake.fix_labels
     faults: list[bool] = []
 
-    async def failing_once(update_ids: Sequence[int], label: PeopleSet) -> Any:
+    async def failing_once(update_ids: Sequence[int], viewers: Viewers) -> Any:
         if not faults:
             faults.append(True)
             await settings.set_start_level(PLACE, PeopleSet.anyone())
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
-        return await fixing(update_ids, label)
+        return await fixing(update_ids, viewers)
 
     line.intake.fix_labels = failing_once  # type: ignore[method-assign]  # one arranged fault
     harness = _harness(line, place_settings=settings)

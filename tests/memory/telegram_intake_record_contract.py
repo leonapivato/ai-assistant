@@ -26,9 +26,9 @@ import pytest
 from ai_assistant.core.errors import TelegramIntakeRecordError
 from ai_assistant.core.protocols import TelegramIntakeRecord
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     PeopleSet,
-    PeopleSetKind,
     TelegramCallKind,
     TelegramCallOutcome,
     TelegramFailure,
@@ -38,6 +38,8 @@ from ai_assistant.core.types import (
     TelegramPollOutcome,
     TelegramSendOutcome,
     TelegramUpdateLabel,
+    Viewers,
+    ViewersKind,
 )
 
 if TYPE_CHECKING:
@@ -48,9 +50,9 @@ pytestmark = pytest.mark.anyio
 #: The activation most cases take updates in under.
 ACTIVATION: Final = "activation-0001"
 
-#: The two labels the cases fix: the line's chat's audience, and a level set wider.
-OWNER: Final = PeopleSet.owner()
-ANYONE: Final = PeopleSet.anyone()
+#: The two viewers the cases fix (ADR-0417 §6): the line's chat's audience, and wider.
+OWNER: Final = Viewers.named((OWNER_PERSON_ID,))
+ANYONE: Final = Viewers.anyone()
 
 DONE: Final = TelegramOutcome()
 SENT: Final = TelegramSendOutcome(message_id=7)
@@ -370,8 +372,8 @@ class TelegramIntakeRecordContract:
 
         assert held == {10: OWNER, 11: OWNER}
         assert (await record.export()).labels == (
-            TelegramUpdateLabel(update_id=10, label=OWNER),
-            TelegramUpdateLabel(update_id=11, label=OWNER),
+            TelegramUpdateLabel(update_id=10, viewers=OWNER),
+            TelegramUpdateLabel(update_id=11, viewers=OWNER),
         )
 
     async def test_a_second_fix_with_another_label_returns_the_first(
@@ -382,8 +384,8 @@ class TelegramIntakeRecordContract:
         held = await record.fix_labels([10, 12], ANYONE)
 
         assert held == {10: OWNER, 12: ANYONE}
-        assert await record.fix_labels([10, 12], PeopleSet.no_one()) == {10: OWNER, 12: ANYONE}
-        assert [(one.update_id, one.label) for one in (await record.export()).labels] == [
+        assert await record.fix_labels([10, 12], Viewers.no_one()) == {10: OWNER, 12: ANYONE}
+        assert [(one.update_id, one.viewers) for one in (await record.export()).labels] == [
             (10, OWNER),
             (12, ANYONE),
         ]
@@ -433,14 +435,21 @@ class TelegramIntakeRecordContract:
     @pytest.mark.parametrize(
         "label",
         [
-            PeopleSet.named(people=("person:other",)),
-            PeopleSet.named(people=(OWNER_PERSON_ID, "person:other")),
-            PeopleSet.named(groups=("group:family",)),
-            PeopleSet.model_construct(kind=PeopleSetKind.NAMED, people=[OWNER_PERSON_ID]),
+            Viewers.named(("person:other",)),
+            Viewers.named((OWNER_PERSON_ID, "person:other")),
+            Viewers.model_construct(kind=ViewersKind.NAMED, names=[OWNER_PERSON_ID]),
+            PeopleSet.owner(),
             "anyone",
             None,
         ],
-        ids=["another-person", "owner-and-another", "a-group", "round-validation", "str", "none"],
+        ids=[
+            "another-person",
+            "owner-and-another",
+            "round-validation",
+            "a-people-set",
+            "str",
+            "none",
+        ],
     )
     async def test_a_label_no_write_may_carry_is_refused_before_anything_is_written(
         self, record: TelegramIntakeRecord, label: object
@@ -450,6 +459,17 @@ class TelegramIntakeRecordContract:
 
         assert (await record.export()).labels == ()
         assert await record.fix_labels([10], ANYONE) == {10: ANYONE}
+
+    async def test_viewers_naming_an_entity_or_a_group_are_held(
+        self, record: TelegramIntakeRecord
+    ) -> None:
+        """ADR-0417 §10:1: a writer of viewers admits any entity and any group."""
+        named = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, "group:family"))
+
+        assert await record.fix_labels([10], named) == {10: named}
+        (held,) = (await record.export()).labels
+        assert held.viewers == named
+        assert held.label == PeopleSet.owner(), "the built label leaves both out (§9)"
 
     async def test_a_done_poll_drops_the_labels_of_what_it_confirmed(
         self, record: TelegramIntakeRecord
@@ -809,7 +829,7 @@ class TelegramIntakeRecordContract:
         exported = await record.export()
 
         assert exported.offset == 14
-        assert [(one.update_id, one.label) for one in exported.labels] == [
+        assert [(one.update_id, one.viewers) for one in exported.labels] == [
             (11, OWNER),
             (12, OWNER),
             (14, ANYONE),

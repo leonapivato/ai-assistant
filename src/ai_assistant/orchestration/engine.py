@@ -175,6 +175,8 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
+    converted_viewers,
+    derived_people,
     describe_untrusted,
     episode_summary,
     episode_view,
@@ -5146,8 +5148,10 @@ class Engine:
         intake = self._line_intake
         assert intake is not None  # noqa: S101 — only the line's intake calls this
         level = await place_acts.start_level_now(self._place_settings, place_of(taken.channel))
-        held = await intake.fix_labels(taken.update_ids, level)
-        return tuple(held[one] for one in taken.update_ids)
+        held = await intake.fix_labels(taken.update_ids, converted_viewers(level))
+        # The record holds viewers (ADR-0417 §6); the label each input carries is the
+        # people set they give, for the length of the build (§9:2).
+        return tuple(derived_people(held[one]) for one in taken.update_ids)
 
     async def composing(self, conversation_id: Identifier) -> None:
         """Take the hub chat page's signal that the person is typing (ADR-0332 §5:9).

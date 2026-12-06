@@ -9,10 +9,12 @@ claimed, a done poll and an open one carrying the offset owed. Beside it,
 code too.
 
 That build kept no label: it held each line update's label in the engine's memory. The
-head opens a copy and upgrades it in place to the label ``2``: it refuses nothing (ADR-0326
-§5:1), drops nothing (§4:4), reads every record back as that build did, and holds no label,
-since none was ever written; the labels' table is created empty and no other byte moves. A
-build at the label ``1`` refuses the upgraded file (ADR-0326 §5:3).
+head opens a copy and upgrades it in place to its own label, ``3`` since ADR-0417's format
+step (whose own test, over a file at ``2``, is ``test_telegram_intake_upgrade_viewers.py``):
+it refuses nothing (ADR-0326 §5:1), drops nothing (§4:4), reads every record back as that
+build did, and holds no label, since none was ever written; the labels' table is created
+empty and no other byte moves. A build at the label ``1`` refuses the upgraded file
+(ADR-0326 §5:3).
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from typing import Any, Final
 import pytest
 
 from ai_assistant.core.errors import TelegramIntakeRecordError
-from ai_assistant.core.types import PeopleSet
+from ai_assistant.core.types import OWNER_PERSON_ID, Viewers
 from ai_assistant.memory.telegram_intake import (
     UNLABELLED_SCHEMA_VERSION,
     SqliteTelegramIntakeRecord,
@@ -41,7 +43,7 @@ _READ_BACK: Final = _LEGACY / "telegram-intake-before-adr-0393.json"
 
 #: The label this build writes, restated rather than imported: a step taken without this
 #: test noticing is the drift worth failing on.
-_LABELLED: Final = 2
+_LABELLED: Final = 3
 
 #: The update ids the base build's file holds anything of, and one past them.
 _UPDATES: Final = tuple(range(100, 108))
@@ -120,7 +122,7 @@ async def test_the_upgrade_creates_the_labels_table_and_moves_nothing_else(
     SqliteTelegramIntakeRecord(path=legacy).close()
     after = _tables(legacy)
 
-    assert after.pop("labels") == (("update_id", "label"), [])
+    assert after.pop("labels") == (("update_id", "viewers"), [])
     assert after == before
 
 
@@ -142,13 +144,15 @@ async def test_the_upgraded_file_keeps_each_label_it_fixes(legacy: Path) -> None
     """
     store = SqliteTelegramIntakeRecord(path=legacy)
     try:
-        assert await store.fix_labels([107], PeopleSet.owner()) == {107: PeopleSet.owner()}
+        owner = Viewers.named((OWNER_PERSON_ID,))
+        assert await store.fix_labels([107], owner) == {107: owner}
     finally:
         store.close()
 
     again = SqliteTelegramIntakeRecord(path=legacy)
     try:
-        assert await again.fix_labels([107], PeopleSet.anyone()) == {107: PeopleSet.owner()}
+        owner = Viewers.named((OWNER_PERSON_ID,))
+        assert await again.fix_labels([107], Viewers.anyone()) == {107: owner}
         assert set(await again.recorded([107])) == set()
     finally:
         again.close()
@@ -180,7 +184,7 @@ def test_an_upgrade_that_fails_leaves_the_file_as_it_was(legacy: Path) -> None:
         conn.commit()
     SqliteTelegramIntakeRecord(path=legacy).close()
     assert _label(legacy) == _LABELLED
-    assert _tables(legacy)["labels"] == (("update_id", "label"), [])
+    assert _tables(legacy)["labels"] == (("update_id", "viewers"), [])
 
 
 def test_a_build_at_the_earlier_label_refuses_the_upgraded_file(legacy: Path) -> None:

@@ -28,7 +28,12 @@ from telegram_intake_record_contract import (
 )
 
 from ai_assistant.core.errors import TelegramIntakeRecordError
-from ai_assistant.core.types import PeopleSet, TelegramCallOutcome, TelegramIntakeKind
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    TelegramCallOutcome,
+    TelegramIntakeKind,
+    Viewers,
+)
 from ai_assistant.memory import SqliteTelegramIntakeRecord
 from ai_assistant.memory.telegram_intake import DEFAULT_KEPT_CALLS
 
@@ -44,8 +49,11 @@ pytestmark = pytest.mark.anyio
 #: the fake restates the same figure, so the two cannot drift apart unnoticed.
 _KEPT_CALLS_DEFAULT = 1000
 
-#: A label naming a person no write may carry (ADR-0393 §2:3), as the store would keep it.
-_ANOTHER = PeopleSet.named(people=("person:other",)).model_dump_json()
+#: Viewers naming a person no write may store (ADR-0417 §10:2), as the store would keep them.
+_ANOTHER = Viewers.named(("person:other",)).model_dump_json()
+
+#: The owner alone, as viewers (ADR-0417 §6).
+_OWNER = Viewers.named((OWNER_PERSON_ID,))
 
 
 class TestSqliteTelegramIntakeRecordContract(TelegramIntakeRecordContract):
@@ -132,14 +140,14 @@ async def test_a_label_fixed_before_a_restart_is_the_one_read_after_it(tmp_path:
     path = tmp_path / "telegram.db"
     first = SqliteTelegramIntakeRecord(path=path)
     try:
-        assert await first.fix_labels([10], PeopleSet.owner()) == {10: PeopleSet.owner()}
+        assert await first.fix_labels([10], _OWNER) == {10: _OWNER}
     finally:
         first.close()
 
     again = SqliteTelegramIntakeRecord(path=path)
     try:
-        held = await again.fix_labels([10, 11], PeopleSet.anyone())
-        assert held == {10: PeopleSet.owner(), 11: PeopleSet.anyone()}
+        held = await again.fix_labels([10, 11], Viewers.anyone())
+        assert held == {10: _OWNER, 11: Viewers.anyone()}
     finally:
         again.close()
 
@@ -221,12 +229,14 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         "INSERT INTO calls(attempt, kind, update_id) VALUES ('a', 'poll', 5)",
         "INSERT INTO calls(attempt, kind, finished, failure) VALUES ('a', 'poll', 1, 'odd')",
         "UPDATE owed SET offset_owed = 'x' WHERE id = 1",
-        "INSERT INTO labels(update_id, label) VALUES (5, 'owner')",
-        "INSERT INTO labels(update_id, label) VALUES (5, 7)",
-        "INSERT INTO labels(update_id, label) VALUES "
-        '(5, \'{"kind":"named","people":["person:other"],"groups":[]}\')',
-        "INSERT INTO labels(update_id, label) VALUES "
-        '(-1, \'{"kind":"named","people":["person:owner"],"groups":[]}\')',
+        "INSERT INTO labels(update_id, viewers) VALUES (5, 'owner')",
+        "INSERT INTO labels(update_id, viewers) VALUES (5, 7)",
+        "INSERT INTO labels(update_id, viewers) VALUES "
+        '(5, \'{"kind":"named","names":["person:other"]}\')',
+        "INSERT INTO labels(update_id, viewers) VALUES "
+        '(-1, \'{"kind":"named","names":["person:owner"]}\')',
+        "INSERT INTO labels(update_id, viewers) VALUES "
+        '(5, \'{"kind":"named","people":["person:owner"],"groups":[]}\')',
     ],
     ids=[
         "unknown-kind",
@@ -239,6 +249,7 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         "label-not-text",
         "label-no-write-carries",
         "label-of-no-update",
+        "label-a-people-set",
     ],
 )
 async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) -> None:
@@ -314,13 +325,13 @@ async def test_a_corrupt_label_refuses_the_fix_and_nothing_is_written(tmp_path: 
     path = tmp_path / "telegram.db"
     SqliteTelegramIntakeRecord(path=path).close()
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        conn.execute("INSERT INTO labels(update_id, label) VALUES (5, ?)", (_ANOTHER,))
+        conn.execute("INSERT INTO labels(update_id, viewers) VALUES (5, ?)", (_ANOTHER,))
         conn.commit()
 
     store = SqliteTelegramIntakeRecord(path=path)
     try:
         with pytest.raises(TelegramIntakeRecordError, match="corrupt"):
-            await store.fix_labels([4, 5], PeopleSet.owner())
+            await store.fix_labels([4, 5], _OWNER)
     finally:
         store.close()
 
@@ -332,7 +343,7 @@ async def test_a_done_poll_lets_go_of_the_labels_it_confirmed_on_disk(tmp_path: 
     path = tmp_path / "telegram.db"
     store = SqliteTelegramIntakeRecord(path=path)
     try:
-        await store.fix_labels([3, 4], PeopleSet.owner())
+        await store.fix_labels([3, 4], _OWNER)
         await store.take_in([3], activation_id=ACTIVATION)
         await store.confirm_through(3)
         claim = await store.claim_poll()
