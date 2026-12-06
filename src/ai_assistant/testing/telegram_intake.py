@@ -32,7 +32,6 @@ from pydantic import TypeAdapter, ValidationError
 from ai_assistant.core.errors import TelegramIntakeRecordError
 from ai_assistant.core.types import (
     Identifier,
-    PeopleSet,
     TelegramCallKind,
     TelegramCallRecord,
     TelegramIntake,
@@ -41,8 +40,9 @@ from ai_assistant.core.types import (
     TelegramOutcome,
     TelegramPollClaim,
     TelegramUpdateLabel,
+    Viewers,
     describe_untrusted,
-    people_set_may_be_written,
+    stamp_may_be_stored,
 )
 
 if TYPE_CHECKING:
@@ -158,23 +158,23 @@ def _checked_outcome(value: object) -> TelegramOutcome:
     return value
 
 
-def _checked_label(value: object) -> PeopleSet:
-    """Check :meth:`FakeTelegramIntakeRecord.fix_labels`'s label before any I/O.
+def _checked_viewers(value: object) -> Viewers:
+    """Check :meth:`FakeTelegramIntakeRecord.fix_labels`'s viewers before any I/O.
 
     Args:
         value: The candidate.
 
     Returns:
-        The label.
+        The viewers.
 
     Raises:
-        ValueError: If ``value`` is not a set
-            :func:`~ai_assistant.core.types.people_set_may_be_written` allows.
+        ValueError: If ``value`` are not viewers
+            :func:`~ai_assistant.core.types.stamp_may_be_stored` allows (ADR-0417 §10:1).
     """
-    if not isinstance(value, PeopleSet) or not people_set_may_be_written(value):
+    if not isinstance(value, Viewers) or not stamp_may_be_stored(value):
         msg = (
-            "in this milestone a label is anyone, the owner or no one "
-            f"(ADR-0393 §2:3), got {describe_untrusted(value)}"
+            "viewers a label holds are anyone, or name no person but the owner "
+            f"(ADR-0417 §10:2), got {describe_untrusted(value)}"
         )
         raise ValueError(msg)
     return value
@@ -224,7 +224,7 @@ class FakeTelegramIntakeRecord:
         self._new_id = new_id
         self._intake: dict[int, TelegramIntake] = {}
         #: Each update's label, fixed once (ADR-0393 §5:1).
-        self._labels: dict[int, PeopleSet] = {}
+        self._labels: dict[int, Viewers] = {}
         #: Every call record, in claim order: a ``dict`` keeps insertion order.
         self._calls: dict[str, TelegramCallRecord] = {}
         self._offset: int | None = None
@@ -289,16 +289,16 @@ class FakeTelegramIntakeRecord:
             self._offset = owed
 
     async def fix_labels(
-        self, update_ids: Sequence[int], label: PeopleSet
-    ) -> Mapping[int, PeopleSet]:
-        """Hold ``label`` for each named update holding none, and return each one's label.
+        self, update_ids: Sequence[int], viewers: Viewers
+    ) -> Mapping[int, Viewers]:
+        """Hold ``viewers`` for each named update holding none, and return each one's.
 
         Raises:
             ValueError: If an argument is malformed.
             TelegramIntakeRecordError: Where a fault was arranged.
         """
         named = _checked_update_ids(update_ids)
-        fixed = _checked_label(label)
+        fixed = _checked_viewers(viewers)
         self._fault()
         return {one: self._labels.setdefault(one, fixed) for one in sorted(set(named))}
 
@@ -474,7 +474,7 @@ class FakeTelegramIntakeRecord:
             intake=tuple(self._intake[one] for one in sorted(self._intake)),
             calls=tuple(self._calls.values()),
             labels=tuple(
-                TelegramUpdateLabel(update_id=one, label=self._labels[one])
+                TelegramUpdateLabel(update_id=one, viewers=self._labels[one])
                 for one in sorted(self._labels)
             ),
         )

@@ -209,6 +209,7 @@ from ai_assistant.core.types import (
     TraceOutcome,
     UnderstandingOmission,
     UnderstandingProducer,
+    Viewers,
     WorkAuthority,
     WorkFacts,
     WorkFor,
@@ -2899,7 +2900,7 @@ async def _write_telegram(directory: Path, moment: Moment) -> None:
         await store.finish(poll.attempt, TelegramOutcome())
         # ADR-0393 §5:1: each update's label, fixed at its first intake, one still held
         # by an update its activation has not yet taken in.
-        await store.fix_labels((101, 102, 104), PeopleSet.owner())
+        await store.fix_labels((101, 102, 104), Viewers.named((OWNER_PERSON_ID,)))
         await store.take_in((101, 102), activation_id="act-upgrade-1")
         await store.confirm_through(101)
         typing = await store.claim_typing("act-upgrade-1")
@@ -2920,6 +2921,38 @@ def _telegram_labels_carry(records: Records) -> Records:
     carried = dict(records)
     carried.setdefault("export/labels", [])
     return carried
+
+
+def _telegram_viewers_carry(records: Records) -> Records:
+    """ADR-0417 §8:4: what the head's upgrade of a shape-2 intake record reads back.
+
+    Every label is carried as viewers, anyone as anyone and named people as named
+    persons; every other record reads back as the base read it.
+    """
+    carried = dict(records)
+    labels = carried.get("export/labels")
+    if isinstance(labels, list):
+        carried["export/labels"] = [_viewers_of_label(one) for one in labels]
+    return carried
+
+
+def _viewers_of_label(entry: Json) -> Json:
+    """One read-back label entry with its people set carried as viewers (§8:4)."""
+    if not isinstance(entry, dict):
+        return entry
+    label = entry.get("label")
+    if not isinstance(label, dict):
+        return entry
+    people = label.get("people")
+    viewers: Json
+    if label.get("kind") == "anyone":
+        viewers = {"kind": "anyone", "names": []}
+    elif isinstance(people, list):
+        names: list[Json] = [str(one) for one in sorted(str(one) for one in people)]
+        viewers = {"kind": "named", "names": names}
+    else:
+        return entry
+    return {"update_id": entry.get("update_id"), "viewers": viewers}
 
 
 async def _read_telegram(directory: Path) -> Records:
@@ -3541,8 +3574,8 @@ STORES: Final[tuple[Store, ...]] = (
         ("telegram-*.db",),
         _write_telegram,
         _read_telegram,
-        shape=2,
-        carries={1: _telegram_labels_carry},
+        shape=3,
+        carries={1: _telegram_labels_carry, 2: _telegram_viewers_carry},
     ),
     Store("bookings", ("bookings.db",), _write_bookings, _read_bookings),
     Store(

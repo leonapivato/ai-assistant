@@ -1,0 +1,104 @@
+{
+  "export": {
+    "calls": [
+      {
+        "activation_id": "activation-0001",
+        "attempt": "92db4ec5799b4258acb706c8c2b7e44c",
+        "failure": null,
+        "finished": false,
+        "kind": "typing",
+        "offset": null,
+        "update_id": null
+      }
+    ],
+    "intake": [
+      {
+        "activation_id": "activation-0001",
+        "kind": "taken_in",
+        "update_id": 100
+      },
+      {
+        "activation_id": "activation-0001",
+        "kind": "taken_in",
+        "update_id": 101
+      }
+    ],
+    "labels": [
+      {
+        "label": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "update_id": 100
+      },
+      {
+        "label": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "update_id": 101
+      },
+      {
+        "label": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+        },
+        "update_id": 102
+      },
+      {
+        "label": {
+          "groups": [],
+          "kind": "named",
+          "people": []
+        },
+        "update_id": 103
+      }
+    ],
+    "offset": null
+  },
+  "labels": {
+    "100": {
+      "groups": [],
+      "kind": "named",
+      "people": [
+        "person:owner"
+      ]
+    },
+    "101": {
+      "groups": [],
+      "kind": "named",
+      "people": [
+        "person:owner"
+      ]
+    },
+    "102": {
+      "groups": [],
+      "kind": "anyone",
+      "people": []
+    },
+    "103": {
+      "groups": [],
+      "kind": "named",
+      "people": []
+    }
+  },
+  "recorded": {
+    "100": {
+      "activation_id": "activation-0001",
+      "kind": "taken_in",
+      "update_id": 100
+    },
+    "101": {
+      "activation_id": "activation-0001",
+      "kind": "taken_in",
+      "update_id": 101
+    }
+  }
+}

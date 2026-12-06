@@ -66,8 +66,11 @@ from ai_assistant.core.types import (
     TelegramOutcome,
     TelegramPollClaim,
     TelegramUpdateLabel,
+    Viewers,
+    converted_viewers,
     describe_untrusted,
     people_set_may_be_written,
+    stamp_may_be_stored,
 )
 from ai_assistant.memory._transactions import transaction
 
@@ -86,9 +89,16 @@ _SIDECARS: Final = ("-journal", "-wal", "-shm")
 #: by creating the labels' table, empty, and moves no other byte (ADR-0326 §4).
 UNLABELLED_SCHEMA_VERSION: Final = 1
 
+#: The schema every build wrote while each update's label was a people set (ADR-0393
+#: §5:1), :data:`UNLABELLED_SCHEMA_VERSION`'s with the labels' table beside it. This
+#: build upgrades it in place as it opens, converting every label to viewers
+#: (ADR-0417 §8:4), and moves no other byte.
+PEOPLE_SET_SCHEMA_VERSION: Final = 2
+
 #: The schema this code writes: :data:`UNLABELLED_SCHEMA_VERSION`'s and each update's
-#: label beside it. The only one it opens unchanged; an earlier build refuses it.
-_SCHEMA_VERSION: Final = 2
+#: viewers beside it (ADR-0417 §6, §8:2). The only one it opens unchanged; an earlier
+#: build refuses it.
+_SCHEMA_VERSION: Final = 3
 
 #: How many update ids one call names at most, as ``ConversationStore``'s positions.
 _MAX_NAMED: Final = 1000
@@ -121,10 +131,10 @@ _SCHEMA: Final = (
     "finished INTEGER NOT NULL DEFAULT 0, failure TEXT)",
     "CREATE INDEX IF NOT EXISTS calls_by_update ON calls(kind, update_id)",
     "CREATE INDEX IF NOT EXISTS calls_by_activation ON calls(kind, activation_id)",
-    # One row per update whose label is fixed (ADR-0393 §5:1): its id and the label, as
-    # the people set's JSON. Apart from `intake`, since a label is fixed before the
-    # update is dealt with and holding one makes nothing dealt with.
-    "CREATE TABLE IF NOT EXISTS labels(update_id INTEGER PRIMARY KEY, label TEXT NOT NULL)",
+    # One row per update whose viewers are fixed (ADR-0393 §5:1, ADR-0417 §6): its id
+    # and the viewers, as their JSON. Apart from `intake`, since viewers are fixed
+    # before the update is dealt with and holding them makes nothing dealt with.
+    "CREATE TABLE IF NOT EXISTS labels(update_id INTEGER PRIMARY KEY, viewers TEXT NOT NULL)",
     # The confirmation owed: one row, its offset NULL where none is owed.
     "CREATE TABLE IF NOT EXISTS owed(id INTEGER PRIMARY KEY CHECK(id = 1), offset_owed INTEGER)",
     "INSERT OR IGNORE INTO owed(id, offset_owed) VALUES (1, NULL)",
@@ -238,19 +248,20 @@ def _checked_outcome(value: object) -> TelegramOutcome:
     return value
 
 
-def _checked_label(value: object) -> PeopleSet:
-    """Check :meth:`SqliteTelegramIntakeRecord.fix_labels`'s label before any I/O.
+def _checked_viewers(value: object) -> Viewers:
+    """Check :meth:`SqliteTelegramIntakeRecord.fix_labels`'s viewers before any I/O.
 
-    Judged by :func:`~ai_assistant.core.types.people_set_may_be_written` from its stored
-    fields alone (ADR-0393 §2:3), so a set built round validation is refused, not stored.
+    Judged by :func:`~ai_assistant.core.types.stamp_may_be_stored` from their stored
+    fields alone (ADR-0417 §10:1), so viewers built round validation are refused, not
+    stored.
 
     Raises:
-        ValueError: If ``value`` is not a set a write may carry.
+        ValueError: If ``value`` are not viewers a write may store.
     """
-    if not isinstance(value, PeopleSet) or not people_set_may_be_written(value):
+    if not isinstance(value, Viewers) or not stamp_may_be_stored(value):
         msg = (
-            "in this milestone a label is anyone, the owner or no one "
-            f"(ADR-0393 §2:3), got {describe_untrusted(value)}"
+            "viewers a label holds are anyone, or name no person but the owner "
+            f"(ADR-0417 §10:2), got {describe_untrusted(value)}"
         )
         raise ValueError(msg)
     return value
@@ -265,18 +276,47 @@ def _label_from(row: Sequence[object]) -> TelegramUpdateLabel:
         TelegramIntakeRecordError: If the row does not make a label this store writes.
     """
     msg = "a stored label row is corrupt"
-    label = row[1]
-    if type(label) is not str:
+    viewers = row[1]
+    if type(viewers) is not str:
         raise TelegramIntakeRecordError(msg)
     try:
         held = TelegramUpdateLabel.model_validate(
-            {"update_id": row[0], "label": PeopleSet.model_validate_json(label)}
+            {"update_id": row[0], "viewers": Viewers.model_validate_json(viewers)}
         )
     except (ValidationError, ValueError) as exc:
         raise TelegramIntakeRecordError(msg) from exc
-    if not people_set_may_be_written(held.label):
+    if not stamp_may_be_stored(held.viewers):
         raise TelegramIntakeRecordError(msg)
     return held
+
+
+def _upgrade_labels(conn: sqlite3.Connection) -> None:
+    """Convert every held label to viewers, in the opening transaction (ADR-0417 §8:4).
+
+    A people set becomes viewers, anyone as anyone and named people as named persons
+    (:func:`~ai_assistant.core.types.converted_viewers`). Every record is carried
+    (ADR-0326 §4:4); a label the earlier build could not have written is a damaged
+    file, refused whole with nothing changed (§5:1).
+
+    Raises:
+        TelegramIntakeRecordError: If a held label does not convert.
+    """
+    conn.execute("ALTER TABLE labels RENAME COLUMN label TO viewers")
+    rows = conn.execute("SELECT update_id, viewers FROM labels").fetchall()
+    converted: list[tuple[str, int]] = []
+    for update_id, label in rows:
+        try:
+            if type(label) is not str:
+                raise ValueError(label)
+            people = PeopleSet.model_validate_json(label)
+            if not people_set_may_be_written(people):
+                raise ValueError(label)
+            viewers = converted_viewers(people)
+        except (ValidationError, ValueError) as exc:
+            msg = "a stored label row is corrupt and cannot be converted (ADR-0417 §8:4)"
+            raise TelegramIntakeRecordError(msg) from exc
+        converted.append((viewers.model_dump_json(), update_id))
+    conn.executemany("UPDATE labels SET viewers = ? WHERE update_id = ?", converted)
 
 
 def _blocks_another(record: TelegramCallRecord) -> bool:
@@ -392,18 +432,22 @@ class SqliteTelegramIntakeRecord:
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
             ).fetchone()[0]
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if tables and version not in {UNLABELLED_SCHEMA_VERSION, _SCHEMA_VERSION}:
+            upgradable = {UNLABELLED_SCHEMA_VERSION, PEOPLE_SET_SCHEMA_VERSION}
+            if tables and version not in {*upgradable, _SCHEMA_VERSION}:
                 conn.execute("ROLLBACK")
                 msg = (
                     f"the telegram intake record at {self._path!r} has schema version "
                     f"{version}; this build writes version {_SCHEMA_VERSION} and upgrades "
-                    f"version {UNLABELLED_SCHEMA_VERSION}"
+                    f"versions {UNLABELLED_SCHEMA_VERSION} and {PEOPLE_SET_SCHEMA_VERSION}"
                 )
                 raise TelegramIntakeRecordError(msg)
-            # A new file and one at the earlier label alike: every statement creates only
-            # what the file does not hold, so the earlier label's upgrade is the labels'
-            # table, created empty in this one transaction with the label's step, or
-            # neither (ADR-0326 §4:3). Nothing it held moves (§4:4).
+            # The labels' people sets become viewers first (ADR-0417 §8:4), in this one
+            # transaction with the label's step, or neither (ADR-0326 §4:3).
+            if tables and version == PEOPLE_SET_SCHEMA_VERSION:
+                _upgrade_labels(conn)
+            # A new file and one at an earlier label alike: every statement creates only
+            # what the file does not hold, so the unlabelled label's upgrade is the
+            # labels' table, created empty (ADR-0326 §4:3). Nothing else moves (§4:4).
             for statement in _SCHEMA:
                 conn.execute(statement)
             conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
@@ -590,11 +634,11 @@ class SqliteTelegramIntakeRecord:
                 conn.execute("UPDATE owed SET offset_owed = ? WHERE id = 1", (owed,))
 
     async def fix_labels(
-        self, update_ids: Sequence[int], label: PeopleSet
-    ) -> Mapping[int, PeopleSet]:
-        """Hold ``label`` for each named update holding none, and return each one's label.
+        self, update_ids: Sequence[int], viewers: Viewers
+    ) -> Mapping[int, Viewers]:
+        """Hold ``viewers`` for each named update holding none, and return each one's.
 
-        One transaction: the first label held wins, and a stored label that is corrupt
+        One transaction: the first viewers held win, and a stored row that is corrupt
         refuses the call with nothing written.
 
         Raises:
@@ -603,26 +647,26 @@ class SqliteTelegramIntakeRecord:
                 label is corrupt.
         """
         named = _checked_update_ids(update_ids)
-        fixed = _checked_label(label)
+        fixed = _checked_viewers(viewers)
         if not named:
             return {}
         return await self._run(
             self._fix_labels_sync, tuple(sorted(set(named))), fixed.model_dump_json()
         )
 
-    def _fix_labels_sync(self, named: tuple[int, ...], label: str) -> dict[int, PeopleSet]:
+    def _fix_labels_sync(self, named: tuple[int, ...], viewers: str) -> dict[int, Viewers]:
         placeholders = ", ".join("?" for _ in named)
         with self._transaction("fix updates' labels") as conn:
             conn.executemany(
-                "INSERT OR IGNORE INTO labels(update_id, label) VALUES (?, ?)",
-                [(one, label) for one in named],
+                "INSERT OR IGNORE INTO labels(update_id, viewers) VALUES (?, ?)",
+                [(one, viewers) for one in named],
             )
             rows = conn.execute(
-                "SELECT update_id, label FROM labels "  # noqa: S608 — only placeholders are interpolated
+                "SELECT update_id, viewers FROM labels "  # noqa: S608 — only placeholders are interpolated
                 f"WHERE update_id IN ({placeholders}) ORDER BY update_id ASC",
                 named,
             ).fetchall()
-            held = {entry.update_id: entry.label for entry in map(_label_from, rows)}
+            held = {entry.update_id: entry.viewers for entry in map(_label_from, rows)}
             if set(held) != set(named):
                 msg = "the telegram intake record lost a label it was fixing"
                 raise TelegramIntakeRecordError(msg)
@@ -835,7 +879,7 @@ class SqliteTelegramIntakeRecord:
                 f"SELECT {_CALL_COLUMNS} FROM calls ORDER BY seq ASC"  # noqa: S608 — only constants are interpolated
             ).fetchall()
             labels = conn.execute(
-                "SELECT update_id, label FROM labels ORDER BY update_id ASC"
+                "SELECT update_id, viewers FROM labels ORDER BY update_id ASC"
             ).fetchall()
             return offset, intake, calls, labels
 

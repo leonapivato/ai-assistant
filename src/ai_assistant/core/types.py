@@ -28471,21 +28471,30 @@ class TelegramPollClaim(BaseModel):
 
 
 class TelegramUpdateLabel(BaseModel):
-    """One update's audience label, as the intake record keeps it (ADR-0393 §5:1).
+    """One update's viewers, as the intake record keeps them (ADR-0393 §5:1, ADR-0417 §6).
 
-    Fixed once, at the line's first intake of the update, as the line's chat's start
-    level then, and kept beside the update until the record drops the update. Like the
-    rest of the record it holds no text, no sender and no time.
+    Fixed once, at the line's first intake of the update, as the line's chat's starting
+    viewers then (ADR-0414 §2:6), and kept beside the update until the record drops the
+    update. No stamp: viewers alone (ADR-0417 §6's table). Like the rest of the record it
+    holds no text, no sender and no time.
+
+    For the length of the build (ADR-0417 §9:2) the built ``label`` is a read-only value
+    derived from the viewers (:func:`derived_people`), never stored or sent.
 
     Attributes:
         update_id: Telegram's id for the update.
-        label: The label the line's first intake of it fixed.
+        viewers: The viewers the line's first intake of it fixed.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     update_id: int = Field(strict=True, ge=0, lt=_TELEGRAM_ID_CEILING)
-    label: PeopleSet
+    viewers: Viewers
+
+    @property
+    def label(self) -> PeopleSet:
+        """The built label, derived from :attr:`viewers` (ADR-0417 §9:2)."""
+        return derived_people(self.viewers)
 
 
 class TelegramIntakeExport(BaseModel):
@@ -31281,6 +31290,62 @@ def derived_reach(score: Score) -> PeopleSet:
     if privacy.is_anyone:
         return PeopleSet.anyone()
     return PeopleSet.named(people=privacy.persons)
+
+
+def derived_people(viewers: Viewers) -> PeopleSet:
+    """The people set viewers give, where a record stores viewers alone (ADR-0417 §9).
+
+    As :func:`derived_reach` reads a score's privacy: anyone where they are anyone, and
+    otherwise the persons they name, entities and groups left out, which narrows and
+    never widens (§9's note "Where it is total"). It gives a built ``label`` and
+    ``start_level`` from a record §6 gives viewers in place of a people set.
+
+    Args:
+        viewers: The viewers.
+
+    Returns:
+        The people set.
+
+    Raises:
+        TypeError: If ``viewers`` is not :class:`Viewers`.
+    """
+    held = _a_viewers(viewers)
+    if held.is_anyone:
+        return PeopleSet.anyone()
+    return PeopleSet.named(people=held.persons)
+
+
+def converted_viewers(people: PeopleSet) -> Viewers:
+    """The viewers a stored people set converts to (ADR-0417 §8:4).
+
+    Anyone as anyone, and named people as named persons. A people set naming a group
+    converts to no viewers here: no built writer stored one (ADR-0393 §2:3), and a group
+    is resolved only by the code that fixes a stamp (§3:7).
+
+    Args:
+        people: The people set as it was stored.
+
+    Returns:
+        The viewers.
+
+    Raises:
+        TypeError: If ``people`` is not a :class:`PeopleSet`.
+        ValueError: If it names a group, or a person by an identifier not of the scheme.
+    """
+    given: object = people
+    if not isinstance(given, PeopleSet):
+        msg = f"a people set is expected, not {describe_untrusted(given)}"
+        raise TypeError(msg)
+    if people.is_anyone:
+        return Viewers.anyone()
+    if people.groups:
+        msg = "a people set naming a group converts to no viewers (ADR-0417 §8:4, §3:7)"
+        raise ValueError(msg)
+    viewers = Viewers.named(people.people)
+    if viewers.persons != viewers.names:
+        msg = "a people set's people convert to persons' identifiers alone (ADR-0417 §8:4)"
+        raise ValueError(msg)
+    return viewers
 
 
 def derived_placement(score: Score) -> Placement:

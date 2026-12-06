@@ -309,6 +309,7 @@ if TYPE_CHECKING:
         Unknown,
         UserMessage,
         UtcInstant,
+        Viewers,
         WalkPosition,
         WithdrawLoweringResult,
     )
@@ -15608,37 +15609,39 @@ class TelegramIntakeRecord(Protocol):
         ...
 
     async def fix_labels(
-        self, update_ids: Sequence[int], label: PeopleSet
-    ) -> Mapping[int, PeopleSet]:
-        """Fix each named update's audience label once, and return the label each holds.
+        self, update_ids: Sequence[int], viewers: Viewers
+    ) -> Mapping[int, Viewers]:
+        """Fix each named update's viewers once, and return the viewers each holds.
 
-        ADR-0393 §5:1 for the line: code fixes a message's label once, at the line's
-        intake, as its place's start level then. Called at each intake of the updates,
+        ADR-0393 §5:1 for the line, with ADR-0417 §6's viewers in place of its label:
+        code fixes a message's viewers once, at the line's intake, as its place's
+        starting viewers then (ADR-0414 §2:6). Called at each intake of the updates,
         before their activation is admitted and so before :meth:`take_in` marks them.
-        In one step it holds ``label`` for each named update that holds none, and
-        **the first label held wins**: an update that holds one keeps it, whatever
-        ``label`` is now, so an intake retried after its marking failed reads the label
-        its first intake fixed, a restart between the two included. No member changes a
-        held label; one goes only where the class docstring's "What it keeps" drops its
-        update, or by :meth:`clear`.
+        In one step it holds ``viewers`` for each named update that holds none, and
+        **the first viewers held win**: an update that holds some keeps them, whatever
+        ``viewers`` are now, so an intake retried after its marking failed reads the
+        viewers its first intake fixed, a restart between the two included. No member
+        changes held viewers; they go only where the class docstring's "What it keeps"
+        drops their update, or by :meth:`clear`.
 
-        It holds a label whatever the record holds of the update otherwise, and writes
+        It holds viewers whatever the record holds of the update otherwise, and writes
         nothing else: no update is taken in, answered or dealt with by it.
 
         Args:
             update_ids: As :meth:`take_in`'s: at most 1000 update ids, each an ``int``
                 in ``[0, 2**63)``; duplicates are permitted.
-            label: The label to fix where an update holds none, a set
-                :func:`~ai_assistant.core.types.people_set_may_be_written` allows.
+            viewers: The viewers to fix where an update holds none, viewers
+                :func:`~ai_assistant.core.types.stamp_may_be_stored` allows (ADR-0417
+                §10:1).
 
         Returns:
-            Every named update's label, keyed by update id: the one it held, or
-            ``label`` where it held none. A fresh mapping on every call.
+            Every named update's viewers, keyed by update id: the ones it held, or
+            ``viewers`` where it held none. A fresh mapping on every call.
 
         Raises:
             ValueError: Before any I/O, if ``update_ids`` is malformed as
-                :meth:`take_in`'s, or ``label`` is not a set
-                :func:`~ai_assistant.core.types.people_set_may_be_written` allows.
+                :meth:`take_in`'s, or ``viewers`` are not viewers
+                :func:`~ai_assistant.core.types.stamp_may_be_stored` allows.
             TelegramIntakeRecordError: If the record cannot be written, or a stored
                 label is corrupt. Nothing is written.
         """
