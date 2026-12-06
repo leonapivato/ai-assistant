@@ -7,10 +7,10 @@ call of the work keeps its bar (§8:3), a place off the list is still not writte
 authorizer with the check deciding, and end to end over the engine and the Task Scheduler.
 
 ADR-0407 §10:2: what a call run under a ticket contributes, a task it sets, a note, a profile
-field, a narrowed memory's say, carries its tapper's voice alone, at the strength the tap
-came by, never the work's with anyone's voice in it; where it folds a stored record, taken
-with what the record carries. Over each runner inside a work holding the owner and anyone's
-voice, and end to end from a tap on a request a work holding anyone's voice wrote.
+field, carries its tapper's voice alone, at the strength the tap came by, never the work's
+with anyone's voice in it. Over each runner inside a work holding the owner and anyone's
+voice, and end to end from a tap on a request a work holding anyone's voice wrote. The one
+runner that folded a stored record, ``keep_private``'s, retired with ADR-0414 §5:7.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from phases_support import open_conversation, phases_harness, until, written
-from sight_support import holder, in_a_work
+from sight_support import in_a_work
 from task_support import AT, activation, seams, spawn_effect
 from test_authorizer_say_check import (
     _CHAT,
@@ -74,7 +74,6 @@ from ai_assistant.core.types import (
     CheckedFor,
     CheckOutcomeKind,
     DueNow,
-    Memory,
     MessageAuthor,
     PeopleSet,
     PermissionDecision,
@@ -93,7 +92,6 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.authorizer import RoundMessage, Verdict
-from ai_assistant.orchestration.narrowing import KEEP_PRIVATE, MEMORY_ARGUMENT, KeepPrivateCalls
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.story_calls import NOTE_ARGUMENT, NOTE_STORY, STORY_ARGUMENT
@@ -104,7 +102,6 @@ from ai_assistant.testing import (
     FakePermissionLineStore,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.memories import memory
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -510,26 +507,6 @@ async def test_a_ticket_whose_tap_is_not_held_falls_back_to_the_works_voices() -
 
     (note,) = await _notes(stories, trip)
     assert (note.say, note.level) == (BOTH, Sureness.NORMAL)
-
-
-@_MODES
-async def test_a_memory_narrowed_under_a_ticket_folds_its_tapper_with_what_it_carries(
-    *, decides: bool
-) -> None:
-    """§10:2's second sentence: a write that folds a stored record takes the tapper's voice
-    with what the record carries (ADR-0395 §3:5), never the work's anyone's."""
-    world = _World()
-    request = await _ticket(world, SPAWN)
-    store = (await _stores())[1]
-    await store.add(memory("m:diet", "Eats no meat."))
-    calls = KeepPrivateCalls(stores=holder(memory=store), now=lambda: AT)
-    plain = _story_call(KEEP_PRIVATE, {MEMORY_ARGUMENT: "m:diet"})
-    with _after_a_search((str(request.id), _tap(Sureness.WEAK)), decides=decides):
-        await calls.run(_ticketed(plain, request))
-
-    held = await store.get("m:diet")
-    assert isinstance(held, Memory)
-    assert (held.say, held.level) == _written(Sureness.WEAK, decides=decides)
 
 
 # --- §10:2 end to end: a request a work holding anyone's voice wrote, then a tap --------------

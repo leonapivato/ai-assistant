@@ -13,8 +13,8 @@ Two ways of finding the declarations, so that neither passes vacuously:
 The table pins each declaration's how and bar, as the owner chose them on 2026-11-24
 (#3678, "The default grants"): normal for what leaves the hub, weak for the rest; how
 ``allowed`` on every one. A change to one is a visible diff here, and a declaration the
-table does not name fails the sweep. One is declared since at a bar of none: the model's
-narrowing of a score, which is free (ADR-0393 §4:7, ADR-0390 §4:2). Two look-ups that leave
+table does not name fails the sweep. The model's narrowing of a score, once declared at a
+bar of none, retired with ADR-0414 §5:7. Two look-ups that leave
 the hub were lowered to weak at the owner's word of 2026-12-01 ("yes lower those bars"): the
 web search and the forecast read, each with its canonical fake. They and the clock are at none
 since, as anyone's voice may use them with no card (ADR-0407 §8:2), and so are the look-ups of
@@ -42,9 +42,9 @@ _WEAK: Final = (GrantHow.ALLOWED, Sureness.WEAK)
 _NORMAL: Final = (GrantHow.ALLOWED, Sureness.NORMAL)
 _NONE: Final = (GrantHow.ALLOWED, Sureness.NONE)
 
-#: The declarations at a bar of none that leave nothing, apart from the owner's rule: the
-#: narrowing (ADR-0393 §4:7) and the clock (ADR-0407 §8:2).
-_FREE: Final = frozenset({"keep_private", "current_time"})
+#: The declaration at a bar of none that leaves nothing, apart from the owner's rule: the
+#: clock (ADR-0407 §8:2).
+_FREE: Final = frozenset({"current_time"})
 
 #: The look-ups that leave the hub at a bar of none (ADR-0407 §8:2), apart from the owner's rule
 #: of 2026-11-24.
@@ -119,8 +119,6 @@ DEFAULT_GRANTS: Final[dict[str, tuple[str, tuple[GrantHow, Sureness]]]] = {
     "answer_offer": ("answer_offer", _WEAK),
     # Asking the work's person for a yes: none, as anyone may (ADR-0407 §8:2).
     "request_approval": ("request_approval", _NONE),
-    # Narrowing a score: none, as narrowing is free (ADR-0393 §4:7).
-    "keep_private": ("keep_private", _NONE),
 }
 
 
@@ -191,7 +189,7 @@ def test_normal_is_what_leaves_the_hub_less_the_lowered_look_ups(
     swept: dict[str, list[tuple[str, ToolDefinition]]],
 ) -> None:
     """The owner's rule as declared: a bar of normal where a call leaves the hub; none for
-    a narrowing, which leaves nothing (ADR-0393 §4:7), and for the clock; none for the
+    the clock, which leaves nothing; none for the
     search and the forecast, which leave the hub and change nothing, and for the look-ups
     of the hub's own records and ``request_approval``, which stay in it (ADR-0407 §8:2)."""
     for tool_id, held in swept.items():

@@ -30,7 +30,6 @@ from ai_assistant.orchestration.authorizer import _needs_you_by_rule
 from ai_assistant.orchestration.lookups import LOOK_UPS
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.orchestration.narrowing import KEEP_PRIVATE
 from ai_assistant.orchestration.person_calls import PERSON_MODEL_CALLS
 from ai_assistant.orchestration.planning import (
     PLANNING_PROMPT,
@@ -70,7 +69,6 @@ _OFFERED: Final[tuple[ToolDefinition, ...]] = (
     *STORY_CALLS,
     *TASK_SCHEDULER_CALLS,
     *MATTER_CALLS,
-    KEEP_PRIVATE,
 )
 
 _OWN: Final = "It changes only the system's own records."
@@ -112,15 +110,13 @@ _AGREED: Final[dict[str, str]] = {
     "list_tasks": _NOTHING,
     "stop_work": f"{_OWN} Safe to repeat.",
     "answer_offer": f"{_OWN} Safe to repeat.",
-    # ADR-0393 §4:7: declared after the walk, its line generated as every other's is.
-    "keep_private": f"{_OWN} Safe to repeat.",
 }
 
 
 def test_every_tool_offered_has_an_agreed_line() -> None:
-    """The 31 declarations and ``run_approved`` are the 32 the owner walked (§5), and
-    ``keep_private`` (ADR-0393 §4:7) the one declared since."""
-    assert len(_OFFERED) == len(_AGREED) == 32
+    """The 31 declarations and ``run_approved`` are the 32 the owner walked (§5);
+    ``keep_private``, declared since, retired with ADR-0414 §5:7."""
+    assert len(_OFFERED) == len(_AGREED) == 31
     assert {str(one.capability) for one in _OFFERED} == set(_AGREED)
     assert RUN_APPROVED_TOOL not in _AGREED
 
