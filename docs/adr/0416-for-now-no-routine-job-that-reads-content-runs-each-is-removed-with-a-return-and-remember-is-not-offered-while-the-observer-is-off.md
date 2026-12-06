@@ -1,6 +1,6 @@
 # 416. For now no routine job that reads content runs: each is removed with a return, and `remember` is not offered while the observer is off
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: one ruling of the owner's of 2026-12-06, and what follows from it. It states its status
   and scope (§1), the rule (§2), the jobs that do not run (§3), what keeps running (§4), that not
