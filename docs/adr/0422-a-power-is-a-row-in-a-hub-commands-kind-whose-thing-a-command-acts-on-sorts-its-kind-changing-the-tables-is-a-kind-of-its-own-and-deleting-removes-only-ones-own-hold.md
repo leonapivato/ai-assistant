@@ -16,18 +16,18 @@
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field or code. It
   decides what admits a request to `AssistantEngine`'s commands in place of the device's command
   role (§3, §6), a fact a tool's code sorts a call by (§4), and what a record's holders, a holder's
-  slice and a record's privacy are once a stamp is withdrawn (§9), so it takes the adversarial and the
-  architecture review. Building it is a breaking change under golden rule 5, through the changes
+  slice and every sight are once a speaker withdraws from a record (§9), so it takes the
+  adversarial and the architecture review. Building it is a breaking change under golden rule 5, through the changes
   §12 names.
-- **Partially supersedes** ADR-0296 (§2:1's command role, §2:2, and §2:4 as it reaches a command, as what admits one),
-  ADR-0298 (§5:1's table, in the command role three of its rows require, and §5:6's command-role
-  limb), ADR-0367 (§7:1, §7:2, §7:4's bar and lapse limbs, and §7:11's limb ending what a removed
-  person gave), ADR-0376 (§6:2 to §6:5, as ADR-0415 and ADR-0418 read them of rows: the gate and
-  the maker), ADR-0414 (§2:3's last sentence, §3:3, §10:3, §10a:4 and §14:1, each in the addition
-  alone: a stamp withdrawn by deleting), ADR-0415 (§2:2's and §6:8's gate, §3:6 in the addition alone, and §6:11),
-  ADR-0417 (§4:1, §4:9, §4:10's *which are its holders*, §7:1 and §7:5, each in the addition
-  alone: a stamp withdrawn by deleting) and ADR-0418 (§4:5 in the addition alone, §9:3's *the owner's identity*,
-  and §9:4), each in the scope §11 gives.
+- **Partially supersedes** ADR-0296 (§2:1's command role, §2:2, and §2:4 as it reaches a command, as
+  what admits one), ADR-0298 (§5:1's table, in the command role three of its rows require, and
+  §5:6's command-role limb), ADR-0367 (§7:1, §7:2 and §7:4's bar limb), ADR-0376 (§6:2 to §6:5, as
+  ADR-0415 and ADR-0418 read them of rows: the gate and the maker), ADR-0414 (§2:3's last sentence,
+  §8:1, §10:3 and §14:1, each in the addition alone: a speaker withdrawn from a record by deleting),
+  ADR-0415 (§2:2's and §6:8's gate, §3:6 in the addition alone, and §6:11), ADR-0417 (§4:10's *which
+  are its holders*, §7:1 and §7:5, each in the addition alone: a speaker withdrawn from a record by
+  deleting) and ADR-0418 (§4:5 in the addition alone, §9:3's *the owner's identity*, and §9:4), each
+  in the scope §11 gives.
 
 ## Context
 
@@ -285,12 +285,25 @@ hub. §6:10 is ADR-0415 §6:14 and §6:15 for command tables.
 > accounts or records without that person's grant (ADR-0365 §4:2, ADR-0367 §6:3, §7:7), and a row
 > on a kind over anything else reaches only what that leaves.
 
-§7:1 to §7:3 restate ADR-0367 §7:4's first sentence, §7:5 and §7:11 in rows, as the coordinator put
-them. A row once added stands until removed: it is the table's, not a delegation the giver keeps,
-so it does not lapse when its giver stops holding the kind, and the rows a removed person added
-stand, each seen by the owner and removable by whoever holds the top power. That is this decision's
-own, and replaces ADR-0367 §7:4's and §7:11's lapse (§11). A threshold is no longer bounded by the
-giver's: the speaker sets their own (§6:4).
+> **Normative.** A row naming a speaker records who gave it: a starting row the hub writes
+> (ADR-0418 §3:2) has no giver, and a row its speaker remakes at a new threshold keeps the giver of
+> the row it replaces.
+
+> **Normative.** A row lapses as far as its giver stops holding the kind that let them give it:
+> where the hub no longer reads a row on that kind for its giver, the row lapses.
+
+> **Normative.** A row lapses when its giver is removed.
+
+§7:1 to §7:3 and §7:6 to §7:8 restate ADR-0367 §7:4, §7:5 and §7:11 in rows, as the coordinator
+put them and, for the lapse, as the coordinator ruled on 2026-12-06 on this decision's second
+review: the lapse is merged, ADR-0367's own there (ADR-0367 §18), nothing the owner said on
+2026-12-06 removes it, and what their words leave out stays as it is. Who gave a row is already kept, every change to a table
+being recorded with who made it (ADR-0415 §6:14, ADR-0418 §2:5). A row a speaker remakes to change
+their own threshold (ADR-0418 §2:7) keeps its giver, so changing one's sureness never frees a row
+from its lapse; and the starting rows, which no one gave, lapse by neither rule, so the owner's row
+on the top power stands (§6:6). Lapse runs on: a row a lapsed row's speaker gave lapses in turn. Of
+ADR-0367 §7:4 only the bar is replaced: a threshold is no longer bounded by the giver's, the speaker
+setting their own (§6:4).
 
 §7:4 and §3:6's managed limb are the coordinator's ruling of 2026-12-06, made on this decision's
 first review, which corrects the coordinator's brief: the brief had a manager's powers as rows
@@ -333,32 +346,34 @@ speaker may then lower the threshold in a row naming them, outside the floor, to
 
 ### 9. Records and places
 
-> **Normative.** Deleting a record withdraws every stamp on it whose speaker is whoever deletes it,
-> and no other stamp.
+> **Normative.** Deleting a record withdraws whoever deletes it from that record, and no one else:
+> the stored record lists them among the speakers who have withdrawn from it.
 
-> **Normative.** A withdrawn stamp stays on the record, marked withdrawn, with its viewers, and
-> still limits who may see the record as it did: a deletion erases nothing, widens nothing and
-> takes no voice out of the record.
+> **Normative.** Withdrawing erases nothing: the record's text and every stamp on it stay, and its
+> privacy is read from its score as before, so a withdrawal widens nothing and takes no voice out
+> of the record.
 
-> **Normative.** The speaker of a withdrawn stamp is no holder of the record: it leaves their
-> slice, no export of theirs holds it, and no widening of it asks them.
+> **Normative.** A speaker a record lists as withdrawn is no holder of it: it is out of their
+> slice, their export and their recall, and no widening of it asks them.
 
-> **Normative.** The speaker of a withdrawn stamp no longer sees the record.
+> **Normative.** A widening that would need the ticket of a speaker the record lists as withdrawn
+> is not done.
 
-> **Normative.** A withdrawn stamp gains no viewer, so a widening that would need it to is not
-> done.
+> **Normative.** Every sight counts a record as one that a speaker it lists as withdrawn may not
+> see.
 
-> **Normative.** Where every stamp on a record is withdrawn, nobody may see it, every other viewer
-> included: it stays stored, no person sees it, no model is shown it and no export holds it.
+> **Normative.** A record that lists every one of its holders as withdrawn, Unknown and the hub
+> among them, is shown to no activation and held in no export, as a rule on the stored record.
 
-> **Normative.** A withdrawn stamp stays withdrawn in every score it goes into.
+> **Normative.** A vouch makes the voucher's new record without the list of the record vouched for
+> (ADR-0414 §11:2).
 
-> **Normative.** A tool call that deletes a record withdraws the stamps of the activation's
-> requesters on it, and no other.
+> **Normative.** A tool call that deletes a record withdraws the activation's requesters from it,
+> and no one else.
 
-> **Normative.** Any one who may see a record may withdraw Unknown's stamps on it (ADR-0414 §14:2).
+> **Normative.** Any one who may see a record may withdraw Unknown from it (ADR-0414 §14:2).
 
-> **Normative.** Withdrawing the hub's stamps on a record is a command of a kind over anything else.
+> **Normative.** Withdrawing the hub from a record is a command of a kind over anything else.
 
 > **Normative.** Exporting gives the caller their own slice, and of it only what they may see.
 
@@ -369,33 +384,37 @@ speaker may then lower the threshold in a row naming them, outside the floor, to
 
 §9:1 is the owner's: "Deleting removes your own hold only". §9:6 is their amendment, that a record
 with no holder "doesnt delete, its just essentially uselessly there", which is about a record whose
-every hold has been withdrawn and nothing else, with the coordinator's account of "uselessly there",
-told to the owner. Unknown's holds and the hub's are holds like any other: a record that carries
-only Unknown's or the hub's stamps, such as a stranger's message, is seen exactly as ADR-0414 has it
-(§3:2, §3:8, §13:1). Erasing a record whose every stamp is withdrawn from disk, and what was built
-on it, is forgetting ([#3983](https://github.com/leonapivato/ai-assistant/issues/3983)), not
-deleting.
+every hold has been withdrawn and nothing else. Unknown's holds and the hub's are holds like any
+other: a record that carries only Unknown's or the hub's stamps, such as a stranger's message, is
+seen exactly as ADR-0414 has it (§3:2, §3:8, §13:1), until someone who may see it withdraws
+Unknown (§9:9). Erasing a record every holder has withdrawn from, from disk, and what was built on
+it, is forgetting ([#3983](https://github.com/leonapivato/ai-assistant/issues/3983)), not deleting.
 
-§9:2 to §9:5 and §9:7 are the coordinator's ruling of 2026-12-06 on how a hold is removed, made
-on this decision's first review. ADR-0414 reads a record's privacy as whoever is in the viewers of
-every hold on it (§3:3), and lets a voice out of a record only through specific methods (§5:8).
-Taking the deleter's stamp off would widen the record to whoever the other stamps let see it,
-without the tickets ADR-0414 §10:3 asks, and, for Unknown's stamp under §9:9, would take Unknown's
-voice out of the record with no vouch. So the stamp stays and still narrows the record; privacy is
-still read from the score alone, which now holds the mark (§11's amendments to ADR-0414 and
-ADR-0417). A withdrawn stamp has no holder to give a widening ticket, so the record never goes
-wider than it allows. §9:6 is the one way a deletion narrows anyone's sight but the deleter's: a
-second person who held no stamp on a record the owner and the hub hold keeps their sight when the
-owner deletes it, since the hub's stamp stands; where the owner's was the only stamp, they lose it
-(§10).
+§9:1 to §9:7 are the coordinator's rulings of 2026-12-06, made on this decision's first and second
+reviews, and are this decision's own; only §9:1's sentence and §9:6's amendment are the owner's.
+ADR-0414 reads a record's privacy as whoever is in the viewers of every hold on it (§3:3), and lets
+a voice out of a record only through specific methods (§5:8). Taking the deleter's stamp off would
+widen the record to whoever the other stamps let see it, without the tickets ADR-0414 §10:3 asks,
+and, for Unknown under §9:9, would take Unknown's voice out of the record with no vouch. A mark on
+each stamp would not do either: no `Viewers` value (ADR-0417 §3:4) can say "anyone but the
+deleter", and a record whose every stamp is withdrawn would have its sight brought back by joining
+its score with another. So the stamps stay and `privacy_of` stays as ADR-0417 §4:9 has it; the
+withdrawal is a list on the stored record, which slices, recall, export, widening and every sight
+read, and §9:6 binds the stored record, not a score. A record never goes wider than it was, since a
+widening that would need a withdrawer's ticket is not done. §9:6 is the one way a deletion narrows
+anyone's sight but the deleter's: a second person who held no stamp on a record the owner and the
+hub hold keeps their sight when the owner deletes it, since the hub is still its holder; where the
+owner's was the only stamp, they lose it (§10). §9:7 keeps the list on the record vouched for: the
+voucher's new record is theirs, as words they could have pasted as their own are (ADR-0414 §11's
+note).
 
 §9:8 is this decision's own: a tool that deletes deletes as a command does, for the requesters on
 whose authority the activation acts. §9:9 is ADR-0414 §14:2 read with §9:1, and §9:10 the
 coordinator's ruling: the hub's things are over anything else (§3:6), so at the start the owner
-alone withdraws the hub's stamps (§8:2). §9:11's own slice is the owner's yes; "only what they may
-see" is this decision's reading of ADR-0414 §3:3, since a slice can hold a record its holder cannot
-see (ADR-0417 §7's note) and an export shows its caller what it holds. A deletion and an export act
-only on the caller's own stamps and slice, so no kind of either reaches another's thing (ADR-0414
+alone withdraws the hub (§8:2). §9:11's own slice is the owner's yes; "only what they may see" is
+this decision's reading of ADR-0414 §3:3, since a slice can hold a record its holder cannot see
+(ADR-0417 §7's note) and an export shows its caller what it holds. A deletion and an export act
+only on the caller's own holds and slice, so no kind of either reaches another's thing (ADR-0414
 §14:2).
 
 §9:12 and §9:13 are the owner's yes to who holds a place, and answer ADR-0414 §7:5 and ADR-0415
@@ -412,11 +431,11 @@ phone stands at normal; a kitchen tablet linked to the owner stands at weak.
 | The owner adds a row from their locked phone | The phone holds the command role: done | The top power's row names the owner at normal; the phone's voice is the owner at normal: done |
 | The same from the kitchen tablet | The tablet holds the command role: done, whoever typed it | The owner at weak is short of the floor's normal: refused, saying why, no one asked (§3:10, §6:8) |
 | A device that establishes no speaker sends a command | Refused unless it holds the command role | Its voice is Unknown, which has no row: refused (§3:4, §3:5) |
-| A second person deletes a record that they and the owner hold | Not built | The own kind, its default row at normal: the second person's stamp is withdrawn; the record stays the owner's, seen as before, no wider; the second person no longer sees it (§9:1 to §9:4) |
-| The owner deletes a record held by the owner and the hub, which a second person who holds no stamp on it may see | Not built | The owner's stamp is withdrawn and the owner no longer sees it; the hub's stamp stands, so the second person still sees it (§9:1, §9:4) |
-| The owner deletes a record on which the owner's is the only stamp, which a second person may see | Not built | Every stamp is withdrawn: nobody may see it, the second person included; it stays stored, its text on disk and in backups (§9:6) |
-| The owner then withdraws the hub's stamp on a record they deleted | Not built | A command over the hub's things, the owner's row at normal: every stamp withdrawn, nobody may see it (§9:6, §9:10) |
-| A stranger's message, held by Unknown alone, that nobody deleted | Seen as built | Seen as ADR-0414 has it; any one who may see it may withdraw Unknown's stamp, after which nobody may (§9:6, §9:9) |
+| A second person deletes a record that they and the owner hold | Not built | The own kind, its default row at normal: the second person is withdrawn from it; the record stays the owner's, seen as before, no wider; the second person no longer sees it (§9:1 to §9:4) |
+| The owner deletes a record held by the owner and the hub, which a second person who holds no stamp on it may see | Not built | The owner is withdrawn and no longer sees it; its privacy is unchanged and the hub is still its holder, so the second person still sees it (§9:1, §9:2, §9:5) |
+| The owner deletes a record held by the owner and the hub, then withdraws the hub; a second person may see it | Not built | After the first, the second person still sees it; after the second, every holder is withdrawn: nobody may see it, the second person included; it stays stored, its text on disk and in backups (§9:6, §9:10) |
+| The owner deletes a record whose only holder is the owner, which a second person may see | Not built | Every holder is withdrawn: nobody may see it, the second person included (§9:6) |
+| A stranger's message, held by Unknown alone, that nobody deleted | Seen as built | Seen as ADR-0414 has it; any one who may see it may withdraw Unknown, after which, the hub not being a holder, nobody may (§9:6, §9:9) |
 | A backup job, an entity its holder set at normal, exports | Not built | The own kind's default row admits it at normal; it gets its own slice, the records carrying its stamp that it may see, and nothing of anyone else's (§5:1, §9:11) |
 | A second person given a row on the kind that changes permission tables, and no row on the top power | Not built | They may add and remove rows in a tool kind's table at normal; they cannot give anyone a row on any kind of command, that one included (§6:2, §6:9) |
 | A child added as managed, the owner naming a second person their manager with the stated power to change the starting viewers of the child's places | Not built | The child holds the own-thing kinds' default rows like anyone; the manager's request on the child's place sorts as the manager's own and passes its default row at normal; the same request on another managed child's place, with no such stated power, sorts as another's and is refused; the child is shown the stated power (§3:6, §7:4) |
@@ -439,30 +458,30 @@ This decision is the powers decision that ADR-0414 §7:5, §14:2 and §22, ADR-0
 | ADR-0298 §5:1's table, in the command role its command-or-query, setting-devices and forgetting rows require; §5:6's *the command role* | The kind's rows read for the request's one voice; the setting-devices row's known-device test and the forgetting row's end test stand | §3:3, §3:10 |
 | ADR-0367 §7:1: each power its own grant, scoped to one group or one thing | A row on a kind of command, the sort of §3:6 in place of the thing; answering a group's cards goes with groups and asking someone else | §2:3, §3:6 |
 | ADR-0367 §7:2: the owner every power over every group's things; each person every power over their own save adding and removing people | The starting rows: over one's own things a default row for any known speaker; over anything else the owner alone; groups' things left to groups | §8:1, §8:2 |
-| ADR-0367 §7:4, its *bar* and its lapse | A threshold is its speaker's own; a row given does not lapse with its giver | §6:4, §7:1 |
-| ADR-0367 §7:11, *and with them, under §7:4, every grant and power they gave* | Removing a person ends the rows naming them; rows they added stand | §7:3 |
+| ADR-0367 §7:4, its *bar* | A threshold is its speaker's own, not bounded by the giver's; the rest of §7:4 stands in rows, a row lapsing as far as its giver stops holding its kind | §6:4, §7:1, §7:6, §7:7 |
 | ADR-0376 §6:2 to §6:5, as ADR-0415 §11 and ADR-0418 §9 read them of rows: the commands admitted by the command role and by no row; made by the owner alone; the local socket past every line | Admitted by their kinds' rows; made by whoever a row on the top power or a permission-table kind names, recorded as the maker | §3:3, §6:3, §6:9 |
-| ADR-0414 §2:3's last sentence, §3:3, §10:3, §10a:4 and §14:1, each in the addition alone | A stamp withdrawn by deleting stays and still limits who may see the record; its speaker is no holder of it, none of its viewers and has it in no slice; it gains no viewer, so no widening needs or gets its speaker's ticket; and where every stamp is withdrawn nobody may see the record | §9:1 to §9:7 |
+| ADR-0414 §2:3's last sentence, §8:1, §10:3 and §14:1, each in the addition alone | A stored record lists the speakers who withdrew from it by deleting; each stays a speaker of its stamps and is no holder of it, has it in no slice, export or recall, is asked for no widening of it, and cannot see it in any sight or ceiling; a widening that would need their ticket is not done; its privacy is unchanged | §9:1 to §9:5 |
 | ADR-0415 §2:2 and §6:8, *gated as built, by the device's command role* | Admitted by the command kind's rows; no model and no confirmation request stand | §3:3, §3:10 |
 | ADR-0415 §3:6, in the addition alone | A kind may also be sorted by whose thing the call changes | §4:1 |
 | ADR-0415 §6:11: whoever acts for the hub; today the person who runs the hub | Whoever holds a row on the kinds of command that change a permission table; at the start the owner alone | §6:9, §8:2 |
-| ADR-0417 §4:1, §4:9, §4:10's *which are its holders*, §7:1 and §7:5, each in the addition alone | A `Stamp` carries a mark that it is withdrawn; `privacy_of` stays a function of the score alone, the meet of every stamp's viewers, a withdrawn one's included, less each withdrawn stamp's speaker, and nobody where every stamp is withdrawn; `holders_of`, a record's holders and a holder's slice leave out a withdrawn stamp | §9:1 to §9:7 |
+| ADR-0417 §4:10's *which are its holders*, §7:1 and §7:5, each in the addition alone | A stored record stores, beside its stamps, the list of speakers who withdrew from it; its holders and a holder's slice leave them out; `Stamp`, `Viewers`, `privacy_of` and `scores_together` stand | §9:1 to §9:6 |
 | ADR-0418 §4:5, in the addition alone | A call is also sorted by whose thing it changes, by its requesters | §4:1, §4:3 |
 | ADR-0418 §9:3's *with `by` the owner's identity* | `by` is the command's speaker | §2:4, §6:10 |
 | ADR-0418 §9:4: the five row members gated by the device's command role and by no row | Admitted by their kinds' rows, the floor's among them | §3:3, §6:8 |
 
-Answered, with no clause amended: ADR-0414 §7:5 (§9:12), §14:2 (§9:1, §9:9, §9:11) and §22's
-powers line; ADR-0415 §6:13 (§9:12, §9:13), §9:2 (§3:6 to §3:8, §4:1) and §13's first three powers items;
+Answered, with no clause amended: ADR-0414 §7:5 (§9:12), §14:2 (§9:1, §9:9, §9:11) and §22's powers
+line; ADR-0415 §6:13 (§9:12, §9:13), §9:2 (§3:6 to §3:8, §4:1) and §13's first three powers items;
 ADR-0417 §7:6 and §15's powers line, save who may change a group (§13); ADR-0418 §15's device roles
 line and its powers line's first half.
 
-Read through and standing: ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4's
-first sentence, §7:5, §7:7 to §7:10 and §7:12 read of rows, §8 read of rows, and §6:2 as ADR-0415
-left it; ADR-0369 §12 as ADR-0414 left it, §12:4 and §12:9 read by slices; ADR-0376 §6:1 and §6:6;
-ADR-0378 §5:2, the role act that links a device; ADR-0381, whose each connection is; ADR-0385 §6 as
-ADR-0414 and ADR-0417 §7:6 left it; ADR-0413 §2:5, §4:8 and §5:4; ADR-0414 §3:2, §3:8, §5:8,
-§13:1 and §14:2; ADR-0415 §2:1, §4, §6:1 to §6:7, §6:9, §6:14 and §6:15; ADR-0418 §2, §3, §6 and §7:3, a
-command that answers a confirmation request admitted by both its kind's row and §7:3.
+Read through and standing: ADR-0365 §3, §4:2 and §4:3; ADR-0367 §6:1, §6:3 and §6:4, §7:3, §7:4 save
+its bar, §7:5, §7:7 to §7:10, §7:11 save its limits and §7:12 read of rows (§7:1 to §7:3, §7:6 to
+§7:8), §8 read of rows, and §6:2 as ADR-0415 left it; ADR-0369 §12 as ADR-0414 left it, §12:4 and
+§12:9 read by slices; ADR-0376 §6:1 and §6:6; ADR-0378 §5:2, the role act that links a device;
+ADR-0381, whose each connection is; ADR-0385 §6 as ADR-0414 and ADR-0417 §7:6 left it; ADR-0413
+§2:5, §4:8 and §5:4; ADR-0414 §3:2, §3:3, §3:8, §5:8, §10a:4, §11, §13:1 and §14:2; ADR-0417 §3:4,
+§3:5, §4:1, §4:5 and §4:9; ADR-0415 §2:1, §4, §6:1 to §6:7, §6:9, §6:14 and §6:15; ADR-0418 §2, §3,
+§6 and §7:3, a command that answers a confirmation request admitted by both its kind's row and §7:3.
 
 ADR-0367 §7:6 and §9:4 are already superseded by ADR-0415, and its §7:11's limb on limits with
 them.
@@ -486,11 +505,11 @@ ADR-0418's lists are a separate build (§1:3).
 - **The row commands.** ADR-0418 §9's five members are made with `by` the owner's identity and
   gated as above; §6 needs the speaker as `by`, the floor (§6:8), normal or weak only (§3:9), and the
   owner's rows kept (§6:6, §6:7).
-- **A withdrawn stamp.** No stamp carries such a mark: a record's holders are its stamps' speakers
-  (`holders_of`, ADR-0417 §4:10). §9 needs a field on `Stamp` that marks it withdrawn, kept through
-  every score it enters, and `privacy_of`, `holders_of`, slices, widening and export to read it.
-  `AssistantEngine.forget` destroys a belief permanently today; it becomes a withdrawal of the
-  caller's stamps.
+- **A record's withdrawn speakers.** No record stores one: a record's holders are its stamps'
+  speakers (`holders_of`, ADR-0417 §4:10). §9 needs each stored record to keep the list of
+  speakers who withdrew from it, and slices, recall, export, widening, an activation's ceiling and
+  every other sight to read it; `Stamp` and `privacy_of` are untouched. `AssistantEngine.forget`
+  destroys a belief permanently today; it becomes a withdrawal of the caller.
 - **Export.** `AssistantEngine.export_domain` takes a home today and one holder after ADR-0417
   §7:6; §9:11 needs it read for the caller, of what the caller may see.
 - **Places.** Whose each connection is lives in `ThingRecordStore` (ADR-0381), which the hub writes
@@ -509,7 +528,7 @@ ADR-0418's lists are a separate build (§1:3).
 - **Groups:** who is in the household; a group's things and answering a group's cards; who may
   change a group.
 - **Forgetting** ([#3983](https://github.com/leonapivato/ai-assistant/issues/3983)): erasing a
-  record whose every stamp is withdrawn, and what was built on it (§9:6).
+  record every holder has withdrawn from, and what was built on it (§9:6).
 - **Device roles** ([#3801](https://github.com/leonapivato/ai-assistant/issues/3801)): what links a
   device once the command role admits no command, and which speaker and sureness each device
   establishes.
@@ -545,31 +564,32 @@ The owner's words are verbatim, from the coordinator's record of the powers walk
 §2:1's last limb, an input that starts an activation being no command; §2:4, a command's one voice;
 §3:1 to §3:5, kinds and rows for commands and the retirement of the device's command role, put to
 the owner in the words of §3's note and never objected to through three further messages, the later
-answers building on them, and not ruled; §3:6's managed limb, the coordinator's ruling (§7's
-note), correcting the brief; §3:7, an Unknown hold counted by ADR-0414 §3:2; §3:9 and
-§3:10, weak or normal only and a short request refused, the coordinator's, of which the refusal was
-put to the owner as left to a later decision; the reason rows keep a sureness (§3's note); §4:2's
-last limb, any other tool that may sort so; §4:3 and §4:4, a tool call sorted once by its requesters
-and the starting rows of a split tool's kinds; §5:2 and §5:3, the two differences kept for entities,
-put to the owner as the real reasons and not objected to; §6:3 and §6:4, the mirror of ADR-0415 §6:1
-and §6:2, put to the owner and not objected to; §6:5 to §6:7 and §6:10; the reading of the floor's
-kinds as including setting one's own threshold (§6's note); §6:9, a permission table changed by a
-kind of command like any other; §7:1 to §7:3, ADR-0367 §7 restated in rows by the coordinator, and
-the rows a giver added not lapsing; §7:4, a manager's stated powers kept as no rows, the
+answers building on them, and not ruled; §3:6's managed limb, the coordinator's ruling (§7's note),
+correcting the brief; §3:7, an Unknown hold counted by ADR-0414 §3:2; §3:9 and §3:10, weak or normal
+only and a short request refused, the coordinator's, of which the refusal was put to the owner as
+left to a later decision; the reason rows keep a sureness (§3's note); §4:2's last limb, any other
+tool that may sort so; §4:3 and §4:4, a tool call sorted once by its requesters and the starting
+rows of a split tool's kinds; §5:2 and §5:3, the two differences kept for entities, put to the owner
+as the real reasons and not objected to; §6:3 and §6:4, the mirror of ADR-0415 §6:1 and §6:2, put to
+the owner and not objected to; §6:5 to §6:7 and §6:10; the reading of the floor's kinds as including
+setting one's own threshold (§6's note); §6:9, a permission table changed by a kind of command like
+any other; §7:1 to §7:3 and §7:6 to §7:8, ADR-0367 §7 restated in rows by the coordinator, the lapse
+as the coordinator ruled on 2026-12-06 on this decision's second review, with a remade row keeping
+its giver and the starting rows having none; §7:4, a manager's stated powers kept as no rows, the
 coordinator's ruling of 2026-12-06 on this decision's first review, correcting the coordinator's
-brief, which had them as rows named when a person is added; §7:5,
-ADR-0365 §4:2 kept above the starting rows; §8:1 and §8:2's wording, put to the owner as quoted in
-§8's note and amended by the owner only in that entities are the same as people; §8:3 to §8:5, of
-which every starting row holding normal is this decision's pick; §9:2 to §9:5 and §9:7, a stamp
-withdrawn and kept, still limiting who may see, its speaker no holder and no viewer, and no widening
-past it, the coordinator's ruling of 2026-12-06 on this decision's first review; §9:6, the
-coordinator's reading of the owner's "uselessly there" as a record whose every stamp is withdrawn,
-its other viewers losing sight, and its "no person sees it, no model is shown it, no export holds
-it", told to the owner; §9:8, a tool's deletion; §9:9, ADR-0414 §14:2 read with §9:1; §9:10, the
-coordinator's ruling that withdrawing the hub's stamps is over the hub's things; §9:11's "only what
-they may see"; the export of one's own slice,
-put to the owner and not objected to; the cases (§10); every clause §11 names and what it reads as
-standing; §12; §13's list; and every wording.
+brief, which had them as rows named when a person is added; §7:5, ADR-0365 §4:2 kept above the
+starting rows; §8:1 and §8:2's wording, put to the owner as quoted in §8's note and amended by the
+owner only in that entities are the same as people; §8:3 to §8:5, of which every starting row
+holding normal is this decision's pick; §9:1's mechanism and §9:2 to §9:7, the withdrawal listed on
+the stored record, its stamps and privacy untouched, a withdrawer no holder and no viewer, no
+widening past them, a record every holder has withdrawn from shown to no one, and a vouch's new
+record without the list, the coordinator's rulings of 2026-12-06 on this decision's first and second
+reviews, unruled by the owner, whose F1 sentence alone is quoted for them; §9:6's "no person sees
+it, no model is shown it, no export holds it", told to the owner; §9:8, a tool's deletion; §9:9,
+ADR-0414 §14:2 read with §9:1; §9:10, the coordinator's ruling that withdrawing the hub is over the
+hub's things; §9:11's "only what they may see"; the export of one's own slice, put to the owner and
+not objected to; the cases (§10); every clause §11 names and what it reads as standing; §12; §13's
+list; and every wording.
 
 **Told to the owner and not ruled:** that deleting does not remove the text from disk or backups,
 and that erasing a record with no holder goes with forgetting (#3983). Unknown's and the hub's
@@ -592,20 +612,20 @@ holds being holds like any other is the coordinator's ruling of 2026-12-06.
   make themselves.
 - An entity holds powers as a person does, its holder setting how sure the hub must be of it; a
   backup job can export only its own slice.
-- Deleting a record withdraws only the caller's stamps and erases nothing. A record that other
-  stamps still hold stays seen by whoever could see it before, the deleter aside, and never wider:
-  so a record the owner deletes that the hub's stamp also holds stays visible to anyone else its
-  viewers name, until the owner also withdraws the hub's stamp by a command over the hub's things.
-- Where every stamp on a record is withdrawn, nobody may see it, a viewer who held no stamp on it
-  included: deleting the last hold takes it from them too. The record stays stored, shown to no
-  model and in no export, and its text stays on disk and in backups until forgetting is decided
-  (#3983).
-- A withdrawn stamp keeps narrowing whatever is written after the record is read, so a deleter's
-  old viewers go on bounding what others derive from it, and the deleter does not see those either.
+- Deleting a record withdraws only the caller from it and erases nothing; its stamps and privacy
+  stay. A record other holders still hold stays seen by whoever could see it before, the deleter
+  aside, and never wider: so a record the owner deletes that the hub also holds stays visible to
+  anyone else its viewers name, until the owner also withdraws the hub by a command over the hub's
+  things.
+- Where every holder of a record has withdrawn, nobody may see it, a viewer who held no stamp on it
+  included: the last withdrawal takes it from them too. The record stays stored, shown to no model
+  and in no export, and its text stays on disk and in backups until forgetting is decided (#3983).
+- A record someone else wrote from it afterwards still carries the deleter's stamp and can reach
+  them: what was built on a record is forgetting's (#3983).
 - A manager's powers are per managed person and read when a request is sorted, not rows: they
   cannot be raised or lowered by sureness on their own, only by the kind's row.
-- Harder: every command's code names its kinds, the wire's gate changes, `Stamp` gains a field
-  that `privacy_of`, `holders_of`, slices, widening and export read, and a manager's stated powers
+- Harder: every command's code names its kinds, the wire's gate changes, a stored record keeps
+  the list of who withdrew from it, which slices, widening, export and every sight read, and a manager's stated powers
   are a new record (§12).
 
 **Revisit** when a second person or a managed person is admitted, when confirming a command or
@@ -628,12 +648,14 @@ are decided, and if the owner rules any point §14 lists as this decision's own 
   "never" (§3:9).
 - **Taking the deleter's stamp off the record.** It would widen the record to whoever its other
   stamps let see it, and take a voice out of it with no vouch (§9's note).
+- **A withdrawn mark on the stamp.** The coordinator's ruling on the first review; no `Viewers`
+  value says "anyone but the deleter", and joining scores would bring sight back (§9's note).
 - **Counting Unknown's and the hub's holds as none.** Tried in this decision's first draft; it made
   a record never deleted from, such as a stranger's message, viewerless (§9's note).
 - **A manager's powers as rows.** The coordinator's brief; a row carries no thing, so it would reach
   every managed person alike (§7's note).
-- **A row that lapses with its giver.** ADR-0367 §7:4's lapse; not kept, since a row belongs to
-  the table and the owner sees and may undo every one (§7's note).
+- **A row that stands when its giver stops holding its kind.** This decision's first draft;
+  replaced by ADR-0367 §7:4's and §7:11's merged lapse, restated in rows (§7's note).
 - **Giving the owner a row on a split tool's other kind.** Not taken: the owner may not act
   through another person's things on the authority of a model's call, and the kind starts with no
   rows (§4:4).
