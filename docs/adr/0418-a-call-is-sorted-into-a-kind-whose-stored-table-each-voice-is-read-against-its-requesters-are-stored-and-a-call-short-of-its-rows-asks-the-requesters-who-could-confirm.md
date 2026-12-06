@@ -1,6 +1,6 @@
 # 418. A call is sorted into a kind whose stored table each voice is read against, its requesters are stored, and a call short of its rows asks the requesters who could confirm
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: the second contract decision of the one build of ADR-0413, ADR-0414 and ADR-0415, the
   one ADR-0417 calls "the check decision". It fixes the types, Protocol members and stored shapes
