@@ -1,6 +1,6 @@
 # 422. A power is a row in a hub command's kind, whose thing a command acts on sorts its kind, changing the tables is a kind of its own, and deleting removes only one's own hold
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: the owner's powers design, settled in a design walk with the coordinator on 2026-12-06,
   the mirror for hub commands of ADR-0415's permissions for tool calls. It states its status and
