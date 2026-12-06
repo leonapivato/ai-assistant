@@ -1,6 +1,6 @@
 # 421. While ADR-0416 keeps the observer out, the replay takes none of its calls and four seed classes need no case, and tooling over what a hub still holds keeps its subject
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Scope: a short decision turning two choices of the coordinator's that merged code already rests on
   (PR [#3993](https://github.com/leonapivato/ai-assistant/pull/3993)) into decisions, with the
