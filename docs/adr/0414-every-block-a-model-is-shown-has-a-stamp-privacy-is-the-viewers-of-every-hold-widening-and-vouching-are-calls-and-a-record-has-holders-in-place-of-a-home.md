@@ -25,7 +25,7 @@
   limb naming whom a work is for of §1:3, §2:7, §3:5, §3:7, §9:5 and §9:7), ADR-0369 (§2:1, §2:2,
   §2:6 to §2:8, §7:1, §9:1 to §9:3, §12:1 to §12:3, §12:5 to §12:8, §14:3, and what §1:3 to §1:5,
   §2:3, §2:4, §3:4, §3:7, §7:7, §8:2, §11:2, §12:4, §13:1, §13:3 and §14:4 rule by a domain),
-  ADR-0370 (§5:3 to §5:6, §5:9), ADR-0372 (§3:6's first sentence), ADR-0383 (§2:1 to §2:3, §3:1,
+  ADR-0370 (§5:3 to §5:6, §5:9), ADR-0372 (§3:6), ADR-0383 (§2:1 to §2:3, §3:1,
   §3:2, §4:1 to §4:7, §5:1 to §5:4, and what §1:2, §6:2, §6:4, §6:5, §6:8, §7:5, §8:3 and §10:3
   rule by a home), ADR-0384 (§3:2, §4:1, §4:2, §6:2, and what §1:2, §1:3, §3:1, §5:1 to §5:3
   and §6:1 rule by a domain), ADR-0385 (§2:1 to §2:3, §5:4, §6:1, §6:2, and what §1:2, §3:1, §3:3, §5:2, §6:3, §6:4
@@ -615,7 +615,7 @@ on. Replaced or narrowed:
 | ADR-0369 §1:3 to §1:5, §2:3, §2:4, §3:4, §3:7, §7:7, §8:2, §11:2, §12:4, §13:1, §13:3, §14:4, in what each rules by a domain | Read by the record's stamps and its holders; the rest of each stands | §14 |
 | ADR-0370 §5:3 to §5:6: a send beyond the mark needs a yes from whom its work is for, or is not done | A send short on privacy is not done and the model is told why; no yes for it | §6:8 |
 | ADR-0370 §5:9, *A card that asks for a yes under §5:3 passes the mark* | A card is a send, checked as any | §6:3 |
-| ADR-0372 §3:6's first sentence: a model narrows a block of its domain, or a record its work writes | Only as it writes a record, by the writing call's field; never an earlier record | §5:4, §5:7 |
+| ADR-0372 §3:6: a model narrows a block of its domain, or a record its work writes; a person narrows a block of their own domain | A model only as it writes a record, by the writing call's field; no one narrows a stored record afterwards | §5:4, §5:7 |
 | ADR-0383 §2:1 to §2:3, §3:1, §3:2, §4:1 to §4:7, §5:1 to §5:4: the home value, its stores, its writes, records with none | Retired with the home; a record carries stamps | §14:1, §14:3 |
 | ADR-0383 §1:2, §6:2, §6:4, §6:5, §6:8, §7:5, §8:3, §10:3, in what each rules by a home | A sight sees by stamps; its bound for whom a work is for retires, its bounds by sender and by a task's requesters stand; §8:3's guarantee holds by leaving out a name of a record the reader does not see | §3:3, §8:1, §10:15, §14 |
 | ADR-0384 §3:2, §4:1, §4:2, §6:2; §1:2, §1:3, §3:1, §5:1 to §5:3, §6:1 in what they rule by a domain | A run reads and writes by stamps; what upkeep may read and tend is a later decision, and the build that retires the home waits on it | §5:3, §8:4, §14:5 |
