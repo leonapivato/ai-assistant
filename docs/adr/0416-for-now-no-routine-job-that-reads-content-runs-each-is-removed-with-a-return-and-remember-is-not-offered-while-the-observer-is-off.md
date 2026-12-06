@@ -221,9 +221,9 @@ that say how a job runs, what it reads or writes, or where it lives:
 Read through and standing: ADR-0329 §2:1 and §2:3, planning writes no memory and `remember` none
 (§6:1 keeps them, and the alternative of §6 would amend them); ADR-0329 §7:5's instant and §17:1's
 catch-up, for the later decision (§5); ADR-0329 §19:3, which §6:1 keeps; ADR-0345 §2:4, which
-only the alternative of §6 would amend; ADR-0413 §6:16, whose subject is upkeep run as a work, which
-none of §3:1's jobs is (ADR-0384 §3:3), the permissions the hub holds staying with the permissions
-decision; and ADR-0414 §8:4, §14:5 and §22's line on the hub's own work, which §7:1 answers for now.
+only the alternative of §6 would amend; ADR-0413 §6:16 as ADR-0415 leaves it, whose subject is
+upkeep run as a work, which none of §3:1's jobs is (ADR-0384 §3:3), its last limb on the permissions
+the hub holds being ADR-0415's; and ADR-0414 §8:4, §14:5 and §22's line on the hub's own work, which §7:1 answers for now.
 
 ### 10. What building it would need
 
