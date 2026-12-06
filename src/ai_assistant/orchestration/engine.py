@@ -176,7 +176,6 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
-    converted_viewers,
     derived_people,
     describe_untrusted,
     episode_summary,
@@ -5133,8 +5132,8 @@ class Engine:
     async def _line_labels_fixed(self, taken: TelegramInput) -> tuple[PeopleSet, ...]:
         """Each line update's label: fixed at its first intake, and kept beside it (§5:1).
 
-        Fixed through the line's intake record as the chat's start level now, where the
-        update holds none: an update an intake retries, its marking having failed, keeps
+        Fixed through the line's intake record as the chat's starting viewers now, where
+        the update holds none: an update an intake retries, its marking having failed, keeps
         the label its first intake fixed, a restart between them included, so a level set
         since never reaches it.
 
@@ -5148,8 +5147,12 @@ class Engine:
         """
         intake = self._line_intake
         assert intake is not None  # noqa: S101 — only the line's intake calls this
-        level = await place_acts.start_level_now(self._place_settings, place_of(taken.channel))
-        held = await intake.fix_labels(taken.update_ids, converted_viewers(level))
+        # The place's starting viewers themselves, entities and groups kept (ADR-0417 §6's
+        # row), never the people set derived from them, which leaves both out.
+        viewers = await place_acts.starting_viewers_now(
+            self._place_settings, place_of(taken.channel)
+        )
+        held = await intake.fix_labels(taken.update_ids, viewers)
         # The record holds viewers (ADR-0417 §6); the label each input carries is the
         # people set they give, for the length of the build (§9:2).
         return tuple(derived_people(held[one]) for one in taken.update_ids)

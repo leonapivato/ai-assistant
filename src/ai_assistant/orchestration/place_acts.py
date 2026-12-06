@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     PlaceView,
     ThingKind,
     Viewers,
+    converted_viewers,
     derived_people,
     describe_untrusted,
 )
@@ -252,6 +253,42 @@ async def start_level_now(store: PlaceSettingsStore | None, place: str) -> Peopl
         _log.warning("start_level_unread", stage="intake", reason="store_failed")
         return audience_of(place)
     return _view(place, None if settings is None else settings.start_level).start_level
+
+
+def _viewers_of_both(first: Viewers, second: Viewers) -> Viewers:
+    """The viewers of both (ADR-0372 §2:2, as :func:`_people_of_both` reads a people set)."""
+    if first.is_anyone or second.is_anyone:
+        return Viewers.anyone()
+    return Viewers.named((*first.names, *second.names))
+
+
+async def starting_viewers_now(store: PlaceSettingsStore | None, place: str) -> Viewers:
+    """``place``'s starting viewers as they stand now: an update's (ADR-0417 §6).
+
+    :func:`start_level_now` in viewers, so nothing its record holds is lost on the way:
+    its record's starting viewers with its audience (ADR-0372 §2:2), or its audience where
+    it has none, entities and groups kept as the record holds them (ADR-0417 §6's
+    ``TelegramUpdateLabel`` row). A store not wired, a place string the store refuses, or a
+    fault reading it, reads as no record, so as its audience; the fault is logged.
+
+    Args:
+        store: The store of place settings, or ``None`` where none is wired.
+        place: The place, by its place string.
+
+    Returns:
+        Its starting viewers now.
+    """
+    audience = converted_viewers(audience_of(place))
+    if store is None:
+        return audience
+    try:
+        settings = await store.settings(place)
+    except PlaceSettingsStoreError, ValueError:
+        _log.warning("start_level_unread", stage="intake", reason="store_failed")
+        return audience
+    if settings is None:
+        return audience
+    return _viewers_of_both(audience, settings.starting_viewers)
 
 
 def _the_one_person(people: PeopleSet) -> str | None:

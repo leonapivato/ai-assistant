@@ -23,7 +23,10 @@ from test_engine import AT
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ActivationEnding,
     ChannelIdentity,
     ChannelInput,
@@ -38,13 +41,18 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordHome,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     converted_viewers,
     home_people,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.matters import held_inputs
-from ai_assistant.orchestration.place_acts import audience_of, start_level_now
+from ai_assistant.orchestration.place_acts import (
+    audience_of,
+    start_level_now,
+    starting_viewers_now,
+)
 from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlaceSettingsStore
 from ai_assistant.testing.scores import OWNERS_SAY
 
@@ -99,6 +107,24 @@ async def test_no_store_and_a_failing_store_read_as_the_audience() -> None:
 
 
 # --- the floor, written at admission and met at each join ----------------------------
+
+
+async def test_the_starting_viewers_now_keep_what_the_record_holds() -> None:
+    """ADR-0417 §6: an update's viewers are the place's starting viewers themselves, an
+    entity and a group kept, with its audience (ADR-0372 §2:2); its audience where it has
+    no record, or the store is missing or fails."""
+    store = FakePlaceSettingsStore()
+    held = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, COMMON_PROVIDERS_GROUP_ID))
+    await store.set_start_level("telegram:line-1", held)
+
+    assert await starting_viewers_now(store, "telegram:line-1") == held
+    assert await starting_viewers_now(store, "conversation:chat-1") == Viewers.named(
+        (OWNER_PERSON_ID,)
+    )
+    assert await starting_viewers_now(None, "informational_event:feed") == Viewers.anyone()
+    assert await starting_viewers_now(_failing(), "conversation:chat-1") == Viewers.named(
+        (OWNER_PERSON_ID,)
+    )
 
 
 def _joined(label: PeopleSet) -> JoinedInput:

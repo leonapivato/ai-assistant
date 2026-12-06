@@ -31,6 +31,8 @@ from test_engine import AT as ENGINE_AT
 
 from ai_assistant.core.errors import ModelError, TelegramIntakeRecordError
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
     Account,
@@ -225,6 +227,28 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
     record = processing(episode)
     assert record.trigger.labels == (expected,)
     assert record.floor == expected
+
+
+async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_among_them() -> (
+    None
+):
+    """ADR-0417 §6's ``TelegramUpdateLabel`` row: the intake record holds the chat's
+    starting viewers themselves, an entity and a group kept; the label the input carries is
+    the people set they give (§9:2), the owner alone."""
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=40))
+    settings = FakePlaceSettingsStore()
+    viewers = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, COMMON_PROVIDERS_GROUP_ID))
+    await settings.set_start_level(PLACE, viewers)
+    harness = _harness(line, place_settings=settings)
+    await harness.engine.start()
+
+    (episode,) = await _settled(harness)
+    await harness.engine.aclose()
+
+    (label,) = (await line.intake.export()).labels
+    assert label.viewers == viewers
+    assert processing(episode).trigger.labels == (PeopleSet.owner(),)
 
 
 async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_fixed() -> None:
