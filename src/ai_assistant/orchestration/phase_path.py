@@ -2801,6 +2801,9 @@ class PhaseWorking:
         # its facts after it hides nothing and shows nothing; ``None`` until then, and for
         # every round while the check counts.
         self.ceiling: tuple[CheckSubject, str | None, frozenset[str]] | None = None
+        # ADR-0368 §8:1: whether the work's first round offered ``send_text``, which a
+        # connections search reads (:attr:`CouldUse.texts`); ``None`` until it is briefed.
+        self.texts_offered: bool | None = None
         # ADR-0382 §2:2: for an approval's work, where its request was asked, as code read
         # it from the asking activation; ``None`` for every other work.
         self.asked_from: AskedFrom | None = None
@@ -6447,6 +6450,8 @@ class PhasePath:
             # where it is one, read through the one reader of it.
             owner_of=self._whose_own if requesters else None,
             requesters=requesters,
+            # ADR-0368 §8:1: whether ``send_text`` is offered is fixed at the first round.
+            texts=working.texts_offered,
         )
         working.could_show = could
         working.shown_connections = tuple(
@@ -6457,6 +6462,8 @@ class PhasePath:
         usable = capabilities_it_could_use(
             authority, offered, had=working.connections, own_place=bool(own), tickets=tickets
         )
+        working.texts_offered = TEXT_CAPABILITY in usable
+        working.could_show = replace(could, texts=working.texts_offered)
         if not decides:
             # ADR-0397 §7:4: the ceiling's offer, weighed as this one is, and counted, only
             # while the check counts.
