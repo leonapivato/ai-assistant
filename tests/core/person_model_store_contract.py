@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
     InputPart,
+    PeopleSet,
     PersonActHow,
     PersonModelAct,
     PersonModelRefusal,
@@ -62,6 +63,7 @@ from ai_assistant.core.types import (
     derived_level,
     derived_reach,
     derived_say,
+    holders_of,
     privacy_of,
     scores_together,
 )
@@ -1297,6 +1299,41 @@ class PersonModelStoreContract:
             assert derived_reach(written) == derived_reach(accepted.score)
             assert derived_say(written) == derived_say(suggested)
             assert derived_level(written) == derived_level(suggested)
+
+    async def test_the_owner_s_suggestion_accepted_as_no_one_s_comes_back_the_owner_s_alone(
+        self, store: PersonModelStore
+    ) -> None:
+        """Ruling A1 and the coordinator's rulings on PR #4021, point 1: a suggestion the
+        owner alone speaks in, accepted with a score whose privacy is no one, narrows the
+        change and its part under the owner's one stamp, which §4:3 keeps among its viewers.
+        So their privacy and mark come back the owner alone, no hub's stamp added: ADR-0417
+        §9's list of built values that do not come back unchanged, "a person's reach of no
+        one (it comes back that person alone, §4:3 forcing the holder among the viewers)".
+        Their holders are the suggestion's, unchanged."""
+        recorded = await store.record_suggestion(
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=OWNERS_STAMPS
+        )
+        assert recorded.record_id is not None
+        no_ones = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+        assert privacy_of(no_ones) == Viewers.no_one()
+
+        await store.accept_suggestion(
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=no_ones
+        )
+
+        model = await owner(store)
+        (change,) = model.changes
+        part = model.profile.part(ProfileField.ADDRESS)
+        assert part is not None
+        owner_alone = Viewers.named((OWNER_PERSON_ID,))
+        for written in (change.score, part.score):
+            assert privacy_of(written) == owner_alone
+            assert derived_reach(written) == PeopleSet.owner()
+            assert holders_of(written) == holders_of(OWNERS_STAMPS)
+            assert HUB_STAMP not in written.stamps
+            assert set(OWNERS_STAMPS.stamps) <= set(written.stamps)
+            assert derived_say(written) == derived_say(OWNERS_STAMPS)
+            assert derived_level(written) == derived_level(OWNERS_STAMPS)
 
     async def test_a_pin_an_acceptance_makes_takes_the_acceptance_s_score(
         self, store: PersonModelStore

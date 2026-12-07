@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Final
 from identity_support import owners_identities
 from test_chat_reader import _answered, _conversation, _episodes, _harness, _messages, _said
 from test_engine import AT
+from understanding_support import recall_stage
 
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
@@ -24,6 +25,7 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     InputSender,
     MessageAuthor,
+    PeopleSet,
     Placement,
     RecordHome,
     Say,
@@ -31,6 +33,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     Viewers,
     converted_score,
+    holders_of,
     narrowed_to,
     with_hubs_stamp,
 )
@@ -38,6 +41,7 @@ from ai_assistant.orchestration.conversations import WIDEST_STAMPS
 from ai_assistant.orchestration.engine import _chat_recorded
 from ai_assistant.orchestration.work_facts import chat_account
 from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
@@ -91,6 +95,40 @@ async def test_a_message_from_a_device_no_link_ties_is_a_strangers_at_none() -> 
     processing = episode.processing_record
     assert processing is not None
     assert (processing.trigger.say, processing.trigger.level) == (Say.a_stranger(), Sureness.NONE)
+
+
+async def test_a_strangers_work_that_read_the_owners_record_stays_a_strangers_at_none() -> None:
+    """The coordinator's rulings on PR #4021 (issuecomment-7495122718), point 3: a
+    stranger's work, at none, whose run of recall read a record of the owner's, stands at
+    none, so its episode takes the recalled item's score in with the owner's stamp held as
+    Unknown at the same viewers (ADR-0417 §2:3). Its say and level stay the work's, a
+    stranger's at none (ADR-0395 §5:6), its home stays where it was, the shared things
+    (ADR-0431 §2:3), and the item's viewers still narrow it to the owner alone, as the tree
+    before the format step gave them; the item keeps the owner's score whole."""
+    store = FakeMemoryStore(now=lambda: AT)
+    await store.add(
+        memory("m-owners", "camping trip with Ada", placement=OWNERS_SCORE, say=Say.owner())
+    )
+    harness = _harness(identities=None, memory=store, recall=recall_stage(store))
+    conversation = await _conversation(harness)
+
+    await harness.engine.write_message(conversation, message=_said("m-1", "camping trip"))
+    await _answered(harness, conversation, 1)
+
+    (episode,) = await _episodes(store)
+    processing = episode.processing_record
+    assert processing is not None
+    assert processing.recall is not None
+    (item,) = processing.recall.items
+    assert item.id == "m-owners"
+    assert holders_of(item.score) == {OWNER_PERSON_ID}
+    assert (episode.say, episode.level, episode.home) == (
+        Say.a_stranger(),
+        Sureness.NONE,
+        RecordHome.shared(),
+    )
+    assert OWNER_PERSON_ID not in holders_of(episode.score)
+    assert episode.placement.reach == PeopleSet.owner()
 
 
 async def test_the_decision_is_made_once_as_the_message_arrives() -> None:

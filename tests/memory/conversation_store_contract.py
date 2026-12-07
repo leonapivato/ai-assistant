@@ -78,6 +78,7 @@ from ai_assistant.core.types import (
     Viewers,
     converted_score,
     derived_placement,
+    holders_of,
     privacy_of,
     rule_score,
 )
@@ -1288,6 +1289,44 @@ class ConversationStoreContract:
         assert isinstance(replied, TranscriptMessage)
         assert replied.score == Score.of(public, *OWNERS_STAMPS.stamps)
         assert privacy_of(replied.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (replied.say, replied.level, replied.home) == (
+            OWNERS_SAY,
+            Sureness.NORMAL,
+            RecordHome.owners(),
+        )
+
+    async def test_the_owners_reply_to_a_message_seen_by_no_one_comes_back_the_owners_alone(
+        self, store: ConversationStore
+    ) -> None:
+        """Ruling A1 and the coordinator's rulings on PR #4021, point 1: the owner's reply to
+        a message whose privacy is no one is narrowed under its one speaker, the owner, whom
+        §4:3 keeps among the viewers. So its privacy comes back the owner alone, no hub's
+        stamp added: ADR-0417 §9's list of built values that do not come back unchanged, "a
+        person's reach of no one (it comes back that person alone, §4:3 forcing the holder
+        among the viewers)". Its holders are the ones it was handed, unchanged."""
+        conversation_id = await _chat(store)
+        seen_by_no_one = Score.of(
+            *OWNERS_STAMPS.stamps, Stamp(speaker=UNKNOWN, viewers=Viewers.no_one())
+        )
+        assert privacy_of(seen_by_no_one) == Viewers.no_one()
+        await store.append_message(
+            conversation_id,
+            _said("Who?", message_id="m-0").model_copy(update={"score": seen_by_no_one}),
+        )
+        public = Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+        handed = Score.of(public)
+        reply = _said("Me.", message_id="m-1", replies_to=1).model_copy(update={"score": handed})
+
+        await store.append_message(conversation_id, reply)
+
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        replied = page.entries[1]
+        assert isinstance(replied, TranscriptMessage)
+        assert replied.score == Score.of(public, *OWNERS_STAMPS.stamps)
+        assert privacy_of(replied.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert replied.placement.reach == PeopleSet.owner()
+        assert holders_of(replied.score) == holders_of(handed) == {OWNER_PERSON_ID}
         assert (replied.say, replied.level, replied.home) == (
             OWNERS_SAY,
             Sureness.NORMAL,

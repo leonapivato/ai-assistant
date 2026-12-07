@@ -216,6 +216,7 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     converted_score,
+    derived_level,
     episode_taken_with_its_parts,
     reach_score,
     rests_on_recorded_external_content,
@@ -627,7 +628,11 @@ def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
     if processing is None:
         return episode
     return episode.model_copy(
-        update={"score": episode_taken_with_its_parts(episode.score, processing)}
+        update={
+            "score": episode_taken_with_its_parts(
+                episode.score, processing, at_none=derived_level(episode.score) is Sureness.NONE
+            )
+        }
     )
 
 

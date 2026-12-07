@@ -6216,9 +6216,13 @@ class PlanStoreContract:
                 _WRITABLE_SCORES["the-owners"],
                 _WRITABLE_SCORES["no-ones"],
                 # Ruling A1: the owner alone speaks in the spawn, so §4:3 keeps the owner
-                # among the narrowing stamp's viewers; the meet (no one) is not reached.
+                # among the narrowing stamp's viewers; the meet (no one) is not reached. The
+                # mark comes back the owner alone, no hub's stamp added: ADR-0417 §9's list
+                # of built values that do not come back unchanged, "a person's reach of no
+                # one (it comes back that person alone, §4:3 forcing the holder among the
+                # viewers)" (the coordinator's rulings on PR #4021, point 1).
                 Viewers.named((OWNER_PERSON_ID,)),
-                PeopleSet.no_one(),
+                PeopleSet.owner(),
                 id="the-owners-replacing-no-ones",
             ),
             pytest.param(
@@ -6269,7 +6273,11 @@ class PlanStoreContract:
         one and an entity alone included, save where the spawn's one speaker is a person
         §4:3 keeps among the viewers; and its mark, derived from the score (§9:2), is the
         meet of the two privacies, where the built one was the spawn's alone (the PR's
-        reading 44)."""
+        reading 44), save that same case: there the mark comes back the owner alone, as
+        ADR-0417 §9's list of built values that do not come back unchanged names it ("a
+        person's reach of no one (it comes back that person alone, §4:3 forcing the holder
+        among the viewers)"), with no hub's stamp added. Its holders are the spawn's,
+        unchanged."""
         await _written(store, "t-old", score=replaced)
 
         new = await _written(store, "t-new", replaces="t-old", score=spawn)

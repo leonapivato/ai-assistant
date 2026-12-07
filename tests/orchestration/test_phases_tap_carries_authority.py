@@ -52,20 +52,27 @@ from ai_assistant.core.types import (
     CallCheckKind,
     CallOutcomeKind,
     CheckedFor,
+    EpisodicMemory,
+    PeopleSet,
     ProposedCall,
+    RecordHome,
     RoundResponse,
     Say,
     Sureness,
+    Viewers,
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    holders_of,
+    lowest_sureness,
+    privacy_of,
 )
 from ai_assistant.orchestration.say_check import SayCheckMode
 
 if TYPE_CHECKING:
     from test_engine import Harness
 
-    from ai_assistant.core.types import ApprovalRequest, EpisodicMemory, PlanningExchange
+    from ai_assistant.core.types import ApprovalRequest, PlanningExchange
 
 State = ApprovalRequestState
 _OWNER: Final = Say.owner()
@@ -181,6 +188,16 @@ async def test_a_tap_at_none_carries_an_unidentified_senders_authority_once_it_d
 
     # ADR-0417 §9's note: a person at none comes back a stranger.
     assert (episode.say, episode.level) == (Say.a_stranger(), Sureness.NONE)
+    # The coordinator's rulings on PR #4021 (issuecomment-7495122718), point 3: the work
+    # stands at none, so its episode takes its trigger in with every person's stamp held as
+    # Unknown at the same viewers (ADR-0417 §2:3): its derived home stays the work's, the
+    # shared things (ADR-0402 §2:2, ADR-0431 §2:3), though the trigger, kept whole, carries
+    # its request's owner at normal.
+    assert episode.home == RecordHome.shared()
+    assert OWNER_PERSON_ID not in holders_of(episode.score)
+    processing = episode.processing_record
+    assert processing is not None
+    assert OWNER_PERSON_ID in holders_of(processing.trigger.score)
     approvals = [one for one in rounds.handed if one.asked_from is not None]
     assert approvals
     if decides:
@@ -332,3 +349,136 @@ async def test_a_taps_work_taking_another_taps_outcome_keeps_its_level() -> None
     (taken,) = processing.joined
     assert (taken.say, taken.level) == (_OWNER, Sureness.NORMAL)
     assert (episode.say, episode.level) == (_OWNER, Sureness.NORMAL)
+
+
+@pytest.mark.parametrize("second", [None, Sureness.NORMAL], ids=["at-none", "at-normal"])
+async def test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none(
+    second: Sureness | None,
+) -> None:
+    """ADR-0402 §3:1, while the check counts (from the switch a work carrying none writes no
+    request, §2): the work a tap at none started stands at none, asks again, and takes the
+    second tap's outcome over. The coordinator's rulings on PR #4021 (issuecomment-7495122718),
+    point 3: while the work stands at none its episode takes each part in with every
+    person's stamp held as Unknown at the same viewers (ADR-0417 §2:3), so the owner's
+    stamps its trigger carries, and a second tap's at normal its joined input carries, raise
+    nothing: its say and level stay a stranger's at none and its home the shared things
+    (ADR-0402 §2:2, §3:1's "raises no level"), as the tree before the format step gave them,
+    each part keeping its own score whole."""
+    taking = _AsksAgainAndTakesItOver()
+    harness = _harness(_Planner(_asks, taking), identities=_linked())
+    await harness.engine.start()
+    try:
+        conversation = await open_conversation(harness)
+        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
+        (first,) = await _until_requests(harness, 1)
+        await _frozen(harness, str(first.activation_id))
+        await _tapped(harness, first, State.APPROVED, None)
+        requests = await _until_requests(harness, 2)
+        (again,) = [one for one in requests if one.id != first.id]
+        work = str(again.activation_id)
+        await _tapped(harness, again, State.APPROVED, second)
+
+        async def offered() -> bool:
+            state = harness.engine._running_state(work)
+            return state is not None and bool(state.offers)
+
+        await until(offered, what="the second outcome to be offered to the first tap's work")
+        taking.gate.set()
+        episode = await _frozen(harness, work)
+    finally:
+        await harness.engine.aclose()
+
+    assert taking.took
+    processing = episode.processing_record
+    assert processing is not None
+    (taken,) = processing.joined
+    assert OWNER_PERSON_ID in holders_of(processing.trigger.score)
+    assert (OWNER_PERSON_ID in holders_of(taken.score)) is (second is not None)
+    assert (episode.say, episode.level, episode.home) == (
+        Say.a_stranger(),
+        Sureness.NONE,
+        RecordHome.shared(),
+    )
+    assert OWNER_PERSON_ID not in holders_of(episode.score)
+
+
+class _TakesItOverAndEnds:
+    """The owner's work: it asks, waits, takes the outcome over and ends, telling nothing."""
+
+    def __init__(self) -> None:
+        self.gate = asyncio.Event()
+        self.waited = False
+        self.took = False
+
+    async def __call__(self, exchange: PlanningExchange) -> RoundResponse:
+        if not exchange.steps:
+            return RoundResponse(calls=(_ask(),))
+        if not self.waited:
+            self.waited = True
+            await self.gate.wait()
+            return RoundResponse(calls=(text_call("I asked for your yes.", call_id="m-2"),))
+        offer = _offer(exchange)
+        if offer is not None and not self.took:
+            self.took = True
+            take = ProposedCall(
+                call_id="take-1", name="answer_offer", arguments={"offer": offer, "take": True}
+            )
+            return RoundResponse(calls=(take,))
+        return RoundResponse()
+
+
+async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_the_owner() -> None:
+    """ADR-0402 §3:1, once the check decides: the owner's work at normal asks, and its
+    episode is written with the owner's stamp; it then takes a tap at none over, which
+    lowers its sureness to none, so it stands at none (its state's level, ADR-0395 §5:1).
+    The coordinator's ruling 3 completed (PR #4021 issuecomment-7495364425): no write of
+    the episode drops or re-holds a stamp an earlier write stored, and none moves its home
+    toward the shared things (ADR-0417 §4:5, ADR-0431 §2:4); what a write adds from then
+    holds every person's stamp as Unknown. So this one case comes back changed, as the
+    ruling lists it: where the build held none, the episode derives the owner with a
+    stranger at the owner's lowest sureness, nothing it held dropped, its home and privacy
+    the build's. The tree before the format step refused each write from the fall ("a
+    write never takes anyone out of a record's say"), ended capture and deleted the
+    episode; its last stored write is ``earlier``'s. Its other half, a work at none before
+    any write stored a person's stamp, is
+    :func:`test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none`."""
+    taking = _TakesItOverAndEnds()
+    harness = _checked_harness(_Planner(taking), _Rounds())
+    _deciding(harness, decides=True)
+    await harness.engine.start()
+    try:
+        conversation = await open_conversation(harness)
+        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
+        (request,) = await _until_requests(harness, 1)
+        asking = str(request.activation_id)
+        earlier = await harness.memory.get(f"activation:{asking}")
+        await _tapped(harness, request, State.APPROVED, None)
+
+        async def offered() -> bool:
+            state = harness.engine._running_state(asking)
+            return state is not None and bool(state.offers)
+
+        await until(offered, what="the approval's input to be offered to the asking work")
+        taking.gate.set()
+        episode = await _frozen(harness, asking)
+    finally:
+        await harness.engine.aclose()
+
+    assert taking.took
+    assert isinstance(earlier, EpisodicMemory)
+    assert earlier.processing_record is not None
+    assert earlier.processing_record.is_open
+    assert OWNER_PERSON_ID in holders_of(earlier.score)
+    assert (earlier.home, earlier.placement.reach) == (RecordHome.owners(), PeopleSet.owner())
+    processing = episode.processing_record
+    assert processing is not None
+    (taken,) = processing.joined
+    assert taken.facts is not None
+    assert taken.facts.level is Sureness.NONE, "the work falls to none"
+    assert set(earlier.score.stamps) <= set(episode.score.stamps), "nothing stored is dropped"
+    assert episode.home == earlier.home == RecordHome.owners()
+    assert (
+        privacy_of(episode.score) == privacy_of(earlier.score) == Viewers.named((OWNER_PERSON_ID,))
+    )
+    assert episode.say == _BOTH
+    assert episode.level is lowest_sureness(episode.score, OWNER_PERSON_ID) is Sureness.NORMAL

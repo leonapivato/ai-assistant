@@ -18,6 +18,8 @@ from ai_assistant.core.errors import (
     UnderstandingError,
 )
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
+    HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNKNOWN,
@@ -32,6 +34,8 @@ from ai_assistant.core.types import (
     ControllerRule,
     ControllerStage,
     DigestOutcome,
+    InputSender,
+    JoinedInput,
     LabelKind,
     NewConversation,
     PeopleSet,
@@ -62,6 +66,7 @@ from ai_assistant.core.types import (
     WholeTextReply,
     reach_score,
     said_score,
+    scores_together,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -700,3 +705,107 @@ def test_an_activation_a_person_stopped_freezes_naming_no_taker() -> None:
 
     assert record.reason is ProcessingReason.STOPPED
     assert record.taken_over_by is None
+
+
+# --- an episode's score while its work stands at none (the coordinator's rulings on PR #4021) --
+
+_OWNERS_LINE = ChannelIdentity(channel_type="telegram", instance_id="owner-line")
+_EVENT = ChannelIdentity(channel_type="informational_event", instance_id="thermostat")
+#: The owner's identified sender standing at none: a link lowered to none (ADR-0417 §5:5).
+_OWNER_AT_NONE = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
+_OWNER_ALONE = Viewers.named((OWNER_PERSON_ID,))
+#: What an earlier write stored: the owner at normal for the owner alone, and the hub's.
+_STORED = Score.of(
+    HUB_STAMP,
+    Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER_ALONE, sureness=Sureness.NORMAL),
+)
+#: What a write at none builds: the owner's stamp held as Unknown at its viewers.
+_BUILT_AT_NONE = Score.of(HUB_STAMP, Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
+
+
+def _line_work(sender: InputSender) -> ActivationState:
+    """A work on the owner's line, its one message sent by ``sender``."""
+    message = RecordedInputMessage(
+        text="book it", sent_at=_AT, sender=sender, score=said_score(OWNERS_SAY, LOWERS_NOTHING)
+    )
+    return admit_channel(
+        ChannelInput(target=_OWNERS_LINE, payload=TextChannelPayload(text="book it")),
+        WholeTextReply(),
+        clock=lambda: _AT,
+        id_factory=lambda: _ID,
+        messages=(message,),
+    )
+
+
+def _joined_by(sender: InputSender) -> JoinedInput:
+    """An input from ``sender`` joining a work, its messages as admission stamps them."""
+    (message,) = _line_work(sender).trigger.messages
+    return JoinedInput(
+        joined_at=_AT + timedelta(seconds=5),
+        channel=_OWNERS_LINE,
+        messages=(message,),
+        score=message.score,
+    )
+
+
+def test_a_work_falling_to_none_keeps_every_stamp_an_earlier_write_of_its_episode_stored() -> None:
+    """The coordinator's rulings on PR #4021, ruling 3 completed (issuecomment-7495364425):
+    the owner's work at normal writes its episode with the owner's stamp, then an input
+    whose identified sender stands at none joins it (``joined`` in ``work_facts``), so its
+    state holds none (ADR-0395 §5:1's fold, never a union of stamps). A write from then
+    takes its parts' persons' stamps as Unknown, and drops and re-holds none an earlier
+    write stored (ADR-0417 §4:5, ADR-0431 §2:4)."""
+    state = _line_work(OWNER_SENDER)
+    assert not state.episode_at_none()
+    assert state.episode_score(_STORED) == _STORED
+
+    state.take_inputs([_joined_by(_OWNER_AT_NONE)], merged=["act-0"])
+
+    assert state.said_now()[1] is Sureness.NONE
+    assert state.episode_at_none()
+    held = state.episode_score(_BUILT_AT_NONE)
+    assert held == scores_together(_STORED, _BUILT_AT_NONE)
+    assert set(_STORED.stamps) <= set(held.stamps)
+    # And every later write at none keeps them too.
+    assert set(_STORED.stamps) <= set(state.episode_score(_BUILT_AT_NONE).stamps)
+
+
+def test_a_work_not_at_none_scores_each_write_as_built() -> None:
+    """Not at none, each write's score is the one it builds, as before: the freezing write
+    scores the episode at the mark where the open writes scored it at its home's people
+    (ADR-0393 §4:4, §4:3), so no earlier write's is taken in."""
+    state = _line_work(OWNER_SENDER)
+    wider = Score.of(
+        HUB_STAMP,
+        Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL),
+    )
+    assert state.episode_score(_STORED) == _STORED
+    assert not state.episode_at_none()
+    assert state.episode_score(wider) == wider
+
+
+def test_a_work_at_none_from_its_start_is_at_none_and_holds_nothing_earlier() -> None:
+    """Ruling 3 unchanged: a work at none from its start (a stranger's) stands at none, and
+    its first write is the one it builds."""
+    state = _line_work(_OWNER_AT_NONE)
+    assert state.episode_at_none()
+    assert state.episode_score(_BUILT_AT_NONE) == _BUILT_AT_NONE
+
+
+def test_a_work_holding_lowers_nothing_does_not_stand_at_none() -> None:
+    """The coordinator's rulings on PR #4021, point 3: a work that is the hub's alone, whose
+    state holds ``LOWERS_NOTHING``, is not at none, so its writes are built whole. Its
+    state holds it where its input adds no one and no facts are recorded (the fold takes a
+    recorded sureness in, ``folded`` in ``orchestration/said.py``)."""
+    state = admit_channel(
+        ChannelInput(target=_EVENT, payload=TextChannelPayload(text="the boiler is on")),
+        None,
+        clock=lambda: _AT,
+        id_factory=lambda: _ID,
+        said=(ADDS_NO_ONE, LOWERS_NOTHING),
+    )
+    state.started_facts = None
+    assert state.said_now() == (ADDS_NO_ONE, LOWERS_NOTHING)
+    assert not state.episode_at_none()
+    assert state.episode_score(_STORED) == _STORED
+    assert state.episode_score(_BUILT_AT_NONE) == _BUILT_AT_NONE

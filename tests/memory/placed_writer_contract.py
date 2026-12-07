@@ -103,6 +103,7 @@ from ai_assistant.core.types import (
     Viewers,
     WholeTextReply,
     belief_summary,
+    derived_level,
     episode_taken_with_its_parts,
     privacy_of,
     reach_score,
@@ -207,7 +208,13 @@ def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
     """
     record = episode.processing_record
     assert record is not None
-    return episode.model_copy(update={"score": episode_taken_with_its_parts(episode.score, record)})
+    return episode.model_copy(
+        update={
+            "score": episode_taken_with_its_parts(
+                episode.score, record, at_none=derived_level(episode.score) is Sureness.NONE
+            )
+        }
+    )
 
 
 def _forwarded(name: str, account: int) -> EpisodicMemory:

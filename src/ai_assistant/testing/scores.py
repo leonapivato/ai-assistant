@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     Viewers,
     converted_score,
     derived_home,
+    derived_level,
     episode_taken_with_its_parts,
     said_taken_together,
     scores_together,
@@ -253,7 +254,10 @@ def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
     episode = message.model_copy(
         update={
             "processing_record": processing,
-            "score": episode_taken_with_its_parts(score, processing),
+            # The work stands at none where its own score, before its parts, derives none.
+            "score": episode_taken_with_its_parts(
+                score, processing, at_none=derived_level(score) is Sureness.NONE
+            ),
         }
     )
     return cast("M", episode)
@@ -326,7 +330,9 @@ def with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
     if record is None:
         return episode
     try:
-        score = episode_taken_with_its_parts(episode.score, record)
+        score = episode_taken_with_its_parts(
+            episode.score, record, at_none=derived_level(episode.score) is Sureness.NONE
+        )
     except TypeError, ValueError:
         return episode
     return episode.model_copy(update={"score": score})

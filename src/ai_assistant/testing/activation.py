@@ -312,6 +312,7 @@ class FakeActivation:
                     )
                 ),
                 processing,
+                at_none=self.trigger.level is Sureness.NONE,
             ),
             processing_record=processing,
         )
