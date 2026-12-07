@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.memories import memory, remembered_support
+from ai_assistant.testing.scores import placed_home_stamps
 
 _AT: Final = datetime(2026, 10, 15, 14, 15, tzinfo=UTC)
 _RECIPIENT: Final = "sam@example.com"
@@ -426,8 +427,6 @@ def test_the_approval_does_not_change_what_a_decision_authorises() -> None:
 def test_a_call_effect_carries_the_part_it_spends_and_a_message_none() -> None:
     """§4:9: the part key rides on a call's record; a message spends no part."""
     call = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="e1",
         activation_id="act-yes",
         round="r1",
@@ -436,18 +435,18 @@ def test_a_call_effect_carries_the_part_it_spends_and_a_message_none() -> None:
         decision_id="d1",
         claimed_at=_AT,
         part=_PART,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert call.part == _PART
     assert ActivationEffect.model_validate_json(call.model_dump_json()) == call
     with pytest.raises(ValidationError, match="spends no question part"):
         ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id="m1",
             activation_id="a",
             place="conv-1",
             claimed_at=_AT,
             part=_PART,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
 
 

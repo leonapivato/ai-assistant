@@ -87,9 +87,10 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     ToolOutcome,
     ToolResult,
-    home_people,
+    converted_score,
     home_score,
     parties_are_assistants,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.acting import TICKET_CLAIM_TEXT, Unwritten
 from ai_assistant.orchestration.activation_state import active_state, work_sight
@@ -1404,13 +1405,13 @@ class TaskManager:
             setting_connection=spawner.connection,
             # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
             # scored for its home's people, the person it is for, and that is its mark too;
-            # once it is, the setting work's mark as acting runs the call is both.
-            placement=(
-                home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at)
+            # once it is, the setting work's mark as acting runs the call is both. ADR-0417
+            # §6's plans row, §9:3: its instruction's say and level at that reach, converted,
+            # so its derived reach and mark are that one people set.
+            score=converted_score(
+                *said,
+                home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at),
             ),
-            mark=home_people(home) if setting is None else setting.mark_for(home),
-            say=said[0],
-            level=said[1],
             when=when,
             places=places,
             instruction=instruction,
@@ -1711,9 +1712,11 @@ def _command_effect(command: str, at: datetime) -> ActivationEffect:
     return ActivationEffect(
         id=f"effect:{uuid.uuid4().hex}",
         activation_id=command,
-        home=home,
-        # ADR-0393 §4:3: a record brought in outside any work is its home's people's.
-        placement=home_score(home, at=at),
+        # ADR-0393 §4:3: a record brought in outside any work is its home's people's; the
+        # owner's own act, lowering nothing, with the hub's stamp (ADR-0417 §6's plans row).
+        score=with_hubs_stamp(
+            converted_score(Say.owner(), LOWERS_NOTHING, home_score(home, at=at))
+        ),
         round=f"command:{command}",
         capability=SPAWN_CAPABILITY,
         values_digest="0" * 64,

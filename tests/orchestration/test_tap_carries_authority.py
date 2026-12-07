@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
@@ -72,7 +73,7 @@ from ai_assistant.orchestration.work_facts import (
     started,
     tapper,
 )
-from ai_assistant.testing.scores import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_SCORE
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import ApprovalRequest, LevelField
@@ -159,10 +160,6 @@ def _asking(level: Sureness = Sureness.NORMAL) -> ActivationState:
 def _task_work() -> ActivationState:
     """The owner's task's work, carrying their authority in advance at normal (ADR-0368 §6:1)."""
     task = ScheduledTask(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -176,6 +173,7 @@ def _task_work() -> ActivationState:
         set_at=_AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=_AT),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     return admit_channel(
         ChannelInput(target=SCHEDULE, payload=TextChannelPayload(text="book the table")),

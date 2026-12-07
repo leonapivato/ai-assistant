@@ -1,0 +1,2604 @@
+{
+ "activation_effects": [
+  {
+   "activation_id": "act-old",
+   "capability": "book_stay",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-eff-call",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "eff-call",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "activation_id": "act-old",
+   "capability": null,
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": null,
+   "home": {
+    "id": null,
+    "kind": "shared"
+   },
+   "id": "eff-message",
+   "outcome": "succeeded",
+   "part": null,
+   "place": "c-1",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": 3,
+   "reason": null,
+   "round": "r1",
+   "values_digest": null
+  },
+  {
+   "activation_id": "act-old",
+   "capability": "spawn",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-spawn-t-owner-rule",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "spawn-t-owner-rule",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "ae1e6aa3f819eaa9c7cffc68258f9c4ee54b5f0fe883b1fb02bf369b9c7aeca2"
+  },
+  {
+   "activation_id": "act-old",
+   "capability": "spawn",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-spawn-t-owner-once",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "spawn-t-owner-once",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "a147a94a9c63b91a3c685bc9ea4eb6aef258dcf8567f4e09cd599f29e13b1b82"
+  },
+  {
+   "activation_id": "act-guest",
+   "capability": "spawn",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-spawn-t-guest",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "spawn-t-guest",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "8e4b84ba468a5bca5b77ab729f1fc2dded294d14427ba5e73cc93b95f2066fc6"
+  },
+  {
+   "activation_id": "act-old",
+   "capability": "request_approval",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-ask-r-owner-pending",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "ask-r-owner-pending",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "request": "r-owner-pending",
+   "round": "r1",
+   "values_digest": "5c9ca4628bc475222f4982985eac750f5aba83ded77886a587d0ddecc823e72a"
+  },
+  {
+   "activation_id": "act-ask",
+   "capability": "request_approval",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-ask-r-owner-approved",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "ask-r-owner-approved",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "request": "r-owner-approved",
+   "round": "r1",
+   "values_digest": "1dd50f6929e86d8f5052128f2051b656efd5e32bca632f5adcba6e4c4ff7175f"
+  },
+  {
+   "activation_id": "act-guest",
+   "capability": "request_approval",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-ask-r-guest",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "ask-r-guest",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "request": "r-guest",
+   "round": "r1",
+   "values_digest": "5256c2e8a862a6aa2c3d1c7f9538893f47c127edc89afbd32188f9da99853a64"
+  },
+  {
+   "activation_id": "act-0395",
+   "capability": "spawn",
+   "claimed_at": "2026-11-30T20:00:00Z",
+   "decision_id": "d-owner-outside",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "e-owner-outside",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-11-30T20:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+   "activation_id": "act-0401",
+   "capability": "spawn",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-spawn-t-at-weak",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "spawn-t-at-weak",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "b958c808a4176007571d3cabeee28ecac92586b6445c7bab7eeada6a4a381b89"
+  },
+  {
+   "activation_id": "act-0401",
+   "capability": "spawn",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-spawn-t-at-none",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "spawn-t-at-none",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "0fb4466e94256df3a4e0f2d418b83ce8aa26d08314798825d93af6235b2eb4f9"
+  },
+  {
+   "activation_id": "act-0401",
+   "capability": "spawn",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-spawn-t-set-weak",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "spawn-t-set-weak",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "round": "r1",
+   "values_digest": "78fb77b3c44f0770a688fb923ed19160503f4ddb37521f6e2a2e219df3201fd5"
+  },
+  {
+   "activation_id": "act-0401-ask",
+   "capability": "request_approval",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-ask-r-at-weak",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "ask-r-at-weak",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "request": "r-at-weak",
+   "round": "r1",
+   "values_digest": "2d348d44571c94e5adf16fb60dd5f35ffd243b659b2b680c7cdb92a2c4413fed"
+  },
+  {
+   "activation_id": "act-0401-ask",
+   "capability": "request_approval",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-ask-r-at-none",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "ask-r-at-none",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "request": "r-at-none",
+   "round": "r1",
+   "values_digest": "bbfb139dbc9af75e2e59e13347e369cbaa9cac8c07a6a1b2b31b25a138343c8c"
+  },
+  {
+   "activation_id": "act-0401-ask",
+   "capability": "request_approval",
+   "claimed_at": "2026-01-01T00:00:00Z",
+   "decision_id": "d-ask-r-tapped-weak",
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "id": "ask-r-tapped-weak",
+   "outcome": null,
+   "part": null,
+   "place": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "position": null,
+   "reason": null,
+   "request": "r-tapped-weak",
+   "round": "r1",
+   "values_digest": "a9b66582a6d78a9a263d344ae9df2ff54b971050aa64f7c276f4cc8b614554f7"
+  }
+ ],
+ "approval_requests": [
+  {
+   "activation_id": "act-old",
+   "answer": null,
+   "call": {
+    "binding": null,
+    "deliberate_repeat": false,
+    "replaces": [],
+    "tool": {
+     "capability": "book_stay",
+     "cost": {
+      "amount": null,
+      "basis": "free",
+      "currency": null
+     },
+     "description": "Book a stay.",
+     "discloses": [],
+     "effect": "world",
+     "id": "stays",
+     "idempotency": "none",
+     "idempotency_window": null,
+     "latency": null,
+     "leaves_hub": true,
+     "outcome_can_be_unknown": true,
+     "parameters_schema": {
+      "properties": {
+       "hotel": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hotel"
+      ],
+      "type": "object"
+     },
+     "reads": [],
+     "result": "no_outside_text",
+     "reversibility": "irreversible",
+     "risk_level": "high",
+     "safe_to_repeat": false,
+     "side_effecting": true,
+     "system_supplied": [],
+     "writes": []
+    },
+    "values": {
+     "hotel": "the Ritz"
+    }
+   },
+   "cards": [],
+   "expires_at": "2026-01-02T00:00:00Z",
+   "id": "r-owner-pending",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "pushed_to": null,
+   "round": "r1",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "spent_by": null,
+   "state": "pending",
+   "ticket": null,
+   "why": "You asked me to book the stay for the trip.",
+   "written_at": "2026-01-01T00:00:00Z"
+  },
+  {
+   "activation_id": "act-ask",
+   "answer": {
+    "at": "2026-01-01T01:00:00Z",
+    "level": null,
+    "person": null,
+    "who": "user_tap_on_telegram_card"
+   },
+   "call": {
+    "binding": null,
+    "deliberate_repeat": false,
+    "replaces": [],
+    "tool": {
+     "capability": "book_stay",
+     "cost": {
+      "amount": null,
+      "basis": "free",
+      "currency": null
+     },
+     "description": "Book a stay.",
+     "discloses": [],
+     "effect": "world",
+     "id": "stays",
+     "idempotency": "none",
+     "idempotency_window": null,
+     "latency": null,
+     "leaves_hub": true,
+     "outcome_can_be_unknown": true,
+     "parameters_schema": {
+      "properties": {
+       "hotel": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hotel"
+      ],
+      "type": "object"
+     },
+     "reads": [],
+     "result": "no_outside_text",
+     "reversibility": "irreversible",
+     "risk_level": "high",
+     "safe_to_repeat": false,
+     "side_effecting": true,
+     "system_supplied": [],
+     "writes": []
+    },
+    "values": {
+     "hotel": "the hotel of r-owner-approved"
+    }
+   },
+   "cards": [
+    {
+     "place": {
+      "channel_type": "telegram",
+      "instance_id": "line",
+      "kind": "channel"
+     },
+     "position": 7,
+     "token": "tok-1"
+    }
+   ],
+   "expires_at": "2026-01-02T00:00:00Z",
+   "id": "r-owner-approved",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "pushed_to": null,
+   "round": "r1",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "spent_by": null,
+   "state": "approved",
+   "ticket": "held",
+   "why": "You asked me to book the stay for the trip.",
+   "written_at": "2026-01-01T00:00:00Z"
+  },
+  {
+   "activation_id": "act-guest",
+   "answer": null,
+   "call": {
+    "binding": null,
+    "deliberate_repeat": false,
+    "replaces": [],
+    "tool": {
+     "capability": "book_stay",
+     "cost": {
+      "amount": null,
+      "basis": "free",
+      "currency": null
+     },
+     "description": "Book a stay.",
+     "discloses": [],
+     "effect": "world",
+     "id": "stays",
+     "idempotency": "none",
+     "idempotency_window": null,
+     "latency": null,
+     "leaves_hub": true,
+     "outcome_can_be_unknown": true,
+     "parameters_schema": {
+      "properties": {
+       "hotel": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hotel"
+      ],
+      "type": "object"
+     },
+     "reads": [],
+     "result": "no_outside_text",
+     "reversibility": "irreversible",
+     "risk_level": "high",
+     "safe_to_repeat": false,
+     "side_effecting": true,
+     "system_supplied": [],
+     "writes": []
+    },
+    "values": {
+     "hotel": "the Ritz"
+    }
+   },
+   "cards": [],
+   "expires_at": "2026-01-02T00:00:00Z",
+   "id": "r-guest",
+   "level": "lowers_nothing",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:guest"
+    ]
+   },
+   "person": "person:guest",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:guest"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "pushed_to": null,
+   "round": "r1",
+   "say": {
+    "people": [
+     "person:guest"
+    ],
+    "stranger": false
+   },
+   "spent_by": null,
+   "state": "pending",
+   "ticket": null,
+   "why": "You asked me to book the stay for the trip.",
+   "written_at": "2026-01-01T00:00:00Z"
+  },
+  {
+   "activation_id": "act-0401-ask",
+   "answer": null,
+   "call": {
+    "binding": null,
+    "deliberate_repeat": false,
+    "replaces": [],
+    "tool": {
+     "capability": "book_stay",
+     "cost": {
+      "amount": null,
+      "basis": "free",
+      "currency": null
+     },
+     "description": "Book a stay.",
+     "discloses": [],
+     "effect": "world",
+     "id": "stays",
+     "idempotency": "none",
+     "idempotency_window": null,
+     "latency": null,
+     "leaves_hub": true,
+     "outcome_can_be_unknown": true,
+     "parameters_schema": {
+      "properties": {
+       "hotel": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hotel"
+      ],
+      "type": "object"
+     },
+     "reads": [],
+     "result": "no_outside_text",
+     "reversibility": "irreversible",
+     "risk_level": "high",
+     "safe_to_repeat": false,
+     "side_effecting": true,
+     "system_supplied": [],
+     "writes": []
+    },
+    "values": {
+     "hotel": "the hotel of r-at-weak"
+    }
+   },
+   "cards": [],
+   "expires_at": "2026-01-02T00:00:00Z",
+   "id": "r-at-weak",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "pushed_to": null,
+   "round": "r1",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "spent_by": null,
+   "state": "pending",
+   "ticket": null,
+   "why": "You asked me to book the stay for the trip.",
+   "written_at": "2026-01-01T00:00:00Z"
+  },
+  {
+   "activation_id": "act-0401-ask",
+   "answer": null,
+   "call": {
+    "binding": null,
+    "deliberate_repeat": false,
+    "replaces": [],
+    "tool": {
+     "capability": "book_stay",
+     "cost": {
+      "amount": null,
+      "basis": "free",
+      "currency": null
+     },
+     "description": "Book a stay.",
+     "discloses": [],
+     "effect": "world",
+     "id": "stays",
+     "idempotency": "none",
+     "idempotency_window": null,
+     "latency": null,
+     "leaves_hub": true,
+     "outcome_can_be_unknown": true,
+     "parameters_schema": {
+      "properties": {
+       "hotel": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hotel"
+      ],
+      "type": "object"
+     },
+     "reads": [],
+     "result": "no_outside_text",
+     "reversibility": "irreversible",
+     "risk_level": "high",
+     "safe_to_repeat": false,
+     "side_effecting": true,
+     "system_supplied": [],
+     "writes": []
+    },
+    "values": {
+     "hotel": "the hotel of r-at-none"
+    }
+   },
+   "cards": [],
+   "expires_at": "2026-01-02T00:00:00Z",
+   "id": "r-at-none",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "pushed_to": null,
+   "round": "r1",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "spent_by": null,
+   "state": "pending",
+   "ticket": null,
+   "why": "You asked me to book the stay for the trip.",
+   "written_at": "2026-01-01T00:00:00Z"
+  },
+  {
+   "activation_id": "act-0401-ask",
+   "answer": {
+    "at": "2026-01-01T01:00:00Z",
+    "level": "normal",
+    "person": "person:owner",
+    "who": "user_tap_on_telegram_card"
+   },
+   "call": {
+    "binding": null,
+    "deliberate_repeat": false,
+    "replaces": [],
+    "tool": {
+     "capability": "book_stay",
+     "cost": {
+      "amount": null,
+      "basis": "free",
+      "currency": null
+     },
+     "description": "Book a stay.",
+     "discloses": [],
+     "effect": "world",
+     "id": "stays",
+     "idempotency": "none",
+     "idempotency_window": null,
+     "latency": null,
+     "leaves_hub": true,
+     "outcome_can_be_unknown": true,
+     "parameters_schema": {
+      "properties": {
+       "hotel": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "hotel"
+      ],
+      "type": "object"
+     },
+     "reads": [],
+     "result": "no_outside_text",
+     "reversibility": "irreversible",
+     "risk_level": "high",
+     "safe_to_repeat": false,
+     "side_effecting": true,
+     "system_supplied": [],
+     "writes": []
+    },
+    "values": {
+     "hotel": "the hotel of r-tapped-weak"
+    }
+   },
+   "cards": [],
+   "expires_at": "2026-01-02T00:00:00Z",
+   "id": "r-tapped-weak",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "pushed_to": null,
+   "round": "r1",
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "spent_by": null,
+   "state": "approved",
+   "ticket": "held",
+   "why": "You asked me to book the stay for the trip.",
+   "written_at": "2026-01-01T00:00:00Z"
+  }
+ ],
+ "exported_at": "2026-12-06T09:00:00Z",
+ "observations": [
+  {
+   "attempts": [
+    {
+     "calls": [
+      {
+       "at": "2026-11-30T20:00:00Z",
+       "step": "scout"
+      }
+     ],
+     "end": null,
+     "started_at": "2026-11-30T20:00:00Z"
+    }
+   ],
+   "declines": [],
+   "episode": "activation:act-0395",
+   "findings": [
+    {
+     "annotations": null,
+     "candidate": null,
+     "claim": "Ada is the sister, and the listing is gone.",
+     "episode": "activation:act-0395",
+     "framed": [
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "Ada is the sister.",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:own",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-01-01T12:00:00Z",
+          "by": "remember",
+          "cites": {
+           "episode": "activation:held",
+           "message": null,
+           "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+         },
+         "set_at": null,
+         "set_by": null
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": null,
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-01-01T12:00:00Z",
+          "added_by": "remember",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+           "episode": "activation:held",
+           "message": null,
+           "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-01-01T12:00:00Z"
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      },
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "The listing is gone.",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:outside",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-01-01T12:00:00Z",
+          "by": "migration",
+          "cites": {
+           "part": "legacy",
+           "record": "old-1"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+         },
+         "set_at": null,
+         "set_by": null
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": null,
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-01-01T12:00:00Z",
+          "added_by": "migration",
+          "backs_as_worded": true,
+          "carries": {
+           "content": "gone",
+           "id": "old-1"
+          },
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "legacy_outside",
+          "points_at": {
+           "part": "legacy",
+           "record": "old-1"
+          },
+          "source_details": null,
+          "when": null
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      }
+     ],
+     "further_candidates": [],
+     "id": "f1",
+     "outcome": null,
+     "relied_on": null,
+     "rests_on": [
+      {
+       "episode": "activation:act-0395",
+       "message": 0,
+       "part": "input"
+      }
+     ],
+     "supply": {
+      "reach": {
+       "groups": [],
+       "kind": "named",
+       "people": [
+        "person:owner"
+       ]
+      },
+      "set_at": "2026-11-30T20:00:00Z",
+      "set_by": "derived"
+     },
+     "written": []
+    }
+   ],
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "level": "normal",
+   "next_attempt_at": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-11-30T20:00:00Z",
+    "set_by": "derived"
+   },
+   "revision": 3,
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "state": "waiting"
+  },
+  {
+   "attempts": [
+    {
+     "calls": [
+      {
+       "at": "2026-01-01T00:00:00Z",
+       "step": "scout"
+      }
+     ],
+     "end": "failed",
+     "started_at": "2026-01-01T00:00:00Z"
+    }
+   ],
+   "declines": [],
+   "episode": "activation:act-0401",
+   "findings": [
+    {
+     "annotations": null,
+     "candidate": "effect-remember",
+     "claim": "The user's sister is called Ada.",
+     "episode": "activation:act-0401",
+     "framed": [],
+     "further_candidates": [],
+     "id": "f1",
+     "outcome": {
+      "asked": [],
+      "at": "2026-01-01T00:00:00Z",
+      "ruling": "accept",
+      "unclear": [],
+      "unwritten": null,
+      "writes": [
+       {
+        "memory": "memory-ada",
+        "operations": [
+         "create",
+         "add_support"
+        ],
+        "track_record": null
+       }
+      ]
+     },
+     "relied_on": null,
+     "rests_on": [
+      {
+       "episode": "activation:act-0401",
+       "message": 0,
+       "part": "input"
+      }
+     ],
+     "supply": null,
+     "written": []
+    },
+    {
+     "annotations": null,
+     "candidate": null,
+     "claim": "The report said the flight is delayed.",
+     "episode": "activation:act-0401",
+     "framed": [
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "The listing is gone.",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:0401-outside",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-01-01T12:00:00Z",
+          "by": "migration",
+          "cites": {
+           "part": "legacy",
+           "record": "old-0401"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+         },
+         "set_at": null,
+         "set_by": null
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": null,
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-01-01T12:00:00Z",
+          "added_by": "migration",
+          "backs_as_worded": true,
+          "carries": {
+           "content": "gone",
+           "id": "old-0401"
+          },
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "legacy_outside",
+          "points_at": {
+           "part": "legacy",
+           "record": "old-0401"
+          },
+          "source_details": null,
+          "when": null
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      },
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "Ada lives in Lyon.",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:0401-none",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-01-01T12:00:00Z",
+          "by": "remember",
+          "cites": {
+           "episode": "activation:held",
+           "message": null,
+           "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+         },
+         "set_at": null,
+         "set_by": null
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": null,
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-01-01T12:00:00Z",
+          "added_by": "remember",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+           "episode": "activation:held",
+           "message": null,
+           "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-01-01T12:00:00Z"
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      }
+     ],
+     "further_candidates": [],
+     "id": "f2",
+     "outcome": null,
+     "relied_on": null,
+     "rests_on": [
+      {
+       "digest": 0,
+       "episode": "activation:act-0401",
+       "item": 1,
+       "part": "evidence_item"
+      }
+     ],
+     "supply": null,
+     "written": []
+    }
+   ],
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "level": "normal",
+   "next_attempt_at": "2026-01-01T00:05:00Z",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "revision": 4,
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "state": "waiting"
+  },
+  {
+   "attempts": [
+    {
+     "calls": [
+      {
+       "at": "2026-01-01T00:00:00Z",
+       "step": "scout"
+      }
+     ],
+     "end": "finished",
+     "started_at": "2026-01-01T00:00:00Z"
+    }
+   ],
+   "declines": [],
+   "episode": "activation:act-0401-none",
+   "findings": [
+    {
+     "annotations": null,
+     "candidate": "effect-remember",
+     "claim": "The user's sister is called Ada.",
+     "episode": "activation:act-0401-none",
+     "framed": [],
+     "further_candidates": [],
+     "id": "f1",
+     "outcome": {
+      "asked": [],
+      "at": "2026-01-01T00:00:00Z",
+      "ruling": "accept",
+      "unclear": [],
+      "unwritten": null,
+      "writes": [
+       {
+        "memory": "memory-ada",
+        "operations": [
+         "create",
+         "add_support"
+        ],
+        "track_record": null
+       }
+      ]
+     },
+     "relied_on": null,
+     "rests_on": [
+      {
+       "episode": "activation:act-0401-none",
+       "message": 0,
+       "part": "input"
+      }
+     ],
+     "supply": null,
+     "written": []
+    },
+    {
+     "annotations": null,
+     "candidate": null,
+     "claim": "The report said the flight is delayed.",
+     "episode": "activation:act-0401-none",
+     "framed": [],
+     "further_candidates": [],
+     "id": "f2",
+     "outcome": {
+      "asked": [],
+      "at": "2026-01-01T00:00:00Z",
+      "ruling": null,
+      "unclear": [],
+      "unwritten": "not_kept",
+      "writes": []
+     },
+     "relied_on": null,
+     "rests_on": [
+      {
+       "digest": 0,
+       "episode": "activation:act-0401-none",
+       "item": 1,
+       "part": "evidence_item"
+      }
+     ],
+     "supply": null,
+     "written": []
+    }
+   ],
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "level": "normal",
+   "next_attempt_at": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "revision": 5,
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "state": "processed"
+  },
+  {
+   "attempts": [
+    {
+     "calls": [
+      {
+       "at": "2026-11-28T09:00:00Z",
+       "step": "scout"
+      }
+     ],
+     "end": "failed",
+     "started_at": "2026-11-28T09:00:00Z"
+    }
+   ],
+   "declines": [],
+   "episode": "activation:act-before-0393",
+   "findings": [
+    {
+     "annotations": {
+      "involved": [],
+      "narrowing": {
+       "note": "family",
+       "reach": "owner"
+      },
+      "situations": [],
+      "subjects": [],
+      "why": ""
+     },
+     "candidate": null,
+     "claim": "The user's sister is called Ada.",
+     "episode": "activation:act-before-0393",
+     "framed": [
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "a framed memory observed:1",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:1",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-11-28T09:00:00Z",
+          "by": "observer",
+          "cites": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+           "person:owner"
+          ]
+         },
+         "set_at": "2026-11-28T09:00:00Z",
+         "set_by": "proposed"
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": [],
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-11-28T09:00:00Z",
+          "added_by": "observer",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-01-01T12:00:00Z"
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      },
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "a framed memory observed:2",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:2",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-11-28T09:00:00Z",
+          "by": "observer",
+          "cites": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+         },
+         "set_at": null,
+         "set_by": null
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": [],
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-11-28T09:00:00Z",
+          "added_by": "observer",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-01-01T12:00:00Z"
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      }
+     ],
+     "further_candidates": [],
+     "id": "f-owner",
+     "outcome": null,
+     "relied_on": null,
+     "rests_on": [
+      {
+       "episode": "activation:act-before-0393",
+       "message": 0,
+       "part": "input"
+      }
+     ],
+     "supply": {
+      "reach": {
+       "groups": [],
+       "kind": "named",
+       "people": [
+        "person:owner"
+       ]
+      },
+      "set_at": "2026-11-28T09:00:00Z",
+      "set_by": "derived"
+     },
+     "written": []
+    },
+    {
+     "annotations": null,
+     "candidate": null,
+     "claim": "The flight is delayed.",
+     "episode": "activation:act-before-0393",
+     "framed": [
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "a framed memory observed:3",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:3",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-11-28T09:00:00Z",
+          "by": "observer",
+          "cites": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "anyone",
+          "people": []
+         },
+         "set_at": "2026-11-28T09:00:00Z",
+         "set_by": "owner_act"
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": [],
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-11-28T09:00:00Z",
+          "added_by": "observer",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-01-01T12:00:00Z"
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      },
+      {
+       "answers": null,
+       "asked": false,
+       "kept": [],
+       "memory": {
+        "content": "a framed memory observed:4",
+        "expires_at": null,
+        "home": {
+         "id": "person:owner",
+         "kind": "person"
+        },
+        "id": "observed:4",
+        "involved": null,
+        "kind": "memory",
+        "labels": [],
+        "level": "normal",
+        "marks": [],
+        "open_questions": [],
+        "operations": [
+         {
+          "at": "2026-11-28T09:00:00Z",
+          "by": "observer",
+          "cites": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+         }
+        ],
+        "placement": {
+         "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+           "person:owner"
+          ]
+         },
+         "set_at": null,
+         "set_by": "derived"
+        },
+        "revision": 0,
+        "say": {
+         "people": [
+          "person:owner"
+         ],
+         "stranger": false
+        },
+        "score": null,
+        "status": "current",
+        "subjects": [],
+        "supports": [
+         {
+          "about_when": null,
+          "added_at": "2026-11-28T09:00:00Z",
+          "added_by": "observer",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": null,
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+           "episode": "activation:act-before-0393",
+           "message": null,
+           "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-01-01T12:00:00Z"
+         }
+        ],
+        "track_record": [],
+        "validity": {
+         "valid_from": null,
+         "valid_until": null
+        }
+       },
+       "named": [],
+       "pin": false,
+       "refused": null,
+       "ruling": null,
+       "state": "framed",
+       "style": false,
+       "unclear": []
+      }
+     ],
+     "further_candidates": [],
+     "id": "f-anyone",
+     "outcome": null,
+     "relied_on": null,
+     "rests_on": [
+      {
+       "episode": "activation:act-before-0393",
+       "message": 1,
+       "part": "input"
+      }
+     ],
+     "supply": {
+      "reach": {
+       "groups": [],
+       "kind": "anyone",
+       "people": []
+      },
+      "set_at": null,
+      "set_by": null
+     },
+     "written": []
+    }
+   ],
+   "home": {
+    "id": "person:owner",
+    "kind": "person"
+   },
+   "level": "normal",
+   "next_attempt_at": "2026-11-28T09:05:00Z",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "revision": 1,
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "state": "waiting"
+  },
+  {
+   "attempts": [
+    {
+     "calls": [
+      {
+       "at": "2026-01-01T00:00:00Z",
+       "step": "scout"
+      }
+     ],
+     "end": "finished",
+     "started_at": "2026-01-01T00:00:00Z"
+    }
+   ],
+   "declines": [],
+   "episode": "activation:act-shared",
+   "findings": [
+    {
+     "annotations": null,
+     "candidate": "effect-remember",
+     "claim": "The user's sister is called Ada.",
+     "episode": "activation:act-shared",
+     "framed": [],
+     "further_candidates": [],
+     "id": "f1",
+     "outcome": {
+      "asked": [],
+      "at": "2026-01-01T00:00:00Z",
+      "ruling": "accept",
+      "unclear": [],
+      "unwritten": null,
+      "writes": [
+       {
+        "memory": "memory-ada",
+        "operations": [
+         "create",
+         "add_support"
+        ],
+        "track_record": null
+       }
+      ]
+     },
+     "relied_on": null,
+     "rests_on": [
+      {
+       "episode": "activation:act-shared",
+       "message": 0,
+       "part": "input"
+      }
+     ],
+     "supply": null,
+     "written": []
+    },
+    {
+     "annotations": null,
+     "candidate": null,
+     "claim": "The report said the flight is delayed.",
+     "episode": "activation:act-shared",
+     "framed": [],
+     "further_candidates": [],
+     "id": "f2",
+     "outcome": {
+      "asked": [],
+      "at": "2026-01-01T00:00:00Z",
+      "ruling": null,
+      "unclear": [],
+      "unwritten": "not_kept",
+      "writes": []
+     },
+     "relied_on": null,
+     "rests_on": [
+      {
+       "digest": 0,
+       "episode": "activation:act-shared",
+       "item": 1,
+       "part": "evidence_item"
+      }
+     ],
+     "supply": null,
+     "written": []
+    }
+   ],
+   "home": {
+    "id": null,
+    "kind": "shared"
+   },
+   "level": "normal",
+   "next_attempt_at": null,
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "revision": 2,
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "state": "processed"
+  }
+ ],
+ "scheduled_tasks": [
+  {
+   "author": "person",
+   "author_person": "person:owner",
+   "chain_length": 1,
+   "id": "t-owner-rule",
+   "instruction": "do the step t-owner-rule",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-01-01T07:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": false,
+   "parent": "act-old",
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-01-01T00:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "c-1",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "normal",
+   "when": {
+    "days": [],
+    "from_date": null,
+    "kind": "rule",
+    "repeats": "daily",
+    "time_of_day": "07:00:00",
+    "until_date": null,
+    "zone": null
+   }
+  },
+  {
+   "author": "assistant",
+   "author_person": null,
+   "chain_length": 1,
+   "id": "t-owner-once",
+   "instruction": "do the step t-owner-once",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-01-01T00:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": false,
+   "parent": "act-old",
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-01-01T00:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "c-1",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "none",
+   "when": {
+    "kind": "now"
+   }
+  },
+  {
+   "author": "assistant",
+   "author_person": null,
+   "chain_length": 1,
+   "id": "t-guest",
+   "instruction": "do the step t-guest",
+   "level": "lowers_nothing",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:guest"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-01-01T00:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": false,
+   "parent": "act-guest",
+   "person": "person:guest",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:guest"
+     ]
+    },
+    "set_at": null,
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:guest"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-01-01T00:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "c-1",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "none",
+   "when": {
+    "kind": "now"
+   }
+  },
+  {
+   "author": "assistant",
+   "author_person": null,
+   "chain_length": 1,
+   "id": "t-owner-outside",
+   "instruction": "check the listing the page named",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-11-30T20:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": true,
+   "parent": "act-0395",
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-11-30T20:00:00Z",
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-11-30T20:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "hub-chat",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "none",
+   "when": {
+    "kind": "now"
+   }
+  },
+  {
+   "author": "assistant",
+   "author_person": null,
+   "chain_length": 1,
+   "id": "t-at-weak",
+   "instruction": "do the step t-at-weak",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-01-01T00:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": false,
+   "parent": "act-0401",
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-01-01T00:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "c-1",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "none",
+   "when": {
+    "kind": "now"
+   }
+  },
+  {
+   "author": "assistant",
+   "author_person": null,
+   "chain_length": 1,
+   "id": "t-at-none",
+   "instruction": "do the step t-at-none",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-01-01T00:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": false,
+   "parent": "act-0401",
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-01-01T00:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "c-1",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "none",
+   "when": {
+    "kind": "now"
+   }
+  },
+  {
+   "author": "person",
+   "author_person": "person:owner",
+   "chain_length": 1,
+   "id": "t-set-weak",
+   "instruction": "do the step t-set-weak",
+   "level": "normal",
+   "mark": {
+    "groups": [],
+    "kind": "named",
+    "people": [
+     "person:owner"
+    ]
+   },
+   "occurrences": [
+    {
+     "activations": [],
+     "due_at": "2026-01-01T00:00:00Z",
+     "ended_at": null,
+     "number": 1,
+     "second_try": false,
+     "state": "pending"
+    }
+   ],
+   "outside_content": false,
+   "parent": "act-0401",
+   "person": "person:owner",
+   "placement": {
+    "reach": {
+     "groups": [],
+     "kind": "named",
+     "people": [
+      "person:owner"
+     ]
+    },
+    "set_at": "2026-01-01T12:00:00Z",
+    "set_by": "derived"
+   },
+   "places": [],
+   "say": {
+    "people": [
+     "person:owner"
+    ],
+    "stranger": false
+   },
+   "set_at": "2026-01-01T00:00:00Z",
+   "set_in": {
+    "channel_type": "conversation",
+    "instance_id": "c-1",
+    "kind": "channel"
+   },
+   "setting_connection": null,
+   "setting_level": "normal",
+   "when": {
+    "kind": "now"
+   }
+  }
+ ],
+ "schema_version": 35,
+ "stopped_activations": [
+  "act-f5-stopped"
+ ]
+}

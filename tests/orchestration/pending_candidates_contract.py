@@ -47,6 +47,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     UnderstandingOmission,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.authorizer import values_digest
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
@@ -55,7 +56,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -118,8 +119,6 @@ async def hold_episode(
     for index, fact in enumerate(facts, start=1):
         filled = {**_arguments(fact), "episode": episode, "rests_on_outside_content": False}
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=f"effect:{activation}:{index}",
             activation_id=activation,
             round=round_id,
@@ -127,6 +126,7 @@ async def hold_episode(
             values_digest=values_digest(ActionRequest(tool=REMEMBER_CANDIDATE, parameters=filled)),
             decision_id=f"decision:{activation}:{index}",
             claimed_at=at,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         await subject.plans.claim_activation_effect(effect, match=None)
         if done:
@@ -235,23 +235,17 @@ class PendingCandidatesContract:
         waiting = await hold_episode(subject, "a2", "has a dog")
         await subject.plans.write_observation(
             ObservationRecord(
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-                home=RecordHome.owners(),
                 episode=settled,
                 state=state,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             expected_revision=0,
         )
         await subject.plans.write_observation(
             ObservationRecord(
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-                home=RecordHome.owners(),
                 episode=waiting,
                 state=ObservationState.WAITING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             expected_revision=0,
         )

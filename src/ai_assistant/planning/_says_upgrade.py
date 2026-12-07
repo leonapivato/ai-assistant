@@ -64,7 +64,6 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     BuiltSureness,
     LevelField,
-    ObservationRecord,
     RecordHome,
     Say,
     SayField,
@@ -72,6 +71,7 @@ from ai_assistant.core.types import (
     home_say,
     say_may_be_written,
 )
+from ai_assistant.planning._built_shapes import observation_at_base
 from ai_assistant.planning._home_columns import stored_home
 
 _log = structlog.get_logger(__name__)
@@ -193,7 +193,9 @@ def said_observation(
     Each framed memory takes its home's people's say, the record's home's, after its own
     ``home``, and weak where it rests on outside content; the record its say after its
     ``placement``, and weak where any framed memory is. The memories' marks are read by
-    decoding the record as this build does, once each carries a say and a level.
+    decoding the record as the build before ADR-0417's format step did
+    (:func:`~ai_assistant.planning._built_shapes.observation_at_base`), once each carries a
+    say and a level.
 
     Args:
         record: The blob as stored, decoded, carrying no say or level, nor any framed
@@ -214,8 +216,9 @@ def said_observation(
         ):
             return None
     try:
-        decoded = ObservationRecord.model_validate_json(json.dumps(record))
-    except ValidationError:
+        # Read as the build before ADR-0417's format step read it (§8:8).
+        decoded = observation_at_base(record)
+    except ValueError:  # a ValidationError among them
         return None
     framed = tuple(
         weak_where(one.memory.rests_on_outside_content)

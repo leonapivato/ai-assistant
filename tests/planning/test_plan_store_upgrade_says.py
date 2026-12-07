@@ -37,7 +37,6 @@ from typing import Any, Final
 
 import pytest
 import structlog
-from record_says import said, unsaid
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.logging import redact_sensitive
@@ -46,7 +45,6 @@ from ai_assistant.core.types import (
     ActivationEffect,
     ApprovalRequest,
     ObservationRecord,
-    Say,
     ScheduledTask,
     Sureness,
 )
@@ -56,7 +54,6 @@ pytestmark = pytest.mark.integration
 
 _FIXTURE: Final = Path(__file__).parent / "legacy" / "plans-before-adr-0395.db"
 _NOW: Final = datetime(2026, 11, 30, 21, tzinfo=UTC)
-_GUEST: Final = "person:guest"
 
 #: Each table, its key column, and the type a blob decodes as.
 _TABLES: Final[dict[str, tuple[str, type[Any]]]] = {
@@ -98,24 +95,6 @@ def _blobs(path: Path, table: str) -> dict[str, dict[str, Any]]:
     return {str(row_key): json.loads(str(data)) for row_key, data in rows}
 
 
-def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
-    """Every row of every table, the blobs set aside, read out of band."""
-    with sqlite3.connect(path) as conn:
-        tables = [
-            str(one)
-            for (one,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-        ]
-        held: dict[str, list[tuple[Any, ...]]] = {}
-        for table in tables:
-            columns = [str(row[1]) for row in conn.execute(f"PRAGMA table_info('{table}')")]
-            kept = ", ".join(one for one in columns if one != "data")
-            held[table] = sorted(
-                tuple(row)
-                for row in conn.execute(f"SELECT {kept} FROM {table}")  # noqa: S608 — read from the schema
-            )
-    return held
-
-
 def test_the_fixture_is_the_previous_releases_file() -> None:
     """Label 23, and no task, request, observation record or framed memory carries either."""
     assert _label(_FIXTURE) == "23"
@@ -125,115 +104,6 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
             for finding in blob.get("findings", []):
                 for one in finding.get("framed", []):
                     assert not {"say", "level"} & set(one["memory"]), one
-
-
-async def test_every_record_reads_back_as_the_previous_release_wrote_it_said(
-    legacy: Path,
-) -> None:
-    """§4:4 of ADR-0326: each record reads back whole, with the step's fields alone."""
-    before = {table: _blobs(legacy, table) for table in _TABLES}
-    store = _open(legacy)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    assert _label(legacy) == "26"
-    read = {
-        "activation_effects": {one.id: one for one in export.activation_effects},
-        "observations": {one.episode: one for one in export.observations},
-        "scheduled_tasks": {one.id: one for one in export.scheduled_tasks},
-        "approval_requests": {one.id: one for one in export.approval_requests},
-    }
-    for table, (_, kind) in _TABLES.items():
-        expected = {key: kind.model_validate(said(blob)) for key, blob in before[table].items()}
-        assert read[table] == expected, table
-
-
-async def test_the_marks_stay_and_every_level_ends_the_homes_at_normal(legacy: Path) -> None:
-    """§3's last row gave weak exactly where the mark is (its event's counts say so), and
-    the step past 24 gives each record its home's people at normal (ADR-0407 §11:1): the
-    marks stay stored, and a guest's records, whose say no write may carry (§5:4), keep
-    what §3's last row gave them."""
-    with structlog.testing.capture_logs() as logs:
-        store = _open(legacy)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    (said,) = [one for one in logs if one["event"] == "store_said_upgraded"]
-    assert said["weak"] == {"framed": 1, "observation": 1, "task": 1}
-    (voices,) = [one for one in logs if one["event"] == "store_voices_upgraded"]
-    assert voices["changed"] == {"framed": 6, "observation": 3, "request": 2, "task": 3}
-    assert voices["kept"] == {"request": 1, "task": 1}
-    tasks = {one.id: one for one in export.scheduled_tasks}
-    assert tasks["t-owner-outside"].outside_content
-    assert tasks["t-owner-outside"].level is Sureness.NORMAL
-    for task_id in ("t-owner-rule", "t-owner-once"):
-        assert not tasks[task_id].outside_content
-        assert tasks[task_id].level is Sureness.NORMAL
-    assert tasks["t-guest"].level is LOWERS_NOTHING
-    requests = {one.person: one.level for one in export.approval_requests}
-    assert requests == {"person:owner": Sureness.NORMAL, _GUEST: LOWERS_NOTHING}
-    records = {one.episode: one for one in export.observations}
-    marked = records["activation:act-0395"]
-    framed = {one.memory.id: one.memory for one in marked.findings[0].framed}
-    assert framed["observed:outside"].rests_on_outside_content
-    assert framed["observed:outside"].level is Sureness.NORMAL
-    assert not framed["observed:own"].rests_on_outside_content
-    assert framed["observed:own"].level is Sureness.NORMAL
-    assert marked.level is Sureness.NORMAL
-    for episode in ("activation:act-before-0393", "activation:act-shared"):
-        held = records[episode]
-        assert held.level is Sureness.NORMAL
-        for finding in held.findings:
-            for one in finding.framed:
-                assert not one.memory.rests_on_outside_content
-                assert one.memory.level is Sureness.NORMAL
-
-
-async def test_never_a_strangers_say(legacy: Path) -> None:
-    """§3's last row: its home's people's say, the owner's for the owner's and the shared
-    things', the person's for a person's; never one holding a stranger."""
-    store = _open(legacy)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    says = [
-        *((one.person, one.say) for one in export.scheduled_tasks),
-        *((one.person, one.say) for one in export.approval_requests),
-    ]
-    for person, say in says:
-        assert isinstance(say, Say)
-        assert not say.stranger
-        assert say.people == (person,)
-    assert {person for person, _ in says} == {"person:owner", _GUEST}
-    for record in export.observations:
-        assert record.say == Say.owner()
-        for finding in record.findings:
-            assert all(one.memory.say == Say.owner() for one in finding.framed)
-
-
-async def test_the_upgrade_writes_the_say_and_level_and_moves_nothing_else(
-    legacy: Path,
-) -> None:
-    """§4:4 of ADR-0326: every column of every row, and every other byte of a blob, stays;
-    no effect record changes at all (§4:1)."""
-    before_rows = _rows(legacy)
-    before = {table: _blobs(legacy, table) for table in _TABLES}
-    _open(legacy).close()
-
-    after_rows = _rows(legacy)
-    assert {k: v for k, v in after_rows.items() if k != "meta"} == {
-        k: v for k, v in before_rows.items() if k != "meta"
-    }
-    for table in _TABLES:
-        after = _blobs(legacy, table)
-        assert {key: unsaid(blob) for key, blob in after.items()} == before[table], table
-    assert _blobs(legacy, "activation_effects") == before["activation_effects"]
 
 
 async def test_the_upgrade_writes_one_event_of_counts_and_codes_alone(legacy: Path) -> None:

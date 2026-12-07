@@ -246,7 +246,7 @@ from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.service.enrolment import ENROLMENTS_FILENAME, EnrolmentStore
 from ai_assistant.testing import with_phase_declaration
 from ai_assistant.testing.activation import ended_pass
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
 from ai_assistant.tools.booking import (
     CHARGED_AMOUNT_KEY,
     CHARGED_CURRENCY_KEY,
@@ -1747,8 +1747,6 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
         await store.record_stop("act-upgrade-stopped")
         await store.claim_activation_effect(
             ActivationEffect(
-                home=RecordHome.owners(),
-                placement=_scored(moment),
                 id="effect-upgrade-1",
                 activation_id="act-upgrade-1",
                 round="r1",
@@ -1756,30 +1754,25 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                 values_digest="a" * 64,
                 decision_id="d-upgrade-allow",
                 claimed_at=moment.ago(minutes=15),
+                score=placed_home_stamps(RecordHome.owners(), _scored(moment)),
             ),
             match=None,
         )
         await store.finish_activation_effect("effect-upgrade-1", ToolOutcome.SUCCEEDED)
         await store.claim_activation_effect(
             ActivationEffect(
-                home=RecordHome.owners(),
-                placement=_scored(moment),
                 id="effect-upgrade-2",
                 activation_id="act-upgrade-1",
                 round="r1",
                 place="c-1",
                 claimed_at=moment.ago(minutes=14),
+                score=placed_home_stamps(RecordHome.owners(), _scored(moment)),
             ),
             match=None,
         )
         # ADR-0329 §16: an episode the observer attempted, which waits for a retry.
         await store.write_observation(
             ObservationRecord(
-                home=RecordHome.owners(),
-                placement=_scored(moment),
-                # ADR-0395 §4:1: a producer's say and level, so a later build reads them back.
-                say=OWNERS_SAY,
-                level=Sureness.WEAK,
                 episode="activation:act-upgrade-1",
                 state=ObservationState.WAITING,
                 attempts=(
@@ -1796,6 +1789,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                         episode="activation:act-upgrade-1",
                         claim="The user prefers window seats.",
                         rests_on=(InputPart(episode="activation:act-upgrade-1"),),
+                        score=OWNERS_STAMPS,
                     ),
                     # §12:6, §16:4: a finding whose commit failed part-way, carrying the
                     # supply's placement meet and what the commit wrote before failing.
@@ -1804,16 +1798,18 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                         episode="activation:act-upgrade-1",
                         claim="The user's sister is called Ada.",
                         rests_on=(InputPart(episode="activation:act-upgrade-1", message=0),),
-                        supply=Placement(
-                            reach=PeopleSet.owner(),
-                            set_by=PlacementSetter.DERIVED,
-                            set_at=moment.ago(minutes=10),
-                        ),
                         written=(
                             ObservationWrite(
                                 memory="memory-upgrade-ada",
                                 operations=(MemoryOperationKind.CREATE,),
                             ),
+                        ),
+                        score=rule_score(
+                            Placement(
+                                reach=PeopleSet.owner(),
+                                set_by=PlacementSetter.DERIVED,
+                                set_at=moment.ago(minutes=10),
+                            )
                         ),
                     ),
                     # ADR-0346 §4:5: a finding carrying the scout's annotations.
@@ -1828,6 +1824,7 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                             situations=("planning a family visit",),
                             narrowing=ProposedNarrowing(reach="owner", note="Family matters."),
                         ),
+                        score=OWNERS_STAMPS,
                     ),
                 ),
                 # ADR-0346 §4:6: a candidate the scout declined, with its reason.
@@ -1836,6 +1833,8 @@ async def _write_plans(directory: Path, moment: Moment) -> None:
                         candidate="effect-upgrade-1", reason="A booking detail, not worth keeping."
                     ),
                 ),
+                # ADR-0395 §4:1: a producer's say and level, so a later build reads them back.
+                score=converted_score(OWNERS_SAY, Sureness.WEAK, _scored(moment)),
             ),
             expected_revision=0,
         )
@@ -1862,8 +1861,6 @@ async def _spawned(store: SqlitePlanStore, spawn: TaskSpawn, digest: str, moment
     written = await store.write_scheduled_task(
         spawn,
         ActivationEffect(
-            home=RecordHome.owners(),
-            placement=_scored(moment),
             id=f"effect-{spawn.id}",
             activation_id=_SPAWNER,
             round="r1",
@@ -1871,6 +1868,7 @@ async def _spawned(store: SqlitePlanStore, spawn: TaskSpawn, digest: str, moment
             values_digest=digest * 64,
             decision_id=f"d-{spawn.id}",
             claimed_at=moment.ago(minutes=13),
+            score=placed_home_stamps(RecordHome.owners(), _scored(moment)),
         ),
         match=None,
         chain_limit=_CHAIN_LIMIT,
@@ -2011,17 +2009,12 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
             why=f"You asked me to book {hotel}.",
             written_at=moment.ago(minutes=12),
             expires_at=moment.ago(minutes=12) + timedelta(hours=24),
-            placement=_scored(moment),
-            mark=PeopleSet.owner(),
             # ADR-0395 §4:1, §4:3: its call's say and level, so a later build reads them back.
-            say=OWNERS_SAY,
-            level=Sureness.NORMAL,
+            score=converted_score(OWNERS_SAY, Sureness.NORMAL, _scored(moment)),
         )
         written = await store.write_approval_request(
             request,
             ActivationEffect(
-                home=RecordHome.owners(),
-                placement=_scored(moment),
                 id=f"effect-{request_id}",
                 activation_id="act-upgrade-asking",
                 round="r1",
@@ -2030,6 +2023,7 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
                 decision_id=f"d-{request_id}",
                 claimed_at=moment.ago(minutes=12),
                 request=request_id,
+                score=placed_home_stamps(RecordHome.owners(), _scored(moment)),
             ),
             match=None,
         )
@@ -2058,8 +2052,6 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
         is ApprovalOutcomePush.PUSHED,
         await store.claim_ticket_call(
             ActivationEffect(
-                home=RecordHome.owners(),
-                placement=_scored(moment),
                 id="effect-upgrade-ticket",
                 activation_id="act-upgrade-approval",
                 round="r1",
@@ -2068,6 +2060,7 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
                 decision_id="d-upgrade-ticket",
                 claimed_at=moment.ago(minutes=10),
                 ticket="q-upgrade-approved",
+                score=placed_home_stamps(RecordHome.owners(), _scored(moment)),
             ),
             match=None,
         )
@@ -2098,6 +2091,17 @@ async def _read_plans(directory: Path) -> Records:
         }
     finally:
         store.close()
+
+
+def _plans_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-11 plan store reads back.
+
+    Under the owner's ruling recorded on issue #3998 (§8:6), every record table is dropped
+    and the store left as first created: no stop record, effect, observation record, task
+    or request.
+    """
+    del records
+    return {"stopped": [], "observations": []}
 
 
 def _plans_cascade_carry(records: Records) -> Records:
@@ -3598,7 +3602,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("plans.db",),
         _write_plans,
         _read_plans,
-        shape=11,
+        shape=12,
         carries={
             1: _plans_observations_carry,
             2: _plans_finding_carry,
@@ -3610,6 +3614,7 @@ STORES: Final[tuple[Store, ...]] = (
             8: _plans_reach_carry,
             9: _plans_scored_carry,
             10: _plans_sure_carry,
+            11: _plans_dropped_carry,
         },
     ),
     Store(

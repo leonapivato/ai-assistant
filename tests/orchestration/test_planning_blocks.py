@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     SuggestionKind,
     TicketState,
+    converted_score,
 )
 from ai_assistant.orchestration import planning
 from ai_assistant.orchestration.approvals import Ticket
@@ -53,7 +54,7 @@ from ai_assistant.orchestration.planning import (
     PlanningStory,
     RunningShown,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS, placed_home_stamps
@@ -251,10 +252,6 @@ async def test_a_ticket_is_a_block_of_its_request_s_mark() -> None:
     )
 
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",
@@ -269,6 +266,7 @@ async def test_a_ticket_is_a_block_of_its_request_s_mark() -> None:
         state=ApprovalRequestState.APPROVED,
         answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
         ticket=TicketState.HELD,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     kinds = _kinds(await _blocks(_inputs(tickets=(Ticket(request=request),), approvals=True)))
     assert (BlockKind.TICKET, OWNER) in kinds

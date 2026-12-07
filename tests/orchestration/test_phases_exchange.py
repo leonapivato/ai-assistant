@@ -474,7 +474,9 @@ async def test_a_message_is_claimed_in_its_works_home_or_not_at_all(
         assert sent.kind is CallOutcomeKind.DONE
         assert writer.reached == 1
         (effect,) = effects
-        assert effect.home == RecordHome.of_work(for_whom)
+        # ADR-0417 §9: the record's home is derived from its score, and the work's message
+        # names no sender, so its speakers do not include the owner: the shared things.
+        assert effect.home == RecordHome.shared()
     else:
         assert sent.kind is CallOutcomeKind.NOT_DONE
         assert sent.delivered is not None

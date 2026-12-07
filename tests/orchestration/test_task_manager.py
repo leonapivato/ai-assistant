@@ -65,6 +65,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -93,14 +94,13 @@ from ai_assistant.orchestration.task_scheduler import (
     spawning,
 )
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1019,10 +1019,6 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
     """
     asking = activation()
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=f"request:{activation()}",
         person=OWNER_PERSON_ID,
         activation_id=asking,
@@ -1033,10 +1029,9 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
         why="You asked me to.",
         written_at=AT,
         expires_at=AT + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{activation()}",
         activation_id=asking,
         round="round:ask",
@@ -1045,6 +1040,7 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
         decision_id=f"decision:{activation()}",
         claimed_at=AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     written = await world.plans.write_approval_request(request, effect, match=None)
     assert written.answer is ApprovalWriteAnswer.WRITTEN, written
@@ -1354,7 +1350,8 @@ async def test_the_task_managers_replace_is_the_owners_own_act() -> None:
     )
 
     assert written.task is not None
-    assert (written.task.say, written.task.level) == (Say.owner(), LOWERS_NOTHING)
+    # ADR-0417 §9: the owner's say lowering nothing converts to the owner at normal.
+    assert (written.task.say, written.task.level) == (Say.owner(), Sureness.NORMAL)
 
 
 #: The owner, established only weakly: the owner's say, at weak (ADR-0395 §3).

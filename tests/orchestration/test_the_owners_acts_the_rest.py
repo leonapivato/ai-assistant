@@ -618,6 +618,15 @@ class _Tasks:
                 f"UPDATE {table} SET score = ? WHERE id IN ({marks})",  # noqa: S608 — the case's own names
                 (stored_home_stamps(kind, home_id), *ids),
             )
+        elif table == "activation_effects":
+            # ADR-0417 §9:2: the plan store keeps a score in the blob and no home columns.
+            score = stored_home_stamps(kind, home_id)
+            value = "json(?)" if score.startswith("{") else "?"
+            conn.execute(
+                f"UPDATE {table} SET data = json_set(data, '$.score', {value}) "  # noqa: S608 — the case's own names
+                f"WHERE id IN ({marks})",
+                (score, *ids),
+            )
         else:
             conn.execute(
                 f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE id IN ({marks})",  # noqa: S608 — the case's own names

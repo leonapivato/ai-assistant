@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     RequestedCall,
     StartingTable,
     Sureness,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import ALREADY_ON_A_CARD, REQUEST_APPROVAL
@@ -60,7 +61,6 @@ from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeMemoryStore,
@@ -69,7 +69,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import ActionRequest, PermissionDecision
@@ -406,10 +406,6 @@ async def test_a_direct_text_a_request_of_its_round_asks_about_waits_on_that_car
 async def _pending(plans: FakePlanStore, place: str) -> None:
     """A request for the same words, pending, asked by another work under another label."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-0",
@@ -420,10 +416,9 @@ async def _pending(plans: FakePlanStore, place: str) -> None:
         why="Asked before.",
         written_at=_AT,
         expires_at=_AT + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:asked",
         activation_id="act-0",
         round="round:0",
@@ -432,6 +427,7 @@ async def _pending(plans: FakePlanStore, place: str) -> None:
         decision_id="decision:asked",
         claimed_at=_AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
 

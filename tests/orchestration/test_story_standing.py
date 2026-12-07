@@ -483,18 +483,15 @@ async def _effect(  # noqa: PLR0913 — one keyword per part of the record a cas
     """Claim one effect record for ``activation_id`` and, where given, finish it."""
     if message:
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=effect_id,
             activation_id=activation_id,
             round="round:1",
             place="conversation:c1",
             claimed_at=at,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     else:
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=effect_id,
             activation_id=activation_id,
             round="round:1",
@@ -502,6 +499,7 @@ async def _effect(  # noqa: PLR0913 — one keyword per part of the record a cas
             values_digest="0" * 64,
             decision_id=f"decision:{effect_id}",
             claimed_at=at,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     await plans.claim_activation_effect(effect, match=None)
     if outcome is not None:

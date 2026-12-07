@@ -113,12 +113,16 @@ from ai_assistant.core.errors import (
     ToolBindingError,
 )
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     ActivationEffect,
     ActivationEffectClaim,
     CapabilityEffect,
     CapabilityResult,
     EgressBinding,
     Memory,
+    RecordHome,
+    Say,
+    Sureness,
     TapOnCard,
     TicketClaim,
     ToolCall,
@@ -127,8 +131,12 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     canonical_json_bytes,
+    converted_score,
     home_may_be_written,
+    home_say,
     home_score,
+    score_may_be_stored,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
 from ai_assistant.orchestration.held_results import HeldResult
@@ -142,8 +150,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         FrozenJson,
         FrozenJsonValue,
-        Placement,
-        RecordHome,
+        Score,
         Sight,
         ToolDefinition,
     )
@@ -693,7 +700,7 @@ class ActingStage:
         home: RecordHome | None,
         sight: Sight | None,
         on_acted: Callable[[ActedCall], None] | None = None,
-        scores: Callable[[RecordHome, datetime], Placement] | None = None,
+        scores: Callable[[ToolCall, RecordHome, datetime], Score] | None = None,
     ) -> ActedRound:
         """Run every call of ``authorized`` in parallel and say what came of each.
 
@@ -732,10 +739,11 @@ class ActingStage:
             on_acted: Handed each call's outcome as it is known, once per call. It is
                 called synchronously and must not raise. ``None`` hands back nothing
                 but the round.
-            scores: The score an effect record the round claims in a home carries at its
-                claim's reading: the work's, as its state gives every record it writes
-                (ADR-0393 §4:3, §4:4). ``None`` scores it for its home's people, as every
-                record a work writes is while §4:4 holds.
+            scores: The score an effect record a call of the round is claimed under
+                carries, in a home at its claim's reading: the work's when the call is
+                claimed and the hub's stamp (ADR-0417 §6's plans row). ``None`` scores it
+                for its home's people's say lowering nothing, at their reach, with the
+                hub's stamp, as every record a work writes is while ADR-0393 §4:4 holds.
 
         Returns:
             Each call's outcome, in the round's order.
@@ -790,7 +798,7 @@ class ActingStage:
             raise ExceptionGroup(msg, errors)
         return ActedRound(round_id=round_id, calls=tuple(acted))
 
-    async def _act(  # noqa: C901, PLR0911 — each way a call ends before it runs, the two routes it runs by and a ticket's
+    async def _act(  # noqa: C901, PLR0911, PLR0912 — each way a call ends before it runs, the two routes it runs by and a ticket's
         self,
         facts: _Round,
         one: AuthorizedCall,
@@ -822,14 +830,20 @@ class ActingStage:
                 if approval is not None and isinstance(approval.how, TapOnCard)
                 else None
             )
+            if not home_may_be_written(home):
+                # ADR-0383 §2:3, ADR-0386 §6: every member that would claim it refuses
+                # this home before anything is written, so it is known that nothing was
+                # claimed or run: not done, never unknown.
+                _log.info("acting_call_not_done", stage="acting", reason="home_refused")
+                return ActedCall(one, ActedOutcome.NOT_DONE, reason=_REFUSED)
             claimed_at = self._now()
             record = ActivationEffect(
                 id=effect_id,
                 activation_id=activation_id,
-                home=home,
-                # ADR-0393 §4:3, §4:4: a work's record takes its mark once that is kept, and
-                # its home's people while not, set by the write's rule at its own reading.
-                placement=facts.score(home, claimed_at),
+                # ADR-0417 §6's plans row: the work's score when the call is claimed, its
+                # mark's reach once that is kept and its home's people's while not, and the
+                # hub's stamp; the home is derived from it.
+                score=facts.score(call, home, claimed_at),
                 round=round_id,
                 capability=one.recorded if one.recorded is not None else tool.capability,
                 values_digest=values_digest(call),
@@ -838,10 +852,9 @@ class ActingStage:
                 part=call.decision.approved_part,
                 ticket=ticket,
             )
-            if not home_may_be_written(record.home):
-                # ADR-0383 §2:3, ADR-0386 §6: every member that would claim it refuses
-                # this home before anything is written, so it is known that nothing was
-                # claimed or run: not done, never unknown.
+            if not score_may_be_stored(record.score):
+                # ADR-0417 §10:2: every member that would claim it refuses this score
+                # before anything is written, as it refused the home it was claimed in.
                 _log.info("acting_call_not_done", stage="acting", reason="home_refused")
                 return ActedCall(one, ActedOutcome.NOT_DONE, reason=_REFUSED)
             plans = facts.bound_plans()
@@ -1233,15 +1246,25 @@ class _Round:
     held: HeldResults
     home: RecordHome | None
     plans: Bound[PlanStore] | None
-    scores: Callable[[RecordHome, datetime], Placement] | None = None
+    scores: Callable[[ToolCall, RecordHome, datetime], Score] | None = None
 
-    def score(self, home: RecordHome, at: datetime) -> Placement:
-        """The score an effect record the round claims in ``home`` at ``at`` carries.
+    def score(self, call: ToolCall, home: RecordHome, at: datetime) -> Score:
+        """The score an effect record ``call`` is claimed under in ``home`` at ``at`` carries.
 
-        The work's (ADR-0393 §4:3), where the round was handed its scoring; otherwise its
-        home's people, as while ADR-0393 §4:4 holds.
+        The work's when the call is claimed and the hub's stamp (ADR-0417 §6's plans row),
+        where the round was handed its scoring; otherwise its home's people's say lowering
+        nothing at their reach, by §9's conversion, with the hub's stamp, as while ADR-0393
+        §4:4 holds; a stranger's at none for the shared things, so the record's derived home
+        is the one it was claimed in.
         """
-        return home_score(home, at=at) if self.scores is None else self.scores(home, at)
+        if self.scores is not None:
+            return self.scores(call, home, at)
+        # ADR-0417 §9's derivations give the shared things where the owner does not speak,
+        # so a shared home's record is a stranger's at none, as §9's conversion reads one.
+        placement = home_score(home, at=at)
+        if home == RecordHome.shared():
+            return with_hubs_stamp(converted_score(Say.a_stranger(), Sureness.NONE, placement))
+        return with_hubs_stamp(converted_score(home_say(home), LOWERS_NOTHING, placement))
 
     def bound_plans(self) -> Bound[PlanStore]:
         """The plan store a record is claimed, spent and finished in, bound to the sight.

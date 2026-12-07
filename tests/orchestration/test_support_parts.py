@@ -67,7 +67,7 @@ from ai_assistant.testing.memories import (
     message_support,
     remembered_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -142,8 +142,6 @@ def _effect(
     effect_id: str, activation_id: str, round_id: str, digest: str = _DIGEST_SHA
 ) -> ActivationEffect:
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation_id,
         round=round_id,
@@ -151,6 +149,7 @@ def _effect(
         values_digest=digest,
         decision_id="decision-1",
         claimed_at=AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 

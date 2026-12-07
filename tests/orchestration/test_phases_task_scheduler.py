@@ -47,6 +47,7 @@ from ai_assistant.core.types import (
     ScheduledTaskAuthor,
     Sureness,
     TaskSpawn,
+    converted_score,
     parties_are_outside,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -55,7 +56,6 @@ from ai_assistant.orchestration.task_manager import PlaceLists
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.telegram import TelegramLineSeams
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeModelProvider,
     FakePlanStore,
@@ -300,14 +300,14 @@ async def test_a_spawn_from_the_owners_chat_message_records_them_its_level_and_t
     # people, set by the write's rule when it was set, and marked so; and so is every
     # effect record the work claimed, at its claim.
     assert task.placement == Placement(
-        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=task.set_at
-    )
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED
+    )  # ADR-0417 §9: the instant does not come back
     assert task.mark == PeopleSet.owner()
     assert exported.activation_effects
     for effect in exported.activation_effects:
         assert effect.placement == Placement(
-            reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=effect.claimed_at
-        )
+            reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED
+        )  # ADR-0417 §9: the instant does not come back
 
 
 async def test_a_message_naming_a_place_off_its_list_is_refused() -> None:
@@ -633,10 +633,6 @@ async def test_an_outside_marked_tasks_text_is_withheld_from_planning() -> None:
     parent = activation()
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id="task:marked",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -648,6 +644,7 @@ async def test_an_outside_marked_tasks_text_is_withheld_from_planning() -> None:
             set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
             set_at=AT,
             outside_content=True,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(parent),
         match=None,
@@ -682,10 +679,6 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
     harness = phases_harness(_responder(_silent, _silent), task_scheduler=seams())
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=stored[0],
-            level=stored[1],
             id="task:said",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -696,6 +689,7 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
             instruction="check the listings",
             set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
             set_at=AT,
+            score=converted_score(stored[0], stored[1], OWNERS_SCORE),
         ),
         spawn_effect(activation()),
         match=None,

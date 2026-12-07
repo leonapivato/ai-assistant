@@ -29,10 +29,11 @@ from ai_assistant.core.types import (
     RiskLevel,
     ToolCost,
     ToolDefinition,
+    converted_score,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CAPABILITY
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 _AT: Final = datetime(2026, 12, 2, 9, tzinfo=UTC)
 _PLACE: Final = "telegram:line"
@@ -80,8 +81,7 @@ def _message(**overrides: Any) -> ActivationEffect:
     fields: dict[str, Any] = {
         "id": "m1",
         "activation_id": "act-approval",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
+        "score": placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         "round": "r1",
         "place": _PLACE,
         "claimed_at": _AT,
@@ -164,10 +164,7 @@ def test_the_export_carries_a_requested_text_and_a_texts_record_at_35() -> None:
         why="You asked me to send this to your Telegram chat.",
         written_at=_AT,
         expires_at=_AT + timedelta(hours=24),
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     export = PlanExport(
         exported_at=_AT, activation_effects=(_message(),), approval_requests=(request,)

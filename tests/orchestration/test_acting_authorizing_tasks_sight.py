@@ -64,6 +64,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
     ToolResult,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import (
     ActedOutcome,
@@ -88,14 +89,13 @@ from ai_assistant.orchestration.phase_path import authorized_round
 from ai_assistant.orchestration.task_manager import TaskManager
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeActionPolicy,
     FakeMemoryStore,
     FakePlanStore,
     FakeStoryStore,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -177,10 +177,6 @@ class _Withholding(_Hub):
         the tap is the owner's own act.
         """
         request = ApprovalRequest(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=_REQUEST,
             person=OWNER_PERSON_ID,
             activation_id=_ASKING,
@@ -189,10 +185,9 @@ class _Withholding(_Hub):
             why="You asked me to.",
             written_at=_AT,
             expires_at=_AT + timedelta(hours=24),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id="effect:ask",
             activation_id=_ASKING,
             round="round:ask",
@@ -201,6 +196,7 @@ class _Withholding(_Hub):
             decision_id="decision:ask",
             claimed_at=_AT,
             request=request.id,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         written = await self.plans.bound(by).write_approval_request(request, effect, match=None)
         assert written.request is not None
@@ -421,8 +417,6 @@ def _ask_call() -> ToolCall:
 
 def _ask_effect(activation_id: str) -> ActivationEffect:
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{activation_id}",
         activation_id=activation_id,
         round=f"round:{activation_id}",
@@ -430,6 +424,7 @@ def _ask_effect(activation_id: str) -> ActivationEffect:
         values_digest="0" * 64,
         decision_id="decision:ask",
         claimed_at=_AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 

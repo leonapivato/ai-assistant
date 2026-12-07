@@ -64,7 +64,7 @@ from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.memories import memory, remembered_support, said_support
 from ai_assistant.testing.scores import placed_home_stamps, stored_home_stamps
 
@@ -159,6 +159,15 @@ class _World:
                 f"UPDATE {table} SET score = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
                 (stored_home_stamps(kind, home_id), *ids),
             )
+        elif table in {"activation_effects", "observations"}:
+            # ADR-0417 §9:2: the plan store keeps a score in the blob and no home columns.
+            score = stored_home_stamps(kind, home_id)
+            value = "json(?)" if score.startswith("{") else "?"
+            conn.execute(
+                f"UPDATE {table} SET data = json_set(data, '$.score', {value}) "  # noqa: S608 — the case's own names
+                f"WHERE {key} IN ({marks})",
+                (score, *ids),
+            )
         else:
             conn.execute(
                 f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
@@ -227,8 +236,6 @@ async def worlds() -> AsyncIterator[list[_World]]:
 async def _effect(plans: PlanStore, activation_id: str, home: RecordHome) -> None:
     """A finished call of ``activation_id``'s, so where its story stands lists it done."""
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=home,
         id=f"effect:{activation_id}",
         activation_id=activation_id,
         round=f"round:{activation_id}",
@@ -236,6 +243,7 @@ async def _effect(plans: PlanStore, activation_id: str, home: RecordHome) -> Non
         values_digest="0" * 64,
         decision_id=f"decision:{activation_id}",
         claimed_at=NOW - timedelta(minutes=5),
+        score=placed_home_stamps(home, OWNERS_SCORE),
     )
     await plans.claim_activation_effect(effect, match=None)
     await plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED)
@@ -480,8 +488,6 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         PlanningRound(id=f"round:{_REMEMBERED}", recorded_at=at, calls=(call,)),
     )
     remembered = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{_REMEMBERED}:1",
         activation_id=_REMEMBERED,
         round=f"round:{_REMEMBERED}",
@@ -489,6 +495,7 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         values_digest="1" * 64,
         decision_id=f"decision:{_REMEMBERED}",
         claimed_at=at,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await world.plans.claim_activation_effect(remembered, match=None)
     await world.plans.finish_activation_effect(remembered.id, ToolOutcome.SUCCEEDED)
@@ -507,10 +514,6 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         "rests_on_outside_content": False,
     }
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=_REQUEST,
         person=asked_for,
         activation_id="a-ask",
@@ -519,10 +522,9 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         why="You told me you like jazz.",
         written_at=NOW - timedelta(hours=1),
         expires_at=NOW + timedelta(days=1),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     asked = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{_REQUEST}",
         activation_id="a-ask",
         round="round:a-ask",
@@ -531,6 +533,7 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         decision_id=f"decision:{_REQUEST}",
         claimed_at=NOW - timedelta(hours=1),
         request=_REQUEST,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await world.plans.write_approval_request(request, asked, match=None)
     confirmed = MemorySupport(

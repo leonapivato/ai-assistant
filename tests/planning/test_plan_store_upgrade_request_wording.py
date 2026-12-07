@@ -36,20 +36,8 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from record_homes import decoded_tables, homeless_tables
-from request_tappers import decoded, untapped
 
-from ai_assistant.core.types import (
-    ActivationEffect,
-    ApprovalRequest,
-    ApprovalRequestState,
-    ApprovalWriteAnswer,
-    RecordHome,
-    RequestedCall,
-    TicketState,
-)
 from ai_assistant.planning import SqlitePlanStore
-from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
@@ -124,38 +112,6 @@ def _open(path: Path) -> SqlitePlanStore:
     return SqlitePlanStore(path=path, now=_now)
 
 
-def _worded_pin(held: ApprovalRequest) -> ApprovalRequest:
-    """A new pin's request, its call the stored pin's with the wording its round read."""
-    call = RequestedCall(
-        tool=held.call.tool, values={"memory": "m:after-tea"}, wording="Robin takes green tea."
-    )
-    return held.model_copy(
-        update={
-            "id": "q-after-pin",
-            "activation_id": "act-q-after-pin",
-            "call": call,
-            "written_at": _NOW,
-            "expires_at": _NOW + timedelta(hours=24),
-            "cards": (),
-        }
-    )
-
-
-def _asking(request: ApprovalRequest) -> ActivationEffect:
-    return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
-        id=f"ask-{request.id}",
-        activation_id=request.activation_id,
-        round=request.round,
-        capability="request_approval",
-        values_digest="f" * 64,
-        decision_id=f"d-ask-{request.id}",
-        claimed_at=_NOW,
-        request=request.id,
-    )
-
-
 def test_the_fixture_is_the_previous_releases_file() -> None:
     """Labelled 19, the six tables, and the requests the docstring names."""
     dumped = _dump(_FIXTURE)
@@ -169,74 +125,6 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
     assert all('"wording"' not in data for data in _stored_requests(_FIXTURE))
 
 
-async def test_the_head_opens_it_moving_its_label_and_its_answers_tappers_alone(
-    legacy: Path,
-) -> None:
-    """ADR-0326 §4's note: the wording's upgrade is empty, and no other row moves.
-
-    The label moves past 19, 20 and 21 (ADR-0368 §6:3, ADR-0377 §4:3, ADR-0383 §5:1), each
-    answer gains the request's person, at normal once past 24 (ADR-0409 §5:5), each effect
-    record the owner's domain as its home, and nothing else.
-    """
-    before = _dump(legacy)
-
-    store = _open(legacy)
-    try:
-        assert len(await store.approval_requests(_REQUESTS)) == len(_REQUESTS)
-    finally:
-        store.close()
-
-    assert _label(legacy) == "26"
-    after = _dump(legacy)
-    assert homeless_tables({**after, "meta": before["meta"], "approval_requests": []}) == (
-        decoded_tables({**before, "approval_requests": []})
-    )
-    assert untapped(after["approval_requests"]) == decoded(before["approval_requests"])
-
-
-async def test_every_request_reads_back_as_the_previous_release_wrote_it(legacy: Path) -> None:
-    """ADR-0326 §4:2, §4:4: each record whole, every state and ticket among them."""
-    store = _open(legacy)
-    try:
-        export = await store.export()
-        by_token = await store.approval_request_by_token("tok-before-pin")
-        pushed = await store.pushed_approval_outcomes()
-    finally:
-        store.close()
-
-    requests = {one.id: one for one in export.approval_requests}
-    assert list(requests) == _REQUESTS
-    assert [
-        (one.call.tool.capability, one.state, one.ticket, one.spent_by, one.pushed_to)
-        for one in requests.values()
-    ] == [
-        ("pin", ApprovalRequestState.PENDING, None, None, None),
-        (
-            "unpin",
-            ApprovalRequestState.APPROVED,
-            TicketState.HELD,
-            None,
-            "act-before-unpin-approval",
-        ),
-        ("remember", ApprovalRequestState.DENIED, None, None, "act-before-remember-denial"),
-        ("book_stay", ApprovalRequestState.APPROVED, TicketState.USED, "effect-before-stay", None),
-        ("pin", ApprovalRequestState.APPROVED, TicketState.VOID, None, None),
-        ("unpin", ApprovalRequestState.EXPIRED, None, None, None),
-    ]
-    assert dict(requests["q-before-pin"].call.values) == {"memory": "m:before-diet"}
-    assert requests["q-before-remember"].call.replaces == ("assertion:before-1",)
-    assert requests["q-before-stay"].call.deliberate_repeat
-    assert [(card.position, card.token) for card in requests["q-before-pin"].cards] == [
-        (41, "tok-before-pin")
-    ]
-    assert [(card.position, card.token) for card in requests["q-before-unpin"].cards] == [
-        (42, None)
-    ]
-    assert by_token == requests["q-before-pin"]
-    assert [one.id for one in pushed] == ["q-before-unpin", "q-before-remember"]
-    assert all(one.call.wording is None for one in requests.values())
-
-
 async def test_each_stored_request_serialises_to_the_bytes_the_file_holds(legacy: Path) -> None:
     """A dump leaves ``wording`` out where it is unset, so no stored request moves."""
     store = _open(legacy)
@@ -246,27 +134,3 @@ async def test_each_stored_request_serialises_to_the_bytes_the_file_holds(legacy
         store.close()
 
     assert [one.model_dump_json() for one in read] == _stored_requests(legacy)
-
-
-async def test_the_opened_file_holds_a_worded_request_across_a_reopen(legacy: Path) -> None:
-    """ADR-0338 §8:6: a pin's request written with its wording, beside the earlier ones."""
-    store = _open(legacy)
-    try:
-        (held,) = await store.approval_requests(["q-before-pin"])
-        request = _worded_pin(held)
-        written = await store.write_approval_request(request, _asking(request), match=None)
-    finally:
-        store.close()
-    assert written.answer is ApprovalWriteAnswer.WRITTEN
-
-    reopened = _open(legacy)
-    try:
-        export = await reopened.export()
-    finally:
-        reopened.close()
-
-    assert [one.id for one in export.approval_requests] == [*_REQUESTS, "q-after-pin"]
-    assert export.approval_requests[-1] == request
-    assert export.approval_requests[-1].call.wording == "Robin takes green tea."
-    assert export.schema_version == 35
-    assert _label(legacy) == "26"

@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     ScheduledTaskAuthor,
     Sureness,
     TextChannelPayload,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.channel_kinds import ACCOUNT_KINDS, CONNECTION_KINDS
@@ -71,7 +72,6 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import SCHEDULE, TASK_SCHEDULER_CALLS
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeIdentityStore,
     FakePermissionTableStore,
@@ -284,10 +284,6 @@ def test_a_condition_naming_a_connection_the_hub_no_longer_has_is_met_for_no_wor
     for the task's author at the level it records, as its work's facts record it in
     advance (ADR-0368 §6:1, §6:3)."""
     task = ScheduledTask(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -301,6 +297,7 @@ def test_a_condition_naming_a_connection_the_hub_no_longer_has_is_met_for_no_wor
         set_at=AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=AT),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     async def nothing_listed() -> Any:
@@ -361,10 +358,6 @@ def test_a_tasks_work_is_offered_the_stop_call_where_it_carries_its_authors_auth
     author's authority in advance is offered the stop call; one carrying none is not. The
     look-up stays with a work whose input's author its place establishes."""
     task = ScheduledTask(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,
@@ -378,6 +371,7 @@ def test_a_tasks_work_is_offered_the_stop_call_where_it_carries_its_authors_auth
         set_at=AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=AT),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     occurrence = admit_channel(
         ChannelInput(target=SCHEDULE, payload=TextChannelPayload(text="it is time")),

@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     RecordHome,
     StartingTable,
     Sureness,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer, place_acts
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -60,7 +61,6 @@ from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckMode
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeEgressBinder,
@@ -70,7 +70,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
 
 if TYPE_CHECKING:
@@ -615,10 +615,6 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
     requested: RequestedCall | None = asking.requested
     assert requested is not None
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asker",
@@ -627,10 +623,9 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
         why="You asked me to write to Anna.",
         written_at=_AT,
         expires_at=_AT + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-asker",
         round="round:ask",
@@ -639,6 +634,7 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
         decision_id="decision:ask",
         claimed_at=_AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.write_approval_request(request, effect, match=None)
     tap = ApprovalTap(

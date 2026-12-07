@@ -55,7 +55,6 @@ from ai_assistant.core.types import (
     ApprovalWriteAnswer,
     Identifier,
     ObservationRecord,
-    Placement,
     PlanExport,
     QuestionPart,
     RecordHome,
@@ -70,8 +69,8 @@ from ai_assistant.core.types import (
     people_set_may_be_written,
     plan_record_people_sets,
     plan_record_said,
-    said_taken_together,
-    stored_said,
+    scores_together,
+    stored_record_judged,
 )
 from ai_assistant.testing._approvals import (
     Book,
@@ -232,6 +231,12 @@ def _claimable_effect(effect: object) -> ActivationEffect:
     if not isinstance(effect, ActivationEffect):
         msg = f"a claim writes an ActivationEffect, and {type(effect).__name__} is not one"
         raise PlanningError(msg)
+    # ADR-0417 §10:1: the score judged on the caller's own stored field, before revalidation.
+    try:
+        stored_record_judged(effect)
+    except (TypeError, ValueError) as exc:
+        msg = "the activation effect to claim carries a score no write may carry (ADR-0417 §10)"
+        raise PlanningError(msg) from exc
     try:
         record = ActivationEffect.model_validate(effect.model_dump())
     except ValidationError as exc:
@@ -445,7 +450,7 @@ def _written_observation(record: object, expected: object) -> tuple[ObservationR
     # record's and each framed memory's.
     try:
         for one in plan_record_said(record):
-            stored_said(one)
+            stored_record_judged(one)
     except (AttributeError, TypeError, ValueError) as exc:
         msg = (
             "the observation record to write carries a say or a level no write may carry, "
@@ -854,29 +859,11 @@ class FakePlanStore:
                 msg = "the plan store has issued every observation revision it can"
                 raise PlanningError(msg)
             self._issuer.last += 1
-            # ADR-0393 §4:5: a record written again keeps the meet of the score it had and
-            # the one it is given.
-            score = (
-                written.placement
-                if held is None
-                else Placement.narrowest_of((held.placement, written.placement))
-            )
-            # ADR-0395 §3:5 as ADR-0407 §5:2 folds it: and the two texts taken together,
-            # their people with a stranger where either holds one, at the lowest of the
-            # levels of the two that name a person; anyone's voice alone lowers no level.
-            say, level = (
-                (written.say, written.level)
-                if held is None
-                else said_taken_together(((held.say, held.level), (written.say, written.level)))
-            )
-            stored = written.model_copy(
-                update={
-                    "revision": self._issuer.last,
-                    "placement": score,
-                    "say": say,
-                    "level": level,
-                }
-            )
+            # ADR-0417 §4:5 (ADR-0393 §4:5, ADR-0395 §3:5): a record written again keeps the
+            # score it had taken together with the one it is given, so no write widens its
+            # privacy, takes out a speaker, or raises a level.
+            score = written.score if held is None else scores_together(held.score, written.score)
+            stored = written.model_copy(update={"revision": self._issuer.last, "score": score})
             self._observations[stored.episode] = stored
             return stored.model_copy(deep=True)
 

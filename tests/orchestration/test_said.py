@@ -256,10 +256,6 @@ def test_an_approval_s_outcome_offered_to_the_work_that_asked_adds_no_one() -> N
     )
 
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNER,
-        say=BOTH,
-        level=Sureness.NONE,
         id="approval:1",
         person="owner",
         activation_id="act-asking",
@@ -274,6 +270,7 @@ def test_an_approval_s_outcome_offered_to_the_work_that_asked_adds_no_one() -> N
         state=ApprovalRequestState.APPROVED,
         answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
         ticket=TicketState.HELD,
+        score=converted_score(BOTH, Sureness.NONE, OWNERS_SCORE),
     )
     assert said_of(Ticket(request=request)) == NOTHING
 

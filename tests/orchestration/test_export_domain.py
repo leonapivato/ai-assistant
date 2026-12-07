@@ -68,6 +68,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     ToolOutcome,
     UserMessage,
+    converted_score,
     rule_score,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
@@ -83,7 +84,6 @@ from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.task_scheduler import SPAWN_CAPABILITY
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SAY,
     OWNERS_SCORE,
     FakeAuditTrail,
@@ -180,6 +180,14 @@ class _World:
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
                 (stored_home_stamps(kind, home_id), *args),
+            )
+        elif table in {"activation_effects", "observations"}:
+            # ADR-0417 §9:2: the plan store keeps a score in the blob and no home columns.
+            score = stored_home_stamps(kind, home_id)
+            value = "json(?)" if score.startswith("{") else "?"
+            conn.execute(
+                f"UPDATE {table} SET data = json_set(data, '$.score', {value}) WHERE {where}",  # noqa: S608 — the case's own names
+                (score, *args),
             )
         else:
             conn.execute(
@@ -286,8 +294,6 @@ def _candidate(key: str) -> NotificationCandidate:
 
 def _effect(name: str, home: RecordHome) -> ActivationEffect:
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=home,
         id=f"effect:{name}",
         activation_id=f"act-{name}",
         round=f"round:{name}",
@@ -295,6 +301,7 @@ def _effect(name: str, home: RecordHome) -> ActivationEffect:
         values_digest="0" * 64,
         decision_id=f"decision:{name}",
         claimed_at=NOW - timedelta(minutes=5),
+        score=placed_home_stamps(home, OWNERS_SCORE),
     )
 
 
@@ -331,12 +338,9 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     await world.plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED)
     await world.plans.write_observation(
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=home,
             episode=f"activation:act-{name}",
             state=ObservationState.PROCESSED,
+            score=home_stamps(home),
         ),
         expected_revision=0,
     )
@@ -361,10 +365,6 @@ async def _seed_the_owners(world: _World) -> None:
     await _seed(world, "shared", _SHARED)
     written = await world.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id="task:own",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -376,6 +376,7 @@ async def _seed_the_owners(world: _World) -> None:
             instruction="check the listings",
             set_in=CHAT,
             set_at=NOW,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         _effect("spawn", _OWNERS).model_copy(update={"capability": SPAWN_CAPABILITY}),
         match=None,

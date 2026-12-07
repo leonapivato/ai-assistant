@@ -33,11 +33,11 @@ from ai_assistant.core.types import (
     TaskRuleKind,
     TaskSpawn,
     ToolOutcome,
+    converted_score,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeMemoryStore,
     FakePlanStore,
@@ -121,10 +121,6 @@ async def _daily(plans: PlanStore, first: datetime) -> ScheduledTask:
     """A daily rule at 08:00 the person set, following their zone, first due at ``first``."""
     written = await plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -137,6 +133,7 @@ async def _daily(plans: PlanStore, first: datetime) -> ScheduledTask:
             set_in=CHAT,
             set_at=first - timedelta(days=1),
             first_due_at=first,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(activation(), at=first - timedelta(days=1)),
         match=None,
@@ -359,10 +356,6 @@ async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTas
     """A one-off step the assistant set, spawned by ``parent``."""
     written = await plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -374,6 +367,7 @@ async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTas
             instruction="check back on the flight",
             set_in=CHAT,
             set_at=AT,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(parent, at=AT),
         match=None,

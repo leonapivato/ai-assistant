@@ -3082,7 +3082,14 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     every delivered notification and ``DomainExport``'s notifications, refused alike;
 #:     and a ``StoryHeader`` carries a ``score`` and no ``home`` or ``placement``, a
 #:     ``StoryNote`` and a ``StorySummaryVersion`` a ``score`` and no ``placement``, ``say``
-#:     or ``level``, on every story answer and ``DomainExport.stories``, refused alike.
+#:     or ``level``, on every story answer and ``DomainExport.stories``, refused alike;
+#:     and on every plan export a frame carries (``DomainExport.plans``), an
+#:     ``ActivationEffect`` carries a ``score`` and no ``home`` or ``placement``, an
+#:     ``ObservationRecord`` a ``score`` and no ``home``, ``placement``, ``say`` or
+#:     ``level``, an ``ObservationFinding`` a ``score`` and no ``supply``, and a
+#:     ``ScheduledTask`` and an ``ApprovalRequest`` a ``score`` and no ``placement``,
+#:     ``mark``, ``say`` or ``level``, refused alike. No ``PlanStore`` member a frame
+#:     reaches changes its signature (§12's plans row moves the minting inputs alone).
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long

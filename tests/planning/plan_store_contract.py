@@ -85,8 +85,10 @@ from ai_assistant.core.types import (
     ScheduledTask,
     ScheduledTaskAuthor,
     ScheduledTaskWrite,
+    Score,
     Sight,
     SightMode,
+    Stamp,
     Sureness,
     TaskRefusal,
     TaskRuleKind,
@@ -97,11 +99,27 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     ToolOutcome,
+    Viewers,
+    converted_score,
+    derived_level,
+    derived_reach,
+    derived_say,
+    privacy_score,
+    rule_score,
+    scores_together,
+    with_hubs_stamp,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
+from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.cancellation import settle
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import (
+    NO_ONES_STAMPS,
+    OWNERS_SAY,
+    OWNERS_STAMPS,
+    STRANGERS_STAMPS,
+    home_stamps,
+    placed_home_stamps,
+)
 from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -109,7 +127,6 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from ai_assistant.core.protocols import PlanStore
-    from ai_assistant.core.types import LevelField, SayField
     from ai_assistant.testing.cancellation import SuspendedMidWrite
 
 _WHEN = datetime(2026, 1, 1, tzinfo=UTC)
@@ -128,6 +145,11 @@ _RELEASED_EARLY = (
 )
 
 
+#: What a record the owner's own act writes carries in this suite: the owner's say, lowering
+#: nothing, at the owner's people (ADR-0417 §9's conversion).
+_OWNERS_AT_NORMAL: Final = converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE)
+
+
 def _effect(
     effect_id: str,
     *,
@@ -137,8 +159,6 @@ def _effect(
 ) -> ActivationEffect:
     """A call's effect record as acting claims it (ADR-0306 §6), with no outcome."""
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation,
         round="r1",
@@ -146,6 +166,7 @@ def _effect(
         values_digest=values,
         decision_id=f"d-{effect_id}",
         claimed_at=_WHEN,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -170,13 +191,12 @@ def _spending(
 def _message(effect_id: str, *, activation: str = "act-1") -> ActivationEffect:
     """A message's effect record as claimed, with no outcome and no position."""
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation,
         round="r1",
         place="c-1",
         claimed_at=_WHEN,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -199,10 +219,6 @@ def _observation(
     )
     done = state is not ObservationState.WAITING
     return ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=episode,
         state=state,
         attempts=(
@@ -233,6 +249,7 @@ def _observation(
                         ),
                     ),
                 ),
+                score=OWNERS_STAMPS,
             ),
             ObservationFinding(
                 id="f2",
@@ -242,8 +259,10 @@ def _observation(
                 outcome=(
                     FindingOutcome(at=_WHEN, unwritten=FindingUnwritten.NOT_KEPT) if done else None
                 ),
+                score=OWNERS_STAMPS,
             ),
         ),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 
@@ -556,9 +575,7 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     first_due_at: datetime | None = None,
     level: Sureness | None = None,
     connection: str | None = None,
-    placement: Placement = OWNERS_SCORE,
-    mark: PeopleSet = OWNERS_MARK,
-    said: tuple[SayField, LevelField] = (OWNERS_SAY, LOWERS_NOTHING),
+    score: Score = _OWNERS_AT_NORMAL,
 ) -> TaskSpawn:
     """A spawn as the actuator states it (ADR-0350 §3:6), due now unless told otherwise.
 
@@ -569,10 +586,6 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     """
     persons = author is ScheduledTaskAuthor.PERSON
     return TaskSpawn(
-        placement=placement,
-        mark=mark,
-        say=said[0],
-        level=said[1],
         id=task_id,
         person=person,
         author=author,
@@ -587,6 +600,7 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
         outside_content=outside,
         replaces=replaces,
         first_due_at=first_due_at,
+        score=score,
     )
 
 
@@ -996,16 +1010,10 @@ def _request(  # noqa: PLR0913 — every part a case below varies
     activation: str = "act-ask",
     hotel: str = "the Ritz",
     written_at: datetime = _WHEN,
-    placement: Placement = OWNERS_SCORE,
-    mark: PeopleSet = OWNERS_MARK,
-    said: tuple[SayField, LevelField] = (OWNERS_SAY, LOWERS_NOTHING),
+    score: Score = _OWNERS_AT_NORMAL,
 ) -> ApprovalRequest:
     """A request as ``request_approval`` writes it: pending, its expiry 24 hours on."""
     return ApprovalRequest(
-        placement=placement,
-        mark=mark,
-        say=said[0],
-        level=said[1],
         id=request_id,
         person=person,
         activation_id=activation,
@@ -1014,6 +1022,7 @@ def _request(  # noqa: PLR0913 — every part a case below varies
         why="You asked me to book the stay for the trip.",
         written_at=written_at,
         expires_at=written_at + _DAY_LONG,
+        score=score,
     )
 
 
@@ -1570,6 +1579,36 @@ _UNWRITABLE: Final = (
     PeopleSet.named(people=("person:guest",)),
     PeopleSet.named(groups=("group:household",)),
 )
+
+
+_SAM: Final = "person:sam"
+
+#: Scores no write may carry (ADR-0417 §10:2): another person speaking, and another
+#: person among the viewers.
+_REFUSED_SCORES: Final = (
+    Score.of(Stamp(speaker=_SAM, viewers=Viewers.named((_SAM,)), sureness=Sureness.NORMAL)),
+    Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
+            sureness=Sureness.NORMAL,
+        )
+    ),
+    Score.model_construct(stamps=(OWNERS_STAMPS.stamps[0], OWNERS_STAMPS.stamps[0])),
+)
+_REFUSED_IDS: Final = ["another-person-speaks", "another-person-views", "a-stamp-twice"]
+
+#: Scores a write may carry, each a case below writes and reads back (ADR-0417 §6).
+_WRITABLE_SCORES: Final[dict[str, Score]] = {
+    "the-owners": OWNERS_STAMPS,
+    "a-strangers": STRANGERS_STAMPS,
+    "no-ones": NO_ONES_STAMPS,
+    "the-owners-for-anyone": converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
+    "the-owner-with-a-stranger-at-weak-for-no-one": converted_score(
+        Say.owner_with_a_stranger(), Sureness.WEAK, _NO_ONE
+    ),
+    "the-hubs-with-the-owners": with_hubs_stamp(OWNERS_STAMPS),
+}
 
 
 #: Whom a say no write may carry names: a person other than the owner (ADR-0395 §2:5).
@@ -2493,12 +2532,9 @@ class PlanStoreContract:
         )
         await store.write_observation(
             ObservationRecord(
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-                home=RecordHome.owners(),
                 episode="activation:c",
                 state=ObservationState.SKIPPED,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             expected_revision=0,
         )
@@ -2565,7 +2601,7 @@ class PlanStoreContract:
         first, pending = base.findings
         carried = pending.model_copy(
             update={
-                "supply": narrowed,
+                "score": rule_score(narrowed),
                 "written": (
                     ObservationWrite(
                         memory="memory-partial",
@@ -2580,7 +2616,7 @@ class PlanStoreContract:
         record = ObservationRecord.model_validate(
             {
                 **base.model_dump(),
-                "findings": (first.model_copy(update={"supply": narrowed}), carried),
+                "findings": (first.model_copy(update={"score": rule_score(narrowed)}), carried),
             }
         )
 
@@ -2588,20 +2624,20 @@ class PlanStoreContract:
 
         (read,) = await store.observations([record.episode])
         assert read == stored == record.model_copy(update={"revision": stored.revision})
-        assert read.findings[1].supply == narrowed
+        assert read.findings[1].score == rule_score(narrowed)
         assert read.findings[1].written == carried.written
         export = await store.export()
         assert export.observations == (stored,)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
     async def test_a_finding_with_no_carry_reads_back_with_none(self, store: PlanStore) -> None:
-        """A finding written with no supply reads back with none: never the empty meet."""
+        """A finding written with no partial writes reads back with none, its score kept."""
         stored = await store.write_observation(
             _observation(state=ObservationState.WAITING), expected_revision=0
         )
 
         (read,) = await store.observations([stored.episode])
-        assert [one.supply for one in read.findings] == [None, None]
+        assert [one.score for one in read.findings] == [one.score for one in stored.findings]
         assert [one.written for one in read.findings] == [(), ()]
 
     async def test_a_record_read_or_returned_cannot_edit_stored_state(
@@ -4390,19 +4426,15 @@ class PlanStoreContract:
             ),
             pytest.param(
                 lambda: _ticket_message("m1", "q1").model_copy(
-                    update={"home": RecordHome.person("person:sam")}
+                    update={"score": _REFUSED_SCORES[0]}
                 ),
-                id="a-home-no-write-may-carry",
+                id="another-person-speaks",
             ),
             pytest.param(
                 lambda: _ticket_message("m1", "q1").model_copy(
-                    update={
-                        "placement": Placement(
-                            reach=_UNWRITABLE[0], set_by=PlacementSetter.DERIVED, set_at=_WHEN
-                        )
-                    }
+                    update={"score": _REFUSED_SCORES[1]}
                 ),
-                id="a-score-no-write-may-carry",
+                id="another-person-views",
             ),
             pytest.param(lambda: _ticket_message("m1", "q-stay"), id="a-ticket-holding-no-text"),
             pytest.param(
@@ -4838,10 +4870,10 @@ class PlanStoreContract:
         """
         shared = RecordHome.shared()
         await store.claim_activation_effect(
-            _effect("e1").model_copy(update={"home": shared}), match=None
+            _effect("e1").model_copy(update={"score": home_stamps(shared)}), match=None
         )
         await store.claim_activation_effect(_message("m1"), match=None)
-        spent = _spending("e2").model_copy(update={"home": shared})
+        spent = _spending("e2").model_copy(update={"score": home_stamps(shared)})
         await store.claim_activation_effect(spent, match=None)
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
         await store.confirm_message_effect("m1", delivered=True, position=4)
@@ -4862,7 +4894,7 @@ class PlanStoreContract:
         shared = RecordHome.shared()
         written = await store.write_scheduled_task(
             _spawn("t1"),
-            _spawn_effect("e-spawn").model_copy(update={"home": shared}),
+            _spawn_effect("e-spawn").model_copy(update={"score": home_stamps(shared)}),
             match=None,
             chain_limit=_CHAIN_LIMIT,
             pending_limit=_PENDING_LIMIT,
@@ -4870,12 +4902,13 @@ class PlanStoreContract:
         assert written.answer is TaskWriteAnswer.WRITTEN, written
         request = _request("q1")
         asked = await store.write_approval_request(
-            request, _asking(request).model_copy(update={"home": shared}), match=None
+            request, _asking(request).model_copy(update={"score": home_stamps(shared)}), match=None
         )
         assert asked.answer is ApprovalWriteAnswer.WRITTEN, asked
         await _approved(store, "q2")
         claimed = await store.claim_ticket_call(
-            _spending_ticket("e-ticket", "q2").model_copy(update={"home": shared}), match=None
+            _spending_ticket("e-ticket", "q2").model_copy(update={"score": home_stamps(shared)}),
+            match=None,
         )
         assert claimed is TicketClaim.CLAIMED
 
@@ -4894,11 +4927,13 @@ class PlanStoreContract:
         """ADR-0386 §5:2: given back by the read, the write's answer and the export."""
         shared = RecordHome.shared()
         first = await store.write_observation(
-            _observation(state=ObservationState.WAITING).model_copy(update={"home": shared}),
+            _observation(state=ObservationState.WAITING).model_copy(
+                update={"score": home_stamps(shared)}
+            ),
             expected_revision=0,
         )
         again = await store.write_observation(
-            _observation().model_copy(update={"home": shared}),
+            _observation().model_copy(update={"score": home_stamps(shared)}),
             expected_revision=first.revision,
         )
         other = await store.write_observation(_observation("activation:act-2"), expected_revision=0)
@@ -4912,15 +4947,11 @@ class PlanStoreContract:
         ]
         assert (await store.export()).observations == read
 
-    @pytest.mark.parametrize(
-        "home",
-        [RecordHome.person("person:sam"), RecordHome.group("group:household")],
-        ids=["another-persons", "a-groups"],
-    )
-    async def test_every_member_that_writes_an_effect_refuses_a_home_no_write_may_carry(
-        self, store: PlanStore, home: RecordHome
+    @pytest.mark.parametrize("score", _REFUSED_SCORES, ids=_REFUSED_IDS)
+    async def test_every_member_that_writes_an_effect_refuses_a_score_no_write_may_carry(
+        self, store: PlanStore, score: Score
     ) -> None:
-        """ADR-0386 §6, ADR-0383 §2:3: ``PlanningError``, and nothing written.
+        """ADR-0417 §10:2, ADR-0386 §6: ``PlanningError``, and nothing written.
 
         Each of the four members that write an effect record refuses it, as a claim of
         a held id is refused (ADR-0306 §6:2): no effect, task or request is written, and
@@ -4932,23 +4963,23 @@ class PlanStoreContract:
 
         with pytest.raises(PlanningError):
             await store.claim_activation_effect(
-                _effect("e1").model_copy(update={"home": home}), match=None
+                _effect("e1").model_copy(update={"score": score}), match=None
             )
         with pytest.raises(PlanningError):
             await store.write_scheduled_task(
                 _spawn("t1"),
-                _spawn_effect("e-spawn").model_copy(update={"home": home}),
+                _spawn_effect("e-spawn").model_copy(update={"score": score}),
                 match=None,
                 chain_limit=_CHAIN_LIMIT,
                 pending_limit=_PENDING_LIMIT,
             )
         with pytest.raises(PlanningError):
             await store.write_approval_request(
-                request, _asking(request).model_copy(update={"home": home}), match=None
+                request, _asking(request).model_copy(update={"score": score}), match=None
             )
         with pytest.raises(PlanningError):
             await store.claim_ticket_call(
-                _spending_ticket("e-ticket", "q-held").model_copy(update={"home": home}),
+                _spending_ticket("e-ticket", "q-held").model_copy(update={"score": score}),
                 match=None,
             )
 
@@ -4956,15 +4987,15 @@ class PlanStoreContract:
         assert after.model_copy(update={"exported_at": before.exported_at}) == before
         assert (await _request_held(store, "q-held")).ticket is TicketState.HELD
 
-    async def test_a_home_no_write_may_carry_is_refused_before_the_stop_is_read(
+    async def test_a_score_no_write_may_carry_is_refused_before_the_stop_is_read(
         self, store: PlanStore
     ) -> None:
-        """ADR-0386 §6: the refusal comes before any other step, the stop's included."""
+        """ADR-0417 §10:2, ADR-0386 §6: the refusal comes first, before the stop is read."""
         await store.record_stop("act-1")
 
         with pytest.raises(PlanningError) as refused:
             await store.claim_activation_effect(
-                _effect("e1").model_copy(update={"home": RecordHome.person("person:sam")}),
+                _effect("e1").model_copy(update={"score": _REFUSED_SCORES[0]}),
                 match=None,
             )
 
@@ -4985,13 +5016,15 @@ class PlanStoreContract:
         """ADR-0383 §4:6: no write changes a record's home, so a rewrite naming another,
         even one a write may carry, is refused with nothing written and no revision spent."""
         held = await store.write_observation(
-            _observation(state=ObservationState.WAITING).model_copy(update={"home": first}),
+            _observation(state=ObservationState.WAITING).model_copy(
+                update={"score": home_stamps(first)}
+            ),
             expected_revision=0,
         )
 
         with pytest.raises(PlanningError):
             await store.write_observation(
-                _observation().model_copy(update={"home": then}),
+                _observation().model_copy(update={"score": home_stamps(then)}),
                 expected_revision=held.revision,
             )
         again = await store.write_observation(_observation("activation:act-2"), expected_revision=0)
@@ -4999,22 +5032,19 @@ class PlanStoreContract:
         assert await store.observations(["activation:act-1"]) == (held,)
         assert again.revision == held.revision + 1
         kept = await store.write_observation(
-            _observation().model_copy(update={"home": first}), expected_revision=held.revision
+            _observation().model_copy(update={"score": home_stamps(first)}),
+            expected_revision=held.revision,
         )
         assert kept.home == first
 
-    @pytest.mark.parametrize(
-        "home",
-        [RecordHome.person("person:sam"), RecordHome.group("group:household")],
-        ids=["another-persons", "a-groups"],
-    )
-    async def test_write_observation_refuses_a_home_no_write_may_carry(
-        self, store: PlanStore, home: RecordHome
+    @pytest.mark.parametrize("score", _REFUSED_SCORES, ids=_REFUSED_IDS)
+    async def test_write_observation_refuses_a_score_no_write_may_carry(
+        self, store: PlanStore, score: Score
     ) -> None:
-        """ADR-0386 §6: ``PlanningError``, and nothing written."""
+        """ADR-0417 §10:2, ADR-0386 §6: ``PlanningError``, and nothing written."""
         with pytest.raises(PlanningError):
             await store.write_observation(
-                _observation().model_copy(update={"home": home}), expected_revision=0
+                _observation().model_copy(update={"score": score}), expected_revision=0
             )
         held = await store.write_observation(_observation("activation:act-2"), expected_revision=0)
 
@@ -5271,7 +5301,7 @@ class PlanStoreContract:
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         effect = _effect("e-anyone", activation="act-o").model_copy(
-            update={"placement": Placement()}
+            update={"score": placed_home_stamps(RecordHome.owners(), Placement())}
         )
         assert await store.claim_activation_effect(effect, match=None) is (
             ActivationEffectClaim.CLAIMED
@@ -5491,12 +5521,16 @@ class PlanStoreContract:
         assert await shared.activation_effects(["a"]) == ()
         assert [one.id for one in await store.activation_effects(["a"])] == ["e-minted"]
         first = await store.write_observation(
-            _observation("activation:o").model_copy(update={"home": RecordHome.shared()}),
+            _observation("activation:o").model_copy(
+                update={"score": home_stamps(RecordHome.shared())}
+            ),
             expected_revision=0,
         )
         assert await shared.observations(["activation:o"]) == (first,)
         second = await shared.write_observation(
-            _observation("activation:p").model_copy(update={"home": RecordHome.shared()}),
+            _observation("activation:p").model_copy(
+                update={"score": home_stamps(RecordHome.shared())}
+            ),
             expected_revision=0,
         )
         assert second.revision > first.revision
@@ -5796,116 +5830,99 @@ class PlanStoreContract:
             ("scheduled_tasks", "run")
         ]
 
-    # --- ADR-0393 §4:2, §5:4, §5:5: each record's score, and a task's and a request's mark
+    # --- ADR-0417 §6, §9: each record's score; a task's and a request's mark derived from it
 
-    async def test_a_score_and_a_mark_of_no_one_round_trip_on_every_record(
-        self, store: PlanStore
+    @pytest.mark.parametrize("score", list(_WRITABLE_SCORES.values()), ids=list(_WRITABLE_SCORES))
+    async def test_a_score_round_trips_on_every_record(
+        self, store: PlanStore, score: Score
     ) -> None:
-        """§2:1, §2:3: no one is a set a write may carry, so every record keeps it.
-
-        The coordinator's ruling on PR #3810 retired the plan store's refusal of it: an
-        effect, an observation record, a finding's supply, a task and a request each
-        written with a score of no one, and a task and a request with a mark of no one,
-        read back so on every read and in the export, as they were written.
-        """
-        supplied = _NO_ONE.model_copy(update={"set_at": _TAP_AT})
-        effect = _effect("e-no-one", activation="act-no-one").model_copy(
-            update={"placement": _NO_ONE}
-        )
-        base = _observation("activation:no-one", state=ObservationState.WAITING)
+        """ADR-0417 §6: an effect, an observation record and its findings, a task and a request
+        each keep the score they are written with, on every read and in the export; a task's
+        and a request's mark, say and level are derived from it (§9:2)."""
+        effect = _effect("e-scored", activation="act-scored").model_copy(update={"score": score})
+        base = _observation("activation:scored", state=ObservationState.WAITING)
         first, pending = base.findings
-        observation = ObservationRecord.model_validate(
-            {
-                **base.model_dump(),
-                "placement": _NO_ONE,
-                "findings": (first, pending.model_copy(update={"supply": supplied})),
+        observation = base.model_copy(
+            update={
+                "score": score,
+                "findings": (first, pending.model_copy(update={"score": score})),
             }
         )
         await store.claim_activation_effect(effect, match=None)
         await store.write_observation(observation, expected_revision=0)
-        task = await _written(store, "t-no-one", placement=_NO_ONE, mark=PeopleSet.no_one())
-        request = await _asked(
-            store, _request("q-no-one", placement=_NO_ONE, mark=PeopleSet.no_one())
-        )
+        task = await _written(store, "t-scored", score=score)
+        request = await _asked(store, _request("q-scored", score=score))
 
-        (held_effect,) = await store.activation_effects(["act-no-one"])
-        (held_observation,) = await store.observations(["activation:no-one"])
-        (held_task,) = await store.scheduled_tasks(["t-no-one"])
-        (held_request,) = await store.approval_requests(["q-no-one"])
-        assert held_effect.placement == _NO_ONE
-        assert held_observation.placement == _NO_ONE
-        assert held_observation.findings[1].supply == supplied
+        (held_effect,) = await store.activation_effects(["act-scored"])
+        (held_observation,) = await store.observations(["activation:scored"])
+        (held_task,) = await store.scheduled_tasks(["t-scored"])
+        (held_request,) = await store.approval_requests(["q-scored"])
+        assert held_effect.score == score
+        assert held_observation.score == score
+        assert [one.score for one in held_observation.findings] == [OWNERS_STAMPS, score]
         for held in (task, held_task, request, held_request):
-            assert held.placement == _NO_ONE
-            assert held.mark == PeopleSet.no_one()
+            assert held.score == score
+            assert held.mark == derived_reach(score)
+            assert (held.say, held.level) == (derived_say(score), derived_level(score))
         export = await store.export()
         assert type(export).model_validate_json(export.model_dump_json()) == export
-        assert [one.placement for one in export.scheduled_tasks] == [_NO_ONE]
-        assert [one.mark for one in export.approval_requests] == [PeopleSet.no_one()]
+        assert [one.score for one in export.scheduled_tasks] == [score]
+        assert [one.score for one in export.approval_requests] == [score]
 
-    @pytest.mark.parametrize("people", _UNWRITABLE, ids=["another-person", "a-group"])
+    @pytest.mark.parametrize("score", _REFUSED_SCORES, ids=_REFUSED_IDS)
     @pytest.mark.parametrize(
         "write",
         [
             "an-effect",
             "an-observation",
-            "a-findings-supply",
-            "a-spawns-score",
-            "a-spawns-mark",
+            "a-findings-score",
+            "a-spawn",
             "a-spawns-effect",
-            "a-requests-score",
-            "a-requests-mark",
+            "a-request",
             "a-requests-effect",
             "a-tickets-call",
         ],
     )
-    async def test_a_set_no_write_may_carry_is_refused_before_anything_is_written(
-        self, store: PlanStore, people: PeopleSet, write: str
+    async def test_a_score_no_write_may_carry_is_refused_before_anything_is_written(
+        self, store: PlanStore, score: Score, write: str
     ) -> None:
-        """§2:3: every member that mints a record refuses a score or a mark naming a group,
-        or any person but the owner, with ``PlanningError``, writing nothing."""
+        """ADR-0417 §10:2: every member that mints a record refuses a score naming any person
+        but the owner, as a speaker or a viewer, with ``PlanningError``, writing nothing."""
         await _approved(store, "q-held")
         before = await store.export()
-        score = Placement(reach=people, set_by=PlacementSetter.DERIVED, set_at=_WHEN)
         base = _observation("activation:refused", state=ObservationState.WAITING)
         first, pending = base.findings
         writes: dict[str, Callable[[], Awaitable[object]]] = {
             "an-effect": lambda: store.claim_activation_effect(
-                _effect("e-refused").model_copy(update={"placement": score}), match=None
+                _effect("e-refused").model_copy(update={"score": score}), match=None
             ),
             "an-observation": lambda: store.write_observation(
-                base.model_copy(update={"placement": score}), expected_revision=0
+                base.model_copy(update={"score": score}), expected_revision=0
             ),
-            "a-findings-supply": lambda: store.write_observation(
+            "a-findings-score": lambda: store.write_observation(
                 base.model_copy(
-                    update={"findings": (first, pending.model_copy(update={"supply": score}))}
+                    update={"findings": (first, pending.model_copy(update={"score": score}))}
                 ),
                 expected_revision=0,
             ),
-            "a-spawns-score": lambda: _write(store, "t-refused", placement=score),
-            "a-spawns-mark": lambda: _write(store, "t-refused", mark=people),
+            "a-spawn": lambda: _write(store, "t-refused", score=score),
             "a-spawns-effect": lambda: store.write_scheduled_task(
                 _spawn("t-refused"),
-                _spawn_effect("spawn-refused").model_copy(update={"placement": score}),
+                _spawn_effect("spawn-refused").model_copy(update={"score": score}),
                 match=None,
                 chain_limit=_CHAIN_LIMIT,
                 pending_limit=_PENDING_LIMIT,
             ),
-            "a-requests-score": lambda: store.write_approval_request(
-                _request("q-refused", placement=score),
-                _asking(_request("q-refused")),
-                match=None,
-            ),
-            "a-requests-mark": lambda: store.write_approval_request(
-                _request("q-refused", mark=people), _asking(_request("q-refused")), match=None
+            "a-request": lambda: store.write_approval_request(
+                _request("q-refused", score=score), _asking(_request("q-refused")), match=None
             ),
             "a-requests-effect": lambda: store.write_approval_request(
                 _request("q-refused"),
-                _asking(_request("q-refused")).model_copy(update={"placement": score}),
+                _asking(_request("q-refused")).model_copy(update={"score": score}),
                 match=None,
             ),
             "a-tickets-call": lambda: store.claim_ticket_call(
-                _spending_ticket("e-ticket", "q-held").model_copy(update={"placement": score}),
+                _spending_ticket("e-ticket", "q-held").model_copy(update={"score": score}),
                 match=None,
             ),
         }
@@ -5915,161 +5932,79 @@ class PlanStoreContract:
 
         assert await store.export() == before
 
-    async def test_no_later_write_changes_a_tasks_mark_or_score(self, store: PlanStore) -> None:
-        """§5:5: no write widens a mark, and none here changes a task's score (§4:2).
-
-        A task written with a mark and a score of its own keeps both through every
-        change the store makes to it: its push, its outcome, and a cancel; a rule's
-        next occurrence too.
-        """
-        await _written(store, "t-once", placement=_NO_ONE, mark=PeopleSet.no_one())
-        await _rule_written(store, "t-rule", placement=_NO_ONE, mark=PeopleSet.no_one())
-        await _written(store, "t-cancelled", placement=_NO_ONE, mark=PeopleSet.no_one())
-
-        await _step(store, "t-once", "act-once")
-        await store.settle_occurrence("act-once", OccurrenceState.DONE)
-        rule = RulePush(successor=_due(1))
-        assert await store.mark_occurrence_pushed("t-rule", 1, "act-rule", rule=rule) is (
-            OccurrencePush.PUSHED
-        )
-        await store.cancel_scheduled_task("t-cancelled")
-
-        held = await store.scheduled_tasks(["t-once", "t-rule", "t-cancelled"])
-        assert len(held) == 3
-        assert {(one.placement, one.mark) for one in held} == {(_NO_ONE, PeopleSet.no_one())}
-
-    async def test_no_later_write_changes_a_requests_mark_or_score(self, store: PlanStore) -> None:
-        """§5:5: a request keeps its mark and its score through its card, its answer, its
-        ticket's spend and its outcome's push, and another through its expiry."""
-        await _asked(store, _request("q-1", placement=_NO_ONE, mark=PeopleSet.no_one()))
-        await _asked(
-            store,
-            _request("q-2", hotel="the Plaza", placement=_NO_ONE, mark=PeopleSet.no_one()),
-        )
-
-        await store.record_approval_card("q-1", _card("tok-1", position=5))
-        await store.answer_approval_request("q-1", ApprovalRequestState.APPROVED, _tap())
-        await store.claim_ticket_call(_spending_ticket("e-spent", "q-1"), match=None)
-        await store.mark_approval_outcome_pushed("q-1", "act-outcome")
-        await store.expire_approval_request("q-2", _EXPIRY)
-
-        held = await store.approval_requests(["q-1", "q-2"])
-        assert [one.state for one in held] == [
-            ApprovalRequestState.APPROVED,
-            ApprovalRequestState.EXPIRED,
-        ]
-        assert {(one.placement, one.mark) for one in held} == {(_NO_ONE, PeopleSet.no_one())}
-
-    async def test_a_record_written_again_keeps_the_meet_of_its_scores(
-        self, store: PlanStore
-    ) -> None:
-        """§4:5: an observation record written again with a wider score keeps the one it
-        had, and one written with a narrower score takes it; neither is widened."""
-        first = await store.write_observation(
-            _observation("activation:met").model_copy(update={"placement": _NO_ONE}),
-            expected_revision=0,
-        )
-        wider = await store.write_observation(
-            first.model_copy(update={"placement": Placement()}),
-            expected_revision=first.revision,
-        )
-        assert wider.placement == _NO_ONE
-        (held,) = await store.observations(["activation:met"])
-        assert held.placement == _NO_ONE
-
-        owners = await store.write_observation(
-            _observation("activation:narrowed"), expected_revision=0
-        )
-        narrower = await store.write_observation(
-            owners.model_copy(update={"placement": _NO_ONE}),
-            expected_revision=owners.revision,
-        )
-        assert narrower.placement == _NO_ONE
-
-    async def test_a_replace_meets_the_replaced_tasks_score_and_keeps_its_own_mark(
-        self, store: PlanStore
-    ) -> None:
-        """§4:3, §5:4: a replace takes the replaced task's places, so its task is scored
-        for the meet with the replaced one's score; its mark is the spawn's alone."""
-        await _written(store, "t-old", placement=_NO_ONE, mark=PeopleSet.no_one())
-
-        new = await _written(store, "t-new", replaces="t-old")
-
-        assert new.placement.reach == PeopleSet.no_one()
-        assert new.mark == OWNERS_MARK
-        (old,) = await store.scheduled_tasks(["t-old"])
-        assert (old.placement, old.mark) == (_NO_ONE, PeopleSet.no_one())
-
-    # --- ADR-0395 §4:1, §3:5: a task's, a request's and an observation record's say and level
-
-    async def test_a_say_and_a_level_round_trip_on_every_record(self, store: PlanStore) -> None:
-        """§4:1: each task, request, observation record and framed memory keeps the say and
-        level it is written with, on every read and in the export, whatever its marks."""
-        stranger = (Say.a_stranger(), Sureness.NONE)
-        both = (Say.owner_with_a_stranger(), Sureness.WEAK)
-        task = await _written(store, "t-said", said=stranger)
-        request = await _asked(store, _request("q-said", said=both))
-        base = _observation("activation:said", state=ObservationState.WAITING)
-        first, pending = base.findings
-        framed = FramedMemory(
-            memory=memory("observed:said", "Ada is the sister.", say=both[0], level=both[1])
-        )
-        observation = base.model_copy(
-            update={
-                "say": stranger[0],
-                "level": stranger[1],
-                "findings": (first, pending.model_copy(update={"framed": (framed,)})),
-            }
-        )
-        await store.write_observation(observation, expected_revision=0)
-
-        (held_task,) = await store.scheduled_tasks(["t-said"])
-        (held_request,) = await store.approval_requests(["q-said"])
-        (held_observation,) = await store.observations(["activation:said"])
-        for held in (task, held_task):
-            assert (held.say, held.level) == stranger
-        for asked in (request, held_request):
-            assert (asked.say, asked.level) == both
-        assert (held_observation.say, held_observation.level) == stranger
-        assert held_observation.findings[1].framed == (framed,)
-        export = await store.export()
-        assert type(export).model_validate_json(export.model_dump_json()) == export
-        assert [(one.say, one.level) for one in export.scheduled_tasks] == [stranger]
-        assert [(one.say, one.level) for one in export.approval_requests] == [both]
-
     @pytest.mark.parametrize(
         "say",
         [Say(people=(_BOB_SAYS,)), Say(people=(_BOB_SAYS,), stranger=True)],
         ids=["another-person", "another-person-with-a-stranger"],
     )
-    @pytest.mark.parametrize("write", ["a-spawn", "a-request", "an-observation", "a-framed-memory"])
-    async def test_a_say_no_write_may_carry_is_refused_before_anything_is_written(
-        self, store: PlanStore, say: Say, write: str
+    async def test_a_framed_memorys_say_no_write_may_carry_is_refused(
+        self, store: PlanStore, say: Say
     ) -> None:
-        """§2:5: every member that mints a task, a request or an observation record refuses
-        a say naming any person but the owner, the record's or a framed memory's, with
-        ``PlanningError``, writing nothing."""
+        """ADR-0395 §2:5: a framed memory keeps its say and level until the memory store's
+        step (ADR-0417 §8:2), so a write of an observation framing one naming any person but
+        the owner is refused with ``PlanningError``, writing nothing."""
         before = await store.export()
         base = _observation("activation:refused", state=ObservationState.WAITING)
         first, pending = base.findings
         framed = FramedMemory(
             memory=memory("observed:refused", "Ada.", say=say, level=LOWERS_NOTHING)
         )
-        writes: dict[str, Callable[[], Awaitable[object]]] = {
-            "a-spawn": lambda: _write(store, "t-refused", said=(say, LOWERS_NOTHING)),
-            "a-request": lambda: store.write_approval_request(
-                _request("q-refused", said=(say, LOWERS_NOTHING)),
-                _asking(_request("q-refused")),
-                match=None,
-            ),
-            "an-observation": lambda: store.write_observation(
-                base.model_copy(update={"say": say}), expected_revision=0
-            ),
-            "a-framed-memory": lambda: store.write_observation(
+
+        with pytest.raises(PlanningError):
+            await store.write_observation(
                 base.model_copy(
                     update={"findings": (first, pending.model_copy(update={"framed": (framed,)}))}
                 ),
                 expected_revision=0,
+            )
+
+        assert await store.export() == before
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"score": OWNERS_SCORE},
+            {"score": OWNERS_STAMPS.model_dump(mode="json")},
+            {"score": OWNERS_STAMPS.model_dump_json()},
+            {"score": None},
+        ],
+        ids=["a-placement", "a-score-as-a-mapping", "a-score-as-text", "no-score"],
+    )
+    @pytest.mark.parametrize(
+        "write", ["a-spawn", "a-request", "an-observation", "a-finding", "an-effect"]
+    )
+    async def test_a_score_built_round_validation_is_refused_as_it_was_handed(
+        self, store: PlanStore, change: dict[str, object], write: str
+    ) -> None:
+        """ADR-0417 §10:1: a score is judged on the caller's own stored field, before any
+        revalidation could read a mapping or text spelling one as the score it spells, so a
+        record built round validation is refused, writing nothing, never coerced and
+        stored."""
+        before = await store.export()
+        base = _observation("activation:refused", state=ObservationState.WAITING)
+        first, pending = base.findings
+        writes: dict[str, Callable[[], Awaitable[object]]] = {
+            "a-spawn": lambda: store.write_scheduled_task(
+                _spawn("t-refused").model_copy(update=change),
+                _spawn_effect("spawn-t-refused"),
+                match=None,
+                chain_limit=_CHAIN_LIMIT,
+                pending_limit=_PENDING_LIMIT,
+            ),
+            "a-request": lambda: store.write_approval_request(
+                _request("q-refused").model_copy(update=change),
+                _asking(_request("q-refused")),
+                match=None,
+            ),
+            "an-observation": lambda: store.write_observation(
+                base.model_copy(update=change), expected_revision=0
+            ),
+            "a-finding": lambda: store.write_observation(
+                base.model_copy(update={"findings": (first, pending.model_copy(update=change))}),
+                expected_revision=0,
+            ),
+            "an-effect": lambda: store.claim_activation_effect(
+                _effect("e-refused").model_copy(update=change), match=None
             ),
         }
 
@@ -6093,55 +6028,27 @@ class PlanStoreContract:
             "adds-no-one-spelled",
         ],
     )
-    @pytest.mark.parametrize("write", ["a-spawn", "a-request", "an-observation", "a-framed-memory"])
-    async def test_a_value_built_round_validation_is_refused_as_it_was_handed(
-        self, store: PlanStore, change: dict[str, object], write: str
+    async def test_a_framed_memorys_say_built_round_validation_is_refused_as_it_was_handed(
+        self, store: PlanStore, change: dict[str, object]
     ) -> None:
-        """§2:5: a say or a level is judged on the caller's own stored fields, before any
-        revalidation could read text spelling one as the value it spells, so a record built
-        round validation is refused, writing nothing, never coerced and stored."""
+        """ADR-0395 §2:5: a framed memory's say and level are judged on its own stored fields,
+        so one built round validation is refused, writing nothing, never coerced and
+        stored."""
         before = await store.export()
         base = _observation("activation:refused", state=ObservationState.WAITING)
         first, pending = base.findings
         framed = FramedMemory(
             memory=memory("observed:refused", "Ada.", say=OWNERS_SAY, level=LOWERS_NOTHING)
         )
-        bent_memory = framed.memory.model_copy(update=change)
-        writes: dict[str, Callable[[], Awaitable[object]]] = {
-            "a-spawn": lambda: store.write_scheduled_task(
-                _spawn("t-refused").model_copy(update=change),
-                _spawn_effect("spawn-t-refused"),
-                match=None,
-                chain_limit=_CHAIN_LIMIT,
-                pending_limit=_PENDING_LIMIT,
-            ),
-            "a-request": lambda: store.write_approval_request(
-                _request("q-refused").model_copy(update=change),
-                _asking(_request("q-refused")),
-                match=None,
-            ),
-            "an-observation": lambda: store.write_observation(
-                base.model_copy(update=change), expected_revision=0
-            ),
-            "a-framed-memory": lambda: store.write_observation(
-                base.model_copy(
-                    update={
-                        "findings": (
-                            first,
-                            pending.model_copy(
-                                update={
-                                    "framed": (framed.model_copy(update={"memory": bent_memory}),)
-                                }
-                            ),
-                        )
-                    }
-                ),
-                expected_revision=0,
-            ),
-        }
+        bent = framed.model_copy(update={"memory": framed.memory.model_copy(update=change)})
 
         with pytest.raises(PlanningError):
-            await writes[write]()
+            await store.write_observation(
+                base.model_copy(
+                    update={"findings": (first, pending.model_copy(update={"framed": (bent,)}))}
+                ),
+                expected_revision=0,
+            )
 
         assert await store.export() == before
 
@@ -6210,15 +6117,16 @@ class PlanStoreContract:
 
         assert await store.export() == before
 
-    async def test_no_later_write_changes_a_tasks_or_a_requests_say_or_level(
+    async def test_no_later_write_changes_a_tasks_or_a_requests_score(
         self, store: PlanStore
     ) -> None:
-        """§3:1: fixed once written, through a push, an outcome, a rule's next occurrence,
-        a cancel, a card, an answer, a ticket's spend, an outcome's push and an expiry."""
-        said = (Say.owner_with_a_stranger(), Sureness.WEAK)
-        await _written(store, "t-once", said=said)
-        await _rule_written(store, "t-rule", said=said)
-        await _written(store, "t-cancelled", said=said)
+        """ADR-0393 §4:2, §5:5, ADR-0417 §6: fixed once written, so the mark, say and level
+        derived from it are too, through a push, an outcome, a rule's next occurrence, a
+        cancel, a card, an answer, a ticket's spend, an outcome's push and an expiry."""
+        score = _WRITABLE_SCORES["the-owner-with-a-stranger-at-weak-for-no-one"]
+        await _written(store, "t-once", score=score)
+        await _rule_written(store, "t-rule", score=score)
+        await _written(store, "t-cancelled", score=score)
         await _step(store, "t-once", "act-once")
         await store.settle_occurrence("act-once", OccurrenceState.DONE)
         rule = RulePush(successor=_due(1))
@@ -6226,8 +6134,8 @@ class PlanStoreContract:
             OccurrencePush.PUSHED
         )
         await store.cancel_scheduled_task("t-cancelled")
-        await _asked(store, _request("q-1", said=said))
-        await _asked(store, _request("q-2", hotel="the Plaza", said=said))
+        await _asked(store, _request("q-1", score=score))
+        await _asked(store, _request("q-2", hotel="the Plaza", score=score))
         await store.record_approval_card("q-1", _card("tok-1", position=5))
         await store.answer_approval_request("q-1", ApprovalRequestState.APPROVED, _tap())
         await store.claim_ticket_call(_spending_ticket("e-spent", "q-1"), match=None)
@@ -6237,133 +6145,90 @@ class PlanStoreContract:
         tasks = await store.scheduled_tasks(["t-once", "t-rule", "t-cancelled"])
         requests = await store.approval_requests(["q-1", "q-2"])
         assert len(tasks) == 3
-        assert len(requests) == 2
-        assert {(one.say, one.level) for one in (*tasks, *requests)} == {said}
-
-    async def test_a_record_written_again_folds_its_say_and_level(self, store: PlanStore) -> None:
-        """§3:5 as ADR-0407 §5:2 folds it: an observation record written again keeps the say
-        it had taken together with the one it is given, at the lowest of the levels of the
-        two that name a person: no write takes anyone out or raises a person over the level
-        a text named them at, one naming them lower lowers it, and anyone's voice alone
-        lowers nothing."""
-        first = await store.write_observation(
-            _observation("activation:folded"), expected_revision=0
-        )
-        assert (first.say, first.level) == (OWNERS_SAY, LOWERS_NOTHING)
-        with_anyone = await store.write_observation(
-            first.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}),
-            expected_revision=first.revision,
-        )
-        assert (with_anyone.say, with_anyone.level) == (Say.owner_with_a_stranger(), LOWERS_NOTHING)
-        lowered = await store.write_observation(
-            with_anyone.model_copy(update={"say": OWNERS_SAY, "level": Sureness.WEAK}),
-            expected_revision=with_anyone.revision,
-        )
-        assert (lowered.say, lowered.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
-        not_raised = await store.write_observation(
-            lowered.model_copy(update={"say": OWNERS_SAY, "level": LOWERS_NOTHING}),
-            expected_revision=lowered.revision,
-        )
-        assert (not_raised.say, not_raised.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
-        (held,) = await store.observations(["activation:folded"])
-        assert (held.say, held.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
+        assert [one.state for one in requests] == [
+            ApprovalRequestState.APPROVED,
+            ApprovalRequestState.EXPIRED,
+        ]
+        assert {one.score for one in (*tasks, *requests)} == {score}
 
     @pytest.mark.parametrize(
-        ("stored", "written", "folded"),
+        ("stored", "written"),
         [
             pytest.param(
-                (OWNERS_SAY, Sureness.NORMAL),
-                (Say.a_stranger(), Sureness.NONE),
-                (Say.owner_with_a_stranger(), Sureness.NORMAL),
-                id="the-owner-at-normal-with-anyone-keeps-normal",
+                "the-owners",
+                "the-owner-with-a-stranger-at-weak-for-no-one",
+                id="a-stranger-a-lower-level-and-no-one-taken-in",
             ),
-            pytest.param(
-                (OWNERS_SAY, Sureness.NORMAL),
-                (OWNERS_SAY, Sureness.WEAK),
-                (OWNERS_SAY, Sureness.WEAK),
-                id="the-owner-at-normal-with-the-owner-at-weak-is-weak",
-            ),
-            pytest.param(
-                (Say.a_stranger(), Sureness.NONE),
-                (Say.a_stranger(), Sureness.NONE),
-                (Say.a_stranger(), Sureness.NONE),
-                id="anyones-with-anyones-is-a-stranger-at-none",
-            ),
-            pytest.param(
-                (Say.a_stranger(), Sureness.NONE),
-                (OWNERS_SAY, Sureness.NORMAL),
-                (Say.owner_with_a_stranger(), Sureness.NORMAL),
-                id="anyones-with-the-owner-at-normal-takes-the-owners-level",
-            ),
-            pytest.param(
-                (Say.owner_with_a_stranger(), Sureness.NONE),
-                (OWNERS_SAY, Sureness.NORMAL),
-                (Say.owner_with_a_stranger(), Sureness.NONE),
-                id="a-person-named-at-none-is-never-raised",
-            ),
-            pytest.param(
-                (Say.owner_with_a_stranger(), Sureness.WEAK),
-                (Say.a_stranger(), Sureness.NONE),
-                (Say.owner_with_a_stranger(), Sureness.WEAK),
-                id="anyone-again-lowers-nothing",
-            ),
+            pytest.param("the-owners", "the-owners", id="the-owners-again"),
+            pytest.param("no-ones", "a-strangers", id="no-ones-is-never-widened"),
+            pytest.param("a-strangers", "no-ones", id="a-strangers-is-narrowed"),
+            pytest.param("the-owners-for-anyone", "the-owners", id="anyones-is-narrowed"),
         ],
     )
-    async def test_a_record_written_again_takes_the_two_texts_together(
-        self,
-        store: PlanStore,
-        stored: tuple[SayField, LevelField],
-        written: tuple[SayField, LevelField],
-        folded: tuple[SayField, LevelField],
+    async def test_a_record_written_again_takes_the_two_scores_together(
+        self, store: PlanStore, stored: str, written: str
     ) -> None:
-        """ADR-0407 §5:2: the record as stored and the one written, taken together, row by
-        row; what is stored is what every read gives back."""
-        say, level = stored
+        """ADR-0417 §4:5, ADR-0393 §4:5: an observation record written again keeps the score
+        it had taken together with the one it is given, so no write widens its privacy nor
+        takes out a speaker; what is stored is what every read gives back. A first write
+        has nothing to take together, and keeps the score it is given."""
         first = await store.write_observation(
-            _observation("activation:folded").model_copy(update={"say": say, "level": level}),
+            _observation("activation:again").model_copy(update={"score": _WRITABLE_SCORES[stored]}),
             expected_revision=0,
         )
-        assert (first.say, first.level) == stored
-        say, level = written
+        assert first.score == _WRITABLE_SCORES[stored]
         again = await store.write_observation(
-            first.model_copy(update={"say": say, "level": level}),
+            first.model_copy(update={"score": _WRITABLE_SCORES[written]}),
             expected_revision=first.revision,
         )
-        assert (again.say, again.level) == folded
-        (held,) = await store.observations(["activation:folded"])
-        assert (held.say, held.level) == folded
+
+        together = scores_together(_WRITABLE_SCORES[stored], _WRITABLE_SCORES[written])
+        assert again.score == together
+        (held,) = await store.observations(["activation:again"])
+        assert held.score == together
+        if "no-ones" in (stored, written):
+            assert held.placement.reach == PeopleSet.no_one()
+        assert held.home == first.home
 
     @pytest.mark.parametrize(
-        "given",
+        ("spawned", "replaced", "mark"),
         [
-            (Say.a_stranger(), Sureness.NONE),
-            (Say.owner_with_a_stranger(), Sureness.WEAK),
-            (OWNERS_SAY, Sureness.NORMAL),
+            pytest.param(
+                "the-owners", "no-ones", PeopleSet.no_one(), id="the-owners-replacing-no-ones"
+            ),
+            pytest.param(
+                "the-owners-for-anyone",
+                "the-owners",
+                PeopleSet.owner(),
+                id="anyones-replacing-the-owners",
+            ),
+            pytest.param(
+                "the-owners",
+                "the-owners-for-anyone",
+                PeopleSet.owner(),
+                id="the-owners-replacing-anyones",
+            ),
         ],
-        ids=["anyones", "the-owner-with-anyone-at-weak", "the-owners-at-normal"],
     )
-    async def test_a_first_record_keeps_the_say_and_level_it_is_given(
-        self, store: PlanStore, given: tuple[SayField, LevelField]
+    async def test_a_replace_narrows_by_the_replaced_tasks_privacy_its_say_the_spawns(
+        self, store: PlanStore, spawned: str, replaced: str, mark: PeopleSet
     ) -> None:
-        """§3:5: a fold is of a stored record; a first write has none to fold."""
-        say, level = given
-        first = await store.write_observation(
-            _observation("activation:first").model_copy(update={"say": say, "level": level}),
-            expected_revision=0,
-        )
-        assert (first.say, first.level) == given
-        (held,) = await store.observations(["activation:first"])
-        assert (held.say, held.level) == given
+        """ADR-0393 §4:3, ADR-0417 §6's plans row: a replace takes the replaced task's places,
+        so its task's score is the spawn's taken together with the hub's stamp carrying the
+        replaced one's privacy (:func:`~ai_assistant.core.types.privacy_score`): its say
+        and level stay the spawn's alone (ADR-0395 §4:1), and its mark, derived from the
+        score (§9:2), is the meet of the two privacies, where the built one was the
+        spawn's alone (the PR's reading 44)."""
+        old = await _written(store, "t-old", score=_WRITABLE_SCORES[replaced])
 
-    async def test_a_replace_takes_its_spawns_say_and_level_alone(self, store: PlanStore) -> None:
-        """§4:1, §4:3: a replace's task is its own instruction's, never the replaced one's."""
-        await _written(store, "t-old", said=(Say.a_stranger(), Sureness.NONE))
+        new = await _written(store, "t-new", replaces="t-old", score=_WRITABLE_SCORES[spawned])
 
-        new = await _written(store, "t-new", replaces="t-old")
-
-        assert (new.say, new.level) == (OWNERS_SAY, LOWERS_NOTHING)
-        (old,) = await store.scheduled_tasks(["t-old"])
-        assert (old.say, old.level) == (Say.a_stranger(), Sureness.NONE)
+        spawn = _WRITABLE_SCORES[spawned]
+        assert new.score == scores_together(spawn, privacy_score(old.score))
+        assert (new.say, new.level) == (derived_say(spawn), derived_level(spawn))
+        assert new.mark == mark == derived_reach(scores_together(spawn, old.score))
+        (held_old,) = await store.scheduled_tasks(["t-old"])
+        assert held_old.score == _WRITABLE_SCORES[replaced]
 
 
 #: A person whose domain no sight :data:`SIGHTS` holds sees: whom a task or a request
@@ -6454,7 +6319,7 @@ def _observation_revision(document: PlanExport, episode: str) -> int:
 
 def _shared[E: (ActivationEffect, ObservationRecord)](record: E) -> E:
     """``record`` landed in the hub's shared things."""
-    return record.model_copy(update={"home": RecordHome.shared()})
+    return record.model_copy(update={"score": home_stamps(RecordHome.shared())})
 
 
 async def _sight_history(store: PlanStore) -> None:

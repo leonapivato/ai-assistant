@@ -59,6 +59,7 @@ from ai_assistant.core.types import (
     TicketState,
     ToolOutcome,
     ToolResult,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import active_state, work_sight
@@ -364,10 +365,9 @@ class ApprovalCalls:
                 # request is scored for its home's people, the person it is for, and that
                 # is its mark too; once it is, the asking work's mark as acting runs the
                 # call that asks is both.
-                placement=asking.score_at(home, written_at),
-                mark=asking.mark_for(home),
-                say=say,
-                level=level,
+                # ADR-0417 §6's plans row, §9:3: the asking work's say and level at that
+                # reach, converted, so its derived reach and mark are that one people set.
+                score=converted_score(say, level, asking.score_at(home, written_at)),
             )
         except ValidationError:
             # Its bound on ``why`` (core's APPROVAL_WHY_MAX_CHARS), or a call the store

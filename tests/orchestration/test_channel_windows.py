@@ -79,6 +79,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, MutableMapping, Sequence
@@ -122,13 +123,12 @@ async def _by_effects(
 async def _wrote(plans: FakePlanStore, activation_id: str, place: str, position: int) -> None:
     """``activation_id``'s message at ``position`` in ``place``, by its effect record."""
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{activation_id}:{position}",
         activation_id=activation_id,
         round="round:1",
         place=place,
         claimed_at=AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.claim_activation_effect(effect, match=None)
     await plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED, position=position)

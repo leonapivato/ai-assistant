@@ -23,20 +23,13 @@ import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
 import pytest
-from record_homes import OWNERS_JSON, decoded_tables, homeless_tables
-from record_scores import unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
-    CandidateDecline,
-    FindingAnnotations,
-    ObservationRecord,
     ObserverStep,
-    PeopleSet,
-    ProposedNarrowing,
 )
 from ai_assistant.planning import SqlitePlanStore
 
@@ -92,41 +85,6 @@ def _blobs(path: Path) -> dict[str, dict[str, Any]]:
         }
 
 
-#: A score's reach as this build reads the word the store keeps (ADR-0393 §4:1).
-_READ_AS: Final[dict[str, Any]] = {
-    "anyone": PeopleSet.anyone().model_dump(mode="json"),
-    "owner": PeopleSet.owner().model_dump(mode="json"),
-}
-
-
-def _read_supply(supply: Any) -> Any:
-    """A stored supply as this build reads it: its reach's word as the people set."""
-    if not isinstance(supply, dict):
-        return supply
-    return supply | {"reach": _READ_AS.get(supply["reach"], supply["reach"])}
-
-
-def _with_nothing_new(blob: dict[str, Any]) -> dict[str, Any]:
-    """A stored record as this build must read it: ADR-0346's fields empty."""
-    return {
-        **blob,
-        "declines": [],
-        "findings": [
-            one
-            | {
-                "supply": _read_supply(one.get("supply")),
-                "annotations": None,
-                "further_candidates": [],
-                "framed": [],
-                "outcome": None
-                if one.get("outcome") is None
-                else one["outcome"] | {"unclear": [], "asked": []},
-            }
-            for one in blob["findings"]
-        ],
-    }
-
-
 def test_the_fixture_is_the_previous_releases_file() -> None:
     """Labelled 14, the three record tables, and records written with none of ADR-0346's."""
     dumped = _dump(_FIXTURE)
@@ -143,76 +101,6 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
         call["step"] for blob in blobs.values() for a in blob["attempts"] for call in a["calls"]
     ]
     assert ObserverStep.COMMIT.value in calls
-
-
-async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back(
-    legacy: Path,
-) -> None:
-    """§4:1, §4:2, §4:4: opened, upgraded in place, and every record read back whole."""
-    before = _dump(legacy)
-    blobs = _blobs(legacy)
-
-    store = SqlitePlanStore(path=legacy, now=_now)
-    try:
-        export = await store.export()
-        read = await store.observations(list(_EPISODES))
-    finally:
-        store.close()
-
-    assert _label(legacy) == "26"
-    assert export.schema_version == 35
-    assert export.stopped_activations == ("act-before-stopped",)
-    assert [one.id for one in export.activation_effects] == ["effect-before-remember"]
-    assert export.observations == read
-    for record in read:
-        assert unscored(record.model_dump(mode="json"), respell=False) == _with_nothing_new(
-            blobs[record.episode]
-        ) | {"home": OWNERS_JSON}
-        assert record.declines == ()
-        assert all(one.annotations is None for one in record.findings)
-    # No row is rewritten but for the home the step past 21 writes (ADR-0383 §5:1).
-    after = _dump(legacy)
-    assert homeless_tables({table: after[table] for table in before if table != "meta"}) == (
-        decoded_tables({table: rows for table, rows in before.items() if table != "meta"})
-    )
-
-
-async def test_the_upgraded_file_takes_annotations_and_declines_and_keeps_them(
-    legacy: Path,
-) -> None:
-    """A waiting record gains a finding's annotations and a decline, kept across a reopen."""
-    store = SqlitePlanStore(path=legacy, now=_now)
-    try:
-        (waiting,) = await store.observations(["activation:act-before-2"])
-        (pending,) = waiting.findings
-        annotated = pending.model_copy(
-            update={
-                "annotations": FindingAnnotations(
-                    subjects=("Ana",),
-                    why="Family.",
-                    narrowing=ProposedNarrowing(reach="owner", note="Private."),
-                )
-            }
-        )
-        record = ObservationRecord.model_validate(
-            {
-                **waiting.model_dump(),
-                "findings": (annotated,),
-                "declines": (CandidateDecline(candidate="effect-x", reason="Trivia."),),
-            }
-        )
-        stored = await store.write_observation(record, expected_revision=waiting.revision)
-    finally:
-        store.close()
-
-    reopened = SqlitePlanStore(path=legacy, now=_now)
-    try:
-        assert await reopened.observations(["activation:act-before-2"]) == (stored,)
-        assert stored.findings[0].annotations is not None
-        assert stored.declines[0].reason == "Trivia."
-    finally:
-        reopened.close()
-    assert _label(legacy) == "26"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

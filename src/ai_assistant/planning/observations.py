@@ -23,10 +23,9 @@ from pydantic import TypeAdapter, ValidationError
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
     ObservationRecord,
-    Placement,
     UtcInstant,
     encodable_text,
-    said_taken_together,
+    scores_together,
 )
 from ai_assistant.planning.activation_effects import (
     refuse_unwritable_home,
@@ -142,13 +141,16 @@ def decide_observation_home(held: ObservationRecord | None, record: ObservationR
 
 
 def kept_score(held: ObservationRecord | None, record: ObservationRecord) -> ObservationRecord:
-    """Return ``record`` scored for the meet of the score it is given and the held one's.
+    """Return ``record`` carrying the held one's score taken together with its own.
 
-    ADR-0393 §4:5: a write that changes a record gives it the meet of the score it had and
-    the score its own rule gives, so a record written again never carries a score wider
-    than the one it had, whatever its writer hands. Taken by the store itself, inside its
-    indivisible step and from the record it holds, as :meth:`Placement.narrowest_of`'s
-    meet, which discards no side. A first record keeps the score it is given.
+    ADR-0393 §4:5 and ADR-0395 §3:5, as ADR-0417 §4:5 combines scores: a write that changes
+    a stored record gives it the score it had taken together with the one its writer
+    hands (:func:`~ai_assistant.core.types.scores_together`), so a record written again
+    never carries a reach wider than the one it had, never takes anyone out of the say it
+    had, and no person it names rises above the level it named them at: its derived
+    placement is the meet, and its derived say and level the two taken together, as the
+    built write gave them. Taken by the store itself, inside its indivisible step and from
+    the record it holds. A first record keeps the score it is given.
 
     Args:
         held: The record the store holds for the episode, or ``None`` where it holds none.
@@ -159,40 +161,27 @@ def kept_score(held: ObservationRecord | None, record: ObservationRecord) -> Obs
     """
     if held is None:
         return record
-    score = Placement.narrowest_of((held.placement, record.placement))
-    if score == record.placement:
+    score = scores_together(held.score, record.score)
+    if score == record.score:
         return record
-    return record.model_copy(update={"placement": score})
+    return record.model_copy(update={"score": score})
 
 
 def kept_said(held: ObservationRecord | None, record: ObservationRecord) -> ObservationRecord:
-    """Return ``record`` carrying the held one's say and level folded into its own.
+    """Return ``record`` as :func:`kept_score` leaves it: its say and level are its score's.
 
-    ADR-0395 §3:5 as ADR-0407 §5:2 folds it: a write that changes a stored record gives it
-    the two texts **taken together** (:func:`~ai_assistant.core.types.said_taken_together`):
-    its say with the say the write's own rule gives, a stranger where either holds one, at
-    the lowest of the levels of the two that name a person. So a record written again
-    never takes anyone out of the say it had, and no person it names rises above the level
-    it named them at, whatever its writer hands; anyone's voice alone lowers no level, so
-    the owner's record written again with anyone's beside it is the owner and a stranger at
-    the owner's level, never none. Taken by the store itself, inside its indivisible step
-    and from the record it holds, as :func:`kept_score` takes the score. A first record
-    keeps what it is given. The framed memories it holds are the observer's, written as it
-    last wrote them.
+    A record stores one score (ADR-0417 §9:1), so the held say and level are taken
+    together with its own by :func:`kept_score`'s union; nothing is left to fold here.
 
     Args:
         held: The record the store holds for the episode, or ``None`` where it holds none.
-        record: The record to write.
+        record: The record to write, as :func:`kept_score` gave it.
 
     Returns:
-        The record to store.
+        ``record``.
     """
-    if held is None:
-        return record
-    say, level = said_taken_together(((held.say, held.level), (record.say, record.level)))
-    if (say, level) == (record.say, record.level):
-        return record
-    return record.model_copy(update={"say": say, "level": level})
+    del held
+    return record
 
 
 def stamped(record: ObservationRecord, revision: int) -> ObservationRecord:

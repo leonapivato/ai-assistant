@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     Sureness,
     TicketClaim,
     TicketState,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import (
@@ -66,7 +67,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.authorizer import MessageVerdict, RoundAuthorization
@@ -141,10 +142,6 @@ async def _ticket(
     """A request for a text, written and answered: built in the store, as no model can ask
     for one until lane C (ADR-0408 §9:2)."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=_REQUEST,
         person=OWNER_PERSON_ID,
         activation_id="act-asker",
@@ -155,10 +152,9 @@ async def _ticket(
         why="You asked me to text you.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-asker",
         round="round:ask",
@@ -167,6 +163,7 @@ async def _ticket(
         decision_id="decision:ask",
         claimed_at=_AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
     step = await plans.answer_approval_request(request.id, state, tap or _tap())
@@ -250,14 +247,13 @@ async def test_a_held_tickets_text_into_its_standing_place_is_sent_and_ruled_by_
 
 async def _used(plans: FakePlanStore) -> None:
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:sent",
         activation_id="act-holder",
         round="round:0",
         place=_LINE,
         claimed_at=_AT,
         ticket=_REQUEST,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert await plans.claim_ticket_message(effect) is TicketClaim.CLAIMED
 

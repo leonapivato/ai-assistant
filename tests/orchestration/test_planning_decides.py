@@ -505,10 +505,6 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
     )
 
     request = ApprovalRequest(
-        placement=NO_ONES,
-        mark=NO_ONE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",
@@ -523,6 +519,9 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
         state=ApprovalRequestState.APPROVED,
         answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
         ticket=TicketState.HELD,
+        # ADR-0417 §9: a person's reach of no one converts to that person alone, so a
+        # request below every cut is stamped for no one.
+        score=NO_ONES_STAMPS,
     )
     planned, briefing, _ = await _planned(
         _deciding(tickets=(Ticket(request=request),), approvals=True)

@@ -28,7 +28,6 @@ from ai_assistant.core.types import (
     NonBlankEncodableText,
     OccurrencePush,
     OccurrenceState,
-    Placement,
     RulePush,
     ScheduledDue,
     ScheduledOccurrence,
@@ -42,7 +41,9 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
     people_set_may_be_written,
-    stored_said,
+    privacy_score,
+    scores_together,
+    stored_record_judged,
 )
 
 if TYPE_CHECKING:
@@ -174,11 +175,11 @@ def checked_spawn(spawn: object) -> TaskSpawn:
     if not isinstance(spawn, TaskSpawn):
         msg = f"a scheduled task is written from a TaskSpawn, not {type(spawn).__name__}"
         raise PlanningError(msg)
-    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation.
+    # ADR-0417 §10:1: judged on the caller's own stored field, before revalidation.
     try:
-        stored_said(spawn)
-    except ValueError as exc:
-        msg = "the spawn to write carries a say or a level no write may carry"
+        stored_record_judged(spawn)
+    except (TypeError, ValueError) as exc:
+        msg = "the spawn to write carries a score no write may carry (ADR-0417 §10:1)"
         raise PlanningError(msg) from exc
     try:
         checked = TaskSpawn.model_validate(spawn.model_dump())
@@ -585,17 +586,14 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             author_person=spawn.author_person,
             setting_level=spawn.setting_level,
             setting_connection=spawn.setting_connection,
-            # ADR-0393 §4:3, §4:5: a replace meets the replaced task's score in; the mark
-            # is the setting work's alone (§5:4).
-            placement=(
-                spawn.placement
+            # ADR-0393 §4:3, §4:5, ADR-0417 §6's plans row: a replace narrows to the
+            # replaced task's privacy, the hub's stamp adding no speaker, so the say and
+            # level stay the spawn's alone; the mark is derived from the score.
+            score=(
+                spawn.score
                 if replaced is None
-                else Placement.narrowest_of((spawn.placement, replaced.placement))
+                else scores_together(spawn.score, privacy_score(replaced.score))
             ),
-            mark=spawn.mark,
-            # ADR-0395 §4:1, §4:3: its instruction's, the spawn's alone.
-            say=spawn.say,
-            level=spawn.level,
             when=when,
             places=spawn.places if replaced is None else replaced.places,
             instruction=spawn.instruction,

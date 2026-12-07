@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     Say,
     StartingTable,
     Sureness,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -64,7 +65,6 @@ from ai_assistant.orchestration.say_check import (
 )
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeEgressBinder,
@@ -74,7 +74,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
@@ -420,10 +420,6 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
     requested: RequestedCall | None = asking.requested
     assert requested is not None
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asker",
@@ -432,10 +428,9 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
         why="You asked me to write to Anna.",
         written_at=_AT,
         expires_at=_AT.replace(year=_AT.year + 1),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-asker",
         round="round:ask",
@@ -444,6 +439,7 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
         decision_id="decision:ask",
         claimed_at=_AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.write_approval_request(request, effect, match=None)
     tap = ApprovalTap(

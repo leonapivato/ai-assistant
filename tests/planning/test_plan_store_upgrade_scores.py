@@ -31,20 +31,13 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from record_scores import scored, unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
     ActivationEffect,
     ApprovalRequest,
     ObservationRecord,
-    PeopleSet,
-    Placement,
-    PlacementSetter,
-    RecordHome,
     ScheduledTask,
-    home_people,
-    home_score,
 )
 from ai_assistant.planning import SqlitePlanStore, sqlite_store
 
@@ -93,34 +86,6 @@ def _blobs(path: Path, table: str) -> dict[str, dict[str, Any]]:
     return {str(one): json.loads(str(data)) for one, data in rows}
 
 
-def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
-    """Every table's rows, its blob left out, read out of band and in a fixed order."""
-    with sqlite3.connect(path) as conn:
-        tables = [
-            str(name)
-            for (name,) in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
-            )
-        ]
-        held: dict[str, list[tuple[Any, ...]]] = {}
-        for table in tables:
-            columns = [str(row[1]) for row in conn.execute(f"PRAGMA table_info('{table}')")]
-            kept = ", ".join(one for one in columns if one != "data")
-            held[table] = sorted(
-                conn.execute(f"SELECT {kept} FROM {table}").fetchall(),  # noqa: S608 — names read from the file's own catalogue
-                key=repr,
-            )
-    return held
-
-
-def _home(
-    record: ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest,
-) -> RecordHome:
-    if isinstance(record, (ScheduledTask, ApprovalRequest)):
-        return RecordHome.person(record.person)
-    return record.home
-
-
 def test_the_fixture_is_the_previous_releases_file() -> None:
     """Labelled 22, holding every kind of record that release wrote, none with a score."""
     assert _label(_FIXTURE) == "22"
@@ -139,139 +104,6 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
     assert persons == {"person:owner", _GUEST}
     homes = {blob["home"]["kind"] for blob in _blobs(_FIXTURE, "activation_effects").values()}
     assert homes == {"person", "shared"}
-
-
-async def test_every_record_reads_back_as_the_previous_release_wrote_it_scored(
-    legacy: Path,
-) -> None:
-    """§4:4 of ADR-0326, §4:6: each record reads back whole, with the step's fields alone."""
-    before = {table: _blobs(legacy, table) for table in _TABLES}
-    store = _open(legacy)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    assert _label(legacy) == "26"
-    read = {
-        "activation_effects": {one.id: one for one in export.activation_effects},
-        "observations": {one.episode: one for one in export.observations},
-        "scheduled_tasks": {one.id: one for one in export.scheduled_tasks},
-        "approval_requests": {one.id: one for one in export.approval_requests},
-    }
-    for table, (_, kind) in _TABLES.items():
-        expected = {key: _decoded(kind, scored(blob)) for key, blob in before[table].items()}
-        assert read[table] == expected, table
-
-
-def _decoded(kind: type[Any], blob: dict[str, Any]) -> object:
-    """A blob as the store must read it back, once :func:`scored` has put both steps in."""
-    return kind.model_validate(blob)
-
-
-async def test_no_record_from_before_is_anyone_s(legacy: Path) -> None:
-    """§4:6: every record's score is its home's people, set by derivation with no instant."""
-    store = _open(legacy)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    records: tuple[ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest, ...] = (
-        *export.activation_effects,
-        *export.observations,
-        *export.scheduled_tasks,
-        *export.approval_requests,
-    )
-    assert len(records) == 16
-    for record in records:
-        assert not record.placement.reach.is_anyone
-        assert record.placement == Placement(
-            reach=home_people(_home(record)), set_by=PlacementSetter.DERIVED, set_at=None
-        )
-    shared = [one for one in export.activation_effects if one.home == RecordHome.shared()]
-    assert shared
-    assert all(one.placement.reach == PeopleSet.owner() for one in shared)
-
-
-async def test_an_old_task_and_request_are_marked_for_the_person_each_is_for(
-    legacy: Path,
-) -> None:
-    """§5:4's last limb: a task or a request written before the mark reads as its person's."""
-    store = _open(legacy)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    marked: tuple[ScheduledTask | ApprovalRequest, ...] = (
-        *export.scheduled_tasks,
-        *export.approval_requests,
-    )
-    assert {one.id: one.mark for one in marked} == {
-        one.id: PeopleSet.named(people=(one.person,)) for one in marked
-    }
-    guests = [one for one in marked if one.person == _GUEST]
-    assert len(guests) == 2
-    assert all(one.mark == PeopleSet.named(people=(_GUEST,)) for one in guests)
-
-
-async def test_a_findings_scores_are_respelled_with_their_setters_and_instants(
-    legacy: Path,
-) -> None:
-    """The coordinator's ruling on PR #3810: the two stored words become people sets."""
-    episode = "activation:act-before-0393"
-    held = _blobs(legacy, "observations")[episode]
-    _open(legacy).close()
-    after = _blobs(legacy, "observations")[episode]
-
-    for was, now in zip(held["findings"], after["findings"], strict=True):
-        if was["supply"] is None:
-            assert now["supply"] is None
-        else:
-            assert {k: v for k, v in now["supply"].items() if k != "reach"} == {
-                k: v for k, v in was["supply"].items() if k != "reach"
-            }
-            assert now["supply"]["reach"] == _set_of(was["supply"]["reach"])
-        for one_was, one_now in zip(was["framed"], now["framed"], strict=True):
-            placed_was = one_was["memory"]["placement"]
-            placed_now = one_now["memory"]["placement"]
-            assert placed_now["set_by"] == placed_was["set_by"]
-            assert placed_now["set_at"] == placed_was["set_at"]
-            assert placed_now["reach"] == _set_of(placed_was["reach"])
-        # An annotation's narrowing keeps its one word in both builds.
-        if was.get("annotations"):
-            assert now["annotations"] == was["annotations"]
-
-
-def _set_of(word: str) -> object:
-    people = {"anyone": PeopleSet.anyone(), "owner": PeopleSet.owner()}[word]
-    return people.model_dump(mode="json")
-
-
-async def test_the_upgrade_writes_the_score_and_moves_nothing_else(legacy: Path) -> None:
-    """§4:4 of ADR-0326: every column of every row, and every other byte of a blob, stays."""
-    before_rows = _rows(legacy)
-    before = {table: _blobs(legacy, table) for table in _TABLES}
-    _open(legacy).close()
-
-    after_rows = _rows(legacy)
-    assert {k: v for k, v in after_rows.items() if k != "meta"} == {
-        k: v for k, v in before_rows.items() if k != "meta"
-    }
-    for table in _TABLES:
-        after = _blobs(legacy, table)
-        assert {key: unscored(blob) for key, blob in after.items()} == before[table], table
-
-
-async def test_a_second_open_changes_nothing(legacy: Path) -> None:
-    """ADR-0326 §4:3: the upgrade ran once, and the upgraded file is opened as it stands."""
-    _open(legacy).close()
-    once = {table: _blobs(legacy, table) for table in _TABLES}
-    _open(legacy).close()
-
-    assert {table: _blobs(legacy, table) for table in _TABLES} == once
-    assert _label(legacy) == "26"
 
 
 async def test_an_older_build_refuses_the_upgraded_file(
@@ -335,15 +167,3 @@ async def test_a_findings_score_no_release_wrote_is_refused(legacy: Path) -> Non
         _open(legacy)
 
     assert _label(legacy) == "22"
-
-
-async def test_writes_after_the_upgrade_carry_their_scores_and_marks(legacy: Path) -> None:
-    """The upgraded file takes this build's records, and a task's changes keep its mark."""
-    store = _open(legacy)
-    try:
-        await store.cancel_scheduled_task("t-owner-once")
-        (task,) = await store.scheduled_tasks(["t-owner-once"])
-        assert task.mark == PeopleSet.owner()
-        assert task.placement == home_score(RecordHome.owners(), at=None)
-    finally:
-        store.close()

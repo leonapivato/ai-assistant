@@ -1,11 +1,10 @@
-"""ADR-0395 §4:1: the say and the level on the plan store's records.
+"""ADR-0395 §4:1, as ADR-0417 §9:2 derives them: the say and the level on the plan's records.
 
 Each ``ScheduledTask``, ``ApprovalRequest`` and ``ObservationRecord``, and ``TaskSpawn``,
-the input ``write_scheduled_task`` mints a task from, carries a say and a level, required
-with no default, beside its score; ``ActivationEffect`` carries neither. A request is taken
-whole, so it is its own minting input. ``plan_record_said`` gives every record of one that
-carries them, an observation record's framed memories among them, for ``stored_said`` to
-judge (§2:5). ``PlanExport`` moves to 34 for them.
+the input ``write_scheduled_task`` mints a task from, stores one score and derives its say
+and level from it; ``ActivationEffect`` carries neither. ``plan_record_said`` gives every
+record of one that stores who said it, an observation record's findings and framed
+memories among them, for ``stored_record_judged`` to judge (ADR-0395 §2:5, ADR-0417 §10:1).
 """
 
 from __future__ import annotations
@@ -26,16 +25,17 @@ from ai_assistant.core.types import (
     ObservationRecord,
     ObservationState,
     PlanExport,
-    RecordHome,
     Say,
     ScheduledTask,
     Sureness,
     TaskSpawn,
+    converted_score,
     plan_record_said,
     stored_said,
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -49,16 +49,14 @@ _EPISODE: Final = "activation:act-1"
     [ScheduledTask, TaskSpawn, ApprovalRequest, ObservationRecord],
     ids=lambda one: one.__name__,
 )
-def test_each_record_and_input_carries_both_required_with_no_default(
+def test_each_record_and_input_derives_both_from_its_score(
     model: type[BaseModel],
 ) -> None:
-    """§4:1: in the two names ADR-0393 §8:1 reserved, each required, with no default,
-    beside its score (after its mark where it has one)."""
-    names = list(model.model_fields)
+    """ADR-0417 §9:2: neither is stored; each is derived from the required score."""
+    assert model.model_fields["score"].is_required(), model.__name__
+    assert not {"say", "level"} & set(model.model_fields), model.__name__
     for name in ("say", "level"):
-        assert model.model_fields[name].is_required(), (model.__name__, name)
-    beside = "mark" if "mark" in names else "placement"
-    assert names[names.index(beside) + 1 : names.index(beside) + 3] == ["say", "level"]
+        assert isinstance(getattr(model, name), property), (model.__name__, name)
 
 
 def test_an_effect_record_carries_neither() -> None:
@@ -70,27 +68,24 @@ def _observation(**fields: object) -> ObservationRecord:
     return ObservationRecord.model_validate(
         {
             "episode": _EPISODE,
-            "home": RecordHome.owners(),
-            "placement": OWNERS_SCORE,
-            "say": Say.owner(),
-            "level": LOWERS_NOTHING,
+            "score": converted_score(Say.owner(), LOWERS_NOTHING, OWNERS_SCORE),
             "state": ObservationState.WAITING,
             **fields,
         }
     )
 
 
-@pytest.mark.parametrize("missing", ["say", "level"])
-def test_an_observation_record_without_either_does_not_validate(missing: str) -> None:
-    """A write without a say or a level does not type-check, and does not validate."""
+def test_an_observation_record_given_a_say_and_a_level_without_a_placement_is_refused() -> None:
+    """ADR-0417 §9:3: only a say, a level and a placement together convert to a score."""
     held = _observation().model_dump()
-    del held[missing]
+    del held["score"]
     with pytest.raises(ValidationError):
-        ObservationRecord.model_validate(held)
+        ObservationRecord.model_validate({**held, "say": Say.owner(), "level": LOWERS_NOTHING})
 
 
-def test_plan_record_said_gives_the_record_and_each_framed_memory() -> None:
-    """§4:1, #3838: an observation record's framed memories carry their own, each judged."""
+def test_plan_record_said_gives_the_record_each_finding_and_each_framed_memory() -> None:
+    """§4:1, #3838, ADR-0417 §6: an observation record's findings carry their own score, and
+    its framed memories their own say and level, each judged."""
     framed = tuple(
         FramedMemory(
             memory=memory(f"observed:{index}", "Ada.", say=Say.a_stranger(), level=Sureness.NONE)
@@ -103,14 +98,14 @@ def test_plan_record_said_gives_the_record_and_each_framed_memory() -> None:
         claim="Ada is the sister.",
         rests_on=(InputPart(episode=_EPISODE),),
         framed=framed,
+        score=OWNERS_STAMPS,
     )
     record = _observation(findings=(finding,))
 
     held = plan_record_said(record)
 
-    assert held == (record, framed[0].memory, framed[1].memory)
-    assert [stored_said(one) for one in held] == [
-        (Say.owner(), LOWERS_NOTHING),
+    assert held == (record, finding, framed[0].memory, framed[1].memory)
+    assert [stored_said(one) for one in held[2:]] == [
         (Say.a_stranger(), Sureness.NONE),
         (Say.a_stranger(), Sureness.NONE),
     ]
@@ -127,8 +122,9 @@ def test_a_framed_memory_naming_another_person_is_refused_by_its_judgment() -> N
         claim="Ada is the sister.",
         rests_on=(InputPart(episode=_EPISODE),),
         framed=(framed,),
+        score=OWNERS_STAMPS,
     )
-    (_, held) = plan_record_said(_observation(findings=(finding,)))
+    (_, _, held) = plan_record_said(_observation(findings=(finding,)))
     with pytest.raises(ValueError, match="no write may carry"):
         stored_said(held)
 
@@ -136,7 +132,9 @@ def test_a_framed_memory_naming_another_person_is_refused_by_its_judgment() -> N
 def test_the_plan_export_carries_the_fields_and_round_trips_them() -> None:
     """ADR-0039 §10: a reader of 33 refuses the fields as extra, so the label moved at 34;
     the document is at the current label (35, ADR-0408 §7:3)."""
-    record = _observation(say=Say.owner_with_a_stranger(), level=Sureness.WEAK)
+    record = _observation(
+        score=converted_score(Say.owner_with_a_stranger(), Sureness.WEAK, OWNERS_SCORE)
+    )
     export = PlanExport(exported_at=_AT, observations=(record,))
 
     assert export.schema_version == 35
