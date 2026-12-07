@@ -1,6 +1,6 @@
 # 431. For the length of the build a derived home follows its score, a derived floor is always a reach, `unguard` lifts nothing while no setter is stored, and the rows lane's memory step leaves with the older steps
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: four rulings for the memory store's move in ADR-0417's format step (#4021), each holding
   for the length of the build alone, from the format step until the last lane (ADR-0417 §9). It
