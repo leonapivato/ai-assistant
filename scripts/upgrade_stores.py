@@ -250,7 +250,13 @@ from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.service.enrolment import ENROLMENTS_FILENAME, EnrolmentStore
 from ai_assistant.testing import with_phase_declaration
 from ai_assistant.testing.activation import ended_pass
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    OWNERS_STAMPS,
+    message_score,
+    placed_home_stamps,
+    recall_as_recorded,
+)
 from ai_assistant.tools.booking import (
     CHARGED_AMOUNT_KEY,
     CHARGED_CURRENCY_KEY,
@@ -630,7 +636,10 @@ def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
     return episode.model_copy(
         update={
             "score": episode_taken_with_its_parts(
-                episode.score, processing, at_none=derived_level(episode.score) is Sureness.NONE
+                episode.score,
+                processing,
+                at_none=derived_level(episode.score) is Sureness.NONE,
+                **recall_as_recorded(processing),
             )
         }
     )

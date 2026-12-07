@@ -474,6 +474,15 @@ class ActivationState:
     #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
     #: run of recall ends and then set once (:meth:`rerun_recalled`).
     rerun: ActivationRerun | None = field(default=None, init=False)
+    #: ADR-0395 §5:1: whether the work's say has taken in what its first run of recall
+    #: (:attr:`recall`) showed, recall's second run (:attr:`recall_second_run`) and its
+    #: re-run's (:attr:`rerun`): each set once a run that counts for the say is handed that
+    #: run's records, whether or not the run then records a version, and never unset. Each
+    #: write of its episode takes the run in from then (:meth:`ran`; the coordinator's
+    #: ruling on PR #4021, reading 93 corrected). Never stored.
+    recall_handed: bool = field(default=False, init=False)
+    second_recall_handed: bool = field(default=False, init=False)
+    rerun_recall_handed: bool = field(default=False, init=False)
     #: ADR-0404 §2:2, §4:2: the say, the level and the mark the work's first pass held when
     #: the cut found its re-run owed, its run of understanding taken in; ``None`` until
     #: then, and for every work whose re-run is never found owed. Set by
@@ -954,10 +963,25 @@ class ActivationState:
         Nothing it was shown makes the work's sight again: its sight takes no bound from
         its say (ADR-0407 §7:2).
 
+        A run that counts for the work's say (ADR-0395 §5:1, §5:2) and is handed a run of
+        recall's records marks that run taken in (:attr:`recall_handed`): an understanding
+        version's and a planning round's are handed the run its pass holds, the first
+        until the re-run's ends and the re-run's after it (ADR-0394 §4:6); only a planning
+        round is handed recall's second run (ADR-0308 §3), understanding never reading it
+        (§2:8).
+
         Args:
             blocks: The run's blocks.
         """
         self.run_blocks = (*self.run_blocks, blocks)
+        if not blocks.counts_for_said:
+            return
+        if self.rerun is not None:
+            self.rerun_recall_handed = True
+        elif self.recall is not None:
+            self.recall_handed = True
+        if blocks.stage == _PLANNING_RUN and self.recall_second_run is not None:
+            self.second_recall_handed = True
 
     @property
     def sureness(self) -> Sureness | None:

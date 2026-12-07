@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
     with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
+from ai_assistant.testing.scores import recall_as_recorded
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping
@@ -313,6 +314,7 @@ class FakeActivation:
                 ),
                 processing,
                 at_none=self.trigger.level is Sureness.NONE,
+                **recall_as_recorded(processing),
             ),
             processing_record=processing,
         )
