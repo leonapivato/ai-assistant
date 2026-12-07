@@ -1,6 +1,6 @@
 # 429. A person in the owner's life with no access to the hub has an identity: the owner makes one by command and links their address, so a send to them names them
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: a contract decision of the one build of ADR-0413, ADR-0414 and ADR-0415. ADR-0417 §16
   asked the owner, as its sixth question, whether this build gives an outside contact an identity,
