@@ -1,6 +1,6 @@
 # 428. The build deploys onto a fresh data directory, the owner's hub is the only one, and the older upgrades of the seven dropping stores may leave the tree
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0431 (§3:2, for the memory store alone, in the addition alone: its older steps also take in the step that moved its label from 33 to 34, the code only that step calls, and its test)
 - Date: 2026-12-07
 - Scope: an amending decision. On 2026-12-07 (UTC) the owner answered three of the questions
   ADR-0417 §16 left them (its second, third and fourth). It records the three answers (§2); what
@@ -18,6 +18,7 @@
   at the coordinator's direction.
 - **Partially supersedes** ADR-0417 (§8:8's first limb, for §8:3's seven dropping stores alone), in
   the scope §3 gives. It supersedes and amends nothing of ADR-0326, which it applies (§8).
+- Partially superseded: 2026-12-07 by [ADR-0431](0431-for-the-length-of-the-build-a-derived-home-follows-its-score-a-derived-floor-is-always-a-reach-unguard-lifts-nothing-while-no-setter-is-stored-and-the-rows-lanes-memory-step-leaves-with-the-older-steps.md) — §3:2, for the memory store alone, in the addition alone: the rows lane's step that moved the memory store's label from 33 to 34, with the code only it calls and its test, is one of that store's older steps and leaves with them in one change (§3:3); the store's format step moves its label from 34 to 35 and drops a file at 33 or 34 whole under §4:1, and `CheckOutcome.bar` admitting `confirmed` stays (ADR-0431 §5:1 to §5:3). Every other clause stands, and §3:2 is unchanged for every other store. This replacement takes effect on ratification of ADR-0431. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
