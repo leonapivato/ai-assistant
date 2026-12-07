@@ -63,8 +63,8 @@ and every call is still checked when made, whatever was offered or shown (§8:5)
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 import structlog
@@ -586,6 +586,11 @@ class CouldUse:
             from, which it could use as it could ``own`` (ADR-0382 §2:1, §2:5), while the
             check counts; empty for every other work, and once it decides, when such a
             place is in ``own`` only as a reply into it could run.
+        owner_of: Once the check decides, whose own place a place is (ADR-0411 §2:2), read
+            through the one reader of it, for a place a search reaches that the authority's
+            replies do not hold (:meth:`finds`); ``None`` reads none.
+        requesters: The persons among the activation's requesters, as the check reads
+            them, a place owned by one of whom is sorted into ``to_self`` (ADR-0418 §4:8).
     """
 
     connections: frozenset[str]
@@ -593,6 +598,8 @@ class CouldUse:
     weighed: frozenset[str] = frozenset()
     authority: WorkAuthority | None = None
     asked: frozenset[str] = frozenset()
+    owner_of: Callable[[str], Awaitable[str | None]] | None = None
+    requesters: frozenset[str] = frozenset()
 
     def shows(self, place: str) -> bool:
         """Whether the place may be shown to the work.
@@ -612,6 +619,32 @@ class CouldUse:
         if key in self.weighed or self.authority is None or not takes_text(place):
             return False
         return could_allow(self.authority, TEXT_CALL, thing=key, place=place)
+
+    async def finds(self, place: str) -> bool:
+        """Whether a connections search may find the place (ADR-0368 §8:2).
+
+        As :meth:`shows`, save a place that takes a text, which the authority's replies do
+        not hold, and that is the own place of a person among the requesters: a text into
+        it is sorted into ``to_self`` (ADR-0418 §4:8), as the check sorts it, so it is
+        found only where a text of that kind could run there, whatever its connection was
+        weighed as.
+        """
+        authority = self.authority
+        if (
+            authority is None
+            or authority.replies is None
+            or self.owner_of is None
+            or place in self.own
+            or place in self.asked
+            or place in authority.replies
+            or not takes_text(place)
+        ):
+            return self.shows(place)
+        owner = await self.owner_of(place)
+        if owner is None or owner not in self.requesters:
+            return self.shows(place)
+        owned = replace(authority, replies={**authority.replies, place: TO_SELF_KIND})
+        return could_reply(owned, TEXT_CALL, place=place)
 
 
 def _acting_in(
@@ -643,6 +676,8 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
     whose: Mapping[str, str],
     tickets: Sequence[Ticket] = (),
     asked: Collection[str] = (),
+    owner_of: Callable[[str], Awaitable[str | None]] | None = None,
+    requesters: frozenset[str] = frozenset(),
 ) -> CouldUse:
     """The connections a work's authority could use (ADR-0368 §8:2, ADR-0381 §6:3).
 
@@ -667,6 +702,9 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
         tickets: The tickets the work holds.
         asked: In an approval's work, each place an input of the asking activation came
             from (ADR-0382 §2:1); empty for every other work.
+        owner_of: Whose own place a place is, for a place a search reaches
+            (:attr:`CouldUse.owner_of`); ``None`` reads none.
+        requesters: The persons among the activation's requesters, as the check reads them.
 
     Returns:
         What the work could use, and what it may not be shown.
@@ -705,6 +743,8 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
         weighed=frozenset(acted_on),
         authority=authority,
         asked=frozenset(asked),
+        owner_of=owner_of,
+        requesters=requesters,
     )
 
 

@@ -67,6 +67,7 @@ from ai_assistant.orchestration.message_tools import (
     TEXT_CALL,
     TO_CONTACT_KIND,
     TO_HOUSEHOLD_KIND,
+    TO_SELF_KIND,
 )
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
@@ -630,8 +631,8 @@ async def test_a_connections_search_finds_only_what_the_work_could_use() -> None
     at_none = CouldUse(connections=frozenset(), own=frozenset({own_place}))
     owners = CouldUse(connections=frozenset({OWN_CHAT_CONNECTION}), own=frozenset())
 
-    narrowed = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=at_none.shows)
-    whole = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=owners.shows)
+    narrowed = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=at_none.finds)
+    whole = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=owners.finds)
 
     assert [one.place for one in narrowed.connections] == [own_place]
     assert {one.place for one in whole.connections} == {own_place, f"conversation:{second.id}"}
@@ -674,7 +675,7 @@ async def test_a_connections_search_finds_where_an_approvals_request_was_asked()
         connections=frozenset(), own=frozenset({APPROVALS_CONNECTION}), asked=frozenset({place})
     )
 
-    found = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=approvals.shows)
+    found = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=approvals.finds)
 
     assert [one.place for one in found.connections] == [place]
 
@@ -699,3 +700,72 @@ def test_a_persons_work_holding_anyones_voice_lists_tasks_and_asks_with_no_card(
 
     assert {"list_tasks", "request_approval", "search_web", "send_text"} <= usable
     assert "spawn_task" not in usable
+
+
+async def test_a_search_finds_an_older_own_conversation_usable_only_as_to_self() -> None:
+    """ADR-0418 §4:8: once the check decides, a conversation a search reaches that the
+    offer never weighed, and that is the owner's own, is sorted into ``to_self``, as the
+    check sorts it: with ``to_household`` emptied it is found, though the system's own chat
+    was weighed and refused under ``to_household``; another older conversation, no one's
+    own, is not."""
+    store = FakeConversationStore()
+    mine = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    other = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    search = ConnectionSearch(
+        stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
+    )
+    owned_place = f"conversation:{mine.id}"
+
+    async def owner_of(place: str) -> str | None:
+        return OWNER_PERSON_ID if place == owned_place else None
+
+    authority = replace(
+        _owner(Sureness.NORMAL, _emptied(_text_kind(TO_HOUSEHOLD_KIND))),
+        replies={},
+        audience=_audience,
+    )
+    could = connections_it_could_use(
+        authority,
+        _HAD,
+        declarations=_DECLARED,
+        accounts=_ACCOUNTS,
+        own=(),
+        whose={},
+        owner_of=owner_of,
+        requesters=frozenset({OWNER_PERSON_ID}),
+    )
+
+    assert OWN_CHAT_CONNECTION not in could.connections
+    assert not could.shows(owned_place)
+    assert await could.finds(owned_place)
+    assert not await could.finds(f"conversation:{other.id}")
+    found = await search.search("text messages", 1, sight=OWNERS_SIGHT, shows=could.finds)
+    assert [one.place for one in found.connections] == [owned_place]
+
+
+async def test_an_own_conversation_whose_to_self_kind_holds_no_row_is_not_found() -> None:
+    """The other direction: an owner's own conversation is sorted into ``to_self`` alone,
+    so with that kind emptied it is not found, though ``to_household`` holds rows."""
+    owned_place = "conversation:c-older"
+
+    async def owner_of(place: str) -> str | None:
+        return OWNER_PERSON_ID if place == owned_place else None
+
+    authority = replace(
+        _owner(Sureness.NORMAL, _emptied(_text_kind(TO_SELF_KIND))),
+        replies={},
+        audience=_audience,
+    )
+    could = connections_it_could_use(
+        authority,
+        _HAD,
+        declarations=_DECLARED,
+        accounts=_ACCOUNTS,
+        own=(),
+        whose={},
+        owner_of=owner_of,
+        requesters=frozenset({OWNER_PERSON_ID}),
+    )
+
+    assert could.shows(owned_place)
+    assert not await could.finds(owned_place)

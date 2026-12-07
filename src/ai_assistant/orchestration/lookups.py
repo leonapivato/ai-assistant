@@ -151,7 +151,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.orchestration.story_calls import STORY_ARGUMENT
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
     from ai_assistant.core.protocols import ConversationStore, MemoryStore
     from ai_assistant.core.types import FrozenJson, PeopleSet, Sight, ToolCall
@@ -592,7 +592,7 @@ class ConnectionSearch:
         page: int,
         *,
         sight: Sight,
-        shows: Callable[[str], bool] | None = None,
+        shows: Callable[[str], Awaitable[bool]] | None = None,
     ) -> ConnectionsFound:
         """One page of the conversations ``query`` matches, best first.
 
@@ -619,7 +619,7 @@ class ConnectionSearch:
         conversations = self._stores.conversations(sight)
         async for conversation in _every_conversation(conversations, self._scan):
             place = place_of(conversation_channel(conversation))
-            if shows is not None and not shows(place):
+            if shows is not None and not await shows(place):
                 continue
             texts = [
                 kind.is_a,
@@ -751,7 +751,7 @@ class LookUpScope:
     views: dict[str, PlanningStory] = field(default_factory=dict)
     older: OlderSource | None = None
     found: dict[str, EpisodeLookedUp] = field(default_factory=dict)
-    shows: Callable[[str], bool] | None = None
+    shows: Callable[[str], Awaitable[bool]] | None = None
     keeps: Callable[[PeopleSet], bool] | None = None
     deciding: bool = False
 
@@ -813,7 +813,7 @@ class LookUps:
         owner_records: bool,
         sight: Callable[[], Sight],
         older: OlderSource | None = None,
-        shows: Callable[[str], bool] | None = None,
+        shows: Callable[[str], Awaitable[bool]] | None = None,
         keeps: Callable[[PeopleSet], bool] | None = None,
         deciding: bool = False,
     ) -> Iterator[LookUpScope]:
