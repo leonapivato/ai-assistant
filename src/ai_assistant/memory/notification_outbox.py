@@ -85,7 +85,13 @@ from ai_assistant.core.types import (
     checked_stamps,
     home_say,
 )
-from ai_assistant.memory._says_upgrade import SaidCounts, log_said, said_candidate, weak_where
+from ai_assistant.memory._says_upgrade import (
+    SaidCounts,
+    log_said,
+    reads_as_a_said_candidate,
+    said_candidate,
+    weak_where,
+)
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -555,19 +561,23 @@ class SqliteNotificationOutbox:
         owner's (the queue is the owner's, ADR-0131 §3), never a stranger's (ADR-0391
         §2:4), and lowering nothing, as a candidate carries no mark of resting on outside
         content (:func:`~ai_assistant.memory._says_upgrade.weak_where`, read over no mark).
-        Each candidate is read and written again through its own type
-        (:func:`~ai_assistant.memory._says_upgrade.said_candidate`), and its byte cost,
-        everything the outbox persists for it (ADR-0131 §3), is measured again over what
-        it now holds. No entry is dropped, evicted or reordered, and no lease, departure
-        or counter moves (ADR-0326 §4:4); an outbox the larger costs put over its byte
-        bound is brought back under it by the next enqueue's eviction, as §3 has it.
+        Each candidate is read and written again through the shape the build before
+        ADR-0417's format step stored
+        (:func:`~ai_assistant.memory._says_upgrade.said_candidate`), so the step does what
+        it did (ADR-0417 §8:8), and its byte cost, everything the outbox persists for it
+        (ADR-0131 §3), is measured again over what it now holds. No entry is dropped,
+        evicted or reordered, and no lease, departure or counter moves (ADR-0326 §4:4); an
+        outbox the larger costs put over its byte bound is brought back under it by the
+        next enqueue's eviction, as §3 has it.
 
         An entry whose candidate does not read is left as it was, for the read to refuse as
-        the corrupt entry it is. One that already reads as a candidate of this build's, a
-        say and a level among it, is no entry an earlier build wrote, and the outbox has no
-        other column a read could refuse it by: the file is damaged, and is refused
-        (ADR-0326 §5:1), the transaction leaving it as it was. One log event gives the
-        counts (ADR-0395 §6:3).
+        the corrupt entry it is. One that already reads as a candidate of that shape, a say
+        and a level among it
+        (:func:`~ai_assistant.memory._says_upgrade.reads_as_a_said_candidate`), is no entry
+        an earlier build wrote, and the outbox has no other column a read could refuse it
+        by: the file is damaged, and is refused (ADR-0326 §5:1), the transaction leaving it
+        as it was, so the format step that follows never empties it. One log event gives
+        the counts (ADR-0395 §6:3).
 
         Raises:
             NotificationOutboxError: If an entry already holds a say and a level.
@@ -579,7 +589,7 @@ class SqliteNotificationOutbox:
         for key, stored, record_id in rows:
             candidate = said_candidate(stored, say, level)
             if candidate is None:
-                if _reads_as_a_candidate(stored):
+                if reads_as_a_said_candidate(stored):
                     msg = (
                         "an unlabelled outbox holds an entry that already carries a say and a "
                         "level, which no earlier build wrote: the file is damaged"
@@ -1584,17 +1594,6 @@ def _check_bounds(
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             msg = f"{name} must be a positive integer, got {value!r} (ADR-0131 §5a)"
             raise ValueError(msg)
-
-
-def _reads_as_a_candidate(stored: object) -> bool:
-    """Whether ``stored`` reads as a candidate of this build's, its say and level among it."""
-    if not isinstance(stored, str):
-        return False
-    try:
-        NotificationCandidate.model_validate_json(stored)
-    except ValueError, RecursionError:
-        return False
-    return True
 
 
 def _entry_from(row: Sequence[object]) -> _Entry:

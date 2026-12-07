@@ -18,7 +18,9 @@ reopen, and the step completes whole or leaves the file as it was (ADR-0326 §4:
 
 What each earlier step carried is no longer read back by any build from this one on: the
 format step drops it in the same transaction, so the tests that pinned those steps' shapes
-are replaced by this one, which runs each over the file its release wrote.
+are replaced by this one, which runs each over the file its release wrote, and by
+``test_notification_stores_earlier_steps.py``, which stops the chain before the drop and
+holds each step to what the base build wrote (§8:8).
 """
 
 from __future__ import annotations

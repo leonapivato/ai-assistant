@@ -1002,8 +1002,9 @@ class SqliteNotificationStore:
         candidate holds a producer's text and the records it references, and nothing
         marks either (:func:`~ai_assistant.memory._says_upgrade.weak_where`, the memory
         store's rule, read over no mark). The candidate is read and written again through
-        its own type, so it is stored as this build stores one, its two members added
-        after its others.
+        the shape the build before ADR-0417's format step stored
+        (:func:`~ai_assistant.memory._says_upgrade.said_candidate`), so the step does what
+        it did (ADR-0417 §8:8), its two members added after its others.
 
         A row whose home does not read, or reads as one with no say of its people, or
         whose candidate does not read, is left with neither and its candidate as it was,

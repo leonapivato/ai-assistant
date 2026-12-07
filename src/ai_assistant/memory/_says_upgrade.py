@@ -30,6 +30,12 @@ store's and the outbox's upgrades share its rule and its event** (ADR-0395 §4:5
 gives a record its home's people's say and its level by :func:`weak_where` over the mark it
 carries, and logs its counts through :func:`log_said` under its own store's code. The two
 that hold a notification candidate's JSON write the two into it by :func:`said_candidate`.
+
+**A candidate is read here as the build before ADR-0417's format step stored one**
+(:class:`SaidCandidate`), not through the live
+:class:`~ai_assistant.core.types.NotificationCandidate`, which stores a score in place of the
+two: ADR-0417 §8:8 keeps every earlier step doing what it did, so the steps and the outbox's
+damaged-file refusal read the shape they were written against.
 """
 
 from __future__ import annotations
@@ -39,18 +45,22 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 import structlog
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    DataTier,
     DigestOutcome,
+    EncodableText,
     EpisodicMemory,
+    Identifier,
     LevelField,
     Memory,
-    NotificationCandidate,
+    NonBlankEncodableText,
     RecordHome,
     SayField,
     Sureness,
+    UtcInstant,
     home_say,
     parties_are_outside,
     rests_on_recorded_external_content,
@@ -69,12 +79,14 @@ if TYPE_CHECKING:
 _log = structlog.get_logger(__name__)
 
 __all__ = [
+    "SaidCandidate",
     "SaidCounts",
     "SaidLevels",
     "joined_parties",
     "log_said",
     "outside_episode",
     "provisional_said",
+    "reads_as_a_said_candidate",
     "said_candidate",
     "said_levels",
     "weak_where",
@@ -317,14 +329,60 @@ def _json_level(level: LevelField) -> str:
     return str(level.value) if isinstance(level, Sureness) else _LOWERS_NOTHING_JSON
 
 
+class SaidCandidate(BaseModel):
+    """A notification candidate as the build at ADR-0417's format step's base stored one.
+
+    A frozen private copy of that build's
+    :class:`~ai_assistant.core.types.NotificationCandidate` (``0fbb79a5e``): its fields in
+    its order, each of its type, its say and its level last, and its two refusals, so a
+    candidate is read and written here byte for byte as that build read and wrote it. The
+    live type stores a score in place of the say and the level (ADR-0417 §6's notifications
+    row) and no longer reads what the earlier steps upgrade; ADR-0417 §8:8 keeps each of
+    them doing what it did, and the format step that follows drops what they carried.
+    Read by :func:`said_candidate` and :func:`reads_as_a_said_candidate` alone; never
+    changed, and removed with the steps that read it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    candidate_key: NonBlankEncodableText
+    producer: NonBlankEncodableText
+    notification_class: NonBlankEncodableText
+    summary: NonBlankEncodableText
+    detail: EncodableText | None = None
+    noticed_at: UtcInstant
+    expires_at: UtcInstant | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    sensitivity: DataTier
+    references: tuple[Identifier, ...] = ()
+    say: SayField
+    level: LevelField
+
+    @model_validator(mode="after")
+    def _is_a_coherent_candidate(self) -> SaidCandidate:
+        """The two refusals that build's type made: a Tier 0 candidate, and one perished.
+
+        Raises:
+            ValueError: If the sensitivity is Tier 0, or the expiry is not later than the
+                instant it was noticed.
+        """
+        if self.sensitivity is DataTier.SECRET:
+            msg = "a DataTier.SECRET candidate may not be proposed (ADR-0130 §2)"
+            raise ValueError(msg)
+        if self.expires_at is not None and self.expires_at <= self.noticed_at:
+            msg = "expires_at must be later than noticed_at (ADR-0130 §2)"
+            raise ValueError(msg)
+        return self
+
+
 def said_candidate(stored: object, say: SayField, level: LevelField) -> str | None:
     """A stored notification candidate's JSON with ``say`` and ``level`` written into it.
 
     The notification store's and the outbox's upgrades share it (ADR-0395 §4:5): each
     holds candidates as their JSON text, and a candidate carries its say and its level. The
-    stored text is read and written again through
-    :class:`~ai_assistant.core.types.NotificationCandidate`, so it is stored as this build
-    stores one, the two members after its others.
+    stored text is read and written again through :class:`SaidCandidate`, the shape the
+    build before ADR-0417's format step stored, so it is stored as that build stored one,
+    the two members after its others.
 
     Args:
         stored: The candidate's stored JSON text.
@@ -349,10 +407,26 @@ def said_candidate(stored: object, say: SayField, level: LevelField) -> str | No
     decoded["say"] = _SAY.dump_python(say, mode="json")
     decoded["level"] = _LEVEL.dump_python(level, mode="json")
     try:
-        candidate = NotificationCandidate.model_validate_json(json.dumps(decoded))
+        candidate = SaidCandidate.model_validate_json(json.dumps(decoded))
     except ValidationError:
         return None
     return candidate.model_dump_json()
+
+
+def reads_as_a_said_candidate(stored: object) -> bool:
+    """Whether ``stored`` reads as a candidate that already carries its say and level.
+
+    Read through :class:`SaidCandidate`, as the build before ADR-0417's format step read
+    it: the outbox's unlabelled step refuses such an entry as a damaged file (ADR-0326
+    §5:1), since no build before ADR-0395 wrote one.
+    """
+    if not isinstance(stored, str):
+        return False
+    try:
+        SaidCandidate.model_validate_json(stored)
+    except ValueError, RecursionError:
+        return False
+    return True
 
 
 def log_said(counts: SaidCounts, *, store: str = "memory") -> None:
