@@ -1,6 +1,6 @@
 # 429. A person in the owner's life with no access to the hub has an identity: the owner makes one by command and links their address, so a send to them names them
 
-- Status: Accepted
+- Status: Accepted, the scope's and §11's account of the earlier clauses it touches amended by ADR-0430
 - Date: 2026-12-07
 - Scope: a contract decision of the one build of ADR-0413, ADR-0414 and ADR-0415. ADR-0417 §16
   asked the owner, as its sixth question, whether this build gives an outside contact an identity,
@@ -23,6 +23,7 @@
 - **Partially supersedes** ADR-0373 (§6:1, for `AssistantEngine.create_person` alone) and ADR-0420
   (§8:7's last limb, for a link `create_person` makes; §5's note and §16's handoff table, where
   each says such a person's identity is given by no act of this build), in the scopes §11 gives.
+- Amended: 2026-12-07 by [ADR-0430](0430-a-link-the-owners-command-makes-to-a-provider-or-to-a-person-with-no-access-is-recorded-against-the-bars-on-linking-it-crosses.md) — the scope's *every earlier clause it touches (§11)*, and §11's row on ADR-0366 §3:1 and §3:3, which reads `create_person`'s links as *the later decision ADR-0366 §3:3 waits on*, leave out ADR-0367 §1:5: it holds ADR-0366 §3:3 *as written* until ADR-0367 §1:4's conditions are met, and `create_person`'s links cross its *and only accounts to the owner's own identity*. ADR-0430 records that limb as replaced for a link `create_person` makes, *only the owner links* standing whole (ADR-0430 §4:1, §4:2). §3 stands as merged, every clause of this ADR stands, and no ratified text below is rewritten; this line's `Status` reads `Accepted`, so under ADR-0082 §1 and §2 the qualifier is written there as well. The amendment takes effect on ratification of ADR-0430.
 
 ## Context
 
