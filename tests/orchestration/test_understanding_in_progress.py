@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     StoryMember,
     StoryMemberKind,
     SupportHolder,
+    Sureness,
     UnderstandingReferent,
     parties_are_outside,
 )
@@ -52,7 +53,7 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, FakeStoryStore, default_prompt
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -378,10 +379,9 @@ async def test_the_story_links_stage_links_a_running_activation_member(where: st
     if where == "later-absorbed":
         made = await stories.create(
             (StoryMember(kind=StoryMemberKind.ACTIVATION, id=_RIVERSIDE),),
-            home=RecordHome.owners(),
             actor=StoryActor.UNDERSTANDING,
             trigger=_WEATHER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         held = made.story_id
 
@@ -393,6 +393,7 @@ async def test_the_story_links_stage_links_a_running_activation_member(where: st
         home=RecordHome.owners(),
         activation_id=_HOLDER,
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.refused == ()

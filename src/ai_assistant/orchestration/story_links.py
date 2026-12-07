@@ -78,6 +78,8 @@ from ai_assistant.core.types import (
     StoryMemberKind,
     StoryRefusal,
     StoryRefusalReason,
+    converted_score,
+    rule_score,
 )
 from ai_assistant.orchestration.disclosure import admits_owner_placed, admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
@@ -99,8 +101,11 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
+        LevelField,
         Placement,
         RecordHome,
+        SayField,
+        Score,
         Sight,
         StoryNote,
         StorySummaryLine,
@@ -676,7 +681,7 @@ class StoryLinksStage:
         self._stores = stores
         self._serial = asyncio.Lock()
 
-    async def record(
+    async def record(  # noqa: PLR0913 — ADR-0417 §6 adds the work's say and level
         self,
         links: Sequence[StoryMember],
         *,
@@ -684,6 +689,7 @@ class StoryLinksStage:
         activation_id: str,
         home: RecordHome,
         placement: Placement,
+        said: tuple[SayField, LevelField],
     ) -> StoryLinksDecision:
         """Write the links of one activation's latest recorded understanding.
 
@@ -694,9 +700,12 @@ class StoryLinksStage:
             activation_id: The activation the understanding is of.
             home: The home a story the run starts takes: whom the activation's work is
                 for gives it (ADR-0383 §4:1, ``ActivationState.home``).
-            placement: The score a story the run starts carries: a record the work
-                writes, so its home's people while ADR-0393 §4:4 holds
-                (``ActivationState.score_for``).
+            placement: The placement a record the work writes takes: its home's people
+                while ADR-0393 §4:4 holds (``ActivationState.score_for``). A story the
+                run changes takes it by the rule's score (:func:`rule_score`).
+            said: The work's say and level when written (``ActivationState.said_now``):
+                a story the run starts carries the work's score, §9's conversion of the
+                two with ``placement`` (ADR-0417 §6's row), its home derived from it.
 
         Returns:
             The decision: ``done`` with what was linked, started and refused, or
@@ -704,7 +713,14 @@ class StoryLinksStage:
             raised. Writes made before a failure stand, each its own transaction.
         """
         bound = self._stores.stories(sight)
-        writes = _Writes(bound, self._stores.memory(sight), activation_id, home, placement)
+        writes = _Writes(
+            bound,
+            self._stores.memory(sight),
+            activation_id,
+            home,
+            converted_score(*said, placement),
+            rule_score(placement),
+        )
         try:
             async with self._serial:
                 unstoried: list[StoryMember] = []
@@ -736,19 +752,21 @@ class StoryLinksStage:
 class _Writes:
     """One stage run's writes, and what they did."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 — the stores, the activation, its home and two scores
         self,
         stories: Bound[StoryStore],
         memory: Bound[MemoryStore],
         activation_id: str,
         home: RecordHome,
-        placement: Placement,
+        minting: Score,
+        changing: Score,
     ) -> None:
         self._stories = stories
         self._memory = memory
         self._trigger = activation_id
         self._home = home
-        self._placement = placement
+        self._minting = minting
+        self._changing = changing
         self._activation = StoryMember(kind=StoryMemberKind.ACTIVATION, id=activation_id)
         self.linked: dict[str, None] = {}
         self.started: str | None = None
@@ -777,8 +795,8 @@ class _Writes:
                 [self._activation],
                 actor=StoryActor.UNDERSTANDING,
                 trigger=self._trigger,
-                # ADR-0393 §4:4, §4:5: a story the work changes is met with its score.
-                placement=self._placement,
+                # ADR-0417 §4:5: a story the work changes takes the score its rule gives.
+                score=self._changing,
             )
             refusal = outcome.refusal
             if refusal is None:
@@ -826,8 +844,7 @@ class _Writes:
             return
         outcome = await self._stories.create(
             [*members, self._activation],
-            home=self._home,
-            placement=self._placement,
+            score=self._minting,
             actor=StoryActor.UNDERSTANDING,
             trigger=self._trigger,
         )

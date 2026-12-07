@@ -51,51 +51,35 @@ log holds, and that no ``decided`` line answers it yet — are made inside that
 transaction, so two writers cannot both answer one flag. A tidy-up's flags are the
 only ones (ADR-0303 §8): a flag named by an activation is never held.
 
-**Each story carries its home** (ADR-0383 §3, ADR-0386 §2), as both its kind and its
-identifier in two columns of the story's own row (``home_kind``, ``home_id``), so a read
-can be narrowed by it inside this store's own query. ``create`` writes the home it is
-handed, a split's new story takes the home of the story it was split from, and no write
-changes one. A note, a summary, a version and a log line take their story's home and
-hold none of their own (ADR-0383 §3:2). A home
+**Each story, note and summary version carries one score** (ADR-0417 §6's rows): a
+story's and a note's as a ``score`` column of its own row, holding the score's JSON text,
+and a version's inside the version's own record, beside the identities it holds. None
+stores a home, a placement, a say or a level: each is derived from the score on read
+(§9:2). A log line carries its story's score, and a kept summary its version's; neither
+holds one of its own. Each minting write records the score it is handed, refused first with
+``ValueError`` where :func:`~ai_assistant.core.types.checked_stamps` refuses it: the story
+a split mints takes its own with its source's, and a summary version its draft's with
+those of each note it takes in, each version its run read and the version it replaces,
+taken together (:func:`~ai_assistant.core.types.scores_together`); a merge takes the
+absorbed story's score into the target's; a story given a story member takes the member's
+into its own, each story holding a narrowed story taking it in the same step (ADR-0390
+§5:5); and every other write that changes a story takes the score its rule gives into it
+(ADR-0417 §4:5). A row whose score is missing or does not read as one a write may store
+(:func:`~ai_assistant.memory._home_columns.stored_score`) is corrupt, never anyone's.
+
+**A story's home is derived from its score** (ADR-0383 §3, ADR-0417 §9:2,
+:func:`~ai_assistant.core.types.derived_home`), in a query by the two SQL functions
+:func:`~ai_assistant.memory._home_columns.register_score_home` adds to the connection, and
+on read by :class:`~ai_assistant.core.types.StoryHeader` itself. A note, a summary, a
+version and a log line take their story's home (ADR-0383 §3:2). A score deriving a home
 :func:`~ai_assistant.core.types.home_may_be_written` does not allow is refused with
-``ValueError`` before any check or write (ADR-0386 §6:2). The upgrade to the layout that
-added it writes the owner's domain into every story the file holds (ADR-0383 §5:1).
+``ValueError`` before any check or write (ADR-0386 §6:2).
 
-**Each story, note and summary version carries its score** (ADR-0393 §4:1, §4:2): a
-story's and a note's as a ``placement`` column of its own row, holding the score's JSON
-text, and a version's inside the version's own record, beside the identities it holds. A
-log line carries its story's, as it carries its home, and a kept summary its version's;
-neither holds one of its own. Each minting write records the score it is handed, refused
-first with ``ValueError`` where :func:`~ai_assistant.core.types.checked_score` refuses it:
-the story a split mints takes the meet of its own and its source's, and a summary version
-the meet of its draft's and those of each note it takes in, each version its run read and
-the version it replaces (§4:3); a merge folds the absorbed story's score into the target's
-(§4:5); and a story given a story member takes the meet with it, each story holding a
-narrowed story narrowing in the same step (ADR-0390 §5:5). A row whose score is missing
-or does not read as one is corrupt, never anyone's. The upgrade to the layout that added
-the score writes into every story, note and version the file holds its home's people, set
-by derivation with no instant (§4:6), so none is anyone's.
-
-**Each note and summary version carries its say and its level** (ADR-0395 §3, §4:1), in
-the two names ADR-0393 §8:1 reserved beside its score, whose reservation ends here for
-this store: a note's as the ``say`` and ``level`` columns of its own row, each holding its
-JSON text, and a version's as two keys of the version's own record. A story, a log line
-and a kept summary carry neither. A note records the say and level it is handed, and a
-version those its draft carries folded with those of each note it takes in, each version
-its run read and the version it replaces, by ADR-0407 §5:2's one fold
-(:func:`~ai_assistant.core.types.said_taken_together`): their people together, a stranger
-where any holds one, and the lowest of the levels of those naming a person, so a text
-holding anyone's voice alone lowers no level beside one naming a person. Each is refused
-first with ``ValueError`` where
-:func:`~ai_assistant.core.types.checked_said` refuses it, and no write changes either
-after. A row whose say or level is missing or does not read as one is corrupt. The
-upgrade to the layout that added them (:func:`_migrate_8`) writes into every note and
-version the file holds its story's home's people's say, never a stranger's, and a level
-weak where it is marked as resting on outside content and lowering nothing otherwise
-(§4:5), and logs one count event (§6:3). ADR-0401's step (:func:`_migrate_9`), under
-ADR-0407 §11's rule, then gives every note and version its story's home's people's say at
-normal, whatever its mark, which stays stored, and logs one count event of its own
-(ADR-0407 §11:1, §11:4).
+**ADR-0417's format step** (:func:`_migrate_10`, label 10 to 11) runs after every earlier
+step (§8:8) and drops every record the file holds, under the owner's ruling recorded on
+issue #3998 (§8:3, §8:6): every table is dropped and made again as a new store makes it.
+The earlier steps' homes, scores, says and levels are therefore read back by no build
+from this one on.
 
 **A write stays in its home** (ADR-0383 §4:7). Inside the write's transaction, once every
 story it names is found standing, a create, a link or a split naming a story member of
@@ -104,15 +88,15 @@ of two homes, are refused ``another_home``, writing nothing. Since a note takes 
 story's home and no write changes a story's, no write changes a note's either (§4:6).
 
 **A store bound to a sight** (ADR-0383 §7) is a copy of this one sharing its connection,
-lock and clock by reference, with the sight set. A story is held where its two home
-columns hold a home the sight sees (:func:`~ai_assistant.memory._home_columns.seen_sql`,
-read strictly by :func:`~ai_assistant.memory._home_columns.stored_home`, which this
-module's header decoder reads a home by too), and a note, a summary, a version, a log
-line and a member row are held with their story (§3:2). Withholding, every read finds a
-story by id and lists stories only among those held, and every write finds the stories
-it names alike, so a story the sight does not see answers as one never written; a write's
-own check that a minted id is fresh reads every story (§7:11). Counting, every statement
-is the unbound one, and each read logs the homes of the stories it gave back.
+lock and clock by reference, with the sight set. A story is held where the home its
+stored score derives is one the sight sees
+(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`), and a note, a summary, a
+version, a log line and a member row are held with their story (§3:2). Withholding, every
+read finds a story by id and lists stories only among those held, and every write finds
+the stories it names alike, so a story the sight does not see answers as one never
+written; a write's own check that a minted id is fresh reads every story (§7:11).
+Counting, every statement is the unbound one, and each read logs the homes of the stories
+it gave back.
 
 The file is created owner-only (ADR-0004 §4). The membership records hold
 identities and instants only (ADR-0289 §2:7); the notes and the summary hold
@@ -124,6 +108,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import functools
 import json
 import sqlite3
 import threading
@@ -147,10 +132,10 @@ from ai_assistant.core.types import (
     ExportedStory,
     Identifier,
     LevelField,
-    Placement,
     RecordHome,
     RecordHomeKind,
     SayField,
+    Score,
     SightMode,
     StoryActor,
     StoryChange,
@@ -185,18 +170,24 @@ from ai_assistant.core.types import (
     check_story_as_of,
     check_story_page,
     check_story_version,
-    checked_said,
-    checked_score,
+    checked_stamps,
+    derived_home,
     describe_untrusted,
     home_may_be_written,
     home_say,
     home_score,
-    said_taken_together,
-    stored_said,
+    scores_together,
     story_members,
     story_note_ids,
 )
-from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
+from ai_assistant.memory._home_columns import (
+    count_homes,
+    register_score_home,
+    score_home,
+    seen_by_score_sql,
+    stored_home,
+    stored_score,
+)
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory._voices_upgrade import (
@@ -235,17 +226,17 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: to ADR-0395's say and level, ADR-0395 §4:5's one step for this store, a step of its
 #: own, and version 9, ADR-0395's, which :func:`_migrate_9` carries to ADR-0407 §11's
 #: voices, ADR-0401 §3:1's one step for this store: every note and summary version is its
-#: story's home's people's at normal, and no shape moves. The build before it serves 0 to
-#: 9 and refuses a file at 10.
-_SCHEMA_VERSION: Final = 10
+#: story's home's people's at normal, and no shape moves; and version 10, ADR-0401's,
+#: which :func:`_migrate_10` carries to ADR-0417's stamps, its format step for this store,
+#: dropping every record (§8:3). The build before it serves 0 to 10 and refuses a file at
+#: 11.
+_SCHEMA_VERSION: Final = 11
 
 #: The columns a story's header is read from, in :func:`_header_from`'s order.
-_HEADER_COLUMNS: Final = "id, created_at, merged_into, home_kind, home_id, placement"
+_HEADER_COLUMNS: Final = "id, created_at, merged_into, score"
 
 #: The columns a note is read from, in :func:`_note_from`'s order.
-_NOTE_COLUMNS: Final = (
-    "id, text, author, written_during, outside, written_at, placement, say, level"
-)
+_NOTE_COLUMNS: Final = "id, text, author, written_during, outside, written_at, score"
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -274,8 +265,7 @@ _LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
 _SCHEMA: Final = (
     "CREATE TABLE IF NOT EXISTS stories("
     "id TEXT PRIMARY KEY, created_seq INTEGER NOT NULL UNIQUE, "
-    "created_at INTEGER NOT NULL, merged_into TEXT, home_kind TEXT, home_id TEXT, "
-    "placement TEXT)",
+    "created_at INTEGER NOT NULL, merged_into TEXT, score TEXT)",
     "CREATE TABLE IF NOT EXISTS members("
     "story_id TEXT NOT NULL, kind TEXT NOT NULL, member_id TEXT NOT NULL, "
     "position INTEGER NOT NULL UNIQUE, linked_at INTEGER NOT NULL, actor TEXT NOT NULL, "
@@ -303,8 +293,7 @@ _SCHEMA: Final = (
     "CREATE TABLE IF NOT EXISTS notes("
     "id INTEGER PRIMARY KEY, story_id TEXT NOT NULL, text TEXT NOT NULL, "
     "author TEXT NOT NULL, written_during TEXT, outside INTEGER NOT NULL, "
-    "written_at INTEGER NOT NULL, pending_since INTEGER, placement TEXT, say TEXT, "
-    "level TEXT)",
+    "written_at INTEGER NOT NULL, pending_since INTEGER, score TEXT)",
     "CREATE INDEX IF NOT EXISTS notes_story ON notes(story_id, id)",
     "CREATE TRIGGER IF NOT EXISTS notes_never_rewritten "
     "BEFORE UPDATE OF id, text, author, written_during, outside, written_at ON notes "
@@ -664,15 +653,6 @@ def _said_version_record(record: object) -> dict[str, Any] | None:
     return held
 
 
-@dataclass(frozen=True, slots=True)
-class _WrittenFrom:
-    """One record of this store a summary version is written from: its score, say and level."""
-
-    placement: Placement
-    say: SayField
-    level: LevelField
-
-
 def _migrate(conn: sqlite3.Connection, version: int) -> None:
     """Bring a file at an earlier layout ``version`` to this one, in the caller's transaction.
 
@@ -700,9 +680,34 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
     if version in {2, 3, 4, 5}:
         _run(conn, _MIGRATE_5)
     # Each later step runs on every layout from 1 to the one it carries, in order.
-    for carries, step in ((6, _migrate_6), (7, _migrate_7), (8, _migrate_8), (9, _migrate_9)):
+    for carries, step in (
+        (6, _migrate_6),
+        (7, _migrate_7),
+        (8, _migrate_8),
+        (9, _migrate_9),
+        (10, _migrate_10),
+    ):
         if 1 <= version <= carries:
             step(conn)
+
+
+#: Every table a file at an earlier layout may hold once the earlier steps have run, each
+#: made again by :data:`_SCHEMA` after :func:`_migrate_10` drops it.
+_TABLES: Final = ("stories", "members", "log", "ticks", "notes", "summaries", "versions")
+
+
+def _migrate_10(conn: sqlite3.Connection) -> None:
+    """ADR-0417's format step, in the caller's transaction (§8:2, §8:3, §8:6).
+
+    Run after every earlier step (§8:8), under the owner's ruling recorded on issue
+    #3998. It decodes nothing: every table the file holds is dropped with its indexes and
+    triggers (dropping a table fires none of them), the log's counter going with it, and
+    :data:`_SCHEMA` makes them again as it does in a file first created, so the store
+    holds what a store first created holds and no other record. With ``secure_delete``
+    on, what the dropped pages held leaves the file.
+    """
+    for table in _TABLES:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def _run(conn: sqlite3.Connection, statements: Sequence[str]) -> None:
@@ -941,34 +946,45 @@ def _checked_write(actor: object, trigger: object) -> tuple[StoryActor, str | No
     return checked_actor, checked_trigger
 
 
-def _checked_home(home: object) -> RecordHome:
-    """Validate the home a create writes on the story it mints (ADR-0386 §2:2, §6:2).
+def _checked_score(score: object) -> Score:
+    """A score a write may store, checked (ADR-0417 §10:1), as this store's malformed argument.
 
     Raises:
-        ValueError: If it is not a :class:`~ai_assistant.core.types.RecordHome`, or is
-            one :func:`~ai_assistant.core.types.home_may_be_written` does not allow
-            (ADR-0383 §2:3, §4:7).
+        ValueError: If it is no score, or one
+            :func:`~ai_assistant.core.types.checked_stamps` refuses.
     """
-    if not isinstance(home, RecordHome):
-        msg = f"a story's home must be a RecordHome, got {type(home).__name__}"
-        raise ValueError(msg)
-    checked = RecordHome.model_validate(home.model_dump())
-    if not home_may_be_written(checked):
-        msg = f"a {checked.kind} home is one no write may carry (ADR-0383 §2:3)"
+    try:
+        return checked_stamps(score)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _minting_score(score: object) -> Score:
+    """The score a create writes on the story it mints, checked (ADR-0386 §2:2, §6:2).
+
+    Raises:
+        ValueError: If it is no score a write may store, or derives a home
+            :func:`~ai_assistant.core.types.home_may_be_written` does not allow (ADR-0383
+            §2:3, §4:7), none among them.
+    """
+    checked = _checked_score(score)
+    home = derived_home(checked)
+    if not home_may_be_written(home):
+        msg = f"a {home.kind} home is one no write may carry (ADR-0383 §2:3)"
         raise ValueError(msg)
     return checked
 
 
-def _changing_score(placement: object) -> Placement | None:
+def _changing_score(score: object) -> Score | None:
     """The score a changing write's own rule gives, checked, or ``None`` where it gives none.
 
-    ADR-0393 §4:5: a write that changes a story gives it the meet of the score it had and
-    the one this names; ``None`` names none narrower than what each story holds.
+    ADR-0417 §4:5: a write that changes a story takes the score this names into the one it
+    had; ``None`` names none.
 
     Raises:
-        ValueError: If it is neither ``None`` nor a score a write may carry (§2:3).
+        ValueError: If it is neither ``None`` nor a score a write may store (§10:1).
     """
-    return None if placement is None else checked_score(placement)
+    return None if score is None else _checked_score(score)
 
 
 def _unique[T](items: Sequence[T]) -> list[T]:
@@ -995,35 +1011,29 @@ class _NoteArgs:
     author: StoryNoteAuthor
     written_during: str | None
     outside: bool
-    placement: Placement
-    say: SayField
-    level: LevelField
+    score: Score
 
 
-def _note_args(  # noqa: PLR0913 — the note's fields, each checked as a keyword
+def _note_args(
     text: object,
     *,
     author: object,
     written_during: object,
     outside: object,
-    placement: object,
-    say: object,
-    level: object,
+    score: object,
 ) -> _NoteArgs:
     """Check a note an append writes, as :class:`StoryNote` checks one it holds.
 
     Nothing writes a note as ``tidy_up`` (ADR-0303 §2:1, §4:6), so it is refused here;
-    nor does anything write a score :func:`~ai_assistant.core.types.checked_score`
-    refuses (ADR-0393 §2:3), or a say or a level
-    :func:`~ai_assistant.core.types.checked_said` refuses (ADR-0395 §2:5).
+    nor does anything write a score :func:`~ai_assistant.core.types.checked_stamps`
+    refuses (ADR-0417 §10:1).
 
     Raises:
         ValueError: If any of them is malformed, the author is ``tidy_up``, the
-            activation or the mark is one the author does not admit, or the score, the
-            say or the level is one no write may carry.
+            activation or the mark is one the author does not admit, or the score is
+            one no write may store.
     """
-    score = checked_score(placement)
-    checked_say, checked_level = checked_said(say, level)
+    checked_score = _checked_score(score)
     if not isinstance(author, str):
         msg = f"a note's author must be a StoryNoteAuthor, got {type(author).__name__}"
         raise ValueError(msg)
@@ -1037,18 +1047,14 @@ def _note_args(  # noqa: PLR0913 — the note's fields, each checked as a keywor
         written_during=written_during,  # type: ignore[arg-type]  # validated by the model
         outside=outside,  # type: ignore[arg-type]  # validated by the model
         written_at=_EPOCH,
-        placement=score,
-        say=checked_say,
-        level=checked_level,
+        score=checked_score,
     )
     return _NoteArgs(
         text=checked.text,
         author=checked.author,
         written_during=checked.written_during,
         outside=checked.outside,
-        placement=score,
-        say=checked_say,
-        level=checked_level,
+        score=checked_score,
     )
 
 
@@ -1071,17 +1077,14 @@ def _first_notes(notes: object) -> tuple[_NoteArgs, ...]:
             msg = f"a story's first note must be a StoryFirstNote, got {type(note).__name__}"
             raise ValueError(msg)
         # Read as any other field is: one built round validation, with none, is refused
-        # as a score, a say or a level no write may carry.
-        say, level = stored_said(note)
+        # as a score no write may store.
         checked.append(
             _note_args(
                 note.text,
                 author=note.author,
                 written_during=note.written_during,
                 outside=note.outside,
-                placement=getattr(note, "placement", None),
-                say=say,
-                level=level,
+                score=note.__dict__.get("score"),
             )
         )
     return tuple(checked)
@@ -1123,17 +1126,15 @@ def _summary_draft(story_id: str, draft: object) -> StorySummaryDraft:
     """Snapshot a summary write's draft by revalidation, as :func:`story_members` does.
 
     Raises:
-        ValueError: If it is not a :class:`StorySummaryDraft`, its score, its say or its
-            level is one no write may carry (ADR-0393 §2:3, ADR-0395 §2:5), a flag names
+        ValueError: If it is not a :class:`StorySummaryDraft`, its score is one no write
+            may store (ADR-0417 §10:1), a flag names
             the story written, or a summary version read names it (ADR-0303 §4:2).
     """
     if not isinstance(draft, StorySummaryDraft):
         msg = f"a summary write takes a StorySummaryDraft, got {type(draft).__name__}"
         raise ValueError(msg)
-    stored_said(draft)
+    _checked_score(draft.__dict__.get("score"))
     snapshot = StorySummaryDraft.model_validate(draft.model_dump())
-    checked_score(snapshot.placement)
-    checked_said(snapshot.say, snapshot.level)
     if any(flag.story == story_id for flag in snapshot.flags):
         msg = "a flag names another story, never the one whose summary it is raised on"
         raise ValueError(msg)
@@ -1262,6 +1263,9 @@ class SqliteStoryStore:
             # Autocommit, so every transaction below is an explicit BEGIN ... COMMIT
             # this module controls rather than one the driver opens deferred.
             conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None)
+            # A story's home is derived from its stored score, in the query as on read
+            # (ADR-0417 §9:2): the two functions the sight's condition calls.
+            register_score_home(conn)
         except (sqlite3.Error, OSError, ValueError) as exc:
             msg = f"failed to open story store at {self._path!r}: {exc}"
             raise StoryStoreError(msg) from exc
@@ -1278,7 +1282,7 @@ class SqliteStoryStore:
             self._restrict_permissions()
             with transaction(conn, "prepare the story store", error=StoryStoreError):
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
-                if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, _SCHEMA_VERSION}:
+                if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, _SCHEMA_VERSION}:
                     msg = (
                         f"the story store at {self._path!r} carries schema version "
                         f"{version}, and this build writes {_SCHEMA_VERSION}"
@@ -1362,7 +1366,7 @@ class SqliteStoryStore:
         if self._sight is None or self._sight_mode is SightMode.COUNT:
             return None
         prefix = f"{table}." if table else ""
-        return seen_sql(self._sight, kind_column=f"{prefix}home_kind", id_column=f"{prefix}home_id")
+        return seen_by_score_sql(self._sight, column=f"{prefix}score")
 
     def _counted(self, member: str, homes: Iterable[RecordHome | None]) -> None:
         """Write §11:1's count of one read, where this store is bound and only counts."""
@@ -1746,12 +1750,12 @@ class SqliteStoryStore:
         flag: StoryFlagName,
         outcome: StoryDecision,
         stamp: _Stamp,
-        score: Placement | None = None,
+        score: Score | None = None,
     ) -> list[str]:
         """Write one ``decided`` line on each story the flag concerns, as they now stand.
 
-        A ``decided`` line changes the story it is written on, so each takes the meet of
-        its score and ``score``, where the deciding write's rule gives one (ADR-0393 §4:5).
+        A ``decided`` line changes the story it is written on, so each takes ``score`` into
+        its own, where the deciding write's rule gives one (ADR-0417 §4:5).
         """
         decided = _Stamp(actor=stamp.actor, trigger=None, at=stamp.at)
         concerned = self._concerned(conn, flag)
@@ -1780,41 +1784,40 @@ class SqliteStoryStore:
             ),
         )
         if member.kind is StoryMemberKind.STORY:
-            # ADR-0390 §5:5: the write that adds a name gives the naming story the meet
-            # of its score and the named one's, narrowing every story naming it in turn.
+            # ADR-0390 §5:5: the write that adds a name takes the named story's score into
+            # the naming story's, narrowing every story naming it in turn.
             named = self._stored_header(conn, member.id)
             if named is not None:
-                self._narrow(conn, story_id, named.placement)
+                self._narrow(conn, story_id, named.score)
 
-    def _narrow(self, conn: sqlite3.Connection, story_id: str, score: Placement) -> None:
-        """Give ``story_id`` the meet of its score and ``score``, and narrow what names it.
+    def _narrow(self, conn: sqlite3.Connection, story_id: str, score: Score) -> None:
+        """Take ``score`` into ``story_id``'s, and into each story that names it.
 
-        ADR-0393 §4:5, ADR-0390 §5:5: a write that narrows a story narrows, in the same
-        step, each story holding it as a member, and so on up, each to the meet of its own
-        score and the score of the story it holds. A meet that leaves a score where it was
-        narrows nothing further, so the walk ends, a loop a later check refuses included:
-        a meet only narrows, and meeting a score again leaves it as it is. Every score is
-        read and written inside the caller's transaction, over every story the file holds
+        ADR-0417 §4:5, ADR-0390 §5:5: a write that narrows a story narrows, in the same
+        step, each story holding it as a member, and so on up, each taking the score of the
+        story it holds into its own (:func:`~ai_assistant.core.types.scores_together`). A
+        score taken in that leaves a score as it was changes nothing further, so the walk
+        ends, a loop a later check refuses included: taking scores together only adds
+        stamps, and taking one in again leaves a score as it is. Every score is read and
+        written inside the caller's transaction, over every story the file holds
         (ADR-0383 §7:11).
         """
         pending = [(story_id, score)]
         while pending:
-            current, narrower = pending.pop()
+            current, taken = pending.pop()
             header = self._stored_header(conn, current)
             if header is None:
                 continue
-            met = Placement.narrowest_of((header.placement, narrower))
-            if met == header.placement:
+            together = scores_together(header.score, taken)
+            if together == header.score:
                 continue
             conn.execute(
-                "UPDATE stories SET placement = ? WHERE id = ?", (met.model_dump_json(), current)
+                "UPDATE stories SET score = ? WHERE id = ?", (_score_text(together), current)
             )
-            pending.extend((holder, met) for holder in self._holders(conn, current))
+            pending.extend((holder, together) for holder in self._holders(conn, current))
 
-    def _narrow_each(
-        self, conn: sqlite3.Connection, score: Placement | None, *stories: str
-    ) -> None:
-        """Meet ``score``, where a changing write's rule gives one, into each story named."""
+    def _narrow_each(self, conn: sqlite3.Connection, score: Score | None, *stories: str) -> None:
+        """Take ``score``, where a changing write's rule gives one, into each story named."""
         if score is not None:
             for story_id in stories:
                 self._narrow(conn, story_id, score)
@@ -1872,10 +1875,8 @@ class SqliteStoryStore:
             is not None
         )
 
-    def _mint(
-        self, conn: sqlite3.Connection, stamp: _Stamp, home: RecordHome, placement: Placement
-    ) -> str:
-        """Mint a story id, write its row carrying ``home`` and its score, and log ``created``."""
+    def _mint(self, conn: sqlite3.Connection, stamp: _Stamp, score: Score) -> str:
+        """Mint a story id, write its row carrying its score, and log ``created``."""
         suffix = self._new_id()
         if type(suffix) is not str or not suffix.strip():
             msg = f"the story id source returned an unusable id: {describe_untrusted(suffix)}"
@@ -1887,9 +1888,9 @@ class SqliteStoryStore:
             raise StoryStoreError(msg)
         sequence = self._append(conn, story_id, StoryChange.CREATED, stamp)
         conn.execute(
-            "INSERT INTO stories(id, created_seq, created_at, merged_into, home_kind, home_id, "
-            "placement) VALUES(?, ?, ?, NULL, ?, ?, ?)",
-            (story_id, sequence, stamp.at, home.kind.value, home.id, placement.model_dump_json()),
+            "INSERT INTO stories(id, created_seq, created_at, merged_into, score) "
+            "VALUES(?, ?, ?, NULL, ?)",
+            (story_id, sequence, stamp.at, _score_text(score)),
         )
         return story_id
 
@@ -1906,20 +1907,18 @@ class SqliteStoryStore:
         self,
         members: Sequence[StoryMember],
         *,
-        home: RecordHome,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
         notes: Sequence[StoryFirstNote] = (),
     ) -> StoryOutcome:
-        """Mint a story holding ``members``, in ``home``, with its first ``notes``.
+        """Mint a story holding ``members``, scored ``score``, with its first ``notes``.
 
-        ADR-0289 §3, ADR-0386 §2:2, ADR-0388 §3:3, ADR-0393 §4:2; the Protocol states the
+        ADR-0289 §3, ADR-0386 §2:2, ADR-0388 §3:3, ADR-0417 §6; the Protocol states the
         rest.
         """
-        checked_home = _checked_home(home)
-        score = checked_score(placement)
+        minted = _minting_score(score)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
@@ -1928,8 +1927,7 @@ class SqliteStoryStore:
         return await self._locked(
             self._create_sync,
             named,
-            checked_home,
-            score,
+            minted,
             checked_actor,
             checked_trigger,
             flag,
@@ -1939,8 +1937,7 @@ class SqliteStoryStore:
     def _create_sync(  # noqa: PLR0913 — ADR-0388 §3:3 adds the first notes to a create
         self,
         members: tuple[StoryMember, ...],
-        home: RecordHome,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: str | None,
         flag: StoryFlagName | None,
@@ -1948,6 +1945,7 @@ class SqliteStoryStore:
     ) -> StoryOutcome:
         if not members:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
+        home = derived_home(score)
         stamp = self._stamp(actor, trigger)
         with self._transaction("create a story") as conn:
             if refused := self._members_refusal(conn, members) or self._home_refusal(
@@ -1956,14 +1954,14 @@ class SqliteStoryStore:
                 return StoryOutcome(refusal=refused)
             if flag is not None and (refused := self._answer_refusal(conn, flag, home)):
                 return StoryOutcome(refusal=refused)
-            story_id = self._mint(conn, stamp, home, placement)
+            story_id = self._mint(conn, stamp, score)
             unique = _unique(members)
             for member in unique:
                 self._add(conn, story_id, member, stamp)
             decided = (
                 []
                 if flag is None
-                else self._decide(conn, flag, StoryDecision.GROUPED, stamp, placement)
+                else self._decide(conn, flag, StoryDecision.GROUPED, stamp, score)
             )
             # The first notes, after the members and in the same transaction, each as an
             # append writes one to the story just minted (ADR-0388 §3:3). The story is
@@ -1981,7 +1979,7 @@ class SqliteStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Add ``members`` to a story (ADR-0289 §3, ADR-0302 §4, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
@@ -1989,7 +1987,7 @@ class SqliteStoryStore:
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
         _grouping(named, flag)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         return await self._locked(
             self._link_sync, target, named, checked_actor, checked_trigger, flag, score
         )
@@ -2001,7 +1999,7 @@ class SqliteStoryStore:
         actor: StoryActor,
         trigger: str | None,
         flag: StoryFlagName | None,
-        score: Placement | None,
+        score: Score | None,
     ) -> StoryOutcome:
         if not members:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
@@ -2050,13 +2048,13 @@ class SqliteStoryStore:
         *,
         actor: StoryActor,
         trigger: Identifier | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Remove ``members`` from a story (ADR-0289 §3, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         return await self._locked(
             self._unlink_sync, target, named, checked_actor, checked_trigger, score
         )
@@ -2067,7 +2065,7 @@ class SqliteStoryStore:
         members: tuple[StoryMember, ...],
         actor: StoryActor,
         trigger: str | None,
-        score: Placement | None,
+        score: Score | None,
     ) -> StoryOutcome:
         if not members:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
@@ -2091,14 +2089,14 @@ class SqliteStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into`` (ADR-0289 §3, ADR-0300 §3)."""
         absorbed = _checked_id(story_id)
         target = _checked_id(into)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         return await self._locked(
             self._merge_sync, absorbed, target, checked_actor, checked_trigger, flag, score
         )
@@ -2110,7 +2108,7 @@ class SqliteStoryStore:
         actor: StoryActor,
         trigger: str | None,
         flag: StoryFlagName | None,
-        score: Placement | None,
+        score: Score | None,
     ) -> StoryOutcome:
         stamp = self._stamp(actor, trigger)
         try:
@@ -2196,13 +2194,12 @@ class SqliteStoryStore:
             self._add(conn, holder, target_member, stamp)
             logged += 1
         conn.execute("UPDATE stories SET merged_into = ? WHERE id = ?", (target, absorbed))
-        # The target folds the absorbed story in, so its score is the meet of the two,
-        # every side kept, since they are two records and not two placements of one
-        # belief; every story naming the target narrows with it (ADR-0393 §4:5). The
-        # absorbed story's own score does not change.
+        # The target folds the absorbed story in, so it takes the absorbed story's score
+        # into its own, and every story naming the target narrows with it (ADR-0417 §4:5,
+        # ADR-0390 §5:5). The absorbed story's own score does not change.
         gone = self._stored_header(conn, absorbed)
         assert gone is not None  # noqa: S101 — the refusals found it
-        self._narrow(conn, target, gone.placement)
+        self._narrow(conn, target, gone.score)
         # The absorbed story's notes go with it (ADR-0300 §3:12).
         rows = conn.execute(
             "SELECT id FROM notes WHERE story_id = ? ORDER BY id", (absorbed,)
@@ -2215,7 +2212,7 @@ class SqliteStoryStore:
         story_id: Identifier,
         members: Sequence[StoryMember],
         *,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
@@ -2224,7 +2221,7 @@ class SqliteStoryStore:
         """Move a non-empty subset of a story's members into a new story (ADR-0289 §3)."""
         source = _checked_id(story_id)
         named = story_members(members)
-        score = checked_score(placement)
+        score = _checked_score(score)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         named_notes = story_note_ids(notes)
         flag = _answers(answers)
@@ -2243,7 +2240,7 @@ class SqliteStoryStore:
         self,
         story_id: str,
         members: tuple[StoryMember, ...],
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: str | None,
         notes: tuple[int, ...],
@@ -2281,15 +2278,13 @@ class SqliteStoryStore:
                 return StoryOutcome(refusal=refused)
             source = self._header(conn, story_id)
             assert source is not None  # noqa: S101 — the story refusal above found it
-            # The story a split mints takes the home of the story it is split from
-            # (ADR-0386 §2:3), and the meet of the score its caller's rule gives it and the
-            # score of that story, which it is written from (ADR-0393 §4:3).
-            split_off = self._mint(
-                conn, stamp, source.home, Placement.narrowest_of((placement, source.placement))
-            )
-            # ADR-0393 §4:5: the story split is changed by the write too, so it takes the
-            # meet of its score and the one the write's rule gives.
-            self._narrow(conn, story_id, placement)
+            # The story a split mints takes the score its caller's rule gives it with the
+            # score of the story it is split from, which it is written from, so that
+            # story's home (ADR-0417 §6's row, ADR-0386 §2:3).
+            split_off = self._mint(conn, stamp, scores_together(score, source.score))
+            # ADR-0417 §4:5: the story split is changed by the write too, so it takes the
+            # score the write's rule gives into its own.
+            self._narrow(conn, story_id, score)
             self._append(conn, story_id, StoryChange.SPLIT_OFF, stamp, other=split_off)
             self._append(conn, split_off, StoryChange.SPLIT_OFF, stamp, other=story_id)
             for member in moved:
@@ -2297,9 +2292,7 @@ class SqliteStoryStore:
                 self._add(conn, split_off, member, stamp)
             noted = self._carry_logged(conn, carried, story_id, split_off, stamp)
             decided = (
-                []
-                if flag is None
-                else self._decide(conn, flag, StoryDecision.SPLIT, stamp, placement)
+                [] if flag is None else self._decide(conn, flag, StoryDecision.SPLIT, stamp, score)
             )
         return StoryOutcome(story_id=split_off, logged=3 + 2 * len(moved) + noted + len(decided))
 
@@ -2313,7 +2306,7 @@ class SqliteStoryStore:
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Move activation members, notes, or both (ADR-0300 §3, ADR-0303 §6, ADR-0304 §9)."""
         source = _checked_id(story_id)
@@ -2322,7 +2315,7 @@ class SqliteStoryStore:
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         named_notes = story_note_ids(notes)
         flag = _answers(answers)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         return await self._locked(
             self._move_sync,
             source,
@@ -2344,7 +2337,7 @@ class SqliteStoryStore:
         trigger: str | None,
         notes: tuple[int, ...],
         flag: StoryFlagName | None,
-        score: Placement | None,
+        score: Score | None,
     ) -> StoryOutcome:
         # A move naming no member is a note move where it names a note (ADR-0304 §9:1-§9:2).
         if not members and not notes:
@@ -2397,7 +2390,7 @@ class SqliteStoryStore:
         *,
         actor: StoryActor,
         outcome: StoryDecision = StoryDecision.LEFT,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Record a decision on a flag that changed no story (ADR-0302 §4:1, ADR-0303 §8)."""
         checked = _answers(flag)
@@ -2406,7 +2399,7 @@ class SqliteStoryStore:
             raise ValueError(msg)
         checked_actor, _ = _checked_write(actor, None)
         recorded = _leave_outcome(outcome)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         return await self._locked(self._leave_flag_sync, checked, checked_actor, recorded, score)
 
     def _leave_flag_sync(
@@ -2414,7 +2407,7 @@ class SqliteStoryStore:
         flag: StoryFlagName,
         actor: StoryActor,
         outcome: StoryDecision,
-        score: Placement | None,
+        score: Score | None,
     ) -> StoryOutcome:
         stamp = self._stamp(actor, None)
         with self._transaction("leave a flag") as conn:
@@ -2425,31 +2418,24 @@ class SqliteStoryStore:
 
     # --- the notes and the summary: writes (ADR-0300 §3) ----------------------
 
-    async def append_note(  # noqa: PLR0913 — ADR-0393 §4:2 and ADR-0395 §4:1 add keywords
+    async def append_note(  # noqa: PLR0913 — ADR-0417 §6 gives the note its score as a keyword
         self,
         story_id: Identifier,
         text: str,
         *,
         author: StoryNoteAuthor,
-        placement: Placement,
-        say: SayField,
-        level: LevelField,
+        score: Score,
         written_during: Identifier | None = None,
         outside: bool = False,
     ) -> StoryNoteOutcome:
-        """Write a note to a story, pending there (ADR-0303 §2, §4:7, ADR-0393 §4:2).
-
-        It carries the say and level it is handed (ADR-0395 §4:1).
-        """
+        """Write a note to a story, pending there (ADR-0303 §2, §4:7, ADR-0417 §6)."""
         target = _checked_id(story_id)
         checked = _note_args(
             text,
             author=author,
             written_during=written_during,
             outside=outside,
-            placement=placement,
-            say=say,
-            level=level,
+            score=score,
         )
         return await self._locked(self._append_note_sync, target, checked)
 
@@ -2474,9 +2460,7 @@ class SqliteStoryStore:
                 written_during=note.written_during,
                 outside=note.outside,
                 written_at=_instant_from(at),
-                placement=note.placement,
-                say=note.say,
-                level=note.level,
+                score=note.score,
             )
         )
         self._insert_note(conn, story_id, written, pending=note_id)
@@ -2488,8 +2472,8 @@ class SqliteStoryStore:
     ) -> None:
         conn.execute(
             "INSERT INTO notes(id, story_id, text, author, written_during, outside, "
-            "written_at, pending_since, placement, say, level) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "written_at, pending_since, score) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 note.note_id,
                 story_id,
@@ -2499,9 +2483,7 @@ class SqliteStoryStore:
                 int(note.outside),
                 _to_micros(note.written_at),
                 pending,
-                note.placement.model_dump_json(),
-                _SAY.dump_json(note.say).decode(),
-                _LEVEL.dump_json(note.level).decode(),
+                _score_text(note.score),
             ),
         )
 
@@ -2671,14 +2653,11 @@ class SqliteStoryStore:
                 (story_id, _ACTIVATION, activation, as_of),
             ).rowcount
         ]
-        # The scores, says and levels of this store's records the version is written from,
-        # read before the version is ticked, so the version it replaces is this story's
-        # newest (ADR-0393 §4:3, ADR-0395 §3's producer row).
-        written_from = self._written_from(conn, story_id, draft)
-        # ADR-0407 §5:2's one fold: their people together, a stranger where any holds one,
-        # and the lowest of the levels of those naming a person.
-        say, level = said_taken_together(
-            ((draft.say, draft.level), *((one.say, one.level) for one in written_from))
+        # The scores of this store's records the version is written from, read before the
+        # version is ticked, so the version it replaces is this story's newest, each taken
+        # together with the draft's (ADR-0417 §6's row, §4:5).
+        score = functools.reduce(
+            scores_together, self._written_from(conn, story_id, draft), draft.score
         )
         version = StorySummaryVersion(
             version=self._tick(conn),
@@ -2688,11 +2667,7 @@ class SqliteStoryStore:
             read_pages=tuple(_unique(draft.read_pages)),
             flags=draft.flags,
             outside=draft.outside,
-            placement=Placement.narrowest_of(
-                (draft.placement, *(one.placement for one in written_from))
-            ),
-            say=say,
-            level=level,
+            score=score,
         )
         record = version.model_dump(mode="json", exclude={"version", "written_at"})
         conn.execute(
@@ -2715,31 +2690,25 @@ class SqliteStoryStore:
     @staticmethod
     def _written_from(
         conn: sqlite3.Connection, story_id: str, draft: StorySummaryDraft
-    ) -> list[_WrittenFrom]:
-        """The records of this store a summary version is written from, as their scores and saids.
+    ) -> list[Score]:
+        """The scores of the records of this store a summary version is written from.
 
-        ADR-0393 §4:3 and ADR-0395 §3's producer row: each note the draft names as taken
-        in, which the write's checks found the story holding; each summary version it
-        names as read, which they found held; and the story's newest version, the one this
-        write replaces, where it has one. Read inside the write's own transaction.
+        ADR-0417 §6's row: each note the draft names as taken in, which the write's checks
+        found the story holding; each summary version it names as read, which they found
+        held; and the story's newest version, the one this write replaces, where it has
+        one. Read inside the write's own transaction.
 
         Raises:
-            StoryStoreError: If a stored score, say, level or version does not decode.
+            StoryStoreError: If a stored score or version does not decode.
         """
-        held: list[_WrittenFrom] = []
+        held: list[Score] = []
         for note_id in _unique(draft.took_in_notes):
             row = conn.execute(
-                "SELECT placement, say, level FROM notes WHERE id = ? AND story_id = ?",
+                "SELECT score FROM notes WHERE id = ? AND story_id = ?",
                 (note_id, story_id),
             ).fetchone()
             if row is not None:
-                held.append(
-                    _WrittenFrom(
-                        placement=_decoded(_placement_from, row[0]),
-                        say=_decoded(_say_from, row[1]),
-                        level=_decoded(_level_from, row[2]),
-                    )
-                )
+                held.append(_decoded(_score_from, row[0]))
         read = [(one.story, one.version) for one in _unique(draft.read_pages)]
         newest = conn.execute(
             "SELECT version FROM versions WHERE story_id = ? ORDER BY version DESC LIMIT 1",
@@ -2754,10 +2723,7 @@ class SqliteStoryStore:
                 (number, other),
             ).fetchone()
             if row is not None:
-                version = _decoded(_version_from, row)
-                held.append(
-                    _WrittenFrom(placement=version.placement, say=version.say, level=version.level)
-                )
+                held.append(_decoded(_version_from, row).score)
         return held
 
     # --- reads ---------------------------------------------------------------
@@ -2880,7 +2846,7 @@ class SqliteStoryStore:
         headers = [_decoded(_header_from, row) for row in kept]
         more = len(rows) > limit
         return _decoded(
-            lambda: StoryPage(stories=tuple(headers), next_cursor=kept[-1][6] if more else None)
+            lambda: StoryPage(stories=tuple(headers), next_cursor=kept[-1][4] if more else None)
         )
 
     async def stories_of(self, member: StoryMember) -> tuple[StoryHeader, ...]:
@@ -2894,7 +2860,7 @@ class SqliteStoryStore:
         where, params = self._seen(table="s") or ("1", [])
         with self._transaction("read a member's stories", immediate=False) as conn:
             rows = conn.execute(
-                "SELECT s.id, s.created_at, s.merged_into, s.home_kind, s.home_id, s.placement "  # noqa: S608 — module text; values bound
+                "SELECT s.id, s.created_at, s.merged_into, s.score "  # noqa: S608 — module text; values bound
                 "FROM members m "
                 "JOIN stories s ON s.id = m.story_id "
                 f"WHERE m.kind = ? AND m.member_id = ? AND {where} ORDER BY s.created_seq DESC",
@@ -3026,7 +2992,7 @@ class SqliteStoryStore:
     def _summary_at_sync(
         self, story_id: str, version: int
     ) -> tuple[StorySummary | None, RecordHome | None]:
-        """The kept summary, and its story's home as :func:`stored_home` reads it.
+        """The kept summary, and the home its story's stored score derives.
 
         Withholding, a story this store does not hold has no summary it gives back
         (ADR-0383 §3:2, §8:2). The home is for the count alone, so a row whose home the
@@ -3043,10 +3009,8 @@ class SqliteStoryStore:
             ).fetchone()
             if row is None:
                 return None, None
-            homes = conn.execute(
-                "SELECT home_kind, home_id FROM stories WHERE id = ?", (story_id,)
-            ).fetchone()
-        home = None if homes is None else stored_home(homes[0], homes[1])
+            scored = conn.execute("SELECT score FROM stories WHERE id = ?", (story_id,)).fetchone()
+        home = None if scored is None else score_home(scored[0])
         return _decoded(_summary_from, row), home
 
     async def position(self) -> int:
@@ -3150,55 +3114,37 @@ def _line_from(row: Sequence[Any]) -> StoryLogLine:
 
 
 def _header_from(row: Sequence[Any]) -> StoryHeader:
-    """Decode a stored story row: id, creation instant, merge target, and home.
+    """Decode a stored story row: id, creation instant, merge target, and score.
 
-    The home is read by :func:`~ai_assistant.memory._home_columns.stored_home`, the one
-    reading a bound store's query matches too. A row with no home, or one that reading
-    does not accept, is not read as anyone's: it raises, as any other corrupt row does
-    (ADR-0383 §5:3).
+    Its home is derived from the score (ADR-0417 §9:2), as a bound store's query derives
+    it. A row with no score, or one :func:`_score_from` does not read, is not read as
+    anyone's: it raises, as any other corrupt row does (ADR-0383 §5:3).
     """
-    home = stored_home(row[3], row[4])
-    if home is None:
-        msg = "a stored story's home is missing or is not one this store writes"
-        raise ValueError(msg)
     return StoryHeader(
         story_id=row[0],
         created_at=_instant_from(row[1]),
         merged_into=row[2],
-        home=home,
-        placement=_placement_from(row[5]),
+        score=_score_from(row[3]),
     )
 
 
-def _placement_from(value: object) -> Placement:
+def _score_text(score: Score) -> str:
+    """A score as the JSON text its column holds."""
+    return score.model_dump_json()
+
+
+def _score_from(value: object) -> Score:
     """Decode a stored score: a row with none, or one that does not read as one, is corrupt.
 
-    Never read as anyone's (ADR-0393 §4:6, ADR-0383 §5:3): it raises, as any other corrupt
-    row does.
+    Read by :func:`~ai_assistant.memory._home_columns.stored_score`, the one reading a
+    bound store's query derives a home by too: a score no write may store (ADR-0417 §10:1)
+    is read as none. Never read as anyone's: it raises, as any other corrupt row does.
     """
-    if type(value) is not str:
-        msg = f"a stored story record carries no score: {describe_untrusted(value)}"
+    score = stored_score(value)
+    if score is None:
+        msg = f"a stored story record carries no score to read: {describe_untrusted(value)}"
         raise ValueError(msg)
-    return Placement.model_validate_json(value)
-
-
-def _say_from(value: object) -> SayField:
-    """Decode a stored say: a row with none, or one that does not read as one, is corrupt.
-
-    Never read as anyone's (ADR-0395 §4:1): it raises, as any other corrupt row does.
-    """
-    if type(value) is not str:
-        msg = f"a stored story record carries no say: {describe_untrusted(value)}"
-        raise ValueError(msg)
-    return _SAY.validate_json(value)
-
-
-def _level_from(value: object) -> LevelField:
-    """Decode a stored level: a row with none, or one that does not read as one, is corrupt."""
-    if type(value) is not str:
-        msg = f"a stored story record carries no level: {describe_untrusted(value)}"
-        raise ValueError(msg)
-    return _LEVEL.validate_json(value)
+    return score
 
 
 def _member_from(row: Sequence[Any]) -> StoryMember:
@@ -3225,9 +3171,7 @@ def _note_from(row: Sequence[Any]) -> StoryNote:
         written_during=row[3],
         outside=_flag_from(row[4]),
         written_at=_instant_from(row[5]),
-        placement=_placement_from(row[6]),
-        say=_say_from(row[7]),
-        level=_level_from(row[8]),
+        score=_score_from(row[6]),
     )
 
 
@@ -3257,6 +3201,9 @@ def _version_from(row: Sequence[Any]) -> StorySummaryVersion:
     if not isinstance(record, dict):
         msg = "a stored summary version is not a record"
         raise ValueError(msg)
-    return StorySummaryVersion.model_validate(
+    version = StorySummaryVersion.model_validate(
         {**record, "version": row[0], "written_at": _instant_from(row[1])}
     )
+    # The one reading of a stored score (ADR-0417 §10:1): a version's as a row's.
+    _score_from(version.score.model_dump_json())
+    return version

@@ -31,13 +31,14 @@ from ai_assistant.core.types import (
     RecordHome,
     SupportOrigin,
     TranscriptMessage,
+    scores_together,
 )
 from ai_assistant.orchestration.cut import BuiltFrom, people_of
 from ai_assistant.orchestration.phase_path import place_window
 from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS
 
 pytestmark = pytest.mark.anyio
 
@@ -245,7 +246,11 @@ async def test_a_standing_is_built_from_its_story_s_and_each_related_story_s_hea
     world = _World(memory)
     trip = await world.story("a-1", "now")
     parent = await world.stories.create(
-        [story_member(trip)], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=NO_ONES
+        [story_member(trip)],
+        actor=StoryActor.OWNER,
+        # ADR-0417 §9's note: a person's reach of no one comes back that person alone, so
+        # the owner's story below every cut takes a stamp whose viewers name no one too.
+        score=scores_together(OWNERS_STAMPS, NO_ONES_STAMPS),
     )
     assert parent.story_id is not None
 

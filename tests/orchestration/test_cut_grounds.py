@@ -39,6 +39,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     UnderstandingProducer,
     WholeTextReply,
+    rule_score,
 )
 from ai_assistant.orchestration import cut
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -64,6 +65,7 @@ from ai_assistant.orchestration.said import NOTHING, Said, said_together
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -155,7 +157,9 @@ def _stories() -> FakeStoryStore:
 
 async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
     outcome = await stories.create(
-        members, home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        members,
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert outcome.story_id is not None
     return outcome.story_id
@@ -428,7 +432,12 @@ async def test_a_story_s_say_and_level_are_its_episodes_through_its_story_member
     inner = await _story(stories, activation("a-2"))
     absorbed = await _story(stories, activation("a-3"))
     target = await _story(stories, activation("a-4"))
-    merged = await stories.merge(absorbed, target, actor=StoryActor.OWNER, placement=OWNERS_SCORE)
+    merged = await stories.merge(
+        absorbed,
+        target,
+        actor=StoryActor.OWNER,
+        score=rule_score(OWNERS_SCORE),
+    )
     assert merged.refusal is None
     outer = await _story(stories, activation("a-1"), story(inner))
     memory = await memory_of(

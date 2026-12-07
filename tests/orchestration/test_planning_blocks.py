@@ -56,7 +56,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -208,9 +208,8 @@ def _story(**fields: Any) -> PlanningStory:
                 written_during="a-1",
                 outside=False,
                 written_at=AT,
-                placement=NO_ONES,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                # ADR-0417 §9's note: a person's reach of no one comes back that person.
+                score=NO_ONES_STAMPS,
             ),
         ),
         "summary_version": 1,
@@ -227,8 +226,7 @@ async def test_a_matter_s_summary_notes_and_standing_are_each_a_block() -> None:
         story_id="story:1",
         created_at=AT,
         merged_into=None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     story = _story(standing=StoryStanding(story=header), standing_from=built(ANYONE))
     kinds = _kinds(await _blocks(_inputs(stories=PlanningStories(stories=(story,)))))
@@ -365,8 +363,7 @@ async def test_a_merged_story_s_standing_is_a_block_of_its_header() -> None:
         story_id="story:1",
         created_at=AT,
         merged_into="story:2",
-        home=RecordHome.owners(),
-        placement=NO_ONES,
+        score=placed_home_stamps(RecordHome.owners(), NO_ONES),
     )
     story = _story(standing=StoryStanding(story=header), standing_from=built(NO_ONE))
     kinds = _kinds(await _blocks(_inputs(stories=PlanningStories(stories=(story,)))))

@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryState,
     Viewers,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
 from ai_assistant.orchestration.planning import (
@@ -49,7 +50,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -89,9 +90,11 @@ def _note(note_id: int, placement: Placement, text: str) -> StoryNote:
         written_during="a-0",
         outside=False,
         written_at=AT,
-        placement=placement,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        # ADR-0417 §9's note: a person's reach of no one converts to that person alone, so
+        # a note below every cut is stamped so in place of :data:`NO_ONES`.
+        score=NO_ONES_STAMPS
+        if placement.reach == NO_ONE
+        else converted_score(OWNERS_SAY, LOWERS_NOTHING, placement),
     )
 
 
@@ -270,11 +273,10 @@ async def test_a_matter_s_news_counts_only_the_notes_the_cut_keeps() -> None:
     planned = await stage.plan(given)
     now = StorySummaryState(
         story=StoryHeader(
-            home=RecordHome.owners(),
             story_id="story:1",
             created_at=AT - timedelta(days=3),
             merged_into=None,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         summary=StorySummary(
             version=1,
@@ -467,8 +469,7 @@ async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
         story_id="story:1",
         created_at=AT,
         merged_into=None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     hidden = _episode("activation:a-2").model_copy(update={"placement": NO_ONES})
     story = _story(
@@ -618,11 +619,10 @@ async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
     )
     now = StorySummaryState(
         story=StoryHeader(
-            home=RecordHome.owners(),
             story_id="story:2",
             created_at=AT,
             merged_into=None,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         summary=None,
         pending_notes=(_note(1, OWNERS_SCORE, "book a table"), _note(2, NO_ONES, "a gift")),
@@ -689,11 +689,11 @@ async def _second_round(given: PlanningInputs, **changes: Any) -> tuple[PlannedR
 async def test_a_matter_whose_own_record_falls_below_the_cut_has_no_news() -> None:
     now = StorySummaryState(
         story=StoryHeader(
-            home=RecordHome.owners(),
             story_id="story:1",
             created_at=AT,
             merged_into="story:9",
-            placement=NO_ONES,
+            # ADR-0417 §9's note: a person's reach of no one comes back that person alone.
+            score=NO_ONES_STAMPS,
         ),
         summary=None,
         pending_notes=(),

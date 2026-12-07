@@ -58,7 +58,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -153,7 +153,9 @@ async def seed(subject: DomainExportSubject) -> None:
     await subject.memory.add(memory("m-shared", "the hall light is on a timer", home=_SHARED))
     for activation, home in (("a-own", _OWNERS), ("a-shared", _SHARED)):
         made = await subject.stories.create(
-            [act(activation)], home=home, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            [act(activation)],
+            actor=StoryActor.OWNER,
+            score=placed_home_stamps(home, OWNERS_SCORE),
         )
         assert made.story_id is not None
     await subject.chat.start(home=_OWNERS, placement=OWNERS_SCORE)

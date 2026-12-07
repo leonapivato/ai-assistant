@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     Sureness,
     ToolCall,
     ToolOutcome,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.phase_path import StoryReads
@@ -80,6 +81,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -128,9 +130,8 @@ class _World:
         )
         made = await self.stories.create(
             [activation(_EARLIER), activation(WORK_ACTIVATION)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert made.story_id is not None
         self.trip = made.story_id
@@ -138,9 +139,7 @@ class _World:
             self.trip,
             _NOTE,
             author=StoryNoteAuthor.OWNER,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
     async def candidates_of(self, sight: Sight) -> Any:
@@ -266,6 +265,7 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
             activation_id=WORK_ACTIVATION,
             home=work.home,
             placement=OWNERS_SCORE,
+            said=(OWNERS_SAY, Sureness.NORMAL),
         )
         never = await world.links.record(
             [story(_NEVER)],
@@ -273,6 +273,7 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
             activation_id=WORK_ACTIVATION,
             home=work.home,
             placement=OWNERS_SCORE,
+            said=(OWNERS_SAY, Sureness.NORMAL),
         )
     assert (owners.linked, owners.started) == (never.linked, never.started) == ((), None)
     assert [one.reason for one in owners.refused] == [one.reason for one in never.refused]
@@ -304,6 +305,7 @@ async def test_a_start_holding_an_episode_the_work_does_not_see_writes_nothing(
                 activation_id=WORK_ACTIVATION,
                 home=work.home,
                 placement=OWNERS_SCORE,
+                said=(OWNERS_SAY, Sureness.NORMAL),
             )
             for world in (seen, unwritten)
         ]
@@ -333,6 +335,7 @@ async def test_the_owners_work_still_refuses_a_start_holding_a_shared_episode(
             activation_id=WORK_ACTIVATION,
             home=work.home,
             placement=OWNERS_SCORE,
+            said=(OWNERS_SAY, Sureness.NORMAL),
         )
     assert decision.started is None
     assert [one.reason for one in decision.refused] == [StoryRefusalReason.ANOTHER_HOME]
@@ -371,10 +374,10 @@ async def test_the_hub_check_naming_the_owners_story_says_what_one_never_written
 
 
 async def test_a_start_by_an_unidentified_senders_work_lands_in_its_works_home_whole() -> None:
-    """ADR-0388 §3:1, §3:2: the story it creates is the owner's (§4:4) and not its own
-    (§7:4), and its first notes are written with it in the one create, so the start is
-    done whole; the work then sees nothing of it, and a later note naming it is told
-    what a note naming a story never written is told (§8:2)."""
+    """ADR-0388 §3:1, §3:2: the story it creates is in the home its score derives (ADR-0417
+    §9:2) and not its own (§7:4), and its first notes are written with it in the one
+    create, so the start is done whole; the work then sees nothing of it, and a later
+    note naming it is told what a note naming a story never written is told (§8:2)."""
     world = await _world(SightMode.WITHHOLD)
     with work_of(_UNIDENTIFIED):
         result = await world.calls.run(
@@ -393,7 +396,9 @@ async def test_a_start_by_an_unidentified_senders_work_lands_in_its_works_home_w
             _call(NOTE_STORY, {STORY_ARGUMENT: _NEVER, NOTE_ARGUMENT: "Later."}, decision="e")
         )
     assert result.outcome is ToolOutcome.SUCCEEDED
-    assert started.home == RecordHome.owners()
+    # ADR-0417 §9's note: the story carries the work's score, whose speakers do not include
+    # the owner, so the home derived from it is the shared things.
+    assert started.home == RecordHome.shared()
     notes = await world.stories.notes(started.story_id)
     assert notes is not None
     assert [one.text for one in notes.notes] == ["A trip."]
@@ -439,9 +444,8 @@ async def test_the_owners_work_links_and_writes_as_today(sender: InputSender) ->
     world = await _world(SightMode.WITHHOLD)
     other = await world.stories.create(
         [activation(_EARLIER)],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert other.story_id is not None
     with work_of(sender) as work:
@@ -451,6 +455,7 @@ async def test_the_owners_work_links_and_writes_as_today(sender: InputSender) ->
             activation_id=WORK_ACTIVATION,
             home=work.home,
             placement=OWNERS_SCORE,
+            said=(OWNERS_SAY, Sureness.NORMAL),
         )
         noted = await world.calls.run(
             _call(
@@ -518,9 +523,8 @@ async def test_the_engines_pass_hands_the_story_stages_its_works_sight() -> None
     trip = (
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None

@@ -74,6 +74,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -163,11 +164,10 @@ class _Stories:
     async def stories_of(self, member: StoryMember) -> tuple[StoryHeader, ...]:
         return tuple(
             StoryHeader(
-                home=RecordHome.owners(),
                 story_id=one,
                 created_at=_AT,
                 merged_into="story:other" if one in self.merged else None,
-                placement=OWNERS_SCORE,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             )
             for one in self.of.get(member.id, ())
         )
@@ -181,11 +181,10 @@ class _Stories:
             return None
         return StorySummaryState(
             story=StoryHeader(
-                home=RecordHome.owners(),
                 story_id=story_id,
                 created_at=_AT,
                 merged_into=None,
-                placement=OWNERS_SCORE,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             ),
             summary=self.summaries[story_id],
             pending_notes=(),

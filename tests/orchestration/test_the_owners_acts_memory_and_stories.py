@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     SupportDirection,
     SupportOrigin,
     ToolOutcome,
+    converted_score,
 )
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.memory.story_store import SqliteStoryStore
@@ -65,6 +66,7 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.memories import memory, remembered_support, said_support
+from ai_assistant.testing.scores import placed_home_stamps, stored_home_stamps
 
 if TYPE_CHECKING:
     import sqlite3
@@ -151,10 +153,17 @@ class _World:
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
         marks = ", ".join("?" for _ in ids)
-        conn.execute(
-            f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
-            (kind, home_id, *ids),
-        )
+        if table == "stories":
+            # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
+            conn.execute(
+                f"UPDATE {table} SET score = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
+                (stored_home_stamps(kind, home_id), *ids),
+            )
+        else:
+            conn.execute(
+                f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
+                (kind, home_id, *ids),
+            )
         conn.commit()
 
 
@@ -261,12 +270,13 @@ async def _seed_the_owners(world: _World) -> None:
     await _effect(world.plans, _SHARED, shared)
     trip = await world.stories.create(
         [activation(_OWN), activation(_OPEN)],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     hall = await world.stories.create(
-        [activation(_SHARED)], home=shared, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        [activation(_SHARED)],
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(shared, OWNERS_SCORE),
     )
     assert trip.story_id is not None
     assert hall.story_id is not None
@@ -274,15 +284,12 @@ async def _seed_the_owners(world: _World) -> None:
         trip.story_id,
         "Bring the tent.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     around = await world.stories.create(
         [story(trip.story_id)],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert around.story_id is not None
     world.named.update(trip=trip.story_id, hall=hall.story_id, around=around.story_id)
@@ -304,18 +311,15 @@ async def _seed_the_others(world: _World) -> None:
         await _effect(world.plans, one, RecordHome.owners())
         made = await world.stories.create(
             [activation(one), activation(_OWN)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert made.story_id is not None
         await world.stories.append_note(
             made.story_id,
             f"A note of {name}'s.",
             author=StoryNoteAuthor.OWNER,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         world.named[name] = made.story_id
         world.alter("memory", "records", "id", [_address(one), f"m-{name}", candidate], home)

@@ -30,7 +30,7 @@ from ai_assistant.core.types import (
     StoryHeader,
 )
 from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -67,8 +67,7 @@ def _header() -> StoryHeader:
         story_id="story:1",
         created_at=_AT,
         merged_into=None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -99,23 +98,21 @@ def _records() -> tuple[BaseModel, ...]:
     return _header(), _held()
 
 
-@pytest.mark.parametrize("record", _records()[:1], ids=["story-header"])
-def test_a_records_home_round_trips_through_the_codec(record: BaseModel) -> None:
-    """ADR-0383 §2:2: the kind and the identifier both cross, and read back whole."""
+def test_a_story_header_crosses_with_its_score_and_no_built_field() -> None:
+    """ADR-0417 §9:2 at protocol 159: the score crosses; the home and the placement are
+    derived and never sent, and a peer sending either is refused, a header having no say
+    to convert (§9:3, §9:8)."""
+    record = _records()[0]
     sent: dict[str, object] = json.loads(encode_projection(project(record)))
 
-    assert sent["home"] == record.model_dump(mode="json")["home"]
+    assert not {"home", "placement"} & set(sent)
     assert type(record).model_validate(sent) == record
-
-
-@pytest.mark.parametrize("record", _records()[:1], ids=["story-header"])
-def test_a_record_sent_without_a_home_is_refused(record: BaseModel) -> None:
-    """ADR-0383 §5:4: a peer at the earlier version sends no home, which this one refuses."""
-    sent: dict[str, object] = json.loads(encode_projection(project(record)))
-    del sent["home"]
-
-    with pytest.raises(ValidationError, match="home"):
-        type(record).model_validate(sent)
+    assert record.model_dump(mode="json")["score"] == sent["score"]
+    with pytest.raises(ValidationError, match="refuses both"):
+        type(record).model_validate({**sent, "home": {"kind": "shared", "id": None}})
+    without = {key: value for key, value in sent.items() if key != "score"}
+    with pytest.raises(ValidationError, match="gives its score"):
+        type(record).model_validate({**without, "home": {"kind": "shared", "id": None}})
 
 
 def test_a_held_notification_crosses_with_its_score_and_no_built_field() -> None:

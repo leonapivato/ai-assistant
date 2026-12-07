@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     StorySummary,
     StorySummaryLine,
     StorySummaryState,
+    converted_score,
 )
 from ai_assistant.orchestration.lookups import LOOK_UP_LABEL_ARGUMENTS, READ_STORY, SEARCH_EPISODES
 from ai_assistant.orchestration.planning import (
@@ -69,6 +70,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import placed_home_stamps
 
 
 def _looked(name: str, **arguments: Any) -> tuple[Any, ProposedCall]:
@@ -713,11 +715,10 @@ def _probe_cases() -> list[tuple[str, dict[str, Any]]]:
 
     standing = StoryStanding(
         story=StoryHeader(
-            home=RecordHome.owners(),
             story_id="story:trip",
             created_at=_AT,
             merged_into=None,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         recent=(
             StoryStandingEpisode(
@@ -962,11 +963,10 @@ def _dentist_now(version: int, line: str, notes: int) -> StorySummaryState:
     """The dentist matter as the store holds it, at ``version``, with ``notes`` pending."""
     return StorySummaryState(
         story=StoryHeader(
-            home=RecordHome.owners(),
             story_id="story:dentist",
             created_at=_AT - timedelta(days=3),
             merged_into=None,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         summary=StorySummary(
             version=version, lines=(StorySummaryLine(text=line),), written_at=_AT, outside=False
@@ -979,9 +979,7 @@ def _dentist_now(version: int, line: str, notes: int) -> StorySummaryState:
                 written_during="earlier",
                 outside=False,
                 written_at=_AT,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             )
             for one in range(1, notes + 1)
         ),

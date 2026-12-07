@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     StoryActor,
     StoryNote,
     StoryNoteAuthor,
+    converted_score,
 )
 from ai_assistant.orchestration import disclosure, engine
 from ai_assistant.orchestration.cut import CutMode
@@ -78,6 +79,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from test_engine import Harness
@@ -259,9 +261,7 @@ def _story_note(placement: Placement) -> StoryNote:
         written_during="a-1",
         outside=False,
         written_at=AT,
-        placement=placement,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement),
     )
 
 
@@ -277,9 +277,8 @@ async def _story_with_notes(stories: FakeStoryStore) -> str:
     """A story of ``a-1`` and ``a-2``, a summary, and the owner's own pending note."""
     created = await stories.create(
         [activation("a-1"), activation("a-2")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     await _summarised(stories, created.story_id, "A camping trip.", "Leaning to Sunday.")
@@ -287,9 +286,7 @@ async def _story_with_notes(stories: FakeStoryStore) -> str:
         created.story_id,
         "my own words",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     return created.story_id
 

@@ -84,6 +84,7 @@ from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, Fake
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
 from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import NO_ONES_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -141,9 +142,10 @@ def _note(placement: Placement) -> StoryNote:
         written_during="a-1",
         outside=False,
         written_at=AT,
-        placement=placement,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        # ADR-0417 §9's note: a person's reach of no one comes back that person alone.
+        score=NO_ONES_STAMPS
+        if placement.reach == NO_ONE
+        else converted_score(OWNERS_SAY, LOWERS_NOTHING, placement),
     )
 
 
@@ -321,7 +323,9 @@ def _stories() -> FakeStoryStore:
 
 async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
     outcome = await stories.create(
-        members, home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        members,
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert outcome.story_id is not None
     return outcome.story_id

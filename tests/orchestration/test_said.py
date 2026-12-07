@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.cut import (
@@ -164,9 +165,7 @@ def _note(say: Say, level: Sureness) -> StoryNote:
         written_during="a-1",
         outside=False,
         written_at=AT,
-        placement=OWNERS_SCORE,
-        say=say,
-        level=level,
+        score=converted_score(say, level, OWNERS_SCORE),
     )
 
 

@@ -171,7 +171,9 @@ from ai_assistant.core.types import (
     ToolFailureKind,
     ToolOutcome,
     ToolResult,
+    converted_score,
     home_may_be_written,
+    rule_score,
 )
 from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.remembering import EPISODE_ARGUMENT, OUTSIDE_CONTENT_ARGUMENT
@@ -193,6 +195,7 @@ if TYPE_CHECKING:
         ProposedCall,
         RecordHome,
         SayField,
+        Score,
         StoryHeader,
         StoryOutcome,
         ToolCall,
@@ -840,16 +843,14 @@ def _planning_notes(
     activation: str,
     *,
     outside: bool,
-    placement: Placement,
-    said: tuple[SayField, LevelField],
+    score: Score,
 ) -> tuple[StoryFirstNote, ...]:
     """A start's first notes as its one create writes them (ADR-0388 §3:1, §3:3).
 
     Each by ``planning``, written during this activation, with the hub's mark, as
     :meth:`~ai_assistant.core.protocols.StoryStore.append_note` wrote them when the start
-    was two writes (ADR-0303 §4:7, §9:3), with ``placement``, the score the work's
-    writes carry (ADR-0393 §4:4), and with ``said``, the work's say and level when
-    written (ADR-0395 §5:6).
+    was two writes (ADR-0303 §4:7, §9:3), with ``score``, the work's when written
+    (ADR-0417 §6's row).
 
     Raises:
         StartUnfinishedError: If a note is one the store would refuse, before anything
@@ -863,9 +864,7 @@ def _planning_notes(
                 author=StoryNoteAuthor.PLANNING,
                 written_during=activation,
                 outside=outside,
-                placement=placement,
-                say=said[0],
-                level=said[1],
+                score=score,
             )
             for note in notes
         )
@@ -1042,25 +1041,24 @@ class StoryCalls:
         if home_may_be_written(home):
             # A home no write may carry is the store's to refuse first (ADR-0383 §2:3).
             await self._same_home(held, [own], home)
-        # ADR-0393 §4:4: the story and its first notes, each a record this work writes,
-        # scored for the home's people of the story it starts.
-        score = self._score(home)
+        # ADR-0417 §6's rows: the story and its first notes, each a record this work
+        # writes, carry the work's score when written: what the call contributes, for the
+        # home's people of the story it starts. The story's home is derived from it.
+        placement = self._score(home)
+        score = converted_score(*self._said(call), placement)
         created = await held.stories.create(
             [own],
-            home=home,
-            placement=score,
+            score=score,
             actor=StoryActor.PLANNING,
             trigger=activation,
-            notes=_planning_notes(
-                notes, activation, outside=outside, placement=score, said=self._said(call)
-            ),
+            notes=_planning_notes(notes, activation, outside=outside, score=score),
         )
         if created.story_id is None:
             raise _refused("the story store refused the start")
         if larger is None:
             return
         try:
-            await self._placed(held, str(created.story_id), larger, activation, score)
+            await self._placed(held, str(created.story_id), larger, activation, placement)
         except (_NotDone, StoryStoreError, MemoryStoreError, ValueError) as exc:
             # The story exists, so the start happened, though not whole: never reported
             # as not done, which the duplicate backstop would let an identical start
@@ -1074,15 +1072,15 @@ class StoryCalls:
     ) -> None:
         """Place a started story inside the larger one its start named.
 
-        The larger story is of the work's home, so the work's score for that home is met
-        into it (ADR-0393 §4:4, §4:5).
+        The larger story is of the work's home, so the work's rule gives it that home's
+        people, taken into it (ADR-0417 §4:5, :func:`rule_score`).
         """
         linked = await held.stories.link(
             larger,
             [StoryMember(kind=StoryMemberKind.STORY, id=started)],
             actor=StoryActor.PLANNING,
             trigger=activation,
-            placement=score,
+            score=rule_score(score),
         )
         if linked.story_id is None:
             raise _refused("the story was not placed inside the larger one")
@@ -1100,17 +1098,14 @@ class StoryCalls:
         header = await self._current_header(held, _text(parameters, STORY_ARGUMENT))
         note = _text(parameters, NOTE_ARGUMENT)
         activation = self._activation(parameters)
-        say, level = said
         written = await held.stories.append_note(
             str(header.story_id),
             note,
             author=StoryNoteAuthor.PLANNING,
-            # ADR-0393 §4:4: the note takes its story's home, and its people as its score.
-            placement=self._score(header.home),
-            # ADR-0395 §5:6: a note the work writes takes its say and level when written;
-            # one a ticket's call writes, its tapper's alone (ADR-0407 §10:2).
-            say=say,
-            level=level,
+            # ADR-0417 §6's row: the work's score when written, for its story's home's
+            # people: what the call contributes, a ticket's call its tapper's alone
+            # (ADR-0407 §10:2).
+            score=converted_score(*said, self._score(header.home)),
             written_during=activation,
             outside=self._mark(parameters),
         )
@@ -1134,13 +1129,13 @@ class StoryCalls:
         if link:
             await self._episode_held(held, member)
             await self._same_home(held, [member], header.home)
-            # ADR-0393 §4:4, §4:5: the story the work changes is met with its score.
+            # ADR-0417 §4:5: the story the work changes takes the score its rule gives.
             outcome = await held.stories.link(
                 story,
                 [member],
                 actor=StoryActor.PLANNING,
                 trigger=activation,
-                placement=self._score(header.home),
+                score=rule_score(self._score(header.home)),
             )
         else:
             outcome = await held.stories.unlink(
@@ -1148,7 +1143,7 @@ class StoryCalls:
                 [member],
                 actor=StoryActor.PLANNING,
                 trigger=activation,
-                placement=self._score(header.home),
+                score=rule_score(self._score(header.home)),
             )
         if outcome.story_id is None:
             raise _refused("the story store refused the change")
@@ -1225,13 +1220,13 @@ class StoryCalls:
         """
         absorbed = _text(parameters, STORY_ARGUMENT)
         into = await self._current_header(held, _text(parameters, INTO_ARGUMENT))
-        # ADR-0393 §4:4, §4:5: each story the work changes is met with its score.
+        # ADR-0417 §4:5: each story the work changes takes the score its rule gives.
         return await held.stories.merge(
             absorbed,
             str(into.story_id),
             actor=StoryActor.PLANNING,
             trigger=activation,
-            placement=self._score(into.home),
+            score=rule_score(self._score(into.home)),
         )
 
     async def _move(
@@ -1252,7 +1247,7 @@ class StoryCalls:
                 reason="same_story",
             )
         await self._same_home(held, episodes, going_to.home)
-        # ADR-0393 §4:4, §4:5: each story the work changes is met with its score.
+        # ADR-0417 §4:5: each story the work changes takes the score its rule gives.
         return await held.stories.move(
             source,
             target,
@@ -1260,7 +1255,7 @@ class StoryCalls:
             actor=StoryActor.PLANNING,
             trigger=activation,
             notes=notes,
-            placement=self._score(going_to.home),
+            score=rule_score(self._score(going_to.home)),
         )
 
     async def _split(
@@ -1275,12 +1270,12 @@ class StoryCalls:
             raise _malformed("a split names the episodes or the stories that leave")
         # The new story takes the home of the story it is split from, in the store.
         await self._same_home(held, members, split_from.home)
-        # ADR-0393 §4:3, §4:4: the work's rule gives the new story its home's people, and
-        # the store meets into it the score of the story it is split from.
+        # ADR-0417 §4:5: the work's rule gives the new story its home's people, and the
+        # store takes into it the score of the story it is split from, so its home.
         return await held.stories.split(
             source,
             members,
-            placement=self._score(split_from.home),
+            score=rule_score(self._score(split_from.home)),
             actor=StoryActor.PLANNING,
             trigger=activation,
             notes=notes,
@@ -1310,24 +1305,22 @@ class StoryCalls:
         grouped = await self._story_members(held, parameters)
         if not grouped:
             raise _malformed("a group names the stories it groups")
-        home = self._home()
-        score = self._score(home)
+        # ADR-0417 §6's rows: the larger story and its first notes carry the work's score
+        # when written, for its home's people; the story's home is derived from it.
+        score = converted_score(*said, self._score(self._home()))
         created = await held.stories.create(
-            grouped, home=home, placement=score, actor=StoryActor.PLANNING, trigger=activation
+            grouped, score=score, actor=StoryActor.PLANNING, trigger=activation
         )
         if created.story_id is None:
             raise _store_refused(created)
         try:
             for note in notes:
-                # ADR-0395 §5:6, ADR-0407 §10:2: each note takes what the call contributes.
-                say, level = said
+                # ADR-0417 §6's row, ADR-0407 §10:2: each note takes the call's score.
                 written = await held.stories.append_note(
                     str(created.story_id),
                     str(note),
                     author=StoryNoteAuthor.PLANNING,
-                    placement=score,
-                    say=say,
-                    level=level,
+                    score=score,
                     written_during=activation,
                     outside=outside,
                 )

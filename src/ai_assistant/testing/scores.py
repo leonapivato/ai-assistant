@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     Stamp,
     Sureness,
     Viewers,
+    converted_score,
     said_taken_together,
 )
 
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import LevelField, RecordedInputMessage, SayField
 
 __all__ = [
+    "NO_ONES_STAMPS",
     "OWNERS_MARK",
     "OWNERS_SAY",
     "OWNERS_SCORE",
@@ -53,6 +55,7 @@ __all__ = [
     "home_stamps",
     "messages_level",
     "messages_say",
+    "placed_home_stamps",
     "stored_home_stamps",
 ]
 
@@ -89,6 +92,12 @@ STRANGERS_STAMPS: Final = Score.of(
 )
 
 
+#: A score whose privacy is no one (ADR-0417 §4:9): Unknown's stamp, viewers naming no
+#: one. A person's reach of no one converts to that person alone (§9's note), so a test
+#: record below every cut is stamped so in place of a placement of no one.
+NO_ONES_STAMPS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named(())))
+
+
 def home_stamps(home: RecordHome) -> Score:
     """A score whose derived home is ``home`` (ADR-0417 §9's derivations), in a test.
 
@@ -108,6 +117,33 @@ def home_stamps(home: RecordHome) -> Score:
         return OWNERS_STAMPS
     if home == RecordHome.shared():
         return STRANGERS_STAMPS
+    msg = f"no score derives a {home.kind} home while one person is admitted"
+    raise ValueError(msg)
+
+
+def placed_home_stamps(home: RecordHome, placement: Placement) -> Score:
+    """A score whose derived home is ``home`` and derived reach ``placement``'s, in a test.
+
+    For a test that wrote a record of a home and a placement it named before the format
+    step, by ADR-0417 §9's conversion: the owner's stamp at normal for the owner's domain,
+    and Unknown's for the shared things, each with the placement's reach as its viewers,
+    the owner added where it is named and lacks them (§4:3).
+
+    Args:
+        home: The owner's domain or the shared things.
+        placement: The placement the test wrote.
+
+    Returns:
+        The score.
+
+    Raises:
+        ValueError: For another home, which no score derives while one person is admitted,
+            or a placement the conversion refuses.
+    """
+    if home == RecordHome.owners():
+        return converted_score(Say.owner(), Sureness.NORMAL, placement)
+    if home == RecordHome.shared():
+        return converted_score(Say.a_stranger(), Sureness.NONE, placement)
     msg = f"no score derives a {home.kind} home while one person is admitted"
     raise ValueError(msg)
 

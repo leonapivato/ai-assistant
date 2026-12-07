@@ -65,6 +65,7 @@ from ai_assistant.core.types import (
     StorySummaryView,
     StoryView,
     UnderstandingOmission,
+    converted_score,
 )
 from ai_assistant.interfaces import cli, episode_inspection, story_inspection
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine, FakeMemoryStore
@@ -72,6 +73,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 from ai_assistant.wire.errors import ProtocolError
 
 if TYPE_CHECKING:
@@ -693,9 +695,7 @@ def _tidied(
                 took_in_notes=tuple(note.note_id for note in state.pending_notes),
                 took_in_episodes=(_FROZEN,),
                 outside=outside,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             as_of=state.as_of,
         )
@@ -742,11 +742,10 @@ def test_list_shows_each_summary_first_line_its_mark_or_that_it_was_withheld(
 
     # A view that says the summary was withheld is rendered as such, and nothing of it.
     header = StoryHeader(
-        home=RecordHome.owners(),
         story_id="story:w",
         created_at=_AT,
         merged_into=None,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     listing = story_inspection.StoryListing(
         StoryPage(stories=(header,), next_cursor=None),
@@ -867,11 +866,10 @@ def test_move_may_name_notes_and_no_member_and_show_logs_them_on_both_stories(
 def test_show_renders_a_carried_note_with_its_trigger() -> None:
     """ADR-0304 §9:6: the note, the other story, and the activation that triggered it."""
     header = StoryHeader(
-        home=RecordHome.owners(),
         story_id="story:x",
         created_at=_AT,
         merged_into=None,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     log = tuple(
         StoryLogLine(
@@ -911,11 +909,10 @@ def test_every_decision_has_a_rendering() -> None:
 def test_show_renders_a_decision_with_its_outcome_and_the_flag_by_identity() -> None:
     """ADR-0302 §8:2: a ``decided`` line names its outcome and the flag it answers."""
     header = StoryHeader(
-        home=RecordHome.owners(),
         story_id="story:x",
         created_at=_AT,
         merged_into=None,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
     def decided(sequence: int, flag: StoryFlagName, outcome: StoryDecision) -> StoryLogLine:
@@ -1088,9 +1085,7 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
             author=StoryNoteAuthor.PLANNING,
             written_during=_FROZEN,
             outside=True,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     )
     assert emailed.note is not None
@@ -1109,9 +1104,7 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
                 took_in_notes=(emailed.note.note_id,),
                 took_in_episodes=(_FROZEN,),
                 outside=True,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             as_of=state.as_of,
         )
@@ -1123,9 +1116,7 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
             "Waiting on the canoe",
             author=StoryNoteAuthor.PLANNING,
             written_during=_OPEN,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     )
     assert waiting.note is not None
@@ -1151,11 +1142,10 @@ def test_summary_renders_the_tidied_summary_its_mark_and_its_notes_newest_first(
 def test_summary_renders_a_withheld_summary_an_empty_one_and_the_notes_beyond_the_bound() -> None:
     """ADR-0303 §3:7, §5:3, §10:2: the reader is told what it is not shown."""
     header = StoryHeader(
-        home=RecordHome.owners(),
         story_id="story:a",
         created_at=_AT,
         merged_into=None,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     for view, expected in (
         (
@@ -1201,11 +1191,10 @@ def test_standing_renders_what_was_done_and_the_earlier_episodes() -> None:
     buffer = StringIO()
     console = Console(file=buffer, force_terminal=False, width=400)
     header = StoryHeader(
-        home=RecordHome.owners(),
         story_id="story:a",
         created_at=_AT,
         merged_into=None,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     standing = StoryStanding(
         story=header,

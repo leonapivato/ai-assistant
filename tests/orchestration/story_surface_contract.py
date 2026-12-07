@@ -53,7 +53,9 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryRefusalReason,
     StorySummaryViewNote,
+    Sureness,
     UnderstandingOmission,
+    converted_score,
 )
 from ai_assistant.orchestration.payloads import canonical_payload
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
@@ -393,7 +395,8 @@ class StorySurfaceContract:
         assert note.author is StoryNoteAuthor.OWNER
         assert note.written_during is None
         assert not note.outside
-        assert (note.say, note.level) == (Say.owner(), LOWERS_NOTHING)
+        # ADR-0417 §9's note: lowering nothing beside a person comes back normal.
+        assert (note.say, note.level) == (Say.owner(), Sureness.NORMAL)
         assert note.text == "Leaning against Saturday"
         summary = await subject.engine.story_summary(story_id)
         assert summary is not None
@@ -468,9 +471,7 @@ class StorySurfaceContract:
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
             outside=True,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         own = await subject.engine.add_story_note(story_id, "No Fridays")
         assert from_email.note is not None
@@ -487,9 +488,7 @@ class StorySurfaceContract:
                 took_in_notes=tuple(note.note_id for note in state.pending_notes),
                 took_in_episodes=("a1", "a2"),
                 outside=True,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             as_of=state.as_of,
         )
@@ -499,9 +498,7 @@ class StorySurfaceContract:
             "Waiting on the canoe",
             author=StoryNoteAuthor.PLANNING,
             written_during="a2",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         assert later.note is not None
         summary = await subject.engine.story_summary(story_id)
@@ -544,9 +541,7 @@ class StorySurfaceContract:
                 took_in_notes=(own.note.note_id,),
                 took_in_episodes=("a1", "a2"),
                 outside=True,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             as_of=state.as_of,
         )
@@ -620,9 +615,7 @@ class StorySurfaceContract:
             "Leaning against Saturday",
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         assert during.note is not None
         assert await subject.memory.delete("activation:a1")
@@ -673,9 +666,7 @@ class StorySurfaceContract:
             "Riverside",
             author=StoryNoteAuthor.PLANNING,
             written_during="a1",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         own = await subject.engine.add_story_note(source, "No Fridays")
         elsewhere = await subject.engine.add_story_note(target, "Canoe booked")

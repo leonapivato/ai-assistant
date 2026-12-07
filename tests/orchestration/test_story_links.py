@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     Placement,
     RecordHome,
+    Say,
     StageOutcome,
     StoryActor,
     StoryChange,
@@ -39,11 +40,14 @@ from ai_assistant.core.types import (
     StorySummaryDraft,
     StorySummaryLine,
     StorySummaryVersionName,
+    Sureness,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -53,6 +57,9 @@ if TYPE_CHECKING:
 
 BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 UNBOUNDED: Final = UnboundedAudienceSupply(speakable_attested_sources=frozenset())
+
+#: A stranger's say at none: what a work holding no person's voice writes under.
+STRANGERS_SAID: Final = (Say.a_stranger(), Sureness.NONE)
 
 
 def _stories() -> FakeStoryStore:
@@ -67,7 +74,9 @@ def _stage(stories: StoryStore, memory: FakeMemoryStore | None = None) -> StoryL
 
 async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
     outcome = await stories.create(
-        members, home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        members,
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert outcome.story_id is not None
     return outcome.story_id
@@ -216,9 +225,7 @@ async def _summarised(
             text,
             author=StoryNoteAuthor.PLANNING,
             written_during="a-1",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         assert written.note is not None
         ids.append(written.note.note_id)
@@ -228,9 +235,7 @@ async def _summarised(
         lines=tuple(StorySummaryLine(text=text) for text in lines),
         took_in_notes=tuple(ids),
         outside=outside,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     written_summary = await stories.write_summary(story_id, draft, as_of=state.as_of)
     assert written_summary.refusal is None
@@ -247,9 +252,7 @@ async def test_a_short_view_is_the_first_lines_the_newest_notes_and_the_latest_e
             text,
             author=StoryNoteAuthor.PLANNING,
             written_during="a-2",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     window = (episode("a-1"),)
     memory = await memory_of(episode("a-1"), episode("a-2"), episode("a-3"))
@@ -304,9 +307,7 @@ async def test_short_views_follow_the_visibility_they_are_given() -> None:
         trip,
         "my own words",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
 
@@ -381,9 +382,7 @@ async def test_a_story_with_no_summary_shows_its_pending_notes_and_episodes() ->
         trip,
         "check the dog policy",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     window = (episode("a-1"),)
     memory = await memory_of(*window)
@@ -406,18 +405,14 @@ async def test_an_open_episode_is_not_shown_and_a_note_fetches_nothing() -> None
         "during the open one",
         author=StoryNoteAuthor.PLANNING,
         written_during="a-2",
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     await stories.append_note(
         trip,
         "during an older one",
         author=StoryNoteAuthor.PLANNING,
         written_during="a-3",
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     window = (episode("a-1"),)
     memory = await memory_of(
@@ -447,9 +442,7 @@ async def test_an_unbounded_audience_is_shown_no_note_and_no_summary_and_is_told
         trip,
         "my own words",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     window = (episode("a-1"),)
     memory = await memory_of(episode("a-1"), episode("a-2", placement=OWNER_ONLY))
@@ -513,9 +506,7 @@ async def _episodes_summary(
             took_in_episodes=episodes,
             read_pages=read,
             outside=False,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -673,7 +664,9 @@ async def test_a_story_the_run_links_into_is_met_with_the_work_s_score() -> None
     the work's, though it was scored for anyone."""
     stories = _stories()
     created = await stories.create(
-        [activation("a-1")], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=Placement()
+        [activation("a-1")],
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(RecordHome.owners(), Placement()),
     )
     assert created.story_id is not None
 
@@ -683,12 +676,13 @@ async def test_a_story_the_run_links_into_is_met_with_the_work_s_score() -> None
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.linked == (created.story_id,)
     header = await stories.header(created.story_id)
     assert header is not None
-    assert header.placement == OWNERS_SCORE
+    assert header.placement.reach == OWNERS_SCORE.reach  # ADR-0417 §9: no instant
 
 
 async def test_a_story_link_links_the_activation_with_the_understanding_actor() -> None:
@@ -701,6 +695,7 @@ async def test_a_story_link_links_the_activation_with_the_understanding_actor() 
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert (decision.outcome, decision.linked, decision.started) == (
@@ -733,6 +728,7 @@ async def test_a_link_to_a_merged_story_follows_it_to_where_it_went() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.linked == (last,)
@@ -751,6 +747,7 @@ async def test_every_merge_is_followed_however_long_the_chain() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert (decision.linked, decision.refused) == ((chain[-1],), ())
@@ -779,6 +776,7 @@ async def test_two_activations_linking_one_unstoried_episode_start_one_story() -
             home=RecordHome.owners(),
             activation_id="a",
             placement=OWNERS_SCORE,
+            said=(OWNERS_SAY, Sureness.NORMAL),
         ),
         stage.record(
             [activation("e-1")],
@@ -786,6 +784,7 @@ async def test_two_activations_linking_one_unstoried_episode_start_one_story() -
             home=RecordHome.owners(),
             activation_id="b",
             placement=OWNERS_SCORE,
+            said=(OWNERS_SAY, Sureness.NORMAL),
         ),
     )
 
@@ -809,6 +808,7 @@ async def test_an_earlier_episode_s_stories_take_the_activation() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.linked == (second, first)
@@ -826,6 +826,7 @@ async def test_earlier_episodes_in_no_story_start_one_story_with_the_activation(
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.started is not None
@@ -848,12 +849,16 @@ async def test_a_story_the_run_starts_takes_the_home_it_is_handed(home: RecordHo
     stories = _stories()
     memory = await memory_of(episode("a-1").model_copy(update={"home": home}))
 
+    # ADR-0417 §6's row, §9:2: the story carries the work's score, its home derived, so a
+    # work of the shared things holds no owner's voice.
+    said = (OWNERS_SAY, Sureness.NORMAL) if home == RecordHome.owners() else STRANGERS_SAID
     decision = await _stage(stories, memory).record(
         [activation("a-1")],
         sight=OWNERS_SIGHT,
         home=home,
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=said,
     )
 
     assert decision.started is not None
@@ -871,6 +876,7 @@ async def test_no_links_write_nothing() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert (decision.outcome, decision.linked, decision.started) == (StageOutcome.DONE, (), None)
@@ -887,6 +893,7 @@ async def test_a_refused_link_is_recorded_and_the_rest_goes_on() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -898,9 +905,8 @@ async def test_a_story_store_error_is_a_failed_decision_carrying_it() -> None:
     stories = _stories()
     created = await stories.create(
         [activation("a-1")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     stories = failing(stories, "link")
@@ -911,6 +917,7 @@ async def test_a_story_store_error_is_a_failed_decision_carrying_it() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.outcome is StageOutcome.FAILED
@@ -924,9 +931,8 @@ async def test_a_link_into_a_story_of_another_home_is_refused_and_the_rest_goes_
     owners = await _story(stories, activation("a-1"))
     shared = await stories.create(
         [activation("a-2")],
-        home=RecordHome.shared(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
     )
     assert shared.story_id is not None
 
@@ -936,6 +942,7 @@ async def test_a_link_into_a_story_of_another_home_is_refused_and_the_rest_goes_
         home=RecordHome.shared(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -960,6 +967,7 @@ async def test_a_link_to_a_merged_story_is_judged_where_it_went() -> None:
         home=RecordHome.shared(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert [(one.reason, one.story_id) for one in decision.refused] == [
@@ -984,6 +992,7 @@ async def test_a_start_holding_an_earlier_episode_of_another_home_starts_nothing
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -1005,6 +1014,7 @@ async def test_a_start_of_earlier_episodes_of_its_own_home_starts_as_before() ->
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.started is not None
@@ -1027,6 +1037,7 @@ async def test_a_start_holding_an_episode_with_no_record_is_refused_and_writes_n
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -1046,6 +1057,7 @@ async def test_a_memory_store_error_is_a_failed_decision_carrying_it() -> None:
         home=RecordHome.owners(),
         activation_id="now",
         placement=OWNERS_SCORE,
+        said=(OWNERS_SAY, Sureness.NORMAL),
     )
 
     assert decision.outcome is StageOutcome.FAILED

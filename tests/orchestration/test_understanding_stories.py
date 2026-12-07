@@ -59,6 +59,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UnderstandingProducer,
     UnderstandingReferent,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.story_links import Candidates, ShortView, StoryCandidates
@@ -78,6 +79,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import memory, remembered_support
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.prompts import PromptTemplate
@@ -338,18 +340,15 @@ async def test_a_spoken_pass_with_a_pending_owner_note_is_told_nothing_of_notes(
     stories = FakeStoryStore(now=lambda: AT, new_id=lambda: f"{next(ids)}")
     created = await stories.create(
         (activation("a-1"),),
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     await stories.append_note(
         created.story_id,
         "Plans changed again: we'll arrive at Riverside on Friday evening after all.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     window = (episode("a-1"),)
     assembler = StoryCandidates(

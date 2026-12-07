@@ -68,6 +68,7 @@ from ai_assistant.core.types import (
     TicketState,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.approvals import RUN_APPROVED_TOOL, Ticket
 from ai_assistant.orchestration.matters import EntryInput, InProgressEntry
@@ -102,7 +103,12 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_STAMPS, messages_level, messages_say
+from ai_assistant.testing.scores import (
+    OWNERS_STAMPS,
+    messages_level,
+    messages_say,
+    placed_home_stamps,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -749,11 +755,10 @@ def _state(
 ) -> StorySummaryState:
     return StorySummaryState(
         story=StoryHeader(
-            home=RecordHome.owners(),
             story_id=story_id,
             created_at=NOW - timedelta(days=3),
             merged_into=merged_into,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         summary=StorySummary(
             version=version,
@@ -1245,9 +1250,7 @@ def _story_note(note_id: int) -> StoryNote:
         written_during="earlier",
         outside=False,
         written_at=NOW - timedelta(hours=1),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

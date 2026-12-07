@@ -24,9 +24,11 @@ from ai_assistant.core.types import (
     StorySummaryDraft,
     StorySummaryLine,
     StorySummaryVersionName,
+    converted_score,
 )
 from ai_assistant.orchestration.stories import DEFAULT_STORY_SUMMARY_VIEW_NOTES, owner_summary
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeStoryStore
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import StoryNoteList, StorySummaryState
@@ -35,9 +37,8 @@ if TYPE_CHECKING:
 async def _story(stories: FakeStoryStore) -> str:
     created = await stories.create(
         [activation("a-1")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     return created.story_id
@@ -52,9 +53,7 @@ async def test_the_view_lists_the_newest_notes_up_to_its_bound_and_counts_the_re
             story_id,
             f"note {index}",
             author=StoryNoteAuthor.OWNER,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         assert outcome.note is not None
         written.append(outcome.note)
@@ -91,9 +90,7 @@ async def _written(
             took_in_episodes=episodes,
             read_pages=read,
             outside=outside,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -109,9 +106,7 @@ async def test_the_owner_is_shown_the_summary_and_every_note() -> None:
         story_id,
         "No Fridays",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     await _written(stories, story_id, episodes=("a-1",), outside=True)
 
@@ -127,9 +122,8 @@ async def test_a_summary_an_earlier_version_took_in_a_forgotten_episode_is_shown
     stories = FakeStoryStore(now=lambda: AT)
     created = await stories.create(
         [activation("a-1"), activation("a-2")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     story_id = created.story_id
@@ -138,9 +132,7 @@ async def test_a_summary_an_earlier_version_took_in_a_forgotten_episode_is_shown
         story_id,
         "No Fridays",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     version = await _written(stories, story_id, episodes=("a-2",), outside=True)
 
@@ -161,9 +153,8 @@ async def test_a_summary_recorded_as_having_read_another_s_is_shown_whatever_tha
     story_id = await _story(stories)
     other = await stories.create(
         [activation("b-1")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert other.story_id is not None
     shown_for_a_flag = await _written(stories, other.story_id, episodes=("b-1",))
@@ -218,9 +209,7 @@ def _writing_while_notes_are_read(
                 writing_to,
                 f"late {len(appended)}",
                 author=StoryNoteAuthor.OWNER,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             )
             assert outcome.note is not None
             appended.append(outcome.note.note_id)
@@ -258,9 +247,7 @@ async def test_a_note_written_and_moved_away_while_the_notes_are_read_is_not_sho
         StorySummaryDraft(
             took_in_episodes=("a-1",),
             outside=False,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -277,9 +264,7 @@ async def test_a_note_written_and_moved_away_while_the_notes_are_read_is_not_sho
             story_id,
             "late",
             author=StoryNoteAuthor.OWNER,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         assert late.note is not None
         moved.append(late.note.note_id)

@@ -34,7 +34,7 @@ from sight_support import sight_of
 from story_support import episode, owners_work
 from structlog.testing import capture_logs
 from structured_support import structured
-from test_activation_state import _admitted
+from test_activation_state import _admitted as _admitted_unsent
 from test_authorizer import _ACTIVATION, _episode
 from test_engine import AT, Harness
 from test_planning import _episode as _past_episode
@@ -98,6 +98,7 @@ from ai_assistant.core.types import (
     MemorySource,
     MessageAuthor,
     MessageReceipt,
+    NewConversation,
     NewMessage,
     PeopleSet,
     PermissionOutcome,
@@ -134,16 +135,20 @@ from ai_assistant.core.types import (
     ToolOutcome,
     TranscriptMessage,
     UserMessage,
+    WholeTextReply,
     WorkAuthority,
     WorkFacts,
     WorkFor,
     band_of,
+    converted_score,
     parties_are_outside,
 )
 from ai_assistant.orchestration.acting import ActingStage, OwnRecordsByCapability
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
     ActivationScope,
+    ActivationState,
+    admit_channel,
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage, Verdict
 from ai_assistant.orchestration.chat import COULDNT_FINISH, ChatWriter, couldnt_finish
@@ -217,7 +222,8 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import placed_home_stamps
 from ai_assistant.testing.searching import DEFAULT_SEARCH_ORIGIN
 
 if TYPE_CHECKING:
@@ -314,6 +320,22 @@ _CAPABILITIES: Final = ("search_web", "remember_fact", "book")
 
 #: A digest answering from the one record it read, by the label local to the call.
 _DIGESTED: Final = json.dumps({"evidence": [{"text": "It opens at nine.", "source": "D1"}]})
+
+
+def _admitted() -> ActivationState:
+    """The owner's hub chat message, from the owner, as the chat's reader admits one.
+
+    A story the work starts carries the work's score, its home derived from it (ADR-0417
+    §6's row, §9:2), so the work holds the owner's voice, as a work of the owner's does.
+    """
+    unsent = _admitted_unsent()
+    return admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
+        WholeTextReply(),
+        clock=lambda: AT,
+        id_factory=lambda: str(unsent.activation_id),
+        senders=(OWNER_SENDER,),
+    )
 
 
 class _Policy:
@@ -2579,9 +2601,8 @@ async def _story_harness(
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -2593,9 +2614,7 @@ async def _story_harness(
             lines=(StorySummaryLine(text="A camping trip to Riverside."),),
             took_in_episodes=state.pending_episodes,
             outside=outside,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -2603,9 +2622,7 @@ async def _story_harness(
         trip,
         "Next: check the dog policy.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     understanding = FakeModelProvider(
         reply=json.dumps({"understanding": "the user asks about the trip"} | {"belongs_to": ["S1"]})
@@ -2697,9 +2714,8 @@ async def test_a_marked_story_summary_reaches_the_first_ruling() -> None:
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -2710,9 +2726,7 @@ async def test_a_marked_story_summary_reaches_the_first_ruling() -> None:
         StorySummaryDraft(
             lines=(StorySummaryLine(text="A reply came."),),
             outside=True,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -2747,9 +2761,8 @@ async def test_an_outside_episode_of_an_inherited_story_is_outside_content_read(
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -2758,9 +2771,8 @@ async def test_an_outside_episode_of_an_inherited_story_is_outside_content_read(
             StoryMember(kind=StoryMemberKind.ACTIVATION, id="report"),
             StoryMember(kind=StoryMemberKind.STORY, id=trip),
         ],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     path = _phases(completer, stories=stories)(harness)
     working = _begun(path)
@@ -2798,9 +2810,8 @@ async def test_a_later_round_is_handed_the_story_views_its_work_was_first_shown(
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -2814,9 +2825,7 @@ async def test_a_later_round_is_handed_the_story_views_its_work_was_first_shown(
         trip,
         "Written meanwhile.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert (await stages[ControllerStage.PLANNING].run(given)).outcome is StageOutcome.DONE
 
@@ -2932,9 +2941,8 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -2943,9 +2951,7 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
             trip,
             "I prefer the morning.",
             author=note,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     elif note is StoryNoteAuthor.PLANNING:
         await stories.append_note(
@@ -2954,9 +2960,7 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
             author=note,
             written_during="past",
             outside=True,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     completer = _look_and_remember()
 
@@ -3251,9 +3255,8 @@ async def test_a_note_is_marked_where_the_activation_read_outside_content(
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -3373,7 +3376,9 @@ async def _labelled_stories(
     other = StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-other")
     made = [
         await stories.create(
-            [own, other], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            [own, other],
+            actor=StoryActor.OWNER,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         for _ in range(2)
     ]
@@ -3383,9 +3388,7 @@ async def _labelled_stories(
             story,
             text,
             author=StoryNoteAuthor.OWNER,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         for story, text in ((trip, "On the trip."), (dog, "On the dog."))
     ]
@@ -3498,9 +3501,8 @@ async def test_the_story_standing_command_lists_what_was_done() -> None:
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -3779,9 +3781,8 @@ async def _page_read(
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -3791,9 +3792,7 @@ async def _page_read(
         author=StoryNoteAuthor.PLANNING,
         written_during="past",
         outside=outside,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     path = _phases(completer, stories=stories, look_ups=True)(harness)
     working = path.begin(

@@ -18,15 +18,20 @@ from ai_assistant.core.types import (
     STORY_NOTE_MAX_CHARS,
     StoryFirstNote,
     StoryNoteAuthor,
+    converted_score,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
 
 def test_it_carries_exactly_what_append_note_takes_beside_the_story() -> None:
-    """The fields are ``append_note``'s parameters but the story, with its defaults."""
+    """The fields are ``append_note``'s parameters but the story, with its defaults.
+
+    Compared as a set: the score, a field every scored record inherits (ADR-0417 §9:1),
+    comes first among a record's fields and is a keyword of the member.
+    """
     parameters = dict(inspect.signature(StoryStore.append_note).parameters)
     del parameters["self"], parameters["story_id"]
-    assert list(StoryFirstNote.model_fields) == list(parameters)
+    assert set(StoryFirstNote.model_fields) == set(parameters)
     for name, parameter in parameters.items():
         field = StoryFirstNote.model_fields[name]
         if parameter.default is inspect.Parameter.empty:
@@ -39,9 +44,7 @@ def test_its_defaults_are_append_notes_so_a_planning_note_names_its_activation()
     note = StoryFirstNote(
         text="Booked.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert note.written_during is None
     assert note.outside is False
@@ -49,9 +52,7 @@ def test_its_defaults_are_append_notes_so_a_planning_note_names_its_activation()
         StoryFirstNote(
             text="Booked.",
             author=StoryNoteAuthor.PLANNING,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
@@ -91,15 +92,11 @@ def test_a_note_its_fields_or_its_author_do_not_admit_is_refused(fields: dict[st
 
 
 def test_a_note_with_no_score_is_refused() -> None:
-    """ADR-0393 §4:2: the score is required, with no default; and ADR-0395 §4:1: so are
-    the say and the level."""
+    """ADR-0417 §6:1: the score is required, with no default; the say and the level are
+    derived from it (§9:2)."""
     with pytest.raises(ValidationError) as refused:
         StoryFirstNote.model_validate({"text": "Note.", "author": "owner"})
-    assert [error["loc"] for error in refused.value.errors()] == [
-        ("placement",),
-        ("say",),
-        ("level",),
-    ]
+    assert [error["loc"] for error in refused.value.errors()] == [("score",)]
 
 
 def test_it_is_frozen_and_round_trips_through_its_json() -> None:
@@ -108,9 +105,7 @@ def test_it_is_frozen_and_round_trips_through_its_json() -> None:
         author=StoryNoteAuthor.PLANNING,
         written_during="a1",
         outside=True,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     with pytest.raises(ValidationError):
         note.text = "Changed."
@@ -123,8 +118,6 @@ def test_a_tidy_up_note_is_a_value_the_store_refuses_and_not_the_model() -> None
         text="Note.",
         author=StoryNoteAuthor.TIDY_UP,
         written_during="a1",
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert note.author is StoryNoteAuthor.TIDY_UP

@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     TextChannelPayload,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import CaptureFacts, admit_channel
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
@@ -67,6 +68,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, MutableMapping, Sequence
@@ -832,9 +834,8 @@ async def _story_with_a_summary(stories: FakeStoryStore) -> tuple[str, int]:
     """A story with one summary written, and that summary's version."""
     made = await stories.create(
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-earlier")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert made.story_id is not None
     return made.story_id, await _summarised(stories, made.story_id, "Before.")
@@ -848,9 +849,7 @@ async def _summarised(stories: FakeStoryStore, story_id: str, text: str) -> int:
         StorySummaryDraft(
             lines=(StorySummaryLine(text=text),),
             outside=False,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=read.as_of,
     )

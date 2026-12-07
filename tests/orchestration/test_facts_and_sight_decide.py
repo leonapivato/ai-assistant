@@ -96,7 +96,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -602,7 +602,9 @@ async def test_planning_still_reads_the_owners_story_after_a_relay_mark(*, decid
     )
     state = _in_the_chat(decides=decides)
     created = await stories.create(
-        [activation(_ID)], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        [activation(_ID)],
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     _version(state, relayed=True)

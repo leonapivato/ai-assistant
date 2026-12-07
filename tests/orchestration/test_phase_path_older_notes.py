@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    converted_score,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
@@ -51,6 +52,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -65,9 +67,8 @@ _ROUND: Final = (ControllerStage.PLANNING, ControllerStage.AUTHORIZING, Controll
 async def _story(stories: FakeStoryStore, member: str) -> str:
     created = await stories.create(
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id=member)],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     return created.story_id
@@ -82,9 +83,7 @@ async def _noted(
         author=StoryNoteAuthor.PLANNING,
         written_during="past",
         outside=outside,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert written.note is not None
     return int(written.note.note_id)
@@ -98,9 +97,7 @@ async def _tidied(stories: FakeStoryStore, story_id: str) -> None:
         lines=(StorySummaryLine(text="A trip to Porto."),),
         took_in_notes=tuple(note.note_id for note in state.pending_notes),
         outside=False,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert (await stories.write_summary(story_id, draft, as_of=state.as_of)).refusal is None
 
@@ -203,9 +200,8 @@ async def test_a_note_on_a_later_page_is_read_then_split_off_by_its_label() -> N
             StoryMember(kind=StoryMemberKind.ACTIVATION, id="past"),
             StoryMember(kind=StoryMemberKind.ACTIVATION, id="other"),
         ],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     trip = created.story_id
     assert trip is not None
