@@ -6,11 +6,12 @@
   exactly as long as ADR-0434 holds. It states its scope (§1); a run of recall (§2); a write at
   none (§3); what follows (§4); earlier decisions (§5); and whose each point is (§6).
 - Authorization: the coordinator's rulings of 2026-12-07 on the format step's readings 93 and 94
-  ([#4021](https://github.com/leonapivato/ai-assistant/pull/4021#issuecomment-7496784198)). The
-  work is owner-directed and under no milestone (the owner, 2026-12-06: "do the one build, no
-  milestone needed"). The coordinator assigned 0435. No owner sentence is quoted and none was
-  asked: **every rule below is the coordinator's ruling, and every wording this decision's own**
-  (§6).
+  ([#4021](https://github.com/leonapivato/ai-assistant/pull/4021#issuecomment-7496784198)), and
+  the coordinator's correction of the same day to its ruling on when a run of recall is taken in,
+  made on this decision's first review round (§2:2). The work is owner-directed and under no
+  milestone (the owner, 2026-12-06: "do the one build, no milestone needed"). The coordinator
+  assigned 0435. No owner sentence is quoted and none was asked: **every rule below is the
+  coordinator's ruling, and every wording this decision's own** (§6).
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field, store or
   code. It decides what an episode's stored score takes in, so it takes the adversarial and the
   architecture review.
@@ -26,18 +27,25 @@ The format step's holder built ADR-0434 and found two places where its text does
 pass's run was shown", and a pass's run of recall is shown to its understanding. ADR-0434 §2:1
 leaves out of a re-run episode's score the versions its re-run replaced and their referents, and
 §4:1 has ADR-0417 §4:13 give way "in nothing else", so the first pass's recall would be taken in:
-#3905's stranger again. As built, a pass's recall counts into the work's say when its
-understanding's run is handed it, at the end of that stage, not when the recall is recorded
-(`ActivationState.said_steps`, `said_now`); and the cut that finds a re-run owed is taken as the
-first pass's version is recorded, before that stage's end is written (`rerun_found`, then
-`episode_withheld` in `orchestration/activation_state.py`), so no write ever holds a first pass's
-recall in its say.
+#3905's stranger again. As built, what a run of recall showed counts into the work's say when a
+run is handed it, not when the recall is recorded (ADR-0395 §5:1; `ActivationState.said_steps`,
+`said_now`): the first run's records when understanding's run is handed them, which
+`handed_understanding` in `orchestration/cut.py` keeps before `orchestration/engine.py` awaits the
+model, whether or not the run then records a version; and the second run's
+(`ActivationState.recall_second_run`), which understanding never reads (ADR-0308 §2:8), when a
+planning round is handed them (`_found` in `orchestration/phase_path.py` fetches both runs'
+records for planning, and `handed_round` keeps the round's blocks), or a later run their digest's
+findings. The cut that finds a re-run owed is taken as the first pass's version is recorded,
+before that stage's end is written (`rerun_found`, then `episode_withheld` in
+`orchestration/activation_state.py`), so no write of a work that re-runs ever holds its first
+pass's recall in its say.
 
 **A write at none.** ADR-0434 §3:3 has no write of an episode drop or re-hold a stamp an earlier
-write stored. As built, `_scored` in `orchestration/activation_writer.py` gives an open write the
-mark met with its home's people and with the earlier writes' scores, and the freezing write the
-mark at freezing, unmet (ADR-0412 §6:1); `tests/orchestration/test_written_at_the_works_privacy.py`
-and `tests/orchestration/test_mark_recorded_episode.py` hold a work at anyone freezing its episode
+write stored. As built, once ADR-0393 §4:4 has ended, `_scored` in
+`orchestration/activation_writer.py` gives an open write the mark met with its home's people and
+with the earlier writes' scores, and the freezing write the mark at freezing, unmet (ADR-0412
+§6:1); `tests/orchestration/test_written_at_the_works_privacy.py` and
+`tests/orchestration/test_mark_recorded_episode.py` hold a work at anyone freezing its episode
 at anyone. So a later write replaces an earlier write's viewers, and keeping stored stamps whole
 would keep the open writes' narrower viewers at a work's freeze. What the build keeps is the say:
 the memory store refuses a write that takes anyone out of a stored episode's say
@@ -64,11 +72,21 @@ none keeps each person its episode holds, at the write's own viewers.
 > re-run replaced and their referents (ADR-0434 §2:1).
 
 > **Normative.** Where §2:1 does not leave it out, an episode takes a run of recall into its score
-> from the first write whose record holds a version of understanding recorded after that run, as
-> the build counts the run into the work's say, and not before.
+> from the first write at which the work's say, as the build counts it (ADR-0395 §5:1), takes in
+> what that run showed, and not before: from the moment a run is handed it, whether or not the run
+> handed it records a version.
 
 > **Normative.** ADR-0434 §4:1's "and in nothing else" reads with the stamps §2:1 and §2:2 leave out
 > among what ADR-0434 §2:1 leaves out.
+
+So the first run of recall is taken in from the first write once understanding's run is handed
+it, a failed run's included, and recall's second run, by the same rule, from the first write once
+a planning round is handed its records or a later run their digest's findings; a pass that hands
+them to no run never takes them in. A first pass's recall stays out of every write of a work that
+re-runs once §2:1 governs, and no earlier write holds it: no write is made between its handing and
+the cut that finds the re-run owed, and from the cut none but the freezing write until the episode
+is a re-run episode (`rerun_found`, `episode_withheld`). A freeze in that window leaves an episode
+that is no re-run episode, which carries its first pass's, as built (ADR-0404 §2:2).
 
 ### 3. A write at none
 
@@ -84,12 +102,12 @@ none keeps each person its episode holds, at the write's own viewers.
 > **Normative.** What viewers a write's stamps carry is as built for every write, the freezing
 > write's among them.
 
-**A confirmed reading, nothing new.** A work no person sent holds a stranger's say at none
-(`test_an_event_is_a_sources_text_shown_by_no_rule` in `tests/orchestration/test_arrival_said.py`
-for an informational event's; `started` in `orchestration/work_facts.py` gives it level none), so
-it stands at none under ADR-0434 §3:1, and where its parts name no person, as its say names none,
-ADR-0434 §3:1 changes nothing for it. ADR-0434 §3:2's hub case is a state whose level is `LOWERS_NOTHING`
-alone.
+**A confirmed reading, nothing new.** An informational event's work, which no person sent, holds
+a stranger's say at none, its trigger's (`test_an_event_is_a_sources_text_shown_by_no_rule` in
+`tests/orchestration/test_arrival_said.py`; `started` in `orchestration/work_facts.py` gives it
+level none), so it stands at none under ADR-0434 §3:1, and where its parts name no person, as its
+say names none, ADR-0434 §3:1 changes nothing for it. ADR-0434 §3:2's hub case is a state whose
+level is `LOWERS_NOTHING` alone.
 
 ### 4. What follows
 
@@ -129,7 +147,10 @@ ADR-0417 alone would act on both. No other clause becomes false (ADR-0082 §1).
 ### 6. Whose each point is
 
 The coordinator's rulings, 2026-12-07: §1 (how long it holds); §2:1 to §2:3 (a run of recall);
-§3:1 to §3:3 (a write at none); and the confirmed reading in §3. **This decision's own, not a
+§3:1 to §3:3 (a write at none); and the confirmed reading in §3. §2:2 is the coordinator's
+correction, on this decision's first review round, of its first wording ("from the first write
+whose record holds a version of understanding recorded after that run"), which would have left
+out a run of recall a failed understanding run was handed. **This decision's own, not a
 ruling:** every wording; §4's account; the table and the records (§5).
 
 ## Consequences
@@ -146,3 +167,6 @@ ruling:** every wording; §4's account; the table and the records (§5).
   at a freeze, a change against the build no ruling made.
 - **Take a run of recall in when it is recorded.** An open write before the cut would store
   stamps of a first pass's recall that §2:1 leaves out and no later write may drop.
+- **Take it in only once a version of understanding is recorded after it.** It leaves out a run
+  of recall a failed understanding run was handed, and recall's second run, raising the level the
+  build holds.
