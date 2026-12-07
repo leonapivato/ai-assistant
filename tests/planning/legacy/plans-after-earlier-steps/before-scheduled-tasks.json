@@ -1,0 +1,111 @@
+{
+ "activation_effects": {
+  "columns": [
+   "id",
+   "activation_id",
+   "claimed_seq",
+   "data",
+   "part_round",
+   "part_number",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "effect-before-call",
+    "act-before-1",
+    1,
+    "{\"id\":\"effect-before-call\",\"activation_id\":\"act-before-1\",\"round\":\"r1\",\"capability\":\"remember\",\"values_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"decision_id\":\"d-1\",\"place\":null,\"position\":null,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-10-24T09:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "effect-before-message",
+    "act-before-1",
+    2,
+    "{\"id\":\"effect-before-message\",\"activation_id\":\"act-before-1\",\"round\":\"r1\",\"capability\":null,\"values_digest\":null,\"decision_id\":null,\"place\":\"conversation:c-1\",\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-10-24T09:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "effect-before-part",
+    "act-before-2",
+    3,
+    "{\"id\":\"effect-before-part\",\"activation_id\":\"act-before-2\",\"round\":\"r2\",\"capability\":\"book_stay\",\"values_digest\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"decision_id\":\"d-2\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-10-24T09:00:00Z\",\"part\":{\"round\":\"q-round\",\"part\":1},\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    "q-round",
+    1,
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "approval_requests": {
+  "columns": [
+   "id",
+   "person",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "meta": {
+  "columns": [
+   "key",
+   "value"
+  ],
+  "rows": [
+   [
+    "schema_version",
+    "26"
+   ],
+   [
+    "observation_revision",
+    "1"
+   ]
+  ]
+ },
+ "observations": {
+  "columns": [
+   "episode_id",
+   "revision",
+   "last_call_us",
+   "data",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "activation:act-before-1",
+    1,
+    null,
+    "{\"episode\":\"activation:act-before-1\",\"state\":\"skipped\",\"attempts\":[{\"started_at\":\"2026-10-24T09:00:00Z\",\"calls\":[],\"end\":\"finished\"}],\"next_attempt_at\":null,\"findings\":[],\"declines\":[],\"revision\":1,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}",
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "scheduled_tasks": {
+  "columns": [
+   "id",
+   "person",
+   "parent",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "stopped_activations": {
+  "columns": [
+   "activation_id"
+  ],
+  "rows": [
+   [
+    "act-before-stopped"
+   ]
+  ]
+ }
+}

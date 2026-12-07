@@ -5,9 +5,10 @@ shows what those steps carried. This test stops the open before the drop and com
 row of every table with what the build at ``0fbb79a5e``, the format step's base, left in the
 same file.
 
-``tests/planning/legacy/plans-after-earlier-steps.json`` was written by that build's own
-code: it opened a copy of each older plan file the tree keeps beside this test through its
-own ``SqlitePlanStore``, so every earlier step ran, and every row of every table was
+``tests/planning/legacy/plans-after-earlier-steps/`` was written by that build's own
+code, one file for each older plan file, named by it: it opened a copy of each older plan
+file the tree keeps beside this test through its own ``SqlitePlanStore``, so every earlier
+step ran, and every row of every table was
 recorded. Two steps read a record through its type, the cascade records' retirement (the
 files labelled 16 and 17) and the says' step's reading of an observation record (the files
 labelled 23 and below that hold one); each reads the shape that build stored
@@ -31,7 +32,16 @@ from ai_assistant.planning.sqlite_store import SqlitePlanStore
 pytestmark = pytest.mark.integration
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
-_AFTER: Final = json.loads((_LEGACY / "plans-after-earlier-steps.json").read_text())
+_AFTER: Final = {
+    path.stem: json.loads(path.read_text())
+    for path in (_LEGACY / "plans-after-earlier-steps").glob("*.json")
+}
+
+
+def test_every_older_plan_file_has_its_recorded_rows() -> None:
+    """The base's rows are one file per older plan file, nineteen in all."""
+    assert len(_AFTER) == 19
+
 
 #: The label the base build's steps leave a file at, and the one this build writes,
 #: restated rather than imported.

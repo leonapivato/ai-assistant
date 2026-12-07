@@ -1,0 +1,76 @@
+{
+ "activation_effects": {
+  "columns": [
+   "id",
+   "activation_id",
+   "claimed_seq",
+   "data",
+   "part_round",
+   "part_number",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": []
+ },
+ "approval_requests": {
+  "columns": [
+   "id",
+   "person",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "meta": {
+  "columns": [
+   "key",
+   "value"
+  ],
+  "rows": [
+   [
+    "schema_version",
+    "26"
+   ],
+   [
+    "observation_revision",
+    "1"
+   ]
+  ]
+ },
+ "observations": {
+  "columns": [
+   "episode_id",
+   "revision",
+   "last_call_us",
+   "data",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "activation:act-before-0393",
+    1,
+    1795856400000000,
+    "{\"episode\":\"activation:act-before-0393\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"state\":\"waiting\",\"attempts\":[{\"started_at\":\"2026-11-28T09:00:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-11-28T09:00:00Z\"}],\"end\":\"failed\"}],\"next_attempt_at\":\"2026-11-28T09:05:00Z\",\"findings\":[{\"id\":\"f-owner\",\"episode\":\"activation:act-before-0393\",\"claim\":\"The user's sister is called Ada.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":0}],\"candidate\":null,\"further_candidates\":[],\"relied_on\":null,\"supply\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-11-28T09:00:00Z\"},\"written\":[],\"outcome\":null,\"annotations\":{\"subjects\":[],\"involved\":[],\"why\":\"\",\"situations\":[],\"narrowing\":{\"reach\":\"owner\",\"note\":\"family\"}},\"framed\":[{\"memory\":{\"id\":\"observed:1\",\"content\":\"a framed memory observed:1\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"proposed\",\"set_at\":\"2026-11-28T09:00:00Z\"},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null},{\"memory\":{\"id\":\"observed:2\",\"content\":\"a framed memory observed:2\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"anyone\",\"people\":[],\"groups\":[]},\"set_by\":null,\"set_at\":null},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null}]},{\"id\":\"f-anyone\",\"episode\":\"activation:act-before-0393\",\"claim\":\"The flight is delayed.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":1}],\"candidate\":null,\"further_candidates\":[],\"relied_on\":null,\"supply\":{\"reach\":{\"kind\":\"anyone\",\"people\":[],\"groups\":[]},\"set_by\":null,\"set_at\":null},\"written\":[],\"outcome\":null,\"annotations\":null,\"framed\":[{\"memory\":{\"id\":\"observed:3\",\"content\":\"a framed memory observed:3\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"anyone\",\"people\":[],\"groups\":[]},\"set_by\":\"owner_act\",\"set_at\":\"2026-11-28T09:00:00Z\"},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null},{\"memory\":{\"id\":\"observed:4\",\"content\":\"a framed memory observed:4\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null}]}],\"declines\":[],\"revision\":1}",
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "scheduled_tasks": {
+  "columns": [
+   "id",
+   "person",
+   "parent",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "stopped_activations": {
+  "columns": [
+   "activation_id"
+  ],
+  "rows": []
+ }
+}

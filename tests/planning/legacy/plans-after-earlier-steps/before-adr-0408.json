@@ -1,0 +1,198 @@
+{
+ "activation_effects": {
+  "columns": [
+   "id",
+   "activation_id",
+   "claimed_seq",
+   "data",
+   "part_round",
+   "part_number",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "e-before-call",
+    "act-1",
+    1,
+    "{\"id\":\"e-before-call\",\"activation_id\":\"act-1\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"book_stay\",\"values_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"decision_id\":\"d-e-before-call\",\"place\":null,\"position\":null,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "m-before-sent",
+    "act-1",
+    2,
+    "{\"id\":\"m-before-sent\",\"activation_id\":\"act-1\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":null,\"values_digest\":null,\"decision_id\":null,\"place\":\"c-1\",\"position\":7,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "m-before-open",
+    "act-before-2",
+    3,
+    "{\"id\":\"m-before-open\",\"activation_id\":\"act-before-2\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":null,\"values_digest\":null,\"decision_id\":null,\"place\":\"c-1\",\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "e-before-part",
+    "act-2",
+    4,
+    "{\"id\":\"e-before-part\",\"activation_id\":\"act-2\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"book_stay\",\"values_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"decision_id\":\"d-e-before-part\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":{\"round\":\"q-round\",\"part\":1}}",
+    "q-round",
+    1,
+    "person",
+    "person:owner"
+   ],
+   [
+    "ask-q-before-used",
+    "act-ask",
+    5,
+    "{\"id\":\"ask-q-before-used\",\"activation_id\":\"act-ask\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"request_approval\",\"values_digest\":\"780337ecab058f05f532832bc666727ae7cbbe882722ed03f5ded497a1210c11\",\"decision_id\":\"d-ask-q-before-used\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null,\"request\":\"q-before-used\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "e-before-ticket",
+    "act-approval",
+    6,
+    "{\"id\":\"e-before-ticket\",\"activation_id\":\"act-approval\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"book_stay\",\"values_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"decision_id\":\"d-e-before-ticket\",\"place\":null,\"position\":null,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-01-01T01:00:00Z\",\"part\":null,\"ticket\":\"q-before-used\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "ask-q-before-pending",
+    "act-ask",
+    7,
+    "{\"id\":\"ask-q-before-pending\",\"activation_id\":\"act-ask\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"request_approval\",\"values_digest\":\"7ec5ecdcd3e3d2c69e8b3ca04b6695f87e3d9a38ea00de627b1c9500e6a99e11\",\"decision_id\":\"d-ask-q-before-pending\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null,\"request\":\"q-before-pending\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "ask-q-before-pin",
+    "act-ask",
+    8,
+    "{\"id\":\"ask-q-before-pin\",\"activation_id\":\"act-ask\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"request_approval\",\"values_digest\":\"1b01d5401d20ba71edbeaa7ab7bba06ee7501a594ddd2c058f8f1eb2bf0f98d5\",\"decision_id\":\"d-ask-q-before-pin\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null,\"request\":\"q-before-pin\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-t-before",
+    "act-1",
+    9,
+    "{\"id\":\"spawn-t-before\",\"activation_id\":\"act-1\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"c0153ec820f2db81b70488c76a51bb08153775e4b06b8467fba988ea70730274\",\"decision_id\":\"d-spawn-t-before\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "approval_requests": {
+  "columns": [
+   "id",
+   "person",
+   "written_seq",
+   "data"
+  ],
+  "rows": [
+   [
+    "q-before-used",
+    "person:owner",
+    1,
+    "{\"id\":\"q-before-used\",\"person\":\"person:owner\",\"activation_id\":\"act-ask\",\"round\":\"r1\",\"call\":{\"tool\":{\"id\":\"stays\",\"capability\":\"book_stay\",\"description\":\"Book a stay.\",\"risk_level\":\"high\",\"reversibility\":\"irreversible\",\"side_effecting\":true,\"reads\":[],\"writes\":[],\"discloses\":[],\"cost\":{\"basis\":\"free\",\"amount\":null,\"currency\":null},\"idempotency\":\"none\",\"effect\":\"world\",\"leaves_hub\":true,\"result\":\"no_outside_text\",\"outcome_can_be_unknown\":true,\"safe_to_repeat\":false,\"idempotency_window\":null,\"latency\":null,\"system_supplied\":[],\"parameters_schema\":{\"type\":\"object\",\"properties\":{\"hotel\":{\"type\":\"string\"}},\"required\":[\"hotel\"]}},\"values\":{\"hotel\":\"the hotel of q-before-used\"},\"binding\":null,\"deliberate_repeat\":false,\"replaces\":[]},\"why\":\"You asked me to book the stay for the trip.\",\"written_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"state\":\"approved\",\"answer\":{\"who\":\"user_tap_on_telegram_card\",\"at\":\"2026-01-01T01:00:00Z\",\"person\":null,\"level\":null},\"ticket\":\"used\",\"spent_by\":\"e-before-ticket\",\"cards\":[],\"pushed_to\":null}"
+   ],
+   [
+    "q-before-pending",
+    "person:owner",
+    2,
+    "{\"id\":\"q-before-pending\",\"person\":\"person:owner\",\"activation_id\":\"act-ask\",\"round\":\"r1\",\"call\":{\"tool\":{\"id\":\"stays\",\"capability\":\"book_stay\",\"description\":\"Book a stay.\",\"risk_level\":\"high\",\"reversibility\":\"irreversible\",\"side_effecting\":true,\"reads\":[],\"writes\":[],\"discloses\":[],\"cost\":{\"basis\":\"free\",\"amount\":null,\"currency\":null},\"idempotency\":\"none\",\"effect\":\"world\",\"leaves_hub\":true,\"result\":\"no_outside_text\",\"outcome_can_be_unknown\":true,\"safe_to_repeat\":false,\"idempotency_window\":null,\"latency\":null,\"system_supplied\":[],\"parameters_schema\":{\"type\":\"object\",\"properties\":{\"hotel\":{\"type\":\"string\"}},\"required\":[\"hotel\"]}},\"values\":{\"hotel\":\"the Savoy\"},\"binding\":null,\"deliberate_repeat\":false,\"replaces\":[]},\"why\":\"You asked me to book the stay for the trip.\",\"written_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"state\":\"pending\",\"answer\":null,\"ticket\":null,\"spent_by\":null,\"cards\":[{\"place\":{\"kind\":\"channel\",\"channel_type\":\"telegram\",\"instance_id\":\"line\"},\"position\":3,\"token\":\"tok-before-pending\"}],\"pushed_to\":null}"
+   ],
+   [
+    "q-before-pin",
+    "person:owner",
+    3,
+    "{\"id\":\"q-before-pin\",\"person\":\"person:owner\",\"activation_id\":\"act-ask\",\"round\":\"r1\",\"call\":{\"tool\":{\"id\":\"pin\",\"capability\":\"pin\",\"description\":\"The pin call.\",\"risk_level\":\"low\",\"reversibility\":\"recoverable\",\"side_effecting\":true,\"reads\":[],\"writes\":[],\"discloses\":[],\"cost\":{\"basis\":\"free\",\"amount\":null,\"currency\":null},\"idempotency\":\"natural\",\"effect\":\"own_records\",\"leaves_hub\":false,\"result\":\"no_outside_text\",\"outcome_can_be_unknown\":false,\"safe_to_repeat\":true,\"idempotency_window\":null,\"latency\":null,\"system_supplied\":[],\"parameters_schema\":{\"type\":\"object\",\"properties\":{\"memory\":{\"type\":\"string\"}},\"required\":[\"memory\"]}},\"values\":{\"memory\":\"memory-robin\"},\"binding\":null,\"deliberate_repeat\":false,\"replaces\":[],\"wording\":\"Robin is vegetarian.\"},\"why\":\"You asked me to book the stay for the trip.\",\"written_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"state\":\"denied\",\"answer\":{\"who\":\"user_tap_on_telegram_card\",\"at\":\"2026-01-01T01:00:00Z\",\"person\":null,\"level\":null},\"ticket\":null,\"spent_by\":null,\"cards\":[],\"pushed_to\":null}"
+   ]
+  ]
+ },
+ "meta": {
+  "columns": [
+   "key",
+   "value"
+  ],
+  "rows": [
+   [
+    "schema_version",
+    "26"
+   ],
+   [
+    "observation_revision",
+    "1"
+   ]
+  ]
+ },
+ "observations": {
+  "columns": [
+   "episode_id",
+   "revision",
+   "last_call_us",
+   "data",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "activation:act-before-1",
+    1,
+    1767225600000000,
+    "{\"episode\":\"activation:act-before-1\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"state\":\"processed\",\"attempts\":[{\"started_at\":\"2026-01-01T00:00:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-01-01T00:00:00Z\"}],\"end\":\"finished\"}],\"next_attempt_at\":null,\"findings\":[{\"id\":\"f1\",\"episode\":\"activation:act-before-1\",\"claim\":\"The user's sister is called Ada.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-before-1\",\"message\":0}],\"candidate\":\"effect-remember\",\"further_candidates\":[],\"relied_on\":null,\"supply\":null,\"written\":[],\"outcome\":{\"at\":\"2026-01-01T00:00:00Z\",\"ruling\":\"accept\",\"writes\":[{\"memory\":\"memory-ada\",\"operations\":[\"create\",\"add_support\"],\"track_record\":null}],\"unwritten\":null,\"unclear\":[],\"asked\":[]},\"annotations\":null,\"framed\":[]},{\"id\":\"f2\",\"episode\":\"activation:act-before-1\",\"claim\":\"The report said the flight is delayed.\",\"rests_on\":[{\"part\":\"evidence_item\",\"episode\":\"activation:act-before-1\",\"digest\":0,\"item\":1}],\"candidate\":null,\"further_candidates\":[],\"relied_on\":null,\"supply\":null,\"written\":[],\"outcome\":{\"at\":\"2026-01-01T00:00:00Z\",\"ruling\":null,\"writes\":[],\"unwritten\":\"not_kept\",\"unclear\":[],\"asked\":[]},\"annotations\":null,\"framed\":[]}],\"declines\":[],\"revision\":1}",
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "scheduled_tasks": {
+  "columns": [
+   "id",
+   "person",
+   "parent",
+   "written_seq",
+   "data"
+  ],
+  "rows": [
+   [
+    "t-before",
+    "person:owner",
+    "act-1",
+    1,
+    "{\"id\":\"t-before\",\"person\":\"person:owner\",\"author\":\"assistant\",\"author_person\":null,\"setting_level\":\"none\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-01-01T12:00:00Z\"},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"when\":{\"kind\":\"now\"},\"places\":[],\"instruction\":\"do the step t-before\",\"parent\":\"act-1\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-01-01T00:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-01-01T00:00:00Z\",\"state\":\"pending\",\"activations\":[],\"second_try\":false,\"ended_at\":null}]}"
+   ]
+  ]
+ },
+ "stopped_activations": {
+  "columns": [
+   "activation_id"
+  ],
+  "rows": [
+   [
+    "act-before-stopped"
+   ]
+  ]
+ }
+}
