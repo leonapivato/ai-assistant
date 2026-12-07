@@ -1,6 +1,6 @@
 # 427. A place is its person's own because they have power over it, whoever may read or write there
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: an amending decision. ADR-0425 left one case as built and marked it as not asked of the
   owner: a chat whose audience names more than one person, a group or anyone is no person's own
