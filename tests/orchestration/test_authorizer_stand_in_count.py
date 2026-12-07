@@ -20,6 +20,7 @@ import structlog
 from sight_support import SIGHT, holder
 from structlog.testing import LogCapture, capture_logs
 from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
+from test_authorizer_say_check import _STARTING
 from test_authorizer_send_check import _ASK_EMAIL, _Allowing, _asking, _email_values, _sends
 
 from ai_assistant.core.config import Settings
@@ -32,12 +33,14 @@ from ai_assistant.core.types import (
     ApprovalRequest,
     ApprovalRequestState,
     ApprovalTap,
+    CallKind,
     CheckedFor,
     PermissionOutcome,
     PermissionRuling,
     PlanningRound,
     ProposedCall,
     RecordHome,
+    StartingTable,
     Sureness,
 )
 from ai_assistant.orchestration import authorizer
@@ -72,7 +75,7 @@ from ai_assistant.testing import (
     FakeAuditTrail,
     FakeEgressBinder,
     FakeMemoryStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePlanStore,
     FakeStoryStore,
     FakeToolRegistry,
@@ -90,7 +93,18 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 _APPROVALS: Final = "approvals:approvals"
-_LOOKUP: Final = _tool("lookup")
+_LOOKUP: Final = _tool("lookup", kinds=("any",))
+
+#: The say check's tables, and a search with a cost entered, whose table is anyone
+#: (ADR-0418 §3:15).
+_HUBS_STARTING: Final = (
+    *_STARTING,
+    StartingTable(
+        kind=CallKind(capability="search_web", name="any"),
+        default_threshold=Sureness.WEAK,
+        unknown_may=True,
+    ),
+)
 
 _OWNER_AT_WEAK: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),))
 _OWNER_AT_NORMAL: Final = CheckSubject(
@@ -103,7 +117,7 @@ _SEARCHED: Final = SayCheckFacts(
     level=Sureness.WEAK,
     sureness=Sureness.NORMAL,
     carries=WouldCarry(persons=(OWNER_PERSON_ID,)),
-    lines=(),
+    tables=(),
 )
 
 
@@ -128,7 +142,7 @@ class _Hub:
     owner's accounts, so each carries the fact on its binding; unbound, none does."""
 
     def __init__(self, policy: ActionPolicy, *, bound: bool) -> None:
-        self.lines = FakePermissionLineStore(now=_now)
+        self.tables = FakePermissionTableStore(now=_now)
         binder: FakeEgressBinder | None = None
         if bound:
             binder = FakeEgressBinder()
@@ -136,24 +150,40 @@ class _Hub:
             binder.register_egress(WEB_SEARCH, reference="conn-s", identity="search")
         self.memory = FakeMemoryStore(now=_now)
         self.plans = FakePlanStore()
-        self.trail = FakeAuditTrail(now=_now, lines=self.lines)
+        self.trail = FakeAuditTrail(now=_now, tables=self.tables)
         self.stage = AuthorizingStage(
             stores=holder(stories=FakeStoryStore(now=_now), memory=self.memory, plans=self.plans),
             registry=FakeToolRegistry((_LOOKUP, EMAIL, WEB_SEARCH, REQUEST_APPROVAL)),
             policy=policy,
             trail=self.trail,
             binder=binder,
-            lines=self.lines,
+            tables=self.tables,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
         )
 
     async def authorize(self, given: RoundToAuthorize) -> RoundAuthorization:
+        await self.tables.write_starting_tables(_HUBS_STARTING)
         episode = _episode()
         if await self.memory.get(episode.id) is None:
             await self.memory.add(episode)
         return await self.stage.authorize(given, sight=SIGHT)
+
+
+class _FloorAlone(_Allowing):
+    """A policy whose one ground is the lineage floor (ADR-0181 §5:2).
+
+    No conforming policy asks from ADR-0418's lane R (§6:17), the shipped one included; the
+    stage still reads a ``CONFIRM`` it is handed, and this one hands it, so the floor's count
+    is still reached.
+    """
+
+    async def decide(self, request: ActionRequest) -> PermissionRuling:
+        binding = request.egress_binding
+        if binding is not None and binding.planned_with_external_content:
+            return PermissionRuling(outcome=PermissionOutcome.CONFIRM, reason="the floor")
+        return PermissionRuling(outcome=PermissionOutcome.ALLOW, reason="allowed")
 
 
 def _bound(policy: ActionPolicy | None = None) -> _Hub:
@@ -227,51 +257,34 @@ async def test_a_search_after_a_search_held_by_the_hold_would_have_run(
     assert events == [_event("search_web", "stand_in", "run")]
 
 
-async def test_an_email_held_by_the_hold_would_ask_the_first_card_and_its_rule(
+async def test_an_email_already_asked_by_the_check_is_not_held_by_the_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """§6's evidence: the first card the switch puts in the hold's place. The email's bar is
-    normal, above the work's weak; its rule needs approval of every email besides."""
+    """The email's row is confirmed (ADR-0415 §5:1), so the built check, for the owner at
+    normal, already needs their yes, ahead of the hold, which holds nothing more."""
     given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
     decided, events = await _as_built(given, _unbound, monkeypatch)
     assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
-    assert events == [_event("send_email", "stand_in", "first_card", "rule")]
+    assert events == []
 
 
 # --- the lineage floor, on the bound path the live hub takes --------------------------------
 
 
-async def test_a_bound_search_after_a_search_is_held_by_the_floor(
+async def test_the_shipped_policy_holds_no_bound_call_on_the_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The search's binding carries the fact, so the policy confirms it (ADR-0181 §5:2) and
-    the hold is never reached; the check would run it, and the policy still asks on its
-    other grounds, the disclosure and unknown-cost floors."""
-    given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
-    decided, events = await _as_built(given, _bound, monkeypatch)
+    """ADR-0398 §2:3, ADR-0418 §6:19: the shipped policy reads the fact no more and asks on
+    no ground, so a bound search after a search runs and nothing is counted; a bound email
+    is asked by the check alone, its row confirmed."""
+    search = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
+    decided, events = await _as_built(search, _bound, monkeypatch)
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED]
+    assert events == []
+    email = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    decided, events = await _as_built(email, _bound, monkeypatch)
     assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
-    assert events == [_event("search_web", "lineage_floor", "run", "policy")]
-
-
-async def test_a_bound_email_after_outside_content_is_held_by_the_floor(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The check would ask its first card; the disclosure floor still asks, the email is
-    beyond the work's mark, and its rule needs approval."""
-    given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
-    decided, events = await _as_built(given, _bound, monkeypatch)
-    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
-    assert events == [_event("send_email", "lineage_floor", "first_card", "policy", "mark", "rule")]
-
-
-class _FloorAlone(_Allowing):
-    """A policy whose one ground is the lineage floor (ADR-0181 §5:2)."""
-
-    async def decide(self, request: ActionRequest) -> PermissionRuling:
-        binding = request.egress_binding
-        if binding is not None and binding.planned_with_external_content:
-            return PermissionRuling(outcome=PermissionOutcome.CONFIRM, reason="the floor")
-        return PermissionRuling(outcome=PermissionOutcome.ALLOW, reason="allowed")
+    assert events == []
 
 
 async def test_a_call_held_by_the_floor_alone_names_no_other_ground(
@@ -289,7 +302,7 @@ async def test_a_call_the_built_check_already_asks_of_says_so(
     policy's confirm is read; the floor's ruling carries the ground all the same."""
     given = _outside(_email(), check_for=_OWNER_AT_WEAK, say_check=_SEARCHED)
     _, events = await _as_built(given, lambda: _bound(_FloorAlone()), monkeypatch)
-    assert events == [_event("send_email", "lineage_floor", "first_card", "check", "mark", "rule")]
+    assert events == [_event("send_email", "lineage_floor", "first_card", "check", "mark")]
 
 
 async def test_a_bound_call_the_policy_allows_is_held_by_neither(
@@ -320,8 +333,8 @@ async def test_a_round_handed_nothing_to_read_counts_the_call_not_worked_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     given = _outside(_search(), check_for=_OWNER_AT_WEAK, say_check=None)
-    _, events = await _as_built(given, _bound, monkeypatch)
-    assert events == [_event("search_web", "lineage_floor", "not_worked_out", "policy", facts=None)]
+    _, events = await _as_built(given, lambda: _bound(_FloorAlone()), monkeypatch)
+    assert events == [_event("search_web", "lineage_floor", "not_worked_out", facts=None)]
 
 
 async def test_the_call_a_request_approval_asks_about_is_not_worked_out(
@@ -333,11 +346,9 @@ async def test_the_call_a_request_approval_asks_about_is_not_worked_out(
     given = replace(
         asking, round=asking.round.model_copy(update={"notes": "seen", "notes_marked": True})
     )
-    decided, events = await _as_built(given, _bound, monkeypatch)
+    decided, events = await _as_built(given, lambda: _bound(_FloorAlone()), monkeypatch)
     assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED]
-    assert events == [
-        _event("send_email", "lineage_floor", "not_worked_out", "policy", "mark", "rule")
-    ]
+    assert events == [_event("send_email", "lineage_floor", "not_worked_out", "check", "mark")]
 
 
 async def test_a_call_under_a_ticket_writes_no_event() -> None:
@@ -414,8 +425,9 @@ async def test_a_call_under_a_ticket_writes_no_event() -> None:
 # --- a count that never reaches a verdict ----------------------------------------------------
 
 
-class _SecondAsk(ThresholdActionPolicy):
-    """The built policy, which on the count's second ask, the fact cleared, stalls or raises."""
+class _SecondAsk(_FloorAlone):
+    """The floor's policy, which on the count's second ask, the fact cleared, stalls or
+    raises."""
 
     def __init__(self, how: str) -> None:
         super().__init__()
@@ -447,15 +459,15 @@ async def test_a_second_ask_that_stalls_or_raises_changes_nothing(
 
     given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
     with anyio.fail_after(5):
-        _, events = await _as_built(given, make, monkeypatch, plain=_bound())
+        _, events = await _as_built(given, make, monkeypatch, plain=_bound(_FloorAlone()))
     assert policies[0].asked == 1
     assert events == [
-        _event("send_email", "lineage_floor", "first_card", "policy_unknown", "mark", "rule")
+        _event("send_email", "lineage_floor", "first_card", "check", "policy_unknown", "mark")
     ]
 
 
-class _Locking(ThresholdActionPolicy):
-    """The built policy, ruling under a lock it holds across a wait, every ask alike."""
+class _Locking(_FloorAlone):
+    """The floor's policy, ruling under a lock it holds across a wait, every ask alike."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -481,7 +493,7 @@ async def test_a_second_ask_given_up_lets_go_of_what_it_held(
             assert decided == await off.authorize(given)
     assert await counting.trail.export() == await off.trail.export()
     assert _counted(logs) == 3 * [
-        _event("send_email", "lineage_floor", "first_card", "policy_unknown", "mark", "rule")
+        _event("send_email", "lineage_floor", "first_card", "check", "policy_unknown", "mark")
     ]
 
 
@@ -494,7 +506,7 @@ async def test_a_fault_in_the_count_is_logged_and_changes_nothing(
 
     monkeypatch.setattr(authorizer, "hold_counted", broken)
     given = _outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
-    counting, off = _bound(), _off(_bound(), monkeypatch)
+    counting, off = _bound(_FloorAlone()), _off(_bound(_FloorAlone()), monkeypatch)
     with capture_logs() as logs:
         decided = await counting.authorize(given)
     assert decided == await off.authorize(given)
@@ -503,14 +515,14 @@ async def test_a_fault_in_the_count_is_logged_and_changes_nothing(
     assert any(one["event"] == "stand_in_count_unrun" for one in logs)
 
 
-async def test_c2a_s_own_event_is_unchanged_beside_it() -> None:
-    """C2a's count still writes its one event for the email, as before this count."""
+async def test_c2a_s_own_event_is_counted_beside_it_as_ever() -> None:
+    """C2a's count writes its event only where the worked-out outcome differs, beside this
+    one: for the email, the built check and the worked-out one both ask, its row confirmed,
+    so it writes none."""
     hub = _bound(_FloorAlone())
     with capture_logs() as logs:
         await hub.authorize(_outside(_email(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED))
-    assert [one["worked_out"] for one in logs if one["event"] == "say_check_counted"] == [
-        "first_card_on_the_level"
-    ]
+    assert [one["worked_out"] for one in logs if one["event"] == "say_check_counted"] == []
 
 
 # --- the event's words -----------------------------------------------------------------------
@@ -565,7 +577,8 @@ async def test_the_second_ask_reads_the_policy_without_the_fact() -> None:
     )
     request = policy.requests[0]
     assert asks_without_the_floor(_FloorAlone(), request) is False
-    assert asks_without_the_floor(ThresholdActionPolicy(), request) is True
+    # The shipped policy asks on no ground (ADR-0418 §6:19), the fact cleared or not.
+    assert asks_without_the_floor(ThresholdActionPolicy(), request) is False
     assert request.egress_binding is not None
     assert request.egress_binding.planned_with_external_content is True
     assert len(policy.requests) == 2  # the built ask, and the count's own

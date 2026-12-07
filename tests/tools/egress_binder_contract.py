@@ -1416,29 +1416,24 @@ class EgressBinderContract(ABC):
         conjunction, which is what #1150 records and what §9's closing sentence is
         written against.
 
-        **The gate half is three assertions, because one outcome is not a
-        property.** ``CONFIRM`` alone would be satisfiable for reasons having
-        nothing to do with the span, so:
+        **The gate half is two assertions, because one outcome is not a
+        property.** The default policy's table holds no rule from ADR-0418's lane R
+        (§6:19), so it allows; what needs a yes is the check's, read of the call's
+        kind's rows, before the policy is asked. So:
 
         1. the ruling equals the ruling for the same call with a plain,
            system-selected body — the span's provenance and its *absent* tier moved
            nothing;
         2. it equals the ruling for a request carrying **no binding at all** — the
            gate's answer does not consult the binding, which is the whole of
-           ADR-0146 §5's fifth clause rather than the one field of it §9 names;
-        3. it is ``CONFIRM`` under the most permissive configuration the policy
-           admits — all four thresholds off — so the floor is not something a
-           deployment can turn off and reach ``ALLOW`` through.
+           ADR-0146 §5's fifth clause rather than the one field of it §9 names.
 
         **The real policy, deliberately, and it is the path's.**
         ``ThresholdActionPolicy`` is the only ``ActionPolicy``
-        ``ai_assistant.app.composition`` wires (authorizing takes
-        ``ThresholdActionPolicy(...)`` with the four thresholds from ``Settings``),
-        so exercising this class across its whole threshold space is exercising the
-        gate in the path for every deployment — which is why 3 above
-        is the assertion that answers "the gate in the path" and not merely "a
-        gate". A fake ``ActionPolicy`` would make the clause vacuous: a double that
-        never reads a tier proves only that the double does not.
+        ``ai_assistant.app.composition`` wires, so exercising it is exercising the
+        gate in the path for every deployment. A fake ``ActionPolicy`` would make the
+        clause vacuous: a double that never reads a tier proves only that the double does
+        not.
 
         ADR-0154 §4's condition 7 attests the un-configurability as the ground of
         designation — ``_DISCLOSURE_FLOOR`` is a module constant no constructor
@@ -1502,24 +1497,10 @@ class EgressBinderContract(ABC):
             )
         )
         unbound = await policy.decide(ActionRequest(tool=bound.tool, parameters=bound.parameters))
-        # Every threshold off: the most permissive policy this class can be built
-        # as, and the configuration under which an ``ALLOW`` would be reachable if
-        # the disclosure floor were a threshold rather than a constant.
-        permissive = await ThresholdActionPolicy(
-            confirm_at_risk=None,
-            confirm_at_reversibility=None,
-            deny_at_risk=None,
-            deny_at_reversibility=None,
-        ).decide(
-            ActionRequest(
-                tool=bound.tool, parameters=bound.parameters, egress_binding=bound.binding
-            )
-        )
 
-        assert ruling.outcome is PermissionOutcome.CONFIRM
+        assert ruling.outcome is PermissionOutcome.ALLOW
         assert ruling == unmarked
         assert ruling == unbound
-        assert permissive.outcome is PermissionOutcome.CONFIRM
         assert CREDENTIAL_LITERAL not in ruling.reason
 
     # --- ADR-0152 §1: the registry original and the returned pair -----------

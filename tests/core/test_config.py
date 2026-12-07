@@ -272,50 +272,22 @@ def test_load_settings_rejects_a_non_positive_tombstone_grace(
         load_settings()
 
 
-def test_permission_threshold_defaults_reproduce_the_policy_defaults() -> None:
-    # Unset, the four thresholds must match ThresholdActionPolicy's own
-    # constructor defaults so a deployment that configures nothing keeps today's
-    # gate: confirm at or above MEDIUM risk, confirm on an IRREVERSIBLE effect,
-    # deny nothing outright (#239).
+def test_the_confirm_thresholds_keep_their_defaults() -> None:
+    # Read by no rule since ADR-0418's lane R (§6:19), and kept as built.
     settings = Settings()
     assert settings.confirm_at_risk is RiskLevel.MEDIUM
     assert settings.confirm_at_reversibility is Reversibility.IRREVERSIBLE
-    assert settings.deny_at_risk is None
-    assert settings.deny_at_reversibility is None
 
 
-def test_permission_thresholds_accept_scale_members() -> None:
+def test_permission_thresholds_accept_scale_members_and_an_explicit_none() -> None:
     settings = Settings(
-        confirm_at_risk=RiskLevel.HIGH,
-        confirm_at_reversibility=Reversibility.RECOVERABLE,
-        deny_at_risk=RiskLevel.CRITICAL,
-        deny_at_reversibility=Reversibility.IRREVERSIBLE,
+        confirm_at_risk=RiskLevel.HIGH, confirm_at_reversibility=Reversibility.RECOVERABLE
     )
     assert settings.confirm_at_risk is RiskLevel.HIGH
     assert settings.confirm_at_reversibility is Reversibility.RECOVERABLE
-    assert settings.deny_at_risk is RiskLevel.CRITICAL
-    assert settings.deny_at_reversibility is Reversibility.IRREVERSIBLE
-
-
-def test_permission_thresholds_accept_an_explicit_none() -> None:
-    # None is a meaningful value on every knob — "never gate on this field alone"
-    # — not a stand-in for the default, so it must round-trip (#239).
-    settings = Settings(
-        confirm_at_risk=None,
-        confirm_at_reversibility=None,
-        deny_at_risk=None,
-        deny_at_reversibility=None,
-    )
-    assert settings.confirm_at_risk is None
-    assert settings.confirm_at_reversibility is None
-
-
-def test_permission_thresholds_below_their_confirm_pair_are_accepted() -> None:
-    # The policy accepts a deny threshold below its matching confirm one — the
-    # result only ever denies where it would otherwise ask, strictly safer — so
-    # config imposes no ordering either (#239, ADR-0021 §5).
-    settings = Settings(confirm_at_risk=RiskLevel.HIGH, deny_at_risk=RiskLevel.MEDIUM)
-    assert settings.deny_at_risk is RiskLevel.MEDIUM
+    unset = Settings(confirm_at_risk=None, confirm_at_reversibility=None)
+    assert unset.confirm_at_risk is None
+    assert unset.confirm_at_reversibility is None
 
 
 # "none" is the disable sentinel, not an off-scale value — it is tested as the
@@ -331,27 +303,15 @@ def test_off_scale_risk_threshold_is_rejected(value: str) -> None:
 @pytest.mark.parametrize("value", ["permanent", "Irreversible", "unknown"])
 def test_off_scale_reversibility_threshold_is_rejected(value: str) -> None:
     with pytest.raises(ValidationError):
-        Settings(deny_at_reversibility=value)  # type: ignore[arg-type]  # invalid input under test
+        Settings(confirm_at_reversibility=value)  # type: ignore[arg-type]  # invalid input under test
 
 
 @pytest.mark.parametrize("sentinel", ["none", "NONE", "None", " none "])
 def test_disable_sentinel_maps_a_threshold_to_none(sentinel: str) -> None:
-    # The sentinel a string-only channel (env) needs to reach a gate's ``None``:
-    # "never gate on this field alone". Case-insensitive, whitespace-tolerant, and
-    # it must not collide with any scale member (#239).
-    settings = Settings(confirm_at_risk=sentinel, deny_at_reversibility=sentinel)  # type: ignore[arg-type]  # sentinel string under test
+    # The sentinel a string-only channel (env) needs to reach a gate's ``None``.
+    settings = Settings(confirm_at_risk=sentinel, confirm_at_reversibility=sentinel)  # type: ignore[arg-type]  # sentinel string under test
     assert settings.confirm_at_risk is None
-    assert settings.deny_at_reversibility is None
-
-
-def test_permission_thresholds_parse_member_values_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("ASSISTANT_CONFIRM_AT_RISK", "high")
-    monkeypatch.setenv("ASSISTANT_DENY_AT_REVERSIBILITY", "irreversible")
-    settings = load_settings()
-    assert settings.confirm_at_risk is RiskLevel.HIGH
-    assert settings.deny_at_reversibility is Reversibility.IRREVERSIBLE
+    assert settings.confirm_at_reversibility is None
 
 
 @pytest.mark.parametrize(
@@ -359,17 +319,11 @@ def test_permission_thresholds_parse_member_values_from_the_environment(
     [
         ("ASSISTANT_CONFIRM_AT_RISK", "confirm_at_risk"),
         ("ASSISTANT_CONFIRM_AT_REVERSIBILITY", "confirm_at_reversibility"),
-        ("ASSISTANT_DENY_AT_RISK", "deny_at_risk"),
-        ("ASSISTANT_DENY_AT_REVERSIBILITY", "deny_at_reversibility"),
     ],
 )
 def test_each_threshold_can_be_disabled_from_the_environment(
     env_var: str, field: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The disable path over the production channel: every gate, including the two
-    # whose non-None default omission cannot reach, reaches ``None`` via its env
-    # var set to the sentinel. Without this an operator can tighten a gate but not
-    # switch it off — the configurability #239 exists to deliver.
     monkeypatch.setenv(env_var, "none")
     assert getattr(load_settings(), field) is None
 
@@ -377,9 +331,28 @@ def test_each_threshold_can_be_disabled_from_the_environment(
 def test_load_settings_rejects_an_off_scale_threshold_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ASSISTANT_DENY_AT_RISK", "catastrophic")
+    monkeypatch.setenv("ASSISTANT_CONFIRM_AT_RISK", "catastrophic")
     with pytest.raises(ConfigurationError, match="invalid configuration"):
         load_settings()
+
+
+@pytest.mark.parametrize("name", ["DENY_AT_RISK", "DENY_AT_REVERSIBILITY"], ids=str.lower)
+@pytest.mark.parametrize("value", ["critical", "irreversible", "none", "catastrophic"])
+def test_a_configuration_still_naming_the_refusal_settings_loads(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    """ADR-0423 §4:1, §4:2: the policy's two refusal settings retire, and a configuration
+    naming either loads as if it did not, whatever value it was given, with no refusal at
+    start and nothing kept, since ``Settings`` ignores a name it does not know."""
+    monkeypatch.setenv(f"ASSISTANT_{name}", value)
+
+    settings = load_settings()
+
+    field = name.lower()
+    assert field not in Settings.model_fields
+    assert not hasattr(settings, field)
+    assert field not in settings.model_dump()
+    assert settings.model_dump() == Settings().model_dump()
 
 
 # --- Model specs: the default and its fallbacks (ADR-0062, #353) -------------

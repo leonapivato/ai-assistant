@@ -115,20 +115,18 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
+    SOLE_KIND,
     BeliefBand,
     CapabilityEffect,
     CapabilityResult,
     CostBasis,
     DataTier,
-    DefaultGrant,
-    GrantHow,
     Idempotency,
     LabelKind,
     Memory,
     MemoryKind,
     Reversibility,
     RiskLevel,
-    Sureness,
     ToolCost,
     ToolDefinition,
     ToolFailure,
@@ -287,9 +285,10 @@ def _declared(
     - ``reads=(PERSONAL,)``: the assistant's records of the user.
     - ``risk_level=LOW``, ``discloses=()``, ``cost=FREE``, ``idempotency=NATURAL``:
       nothing leaves the device, nothing is spent, and a read twice is the same read.
-    - A default grant to anyone at a bar of none: a look-up of the hub's own records,
-      which anyone's voice may make with no card (ADR-0407 §8:1, §8:2); what it returns
-      is bounded by the work's sight and audience alone (§7:1).
+    - One kind, ``any`` (ADR-0423 §3:4), whose table starts as anyone (ADR-0418 §3's
+      table): a look-up of the hub's own records, which anyone's voice may make with no
+      card; what it returns is bounded by the work's sight and audience alone (ADR-0407
+      §7:1).
     """
     return ToolDefinition(
         id=_IDS.get(capability, capability),
@@ -308,7 +307,7 @@ def _declared(
         result=result,
         outcome_can_be_unknown=False,
         safe_to_repeat=True,
-        default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
+        kinds=(SOLE_KIND,),
         parameters_schema={
             "type": "object",
             "properties": dict(properties),

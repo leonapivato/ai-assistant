@@ -12,7 +12,7 @@ check counts (§7:2), and the offer the phases weigh (§10:2):
 - **what stays** (§3, §4's first paragraph): a reply into the person's own chat, a task's
   report, a plain request's text; a work that is no person's, a signal's, upkeep's or an
   authorless task's whose ``persons_work`` alone would name the owner among them, gaining
-  nothing; a place no person's own; a limit; the check of a send against the mark;
+  nothing; a place no person's own; the kind's rows; the check of a send against the mark;
 - **the three agree**: the authorizer, ``could_use``'s offer and Connections section, and the
   outcome the count works out.
 """
@@ -39,12 +39,15 @@ from test_authorizer_say_check import (
     _OWN_WORDS,
     _OWNER_AT_NORMAL,
     _SCHEDULE,
+    _STARTING,
     _TASK_WITH_A_STRANGER,
     _UNIDENTIFIED,
     _as_built,
+    _counted,
     _event,
     _read,
 )
+from test_authorizer_say_check import _Hub as _CountingHub
 from test_authorizer_say_check_decides import _Hub, _runs
 from test_authorizer_send_check import _sends
 from test_engine_phases import _CAPABILITIES
@@ -54,8 +57,8 @@ from test_phases_could_use import _DECLARED_BOOK
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     OWNER_PERSON_ID,
+    CallKind,
     CheckedFor,
     CheckOutcomeKind,
     PeopleSet,
@@ -73,9 +76,11 @@ from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
 )
 from ai_assistant.orchestration.channel_kinds import CONNECTION_KINDS
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.send_check import SendCheckMode
-from ai_assistant.testing import FakePermissionLineStore, FakePlaceSettingsStore
+from ai_assistant.permissions.starting_tables import starting_tables
+from ai_assistant.testing import FakePermissionTableStore, FakePlaceSettingsStore
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.activation_state import ActivationState
@@ -139,9 +144,27 @@ def _outcome(text: MessageVerdict) -> tuple[bool, bool, str | None]:
     return (text.allowed, text.needs_you, text.reason)
 
 
+#: The household's kind of text, a place's audience the owner's (ADR-0418 §4:8).
+_HOUSEHOLD: Final = CallKind(capability="send_text", name="to_household")
+
+
+async def _hub(**seams: Any) -> _Hub:
+    """The stage with the household's text held to the owner's rows alone: a default row at
+    normal and Unknown not let, so a text sorted to the household needs the owner where the
+    work holds anyone's voice, while one into the person's own place, sorted to themselves
+    (ADR-0411 §2:3), keeps its starting row that lets anyone (ADR-0415 §5:7)."""
+    hub = _Hub(**seams)
+    await hub.no_rows(_HOUSEHOLD)
+    await hub.tables.set_default_rows(
+        _HOUSEHOLD, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
+    )
+    return hub
+
+
 _SENT: Final = (True, False, None)
 _ASKED: Final = (False, True, authorizer._NOT_SURE_ENOUGH)
 _NOT_ASKED_THERE: Final = (False, False, authorizer._TEXT_NOT_ASKED_THERE)
+_NOT_LET: Final = (False, False, authorizer._NOT_GRANTED)
 
 
 # --- the reader (§2:2) ----------------------------------------------------------------------
@@ -211,8 +234,8 @@ async def test_a_text_into_another_of_the_persons_own_places_is_sent_no_card(
     asked (§3:6, §3:7); in the owner's work it is now covered at none, the owner's run and
     anyone's both allowed."""
     given = _text(place, input_place=came_from, own=True, check_for=_OWNER_AT_NORMAL)
-    before = await _Hub().authorize(replace(given, say_check=read, own_places={}))
-    after = await _Hub().authorize(replace(given, say_check=read))
+    before = await (await _hub()).authorize(replace(given, say_check=read, own_places={}))
+    after = await (await _hub()).authorize(replace(given, say_check=read))
 
     assert _outcome(_sent(before)) == as_built
     assert _outcome(_sent(after)) == _SENT
@@ -248,12 +271,12 @@ async def test_an_approvals_work_writes_into_the_persons_other_place_on_its_list
         asked_from=AskedFrom(places=(_CHAT,), read=True),
         places=(_CHAT, place),
     )
-    before = await _Hub().authorize(replace(given, own_places={}))
-    after = await _Hub().authorize(given)
+    before = await (await _hub()).authorize(replace(given, own_places={}))
+    after = await (await _hub()).authorize(given)
 
     assert _outcome(_sent(before)) == as_built
     assert _outcome(_sent(after)) == _SENT
-    off_the_list = await _Hub().authorize(replace(given, places=(_CHAT,)))
+    off_the_list = await (await _hub()).authorize(replace(given, places=(_CHAT,)))
     assert _outcome(_sent(off_the_list)) == (False, False, authorizer._OFF_THE_LIST)
 
 
@@ -271,8 +294,8 @@ async def test_the_rounds_own_message_into_the_persons_own_place_is_sent() -> No
         asked_from=AskedFrom(places=(_CHAT,), read=True),
         places=(_CHAT, _OTHER),
     )
-    before = await _Hub().authorize(replace(given, own_places={}))
-    after = await _Hub().authorize(given)
+    before = await (await _hub()).authorize(replace(given, own_places={}))
+    after = await (await _hub()).authorize(given)
 
     assert before.message is not None
     assert (before.message.allowed, before.message.reason) == (
@@ -289,7 +312,7 @@ async def test_the_rounds_own_message_into_the_persons_own_place_is_sent() -> No
 async def _alike(given: RoundToAuthorize, **hub: Any) -> RoundAuthorization:
     """``given`` decided with the owner's places read as the owner's own, and without: every
     verdict, message and ruling alike. The one with them."""
-    with_own, without = _Hub(**hub), _Hub(**hub)
+    with_own, without = await _hub(**hub), await _hub(**hub)
     after = await with_own.authorize(given)
     before = await without.authorize(replace(given, own_places={}))
     assert after.call_messages == before.call_messages
@@ -361,7 +384,7 @@ async def test_a_work_that_is_no_persons_gains_nothing(place: str, facts: dict[s
 @pytest.mark.parametrize("facts", _NO_PERSONS)
 async def test_a_work_that_is_no_persons_still_replies(facts: dict[str, Any]) -> None:
     """§3:1, ADR-0397 §6:5: its reply into the place its input came from, as a member of
-    anyone at none, under that place's kind's line."""
+    anyone at none, under ``send_text``'s ``reply`` kind's rows."""
     given = _text(_LINE, input_place=_LINE, own=True, **{"check_for": _NO_ONE, **facts})
     assert _outcome(_sent(await _alike(given))) == _SENT
 
@@ -376,15 +399,18 @@ async def test_a_place_not_the_persons_own_is_checked_as_before(read: SayCheckFa
     assert _outcome(_sent(await _alike(given))) == _ASKED
 
 
-@pytest.mark.parametrize("who", [OWNER_PERSON_ID, ANYONE_GROUP_ID])
-async def test_a_limit_on_text_still_stops_a_text_into_the_persons_own_place(who: str) -> None:
-    """§2:4, ADR-0379 §2:2: the line is weighed beside every other line, so a limit the
-    owner made decides, for the owner's run or for anyone's."""
-    hub = _Hub()
-    await hub.limit("send_text", who=who)
+async def test_the_rows_of_a_text_to_oneself_still_decide_a_text_into_the_persons_own_place() -> (
+    None
+):
+    """§2:4, ADR-0418 §10:2: the person's own place is sorted to themselves and read on that
+    kind's rows like any other, so with nobody on them the text is not done, for the owner's
+    run and anyone's (limits retired with ADR-0415 §4:11)."""
+    hub = await _hub()
+    await hub.no_rows(CallKind(capability="send_text", name="to_self"))
     given = _text(_OTHER, own=True, check_for=_OWNER_AT_NORMAL, say_check=_FORWARD)
     decided = await hub.authorize(given)
-    assert _outcome(_sent(decided)) == (False, False, authorizer._LIMITED)
+    assert _outcome(_sent(decided)) == (False, False, authorizer._NOT_GRANTED)
+    assert set(dict(_runs(_sent(decided).check)).values()) == {CheckOutcomeKind.NOT_DONE_NO_GRANT}
 
 
 async def test_a_text_beyond_the_works_mark_is_still_asked_or_not_sent() -> None:
@@ -402,7 +428,7 @@ async def test_a_text_beyond_the_works_mark_is_still_asked_or_not_sent() -> None
         say_check=_FORWARD,
     )
     deciding = SendCheckMode.DECIDE
-    beyond = await _Hub(send_check=deciding).authorize(given)
+    beyond = await (await _hub(send_check=deciding)).authorize(given)
     assert _outcome(_sent(beyond)) == (False, True, authorizer._BEYOND_THE_MARK)
     assert beyond.message is not None
     assert (beyond.message.allowed, beyond.message.reason) == (
@@ -410,23 +436,43 @@ async def test_a_text_beyond_the_works_mark_is_still_asked_or_not_sent() -> None
         authorizer._MESSAGE_BEYOND_THE_MARK,
     )
 
-    outside = await _Hub(send_check=deciding).authorize(replace(given, mark=PeopleSet.no_one()))
+    outside = await (await _hub(send_check=deciding)).authorize(
+        replace(given, mark=PeopleSet.no_one())
+    )
     assert _outcome(_sent(outside)) == (False, False, authorizer._MESSAGE_FOR_OUTSIDE_THE_MARK)
 
 
 # --- while the check counts: the outcome worked out (§7:2) -----------------------------------
 
 
+async def _as_built_tight(given: RoundToAuthorize) -> list[Any]:
+    """:func:`_as_built` over hubs whose household's text is held to the owner's rows alone,
+    as :func:`_hub`'s is."""
+    counting, plain = _CountingHub(), _CountingHub()
+    for hub in (counting, plain):
+        await hub.tables.write_starting_tables(_STARTING)
+        await hub.tables.set_default_rows(
+            _HOUSEHOLD, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
+        )
+    with capture_logs() as logs:
+        decided = await counting.authorize(given)
+    before = await plain.authorize(replace(given, say_check=None))
+    assert decided == before
+    assert await counting.trail.export() == await plain.trail.export()
+    return _counted(logs)
+
+
 async def test_counting_a_text_into_the_persons_own_place_is_worked_out_allowed() -> None:
-    """§7:2: built, the owner's text into the line's chat is allowed (``send_text``'s grant
-    at weak); worked out it took the first card on another, and wrote the event; now it is
-    worked out as allowed and writes none. Nothing built changes (``_as_built``)."""
+    """§7:2: built, the owner's text into the line's chat is allowed (the household's
+    default row at normal, the owner's run meeting it); worked out it took the first card
+    on another, and wrote the event; now it is worked out as allowed and writes none.
+    Nothing built changes (``_as_built``)."""
     given = _text(_LINE, own=True, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
 
-    assert await _as_built(replace(given, own_places={})) == [
+    assert await _as_built_tight(replace(given, own_places={})) == [
         _event("send_text", _TASK_WITH_A_STRANGER, built="allowed", worked="first_card_on_another")
     ]
-    assert await _as_built(given) == []
+    assert await _as_built_tight(given) == []
 
 
 async def test_counting_a_reply_still_says_it_is_one() -> None:
@@ -484,12 +530,14 @@ async def _shown(
 ) -> tuple[str, ...]:
     """The Connections section the phases weigh for a round over no made line; with no
     reader of a person's own place where not ``reader``, as built."""
+    tables = FakePermissionTableStore()
+    await tables.write_starting_tables(starting_tables((TEXT_CALL, _DECLARED_BOOK)))
     harness = phases_harness(
         tools=(_DECLARED_BOOK,),
         identities=_linked(),
         place_settings=places,
         phases={
-            "lines": FakePermissionLineStore(),
+            "tables": tables,
             "capabilities": (*_CAPABILITIES, str(_DECLARED_BOOK.capability)),
         },
     )
@@ -503,43 +551,45 @@ async def _shown(
     return tuple(one.place for one in working.shown_connections)
 
 
-async def test_the_offer_shows_the_persons_own_place_its_line_covers() -> None:
-    """§10:2: a person's work whose ceiling falls short of ``send_text``'s bar could reach
-    another conversation only by a card no conversation can carry, so it was hidden; read as
-    the author's own, its kind's line covers it, so it is shown, as the authorizer then sends
-    a text into it. The line's chat, which a card can name, was shown either way."""
+async def test_the_offer_shows_another_conversation_reader_or_not() -> None:
+    """§10:2 under rows: the offer weighs ``send_text`` on a connection under each of its
+    kinds (ADR-0418 §6:21), so a person's work at none is shown another conversation with
+    the reader of a person's own place or without it, the household's starting row letting
+    anyone (ADR-0415 §5:7); the line's chat, which a card can name, either way."""
     state, working = _a_task_at_none()
-    assert await _shown(state, working, reader=False) == (_LINE,)
+    assert await _shown(state, working, reader=False) == (_LINE, _OTHER)
     state, working = _a_task_at_none()
     assert await _shown(state, working) == (_LINE, _OTHER)
 
+
+async def test_the_authorizer_sends_into_the_persons_own_place_the_household_would_not() -> None:
+    """§10:2: with the household's text held to the owner's rows, a person's work at none
+    sends nothing into another conversation as the household's; read as the author's own,
+    its ``to_self`` kind's row covers it, so it is sent."""
     given = _text(_OTHER, input_place=_LINE, own=True, check_for=_OWNER_AT_NORMAL)
-    before = await _Hub().authorize(replace(given, say_check=_AT_NONE, own_places={}))
-    after = await _Hub().authorize(replace(given, say_check=_AT_NONE))
-    assert _outcome(_sent(before)) == _NOT_ASKED_THERE
+    before = await (await _hub()).authorize(replace(given, say_check=_AT_NONE, own_places={}))
+    after = await (await _hub()).authorize(replace(given, say_check=_AT_NONE))
+    # At none the author is read as Unknown, whom the household's rows do not let.
+    assert _outcome(_sent(before)) == _NOT_LET
     assert _outcome(_sent(after)) == _SENT
 
 
-async def test_the_offer_shows_no_place_not_the_persons_own() -> None:
-    """§3:2 through the phases' reader: a conversation set to anyone stays hidden, as the
-    authorizer, handed no entry for it, sends nothing into it."""
-    places = FakePlaceSettingsStore()
-    await places.set_start_level(_OTHER, PeopleSet.anyone())
-    state, working = _a_task_at_none()
-    assert await _shown(state, working, places=places) == (_LINE,)
-
+async def test_the_authorizer_sends_nothing_into_a_place_not_the_persons_own() -> None:
+    """§3:2: a conversation set to anyone is no one's own, so the phases hand the
+    authorizer no entry for it, and it sends nothing into it."""
     given = _text(_OTHER, input_place=_LINE, own=False, check_for=_OWNER_AT_NORMAL)
-    decided = await _Hub().authorize(replace(given, say_check=_AT_NONE))
-    assert _outcome(_sent(decided)) == _NOT_ASKED_THERE
+    decided = await (await _hub()).authorize(replace(given, say_check=_AT_NONE))
+    assert _outcome(_sent(decided)) == _NOT_LET
 
 
 async def test_the_offer_of_a_work_that_is_no_persons_gains_nothing() -> None:
-    """§3:1: an unidentified sender's work is shown its own place alone, the reader attached
-    or not."""
+    """§3:1: an unidentified sender's work is shown the same, the reader attached or not:
+    its own place, and another conversation the household's starting row lets anyone write
+    into (ADR-0415 §5:7, ADR-0418 §6:21)."""
     state, working = _kind_of_work("unidentified", decides=True)
     with_reader = await _shown(state, working)
     state, working = _kind_of_work("unidentified", decides=True)
-    assert with_reader == await _shown(state, working, reader=False) == (_LINE,)
+    assert with_reader == await _shown(state, working, reader=False) == (_LINE, _OTHER)
 
 
 async def test_the_phases_read_whose_own_each_messages_place_is_failing_closed() -> None:

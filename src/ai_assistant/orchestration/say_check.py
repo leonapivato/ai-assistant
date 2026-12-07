@@ -12,13 +12,13 @@ built reader of a work's facts returns (§1:3, §7:2). Where the authorizer's mo
   worked out beside ``started``, ``joined`` and ``persons_authority``, never in them.
 - **Whom the check would run for** (§2:2, §2:4, §6:5, :func:`runs_for`), each voice at its
   own strength (ADR-0407 §3:2, §3:3): each person at the level of context, and anyone's
-  voice at none; **the reply line** each kind declares (§6:1, :func:`reply_bar`), weighed
-  as a default line (§6:3, :func:`with_reply_line`), covering a reply and, in a person's
-  work, a text into a place that is that person's own (ADR-0411 §2:3); and **the join**
-  in its order, the first card's bar and the grant a ruling names (§2:5, §2:6, §3,
-  :func:`worked_out`). A work that carries an unidentified sender's authority and no
-  person's is checked as anyone alone, and a ruling names the made grant the run for
-  anyone's voice rests on (ADR-0406 §4:1, §4:3).
+  voice at none, each read against the call's kind's rows (ADR-0418 §10:2); and **the
+  join** in its order, the first card's bar and the row a ruling names (§2:5, §2:6, §3,
+  :func:`worked_out`). The reply lines each kind of connection declared retired with
+  lane R (ADR-0418 §6:20): a reply, and a text into a requester's own place, are kinds of
+  ``send_text`` with rows of their own (§4:8). A work that carries an unidentified
+  sender's authority and no person's is checked as anyone alone, and a ruling names the
+  row the run for anyone's voice rests on (ADR-0406 §4:1, §4:3).
 - **The mode** (§7:1, :class:`SayCheckMode`), fixed at the authorizer's construction, which
   refuses to be built deciding; and **the event** (§7:3, §7:5, :func:`counted`), in codes
   and levels alone, to the hub's log alone. A call under a ticket writes none.
@@ -49,13 +49,16 @@ from ai_assistant.core.types import (
     CheckOutcomeKind,
     CheckRun,
     HolderKind,
-    PermissionLine,
+    KindTable,
     Say,
     Sureness,
     senders_level,
 )
-from ai_assistant.orchestration.channel_kinds import connection_kind
-from ai_assistant.orchestration.permission_check import CheckSubject, check_call
+from ai_assistant.orchestration.permission_check import (
+    TAP_LEVEL_NEEDED,
+    CheckSubject,
+    check_call,
+)
 from ai_assistant.orchestration.said import say_kind
 
 if TYPE_CHECKING:
@@ -69,7 +72,6 @@ if TYPE_CHECKING:
         SayField,
         Sight,
         SupportHolder,
-        ToolDefinition,
         WorkFacts,
     )
     from ai_assistant.orchestration.activation_state import (
@@ -92,11 +94,9 @@ __all__ = [
     "ceiling_offer_counted",
     "ceiling_subject",
     "counted",
-    "reply_bar",
     "runs_for",
     "say_check_facts",
     "second_card_settled",
-    "with_reply_line",
     "worked_out",
     "would_carry",
 ]
@@ -118,19 +118,6 @@ _ADMITTED: Final = frozenset({OWNER_PERSON_ID})
 #: author, the writers of forwarded, quoted or relayed words in it, or both. An input whose
 #: parties are the assistant's statement, or are unknown, carries none.
 _AUTHORED: Final = frozenset({HolderKind.PERSON, HolderKind.UNKNOWN, HolderKind.OUTSIDE_SOURCE})
-
-#: The outcomes under which a grant covering a call applies at a level, one that asks
-#: counted alike (ADR-0379 §2:5, ADR-0367 §5:1): what §3:2's bar is read by.
-_A_GRANT_APPLIES: Final = frozenset(
-    {
-        CheckOutcomeKind.ALLOWED_ON_NO_LINE,
-        CheckOutcomeKind.ALLOWED_ON_MADE_GRANT,
-        CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL,
-    }
-)
-
-#: The levels, least first.
-_LEVELS: Final = tuple(sorted(Sureness, key=lambda level: level.rank))
 
 
 class SayCheckMode(StrEnum):
@@ -310,18 +297,18 @@ class SayCheckFacts:
         level: The work's level of context, as the state holds it.
         sureness: The work's sureness when it started, or ``None`` with no facts.
         carries: Whose authority the work would carry (:func:`would_carry`).
-        lines: The standing lines this round's offer was narrowed by, read by planning,
+        tables: The kinds' tables this round's offer was narrowed by, read by planning,
             which the count reads where the round's own check reads none: it reads no
-            line of its own (§7:2). ``None`` where none were read. A limit of the count
-            (#3872): a line made or removed between planning's read and authorizing is not
-            seen by the count of a round whose own check reads no line.
+            table of its own (§7:2). ``None`` where none were read. A limit of the count
+            (#3872): a row made or removed between planning's read and authorizing is not
+            seen by the count of a round whose own check reads no table.
     """
 
     say: SayField
     level: LevelField
     sureness: Sureness | None
     carries: WouldCarry
-    lines: tuple[PermissionLine, ...] | None = None
+    tables: tuple[KindTable, ...] | None = None
 
     @property
     def context_level(self) -> Sureness:
@@ -348,14 +335,14 @@ class SayCheckFacts:
                 persons=tuple(str(one) for one in self.carries.persons),
                 unidentified=bool(self.carries.unidentified),
             ),
-            lines=None
-            if self.lines is None
-            else tuple(PermissionLine.model_validate(one.model_dump()) for one in self.lines),
+            tables=None
+            if self.tables is None
+            else tuple(KindTable.model_validate(one.model_dump()) for one in self.tables),
         )
 
 
 def say_check_facts(
-    state: ActivationState, lines: tuple[PermissionLine, ...] | None = None
+    state: ActivationState, tables: tuple[KindTable, ...] | None = None
 ) -> SayCheckFacts:
     """What a round's worked-out check reads, from the activation's state as it stands.
 
@@ -366,7 +353,7 @@ def say_check_facts(
 
     Args:
         state: The activation's state when authorizing takes the round.
-        lines: The standing lines planning read for the round, or ``None``.
+        tables: The kinds' tables planning read for the round, or ``None``.
 
     Returns:
         Its say, level of context and sureness, and whose authority it would carry.
@@ -377,7 +364,7 @@ def say_check_facts(
         level=fold.level,
         sureness=state.sureness,
         carries=would_carry(state.worked_out_facts, state.trigger, state.joined),
-        lines=lines,
+        tables=tables,
     )
 
 
@@ -444,64 +431,6 @@ def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
     return tuple(runs)
 
 
-def reply_bar(place: str | None) -> Sureness | None:
-    """The bar of the reply line the kind of ``place`` declares, or ``None`` for none (§6:1).
-
-    Args:
-        place: The place a reply goes into, as an effect record names it.
-
-    Returns:
-        Its kind's reply bar; ``None`` where its kind declares none, or it names no place.
-    """
-    kind = None if place is None else connection_kind(place)
-    return None if kind is None else kind.reply_bar
-
-
-def with_reply_line(outcome: CheckOutcome, *, bar: Sureness, level: Sureness) -> CheckOutcome:
-    """``outcome`` with a reply line covering the call weighed beside its lines (§6:2, §6:3).
-
-    The reply line is a default line to anyone that allows at ``bar``, weighed as ADR-0379
-    §2 weighs one: a limit still decides (§2:2); an outcome that already allows stands, a
-    made grant still named (§2:3); otherwise, where the reply line applies at ``level``, it
-    allows on no line; and where it does not, it is a covering grant that falls short, so
-    no grant becomes a shortfall at its bar and a shortfall's bar is the least of the two
-    (§2:5). It covers a member of anyone and every person alike, and never no one.
-
-    Args:
-        outcome: The check's outcome over the standing lines and the tool's default line.
-        bar: The reply line's bar.
-        level: The level the check runs at.
-
-    Returns:
-        The outcome with the reply line weighed.
-    """
-    kind = outcome.kind
-    if kind is CheckOutcomeKind.NOT_DONE_LIMIT or outcome.allows:
-        return outcome
-    if level >= bar:
-        return CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_NO_LINE)
-    if kind is CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL:
-        return outcome
-    least = bar if outcome.bar is None else min(outcome.bar, bar)
-    return CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=max(least, Sureness.WEAK))
-
-
-def _outcome(  # noqa: PLR0913 — the lines, the call, and whom and how it is checked
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
-    *,
-    thing: str | None,
-    checked_for: CheckedFor,
-    met: str | None,
-    bar: Sureness | None,
-) -> CheckOutcome:
-    """One run's outcome, the reply line weighed where the call is a reply under one."""
-    made = check_call(lines, tool, thing=thing, checked_for=checked_for, met=met)
-    if bar is None or checked_for.kind is CheckedForKind.NO_ONE:
-        return made
-    return with_reply_line(made, bar=bar, level=checked_for.level)
-
-
 @dataclass(frozen=True, slots=True)
 class WorkedOut:
     """What §2 and §6 would make of one call or message.
@@ -509,10 +438,12 @@ class WorkedOut:
     Attributes:
         outcome: The worked-out outcome.
         runs: Each run's outcome, in :func:`runs_for`'s order.
-        bar: For a first card, the level a tap must reach (§3:2); ``None`` otherwise.
-        rests_on: The made grant a ruling would name, where the call is allowed: the one
-            its run for anyone's voice allowed it resting on, whatever other runs the check
-            made (ADR-0406 §4:3); otherwise the one a check run for one alone allowed it
+        bar: For a first card, the level a tap must reach (§3:2): ``normal``, from lane R
+            (:data:`~ai_assistant.orchestration.permission_check.TAP_LEVEL_NEEDED`);
+            ``None`` otherwise.
+        rests_on: The row a ruling would name, where the call is allowed: the one its run
+            for anyone's voice allowed it resting on, whatever other runs the check made
+            (ADR-0406 §4:3); otherwise the one a check run for one alone allowed it
             resting on (§2:6); ``None`` otherwise.
         refused: For a call not done by §2:5's first limb, what refused it for one whose
             authority the work carries: a limit before no grant (ADR-0367 §4:2), which the
@@ -550,54 +481,37 @@ def _joined(made: Sequence[tuple[SayRun, CheckOutcome]]) -> WorkedOutcome:
     return WorkedOutcome.ALLOWED
 
 
-def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, and who may be asked
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
+def worked_out(
+    table: KindTable | None,
     *,
     facts: SayCheckFacts,
-    thing: str | None,
-    met: str | None,
     reply: bool = False,
-    place: str | None = None,
     person: str | None,
     askable: bool = True,
-    own: str | None = None,
 ) -> WorkedOut:
-    """What §2, §3 and §6 would make of one call or message, from the lines the check read.
+    """What §2 and §3 would make of one call or message, from its kind's rows (§10:2).
 
-    The line ``place``'s kind declares covers a reply into it (§6:3), and, in a person's
-    work, a text into a place that is that person's own (ADR-0411 §2:3), whatever voices
-    the work holds: a work is a person's where it is the person's whom its first card would
-    ask, ``person`` and carrying that person's authority alone (ADR-0411 §2:1, §3:1). The
-    line is weighed beside every other line either way (§2:4), and a work that is no
-    person's gains nothing from it (ADR-0411 §3:1).
+    Each run reads the row its voice reads on the call's kind (ADR-0418 §10:2). A reply,
+    and a text into a place that is a requester's own, are kinds of ``send_text`` whose
+    rows are read as any kind's (§4:8), so nothing here covers a call beside its rows
+    (§6:20). ``reply`` is still read for whom a work that carries no authority runs for
+    (§6:5).
 
     Args:
-        lines: The standing made lines, as the built check read them.
-        tool: The call's declaration; ``send_text``'s for a round's own message (§6:4).
+        table: The call's kind's table, or ``None`` where it has none: a declaration
+            naming no kind, or a kind not held.
         facts: What the round reads (§2:1).
-        thing: The call's thing, as ADR-0376 §2:3 derives it.
-        met: The one connection a grant's condition is met for, as the built check has it.
         reply: Whether it is a reply (§6:1, §6:6).
-        place: For a reply, or a text into a place that is a person's own, the place it
-            goes into, whose kind's line covers it.
         person: The person whose work it is, or ``None`` (ADR-0368 §9:5).
         askable: Whether a card can ask about it: never for a round's own message (§3:6) or
             ``request_approval`` (§5:4).
-        own: For a text, the person whose own place ``place`` is (ADR-0411 §2:2), read
-            when it is authorized; ``None`` where it is no person's own.
 
     Returns:
-        The worked-out outcome, its runs, the first card's bar and the grant it rests on.
+        The worked-out outcome, its runs, the first card's bar and the row it rests on.
     """
     asked = person if person is not None and facts.carries == WouldCarry((person,)) else None
-    covered = reply or (own is not None and own == asked)
-    bar = reply_bar(place) if covered else None
     made = [
-        (
-            run,
-            _outcome(lines, tool, thing=thing, checked_for=run.checked_for, met=met, bar=bar),
-        )
+        (run, check_call(table, checked_for=run.checked_for))
         for run in runs_for(facts, reply=reply)
     ]
     outcome = _joined(made)
@@ -607,9 +521,9 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
         outcome = WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK
     elif outcome in _CARDS and not askable:
         outcome = WorkedOutcome.NOT_DONE
-    first_bar = None
-    if outcome in _FIRST_CARDS and asked is not None:
-        first_bar = _first_card_bar(lines, tool, thing=thing, met=met, person=asked, bar=bar)
+    # The level a tap must reach to answer a card (ADR-0377 §3:1 as ADR-0413 §4:8 replaces
+    # it), whichever row the card asks about.
+    first_bar = TAP_LEVEL_NEEDED if outcome in _FIRST_CARDS and asked is not None else None
     runs = tuple(CheckRun(checked_for=run.checked_for, outcome=one) for run, one in made)
     rests_on = _named_grant(runs) if outcome is WorkedOutcome.ALLOWED else None
     return WorkedOut(
@@ -622,7 +536,7 @@ def worked_out(  # noqa: PLR0913 — the lines, the call, what the round reads, 
 
 
 def _named_grant(runs: Sequence[CheckRun]) -> str | None:
-    """The made grant a ruling on an allowed call names, or ``None`` (§2:6, ADR-0406 §4:3).
+    """The row a ruling on an allowed call names, or ``None`` (§2:6, ADR-0406 §4:3).
 
     The run for anyone's voice's, where it allowed the call resting on a made grant,
     whatever other runs the check made: that grant applies to anyone at none, so to every
@@ -636,34 +550,6 @@ def _named_grant(runs: Sequence[CheckRun]) -> str | None:
     if held is None or held.kind is not CheckOutcomeKind.ALLOWED_ON_MADE_GRANT:
         return None
     return held.line
-
-
-def _first_card_bar(  # noqa: PLR0913 — the lines, the call, and whom it asks
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
-    *,
-    thing: str | None,
-    met: str | None,
-    person: str,
-    bar: Sureness | None,
-) -> Sureness:
-    """The first card's bar (§3:2): the least level at which a covering grant applies.
-
-    For the person the card asks, whichever ground asked it, never below weak (ADR-0379
-    §2:5's note); weak where no grant covers the call for them at any level.
-    """
-    for level in _LEVELS:
-        found = _outcome(
-            lines,
-            tool,
-            thing=thing,
-            checked_for=CheckedFor.for_person(person, level),
-            met=met,
-            bar=bar,
-        )
-        if found.kind in _A_GRANT_APPLIES:
-            return max(level, Sureness.WEAK)
-    return Sureness.WEAK
 
 
 def second_card_settled(worked: WorkedOut, *, person: str | None, holder: str | None) -> WorkedOut:
@@ -802,7 +688,7 @@ def ceiling_offer(
     """The capabilities the ceiling would offer, weighed beside the built set (§5:1).
 
     Args:
-        weigh: The built weighing of what a work's authority could use, over the lines,
+        weigh: The built weighing of what a work's authority could use, over the tables,
             declarations, connections, tickets and person the built offer was weighed by,
             for the subject handed it: it reads no record (ADR-0381 §6:4).
         built: The built set, by name.
@@ -827,7 +713,7 @@ def ceiling_offer_counted(
     The work's kind and bounds as ADR-0383 §11:2 codes them, its sureness, and how many
     capabilities the ceiling would add and how many take away (:func:`ceiling_offer`):
     counts and codes alone, to the hub's log alone (§7:5). Nothing is written for a pass
-    with no activation state, or where the lines could not be read (``weigh`` is
+    with no activation state, or where the tables could not be read (``weigh`` is
     ``None``), so the built check would not run. Synchronous, and reading nothing of its
     own, so it cannot stall the round; a fault is logged under a fixed event name and
     changes nothing built.
@@ -837,7 +723,7 @@ def ceiling_offer_counted(
         built: The built set, by name, which planning keeps for the work.
         met: The one connection a grant's condition is met for, as the built subject has it.
         weigh: The built weighing, for a subject handed it, over what the built offer was
-            weighed by; ``None`` where the lines could not be read.
+            weighed by; ``None`` where the tables could not be read.
     """
     try:
         if state is None or weigh is None:

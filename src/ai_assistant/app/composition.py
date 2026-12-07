@@ -154,12 +154,13 @@ from ai_assistant.permissions import (
     ConfiguredForecastDestination,
     ConfiguredSearchDestination,
     SqliteAuditTrail,
-    SqlitePermissionLineStore,
+    SqlitePermissionTableStore,
     SqlitePlaceSettingsStore,
     SqliteSourceGrantStore,
     SqliteSourceReadTrail,
     SqliteThingRecordStore,
     ThresholdActionPolicy,
+    starting_tables,
 )
 from ai_assistant.permissions.spend import SpendConfiguration
 from ai_assistant.planning import SqlitePlanStore
@@ -207,7 +208,7 @@ if TYPE_CHECKING:
         IdentityStore,
         MemoryStore,
         OutboundTransport,
-        PermissionLineStore,
+        PermissionTableStore,
         PlanStore,
         Reader,
         Secrets,
@@ -578,8 +579,9 @@ PROFILE_FIELD_CHARS: Final = 200
 #: person-model switch says, since an identity is not a person model (§2:6).
 IDENTITIES_FILENAME: Final = "identities.db"
 
-#: The line store's file under the data directory (ADR-0367 §3:6, ADR-0376 §4:8): the
-#: lines people make, grants and limits, with each making and removal, opened on every hub.
+#: The table store's file under the data directory: the line store's, which the table store
+#: succeeds in (ADR-0418 §3:12), every kind's table of rows with each change, opened on
+#: every hub. Its step from the line store's label drops the lines (§3:13).
 PERMISSION_LINES_FILENAME: Final = "permission_lines.db"
 
 #: The file of whose each connection and source is (ADR-0381 §3:1): one record per thing,
@@ -1360,19 +1362,19 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             now=_utcnow,
         )
         opened.append(identities.close)
-        # **ADR-0367 §3:6's line store, on its own file, on every hub.** The lines people
-        # make, grants and limits, each under an identifier never reused, keeping every
-        # making and removal (§3:5). It starts empty: no line is seeded, and a tool's
-        # default line is its declaration's, never the store's (ADR-0376 §3:3). The
-        # authorizer's check reads it and decides by it, first (ADR-0367 §4:1, §4:5), and
-        # the audit trail resolves a ruling resting on a grant in it (§4:6); the owner
-        # makes and removes lines through the engine's four members for them (ADR-0376
-        # §4). It reads no other store, and it is not ADR-0097's source grants (ADR-0367
-        # §14).
-        permission_lines = SqlitePermissionLineStore(
+        # **ADR-0418 §3's table store, in the line store's file, on every hub** (§3:12).
+        # Every kind's table of rows, each row under an identifier never reused, keeping
+        # every change. Opening a file the line store wrote steps it, dropping every line,
+        # standing or removed, on the owner's ruling recorded on issue #4008 (§3:13). The
+        # engine writes each registered declaration's kinds' starting tables as the hub
+        # starts (§3:16, :func:`~ai_assistant.permissions.starting_tables.starting_tables`);
+        # the authorizer's check reads its rows and decides by them (§10:2), and the audit
+        # trail resolves a ruling resting on a row (§6:15); the owner changes rows through
+        # the engine's row members (§9). It reads no other store.
+        permission_tables = SqlitePermissionTableStore(
             path=directory / PERMISSION_LINES_FILENAME, now=_utcnow
         )
-        opened.append(permission_lines.close)
+        opened.append(permission_tables.close)
         # **ADR-0381 §3:1's store of whose each thing is, on its own file, on every hub.**
         # Opening it is the start's writes (§4:1): before the engine below admits any
         # work, each thing this hub holds that has no record is recorded as the owner's,
@@ -1417,8 +1419,8 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # that selects its calendar period are read through one function.
             now=_utcnow,
             # ADR-0367 §3:6, §4:6: a ruling resting on a grant a person made names it,
-            # and the trail resolves that name in the line store opened above, reading.
-            lines=permission_lines,
+            # and the trail resolves that name in the table store opened above, reading.
+            tables=permission_tables,
             spend=SpendConfiguration(
                 currency=settings.world_spend_currency,
                 day_ceiling=settings.world_spend_day_ceiling,
@@ -2012,7 +2014,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 max_payload_bytes=settings.hub_max_frame_bytes - ENVELOPE_RESERVE_BYTES,
                 diagnostics=diagnostics,
                 tidy_up=tidy_up,
-                lines=permission_lines,
+                tables=permission_tables,
                 things=thing_records,
                 pass_stores=pass_stores,
             ),
@@ -2083,8 +2085,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # holds the owner's cards (ADR-0338 §2:2). Who tapped and the level are read
             # through the tapping account's link in the identity store and recorded on
             # the answer (ADR-0377 §2:2, §4:1), and a tap answers only its request's
-            # person, at the level its call needs, read from the **same** line store the
-            # authorizer's check reads (§3:1, §3:2).
+            # person, at normal (§3:1 as ADR-0413 §4:8 replaces it).
             line_cards = TelegramCards(
                 client=line_client,
                 intake=telegram_intake,
@@ -2095,7 +2096,6 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 identities=identities,
                 person=OWNER_PERSON_ID,
                 now=_utcnow,
-                lines=permission_lines,
             )
             telegram_line = TelegramLineSeams(
                 client=line_client,
@@ -2267,12 +2267,13 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
             # links, and the engine records it with each work's three facts beside the
             # channel-type rules, which still decide (ADR-0368 §1:3).
             identities=identities,
-            # ADR-0376 §4: the owner's four members for lines list, make and remove
-            # through the **same** line store the authorizer's check reads, so a line the
-            # owner makes is weighed on every call checked after it (§4:9); and a line's
-            # thing or condition may name each connection among the things this hub holds
-            # as it starts (ADR-0381 §2:1), less the schedule and the approvals (§2:4).
-            lines=permission_lines,
+            # ADR-0418 §9: the owner's five members for rows list and change through the
+            # **same** table store the authorizer's check reads, so a row the owner changes
+            # is read on every call checked after it; and §3:16: each time the hub starts,
+            # the engine hands the store the starting table of every kind a declaration it
+            # registers names, from the one table of values in `permissions/` (§3:14).
+            tables=permission_tables,
+            starting=starting_tables,
             held_things=held,
             # ADR-0381 §4:2: the **same** store the start wrote; an event's place, which
             # the hub comes to hold while running, is recorded as the owner's before the
@@ -2424,9 +2425,8 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 # And the identity store: no store reads it and it reads none, and
                 # nothing in the façade reads it yet.
                 _as_async(identities.close),
-                # And the line store: no store reads it and it reads none, and nothing in
-                # the façade reads it yet.
-                _as_async(permission_lines.close),
+                # And the table store: no store reads it and it reads none.
+                _as_async(permission_tables.close),
                 # And the store of whose each thing is: no store reads it and it reads
                 # none, and nothing in the façade reads it yet.
                 _as_async(thing_records.close),
@@ -2763,7 +2763,7 @@ class _PhaseSeams:
     tidy_up: StoryTidyUp
     pass_stores: BoundStores
     diagnostics: DiagnosticSink | None = None
-    lines: PermissionLineStore | None = None
+    tables: PermissionTableStore | None = None
     things: ThingRecordStore | None = None
 
 
@@ -2825,11 +2825,9 @@ def _build_phase_path(
     is its searcher's proposal, and the booking provider's two capabilities take the
     configured endpoint as their ``origin``, so planning is offered none of them.
     """
+    # ADR-0418 §6:17, §6:19, ADR-0423 §4:1: the policy's table holds no rule, so it is
+    # handed no threshold; it rules every call the check does not refuse, and asks nothing.
     policy = ThresholdActionPolicy(
-        confirm_at_risk=settings.confirm_at_risk,
-        confirm_at_reversibility=settings.confirm_at_reversibility,
-        deny_at_risk=settings.deny_at_risk,
-        deny_at_reversibility=settings.deny_at_reversibility,
         configured_search=_configured_search(
             settings.web_search_connection, _search_destinations(settings.web_search_origin)
         ),
@@ -2921,9 +2919,9 @@ def _build_phase_path(
             # store acting claims in.
             stores=pass_stores,
             binder=seams.binder,
-            # ADR-0367 §4:1, §4:5: the check reads the standing lines and decides, first;
+            # ADR-0418 §10:2: the check reads each call's kind's rows and decides, first;
             # ADR-0381 §6:1: whose yes a grant that asks needs is read from its record.
-            lines=seams.lines,
+            tables=seams.tables,
             things=seams.things,
             preference=Preference(TOOL_PREFERENCE),
             registered_search=(
@@ -2992,9 +2990,9 @@ def _build_phase_path(
         recall_digest_wait=PHASES_RECALL_DIGEST_DEADLINE,
         story_reads=story_reads,
         # ADR-0368 §8, ADR-0381 §6:3: what each work is offered and shown is narrowed to
-        # what its authority could use, read from the **same** line store the
+        # what its authority could use, read from the **same** table store the
         # authorizer's check reads, and, for the Connections section, the same records.
-        lines=seams.lines,
+        tables=seams.tables,
         things=seams.things,
         now=_utcnow,
         # #2964: planning tells the time in the user's zone, the one `Settings.timezone`

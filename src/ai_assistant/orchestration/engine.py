@@ -199,7 +199,7 @@ from ai_assistant.core.types import (
     user_message,
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
-from ai_assistant.orchestration import permission_lines as owners_lines
+from ai_assistant.orchestration import permission_tables as owners_tables
 from ai_assistant.orchestration import person_panel, place_acts
 from ai_assistant.orchestration.activation_coordinator import ActivationCoordinator
 from ai_assistant.orchestration.activation_state import (
@@ -315,7 +315,7 @@ from ai_assistant.orchestration.payloads import (
     page_argument,
     positive_page_argument,
 )
-from ai_assistant.orchestration.permission_check import level_needed, place_connection
+from ai_assistant.orchestration.permission_check import TAP_LEVEL_NEEDED, place_connection
 from ai_assistant.orchestration.person_block import person_zone
 from ai_assistant.orchestration.person_calls import recorded_wording
 from ai_assistant.orchestration.phase_path import (
@@ -409,7 +409,7 @@ if TYPE_CHECKING:
         MemoryStore,
         NotificationPolicy,
         NotificationStore,
-        PermissionLineStore,
+        PermissionTableStore,
         PlaceSettingsStore,
         PlanStore,
         SourceReadTrail,
@@ -425,6 +425,7 @@ if TYPE_CHECKING:
         ActivationUnderstanding,
         ApprovalRequest,
         BeliefBand,
+        CallKind,
         ChannelTarget,
         ChatChanges,
         ChatDevice,
@@ -437,19 +438,17 @@ if TYPE_CHECKING:
         DueOccurrence,
         EncodableText,
         GrantableSource,
-        GrantHow,
         GrantScope,
         HeldNotification,
         Identifier,
         InputSender,
+        KindTable,
         LinkedAccount,
         LowerLinkResult,
-        MakeLineResult,
         MessageReceipt,
         NonBlankEncodableText,
         NotificationPreferences,
         PermissionDecision,
-        PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
         PersonModelView,
@@ -459,8 +458,8 @@ if TYPE_CHECKING:
         RecordedCall,
         RecordedChannelTrigger,
         RecordedInvocation,
-        RemoveLineResult,
         RequestingDevice,
+        RowChange,
         RulePush,
         ScheduledTask,
         SecretValue,
@@ -468,6 +467,7 @@ if TYPE_CHECKING:
         SourceReadRecord,
         SpendTotal,
         SpokenAudio,
+        StartingTable,
         StoryHeader,
         StoryLogPage,
         StoryNoteOutcome,
@@ -1722,7 +1722,8 @@ class Engine:
         account_connections: Sequence[AccountConnection] = (),
         connections_recent: int = DEFAULT_CONNECTIONS_RECENT,
         identities: IdentityStore | None = None,
-        lines: PermissionLineStore | None = None,
+        tables: PermissionTableStore | None = None,
+        starting: Callable[[Sequence[ToolDefinition]], Sequence[StartingTable]] | None = None,
         held_things: Sequence[ThingKey] = (),
         things: ThingRecordStore | None = None,
         place_settings: PlaceSettingsStore | None = None,
@@ -2096,14 +2097,17 @@ class Engine:
                 whose work each is and whose authority it carries (ADR-0368 §2, §9).
                 ``None`` is a store that cannot be read: every message is read as
                 ADR-0374 rules for links that cannot be read.
-            lines: The line store (ADR-0367 §3:6), the **same** one the authorizer's
-                check reads, so a line the owner makes is one the check weighs on every
-                call after it (ADR-0376 §4:9). The owner's four members for lines list,
-                make and remove through it (§4); ``None`` is a hub that holds no made
-                line, which lists the default lines alone.
+            tables: The table store (ADR-0418 §3), the **same** one the authorizer's
+                check reads, so a row the owner changes is one the check reads on every
+                call after it. The owner's five members for rows list and change through
+                it (§9); ``None`` is a hub that holds no table, whose five members raise
+                the store's error.
+            starting: What the composition root hands for each declaration the hub
+                registers: the starting table of every kind they name (ADR-0418 §3:14 to
+                §3:16), written by :meth:`start` each time the hub starts. ``None`` writes
+                none.
             held_things: The things the hub holds as it starts, as their records are
-                keyed (ADR-0381 §2:1): the connections among them that a line may name
-                are those a line's thing or condition may name (ADR-0376 §2:4, §4:5).
+                keyed (ADR-0381 §2:1).
                 None by default, where no connection may be named.
             things: The store of whose each thing is (ADR-0381 §3), the **same** one the
                 start wrote: an event's place, which the hub comes to hold while running,
@@ -2395,9 +2399,9 @@ class Engine:
         self._account_connections = tuple(account_connections)
         self._connections_recent = connections_recent
         self._identities = identities
-        # ADR-0376 §4: the line store and the connections a line may name that the hub has.
-        self._lines = lines
-        self._line_connections = owners_lines.nameable_connections(held_things)
+        # ADR-0418 §9: the table store, and the starting tables the hub writes as it starts.
+        self._tables = tables
+        self._starting_tables = starting
         # ADR-0381 §4:2: an event's place, recorded as the owner's before it is read.
         self._things = things
         self._places_recorded: set[str] = set()
@@ -2600,9 +2604,27 @@ class Engine:
                 an episode a dead process left open could not be closed (ADR-0286 §7).
             NotificationOutboxError: If the outbox or the records it reconciles
                 against cannot be read or written.
+            PermissionTableStoreError: If the starting tables cannot be written
+                (ADR-0418 §3:16).
         """
         self._reject_if_closing()
         return await self._tracked(self._start(), "start")
+
+    async def _write_starting_tables(self) -> None:
+        """Write the starting table of every kind a registered declaration names (§3:16).
+
+        The store writes a kind's table once, the step that first holds it (§3:2), so a
+        start after the first writes only the kinds a declaration names anew; a row the
+        owner changed stays as changed. Nothing is written where no table store, or no
+        starting tables, are wired.
+        """
+        if self._tables is None or self._starting_tables is None:
+            return
+        written = await self._tables.write_starting_tables(
+            tuple(self._starting_tables(await self._declared()))
+        )
+        if written:
+            _log.info("permission_starting_tables_written", kinds=len(written))
 
     async def _start(self) -> None:
         """Close what a dead process left open, then sweep, then reconcile.
@@ -2612,6 +2634,9 @@ class Engine:
         left open is frozen ``interrupted`` / ``hub_stopped`` before anything sweeps
         or reads its conversation.
         """
+        # ADR-0418 §3:16: each kind a declaration the hub registers names that the table
+        # store has never held gets its starting table, before any work is admitted.
+        await self._write_starting_tables()
         await self._close_open_episodes_once()
         await self._conversations.sweep_deletions()
         await self._conversations.reclaim()
@@ -7448,7 +7473,6 @@ class Engine:
             partial(self._approval_facts, self._stores.memory(sight)),
             request_id,
             choice,
-            lines=self._lines,
             identities=self._identities,
             device=device,
             now=self._now(),
@@ -7520,102 +7544,150 @@ class Engine:
             checked=True,
         )
 
-    # --- the owner's permission lines (ADR-0376 §4 to §7) --------------------
+    # --- the owner's permission tables (ADR-0418 §9) -------------------------
     #
-    # Answered by :mod:`~ai_assistant.orchestration.permission_lines` over the line store
-    # this engine was handed, the tools its phases declare and the connections the hub
-    # holds, as the canonical fake answers them. Each is the owner's own act, reached only
-    # through the command row (§6:2, §6:3), and nothing in a work calls one (§6:1): the
-    # command line is their only caller (§6:6). A line made here is recorded and listed,
-    # and the check decides by it every call it checks after (§4:9).
+    # Answered by :mod:`~ai_assistant.orchestration.permission_tables` over the table store
+    # this engine was handed, the tools its phases declare and the identity store, as the
+    # canonical fake answers them. Each is the owner's own act, reached only through the
+    # command row (§9:4), and nothing in a work calls one (ADR-0415 §6:8): the command line
+    # is their only caller. A change made here bears on every call checked after it.
 
     async def _declared(self) -> tuple[ToolDefinition, ...]:
         """Every tool the running hub declares, each once: none without the phases."""
         return () if self._phases is None else await self._phases.declared()
 
-    async def permission_lines(self) -> tuple[PermissionLineEntry, ...]:
-        """Every line that stands, one entry each (ADR-0376 §4:2, §5).
+    async def permission_tables(self) -> tuple[KindTable, ...]:
+        """Every held kind's table, with its standing rows (ADR-0418 §9:2).
 
-        Each kind's reply line among them once the check's mode decides (ADR-0397 §6:7),
-        as :attr:`_check_decides` reads it; none while it counts (§1:3).
-
-        Measured whole against the contract limit and never truncated (§4:2).
+        Measured whole against the contract limit and never truncated.
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            PermissionLineStoreError: If the line store cannot be read.
+            PermissionTableStoreError: If the table store cannot be read, or none is wired.
             OversizedValueError: If the listing does not fit the contract limit.
         """
         self._reject_if_closing()
+        return await self._tracked(
+            owners_tables.permission_tables(self._tables), "permission_tables", checked=True
+        )
 
-        async def listed() -> tuple[PermissionLineEntry, ...]:
-            # ADR-0397 §6:7: the reply lines, listed once the check decides (§1:3).
-            return await owners_lines.permission_lines(
-                self._lines, await self._declared(), reply_lines=self._check_decides
+    async def add_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Make a row naming ``speaker`` on ``kind``, by the owner's act (§9:3, §3:4).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the table store cannot be read or written.
+        """
+        self._reject_if_closing()
+        held = owners_tables.kind_argument(kind)
+        named = owners_tables.speaker_argument(speaker)
+        check_arguments("add_row", max_bytes=self._max_payload_bytes, kind=held, speaker=named)
+
+        async def changed() -> RowChange:
+            return await owners_tables.add_row(
+                self._tables,
+                held,
+                named,
+                tools=await self._declared(),
+                identities=self._identities,
             )
 
-        return await self._tracked(listed(), "permission_lines", checked=True)
+        return await self._tracked(changed(), "add_row", checked=True)
 
-    async def make_grant(  # noqa: PLR0913 — ADR-0376 §4:3's six parts of a grant, keyword-only
-        self,
-        *,
-        who: Identifier,
-        action: Identifier,
-        how: GrantHow,
-        bar: Sureness,
-        thing: Identifier | None = None,
-        condition: Identifier | None = None,
-    ) -> MakeLineResult:
-        """Make a grant, by the owner's act (ADR-0376 §4:3, §4:5).
+    async def set_row_threshold(
+        self, *, kind: CallKind, speaker: Identifier, threshold: Sureness
+    ) -> RowChange:
+        """Replace ``speaker``'s row on ``kind`` by one at ``threshold`` (§9:3, §3:5).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an identifier is blank or unwritable, ``how`` is not one of its
-                two values, or ``bar`` is not one of the four.
-            PermissionLineStoreError: If the line store cannot be read or written.
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the table store cannot be read or written.
         """
         self._reject_if_closing()
-        line = owners_lines.grant_arguments(
-            who=who, action=action, how=how, bar=bar, thing=thing, condition=condition
+        held = owners_tables.kind_argument(kind)
+        named = owners_tables.speaker_argument(speaker)
+        level = owners_tables.threshold_argument(threshold)
+        check_arguments(
+            "set_row_threshold",
+            max_bytes=self._max_payload_bytes,
+            kind=held,
+            speaker=named,
+            threshold=level,
         )
-        check_arguments("make_grant", max_bytes=self._max_payload_bytes, **line.arguments())
-        return await self._tracked(self._made(line), "make_grant", checked=True)
 
-    async def make_limit(
-        self, *, who: Identifier, action: Identifier, thing: Identifier | None = None
-    ) -> MakeLineResult:
-        """Make a limit, by the owner's act (ADR-0376 §4:4, §4:5).
+        async def changed() -> RowChange:
+            return await owners_tables.set_row_threshold(
+                self._tables,
+                held,
+                named,
+                level,
+                tools=await self._declared(),
+                identities=self._identities,
+            )
+
+        return await self._tracked(changed(), "set_row_threshold", checked=True)
+
+    async def remove_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Remove ``speaker``'s standing row on ``kind``, by the owner's act (§9:3, §3:6).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an identifier is blank or unwritable.
-            PermissionLineStoreError: If the line store cannot be read or written.
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the table store cannot be read or written.
         """
         self._reject_if_closing()
-        line = owners_lines.limit_arguments(who=who, action=action, thing=thing)
-        check_arguments("make_limit", max_bytes=self._max_payload_bytes, **line.arguments())
-        return await self._tracked(self._made(line), "make_limit", checked=True)
+        held = owners_tables.kind_argument(kind)
+        named = owners_tables.speaker_argument(speaker)
+        check_arguments("remove_row", max_bytes=self._max_payload_bytes, kind=held, speaker=named)
 
-    async def _made(self, line: owners_lines.LineArguments) -> MakeLineResult:
-        """Make the line ``line`` names, against what this hub declares and has (§4:5)."""
-        return await owners_lines.make_line(
-            self._lines, line, tools=await self._declared(), connections=self._line_connections
-        )
+        async def changed() -> RowChange:
+            return await owners_tables.remove_row(
+                self._tables,
+                held,
+                named,
+                tools=await self._declared(),
+                identities=self._identities,
+            )
 
-    async def remove_line(self, line_id: Identifier) -> RemoveLineResult:
-        """Remove a made line, by the owner's act (ADR-0376 §4:6).
+        return await self._tracked(changed(), "remove_row", checked=True)
+
+    async def set_default_rows(
+        self, *, kind: CallKind, unknown_may: bool, default_threshold: Sureness | None = None
+    ) -> RowChange:
+        """Set ``kind``'s default row and whether Unknown may, together (§9:3, §3:7).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If ``line_id`` is not an identifier.
-            PermissionLineStoreError: If the line store cannot be read or written.
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the table store cannot be read or written.
         """
         self._reject_if_closing()
-        named = identifier(line_id, name="line_id")
-        check_arguments("remove_line", max_bytes=self._max_payload_bytes, line_id=named)
-        return await self._tracked(
-            owners_lines.remove_line(self._lines, named), "remove_line", checked=True
+        held = owners_tables.kind_argument(kind)
+        level = (
+            None
+            if default_threshold is None
+            else owners_tables.threshold_argument(default_threshold, name="default_threshold")
         )
+        may: object = unknown_may
+        if not isinstance(may, bool):
+            msg = f"unknown_may must be a bool, got {describe_untrusted(may)}"
+            raise ValueError(msg)
+        check_arguments(
+            "set_default_rows",
+            max_bytes=self._max_payload_bytes,
+            kind=held,
+            default_threshold=level,
+            unknown_may=may,
+        )
+
+        async def changed() -> RowChange:
+            return await owners_tables.set_default_rows(
+                self._tables, held, level, unknown_may=may, tools=await self._declared()
+            )
+
+        return await self._tracked(changed(), "set_default_rows", checked=True)
 
     async def _approval_facts(
         self, memory: Bound[MemoryStore], requests: Sequence[ApprovalRequest]
@@ -10220,13 +10292,12 @@ def _cut_entry(
     return best
 
 
-async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the tap, the lines, link, device, instant and bound
+async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the tap, link, device, instant and bound
     plans: Bound[PlanStore],
     facts_of: Callable[[Sequence[ApprovalRequest]], Awaitable[Mapping[str, CardFacts]]],
     request_id: str,
     choice: ApprovalChoice,
     *,
-    lines: PermissionLineStore | None,
     identities: IdentityStore | None,
     device: RequestingDevice,
     now: datetime,
@@ -10242,10 +10313,9 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
     nothing of it, as a request that is not the person's (ADR-0377 §3:5).
 
     A tap from the request's person on a request it could answer now, pending and before
-    its expiry, answers it only at or above the level its call needs, read from the lines
-    as they stand now (§3:1, §3:2,
-    :func:`~ai_assistant.orchestration.permission_check.level_needed`). Below it, or where
-    the level cannot be read, it changes nothing and wakes nothing, and is answered
+    its expiry, answers it only at or above ``normal`` (§3:1 as ADR-0413 §4:8 replaces it,
+    :data:`~ai_assistant.orchestration.permission_check.TAP_LEVEL_NEEDED`). Below it, it
+    changes nothing and wakes nothing, and is answered
     ``not_answered`` beside the request as the panel shows it (§3:3, §3:4); where another
     tap answered the request meanwhile, with its state, as a later tap is (§4:9).
 
@@ -10260,8 +10330,6 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
         facts_of: Reads what the request's card shows beside it.
         request_id: The request tapped.
         choice: Approve or Deny.
-        lines: The line store a tap's level is read against, or ``None`` where none is
-            wired, which holds no made line: the tools' default lines alone decide it.
         identities: The identity store the tapper's link is read from, or ``None``
             where none is wired.
         device: The requesting device, whose hub chat account the tap arrived by.
@@ -10287,9 +10355,9 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
             _log.info("approval_tap_refused", stage="approval_panel", reason="not_the_persons")
         return ApprovalPanelTap(answer=ApprovalPanelTapAnswer.UNKNOWN), False
     request = found[0]
-    if await _panel_tap_falls_short(lines, request, tapper, now=now):
+    if _panel_tap_falls_short(request, tapper, now=now):
         # ADR-0377 §3:3, §3:4: nothing marked, nothing woken; the request as it now
-        # stands, read again, since another tap may have answered it while the lines were
+        # stands, read again, since another tap may have answered it while the tap was
         # read, and a later tap is answered with the state the first gave it (§4:9).
         again = await plans.approval_requests([request_id])
         request = again[0] if again else request
@@ -10335,30 +10403,18 @@ def _unanswered(entry: ApprovalPanelEntry) -> ApprovalPanelTapAnswer:
     return ApprovalPanelTapAnswer.ALREADY_ANSWERED
 
 
-async def _panel_tap_falls_short(
-    lines: PermissionLineStore | None,
-    request: ApprovalRequest,
-    tapper: InputSender,
-    *,
-    now: datetime,
-) -> bool:
-    """Whether a panel tap by the request's person falls below its call's level (§3:1).
+def _panel_tap_falls_short(request: ApprovalRequest, tapper: InputSender, *, now: datetime) -> bool:
+    """Whether a panel tap by the request's person falls below ``normal`` (§3:1).
 
     Only a request a tap could answer now, pending and before its expiry, is weighed: on
-    any other the store's step changes nothing whoever tapped. The level is read from the
-    lines as they stand now (ADR-0377 §3:2); where they cannot be read, or the reading
-    fails, it falls short, the closed direction, logged under a fixed event name with a
-    code-owned reason. Never raises but for a cancellation.
+    any other the store's step changes nothing whoever tapped. The level a tap must reach
+    is ``normal`` (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it), the built condition kept
+    beside a ticket's call being checked at ``confirmed`` (ADR-0418 §10:2), which reads no
+    row for the level: a row's threshold is the ticket's call's to meet, not the tap's.
     """
     if card_state(request, now=now) != "pending":
         return False
-    try:
-        standing = () if lines is None else await lines.standing()
-        needed = level_needed(standing, request.call, person=request.person)
-    except Exception:  # a fault in the read is no level, never a lower one
-        _log.warning("approval_tap_not_answered", stage="approval_panel", reason="lines_unread")
-        return True
-    if tapper.level < needed:
+    if tapper.level < TAP_LEVEL_NEEDED:
         _log.info("approval_tap_not_answered", stage="approval_panel", reason="below_level")
         return True
     return False

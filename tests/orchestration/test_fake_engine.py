@@ -75,7 +75,12 @@ from episode_inspection_contract import (
 )
 from linked_accounts_contract import CONFIGURED, LINKS_LIMIT, LinkedAccountsSubject
 from pending_candidates_contract import PENDING_AT, PENDING_LIMIT, PendingCandidatesSubject
-from permission_lines_contract import DECLARED, HELD, LINES_LIMIT, PermissionLinesSubject
+from permission_tables_contract import (
+    DECLARED,
+    GUEST,
+    TABLES_LIMIT,
+    PermissionTablesSubject,
+)
 from person_model_contract import (
     PERSON_BUDGET,
     PERSON_LIMIT,
@@ -134,7 +139,7 @@ from ai_assistant.testing import (
     FakeAssistantEngine,
     FakeIdentityStore,
     FakeMemoryStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePlanStore,
 )
 
@@ -207,15 +212,17 @@ def _linked(*, store: bool = True) -> LinkedAccountsSubject:
     return LinkedAccountsSubject(engine=built, identities=identities)
 
 
-def _lines(*, store: bool = True) -> PermissionLinesSubject:
-    """A fake at the listing's bound over an empty line store, ``DECLARED`` and ``HELD``."""
-    lines = FakePermissionLineStore()
-    built = FakeAssistantEngine(max_payload_bytes=LINES_LIMIT)
+def _tables(*, store: bool = True) -> PermissionTablesSubject:
+    """A fake at the listing's bound over an empty table store, ``DECLARED`` and ``GUEST``."""
+    tables = FakePermissionTableStore()
+    identities = FakeIdentityStore()
+    identities.hold_identity(GUEST)
+    built = FakeAssistantEngine(max_payload_bytes=TABLES_LIMIT)
     if store:
-        built.lines = lines
+        built.tables = tables
     built.declared_tools = DECLARED
-    built.held_things = HELD
-    return PermissionLinesSubject(engine=built, lines=lines)
+    built.identities = identities
+    return PermissionTablesSubject(engine=built, tables=tables, identities=identities)
 
 
 def _approvals() -> ApprovalsPanelSubject:
@@ -303,14 +310,14 @@ class TestFakeAssistantEngineContract(AssistantEngineContract):
         return _linked(store=False).engine
 
     @pytest.fixture
-    def permission_lines_subject(self) -> PermissionLinesSubject:
-        """The canonical fake handed a line store, the declared tools and the held things."""
-        return _lines()
+    def permission_tables_subject(self) -> PermissionTablesSubject:
+        """The canonical fake handed a table store, the declared tools and an identity store."""
+        return _tables()
 
     @pytest.fixture
-    def permission_lines_storeless(self) -> AssistantEngine:
-        """The canonical fake with no line store, as it is built."""
-        return _lines(store=False).engine
+    def permission_tables_storeless(self) -> AssistantEngine:
+        """The canonical fake with no table store, as it is built."""
+        return _tables(store=False).engine
 
     @pytest.fixture
     def place_acts_subject(self) -> PlaceActsSubject:

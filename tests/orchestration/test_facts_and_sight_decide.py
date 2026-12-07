@@ -45,13 +45,10 @@ from ai_assistant.core.types import (
     ChannelInput,
     CheckedFor,
     ClaimedAuthor,
-    GrantHow,
     InputSender,
     JoinedInput,
-    LineParts,
     NewConversation,
     PeopleSet,
-    PermissionLineKind,
     RecordedInputMessage,
     RecordHome,
     Say,
@@ -75,6 +72,7 @@ from ai_assistant.orchestration.activation_state import (
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import Block, BlockKind, handed_round, handed_understanding
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.phase_path import (
     PhasePath,
@@ -82,14 +80,17 @@ from ai_assistant.orchestration.phase_path import (
     Scheduling,
 )
 from ai_assistant.orchestration.planning import PlaceWindow
+from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.say_check import SayCheckMode
+from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
 from ai_assistant.orchestration.work_facts import check_runs_for, persons_authority
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeMemoryStore,
     FakeModelProvider,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePersonModelStore,
     FakePlanStore,
     FakeStoryStore,
@@ -664,20 +665,14 @@ def _noting(monkeypatch: pytest.MonkeyPatch) -> list[RoundToAuthorize]:
     return handed
 
 
-async def _lines() -> FakePermissionLineStore:
-    """A grant the owner made, so the check runs over a line (ADR-0376)."""
-    lines = FakePermissionLineStore()
-    await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action="book",
-            how=GrantHow.ALLOWED,
-            bar=Sureness.WEAK,
-        ),
-        by=OWNER_PERSON_ID,
+async def _tables() -> FakePermissionTableStore:
+    """The starting tables of the calls these turns can make, so the check reads rows
+    (ADR-0418 §3:14)."""
+    tables = FakePermissionTableStore()
+    await tables.write_starting_tables(
+        starting_tables((REMEMBER_CANDIDATE, TEXT_CALL, *TASK_SCHEDULER_CALLS))
     )
-    return lines
+    return tables
 
 
 def _relaying() -> FakeModelProvider:
@@ -706,7 +701,7 @@ async def test_a_relayed_paste_through_the_engine(
         replying(),
         understanding=understanding_stage(model=_relaying()),
         identities=_linked(),
-        phases={"lines": await _lines()},
+        phases={"tables": await _tables()},
     )
     _deciding(harness, decides=decides)
     try:
@@ -735,7 +730,7 @@ async def test_the_owners_own_chat_turn_through_the_engine_is_the_same_in_both_m
     the owner at their level, its episode records the owner's facts, and no freezing count
     is written, in either mode."""
     handed = _noting(monkeypatch)
-    harness = phases_harness(replying(), identities=_linked(), phases={"lines": await _lines()})
+    harness = phases_harness(replying(), identities=_linked(), phases={"tables": await _tables()})
     _deciding(harness, decides=decides)
     try:
         with capture_logs() as logs:
@@ -838,14 +833,15 @@ async def test_a_relayed_pastes_spawn_takes_the_first_card_once_the_authorizer_d
     """ADR-0407 §3:2 to §3:4, §4:3, §8:3, through the engine with its authorizer deciding:
     the relay mark adds anyone's voice and the owner keeps their strength, so the spawn, a
     write and a person's, is checked for the owner at normal and for anyone at none; anyone's
-    voice falls short, and the call comes back needing the owner's yes, setting no task."""
+    voice has no row on a spawn (Unknown may not, ADR-0415 §5:12), and the call comes back
+    needing the owner's yes, setting no task."""
     completer = _responder(_spawning(delay_minutes=90), _silent)
     decisions: list[Any] = []
     harness = phases_harness(
         completer,
         task_scheduler=seams(),
         understanding=understanding_stage(model=_relaying()),
-        phases={"lines": FakePermissionLineStore()},
+        phases={"tables": await _tables()},
     )
     harness.engine._say_check = SayCheckMode.DECIDE
     authorizing = harness.engine._phases._authorizing  # type: ignore[union-attr]
@@ -873,5 +869,5 @@ async def test_a_relayed_pastes_spawn_takes_the_first_card_once_the_authorizer_d
     assert verdict.check is not None
     assert [(run.checked_for, run.outcome.kind.value) for run in verdict.check.runs] == [
         (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), "allowed_on_no_line"),
-        (CheckedFor.anyone(), "needs_yes_shortfall"),
+        (CheckedFor.anyone(), "not_done_no_grant"),
     ]

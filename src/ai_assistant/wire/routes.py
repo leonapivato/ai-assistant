@@ -123,13 +123,13 @@ class Route(StrEnum):
 #: which holds every role (ADR-0298 §3:2), reaches them whatever level any link stands
 #: at (ADR-0373 §5:1).
 #:
-#: ADR-0376 §6:2 places ``permission_lines``, ``make_grant``, ``make_limit`` and
-#: ``remove_line``, the owner's listing of the lines that stand, a grant, a limit and a
-#: removal, in the command-or-query row, as §8 records against ADR-0298 §5:1's table, so
-#: a request from a device without the command role is refused before dispatch. **No
-#: line, level or lowering gates them** (§6:5): this row alone admits a call, and the
-#: hub's own machine, which holds every role (ADR-0298 §3:2), reaches the listing and the
-#: removal whatever lines stand.
+#: ADR-0418 §9:4 places ``permission_tables``, ``add_row``, ``set_row_threshold``,
+#: ``remove_row`` and ``set_default_rows``, the owner's listing of the kinds' tables and
+#: the four row commands, in the command-or-query row, as the four line members it
+#: replaces stood (ADR-0376 §6:2), so a request from a device without the command role is
+#: refused before dispatch. **No row, level or lowering gates them** (ADR-0418 §9:4,
+#: ADR-0415 §6:8): this row alone admits a call, and the hub's own machine, which holds
+#: every role (ADR-0298 §3:2), reaches each whatever rows stand.
 #:
 #: ADR-0385 §7:2 places ``export_domain``, the owner's export of one domain, in the
 #: command-or-query row, as §10:1 records against ADR-0298 §5:1's table, so a request from
@@ -149,6 +149,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "connect_keyless_account",
             "connected_accounts",
             "accept_person_suggestion",
+            "add_row",
             "create_story",
             "dismiss_person_suggestion",
             "disconnect_account",
@@ -166,15 +167,13 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "link_story",
             "linked_accounts",
             "lower_link",
-            "make_grant",
-            "make_limit",
             "merge_stories",
             "move_story_members",
             "my_devices",
             "notification_preferences",
             "notifications",
             "pending_candidates",
-            "permission_lines",
+            "permission_tables",
             "person_model",
             "pin_memory",
             "places",
@@ -184,12 +183,14 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "recent_grants",
             "recent_invocations",
             "recent_reads",
-            "remove_line",
+            "remove_row",
             "remove_style_mark",
             "reprovision_account",
             "revoke",
             "set_notification_preferences",
+            "set_default_rows",
             "set_profile_field",
+            "set_row_threshold",
             "set_start_level",
             "spend_totals",
             "split_story",

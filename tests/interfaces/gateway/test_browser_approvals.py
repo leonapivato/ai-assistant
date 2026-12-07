@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from approvals_panel_contract import (
     APPROVALS_AT,
-    BOOK_AT_STRONG,
     hold_asking_episode,
     hold_request,
 )
@@ -32,11 +31,16 @@ from playwright.async_api import expect
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.types import (
     APPROVAL_WHY_MAX_CHARS,
+    HUB_DEVICE_ID,
+    OWNER_PERSON_ID,
+    Account,
     ApprovalGiver,
     ApprovalRequestState,
     ApprovalTap,
+    Sureness,
 )
-from ai_assistant.testing import FakeMemoryStore, FakePlanStore
+from ai_assistant.orchestration.work_facts import CHAT_ACCOUNT_KIND
+from ai_assistant.testing import FakeIdentityStore, FakeMemoryStore, FakePlanStore
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -207,16 +211,23 @@ async def test_a_tap_after_the_cards_is_answered_with_the_requests_state(
 
 
 @_WIDTHS
-async def test_a_tap_below_its_calls_level_is_said_and_leaves_the_request_waiting(
+async def test_a_tap_below_normal_is_said_and_leaves_the_request_waiting(
     gateway_browser: Browser, tmp_path: Path, viewport: ViewportSize
 ) -> None:
-    """ADR-0377 §3:3, §3:4: the hub answers ``not_answered``; the page says, in words of
-    its own naming no level, that the tap did not answer the request, and the request is
-    still shown waiting, with its buttons."""
+    """ADR-0377 §3:3, §3:4: a tap through the hub machine's link lowered to weak, below
+    normal (§3:1 as ADR-0413 §4:8 replaces it): the hub answers ``not_answered``; the page
+    says, in words of its own naming no level, that the tap did not answer the request,
+    and the request is still shown waiting, with its buttons."""
     async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
         heard = _complaints(drive.page)
         plans = _stores(drive)
-        await hold_request(plans, "approval:1", why=_WHY, tool=BOOK_AT_STRONG)
+        machine = Account(kind=CHAT_ACCOUNT_KIND, identifier=HUB_DEVICE_ID)
+        identities = FakeIdentityStore(configured=(machine,))
+        link = await identities.find_link(machine)
+        assert link is not None
+        await identities.lower(link.id, Sureness.WEAK, by=OWNER_PERSON_ID)
+        drive.engine.identities = identities
+        await hold_request(plans, "approval:1", why=_WHY)
         await _open(drive)
         pending = drive.page.locator("#approvals-pending .approval-row")
         await expect(pending).to_have_count(1)

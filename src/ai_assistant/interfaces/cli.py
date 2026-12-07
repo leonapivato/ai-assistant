@@ -220,7 +220,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Final, NamedTuple, TextIO, assert_never, final
 
 import typer
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.text import Text
@@ -261,6 +261,7 @@ from ai_assistant.core.types import (
     ApprovalGiver,
     Belief,
     BeliefBand,
+    CallKind,
     ChannelIdentity,
     ChatDevice,
     ChatStreamEnd,
@@ -274,7 +275,6 @@ from ai_assistant.core.types import (
     DevicesChangedChange,
     DiscloserProvenance,
     EgressBinding,
-    GrantHow,
     GrantScope,
     HolderKind,
     MemoryKind,
@@ -327,10 +327,10 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.interfaces import (
     episode_inspection,
-    line_inspection,
     link_inspection,
     person_inspection,
     story_inspection,
+    table_inspection,
 )
 from ai_assistant.interfaces.devices import this_device as _this_device
 from ai_assistant.interfaces.gateway import Disclosure, Note, run_gateway
@@ -3359,22 +3359,6 @@ def links_list() -> None:
     raise typer.Exit(asyncio.run(_links(read)))
 
 
-def _a_built_level(value: Sureness) -> Sureness:
-    """Refuse ``confirmed`` as a usage error, before anything is sent (ADR-0417 §2:2).
-
-    The four levels the option took before ``confirmed`` was added; the engine refuses it
-    too (:func:`~ai_assistant.core.types.sureness_level`), but only after the hub is
-    reached, and with an error no command here renders.
-
-    Raises:
-        typer.BadParameter: If it is ``confirmed``.
-    """
-    if value is Sureness.CONFIRMED:
-        msg = "must be one of none, weak, normal and strong"
-        raise typer.BadParameter(msg)
-    return value
-
-
 class _LowerTo(Enum):
     """What ``links lower`` lowers a link to: weak, or unknown (ADR-0417 §5:5)."""
 
@@ -3575,18 +3559,18 @@ def _no_such_place(place: str) -> str:
     )
 
 
-# --- your permission lines (ADR-0376 §4 to §7) -----------------------------------
+# --- your permission tables (ADR-0418 §9) -----------------------------------------
 #
-# The owner's listing of the lines that stand, a grant, a limit and a removal: in this
-# milestone the command line is the only caller of the four members (§6:6). Each call is
-# the owner's own act, sent with what the owner typed and nothing else (§6:1), and the hub
-# decides every outcome: this adapter renders them (`line_inspection`).
+# The owner's listing of every kind's table and the four row commands: the command line
+# is their caller. Each call is the owner's own act, sent with what the owner typed and
+# nothing else, and the hub decides every outcome, each refusal among them: this adapter
+# renders them (`table_inspection`).
 
 permissions_app = typer.Typer(
     name="permissions",
     help=(
-        "Your permission lines: the grants and limits you made, and each tool's default, "
-        "which say who may have me do what."
+        "Your permissions: each kind of call's table of rows, which says how sure I must "
+        "be of whoever asks before I make one."
     ),
     no_args_is_help=True,
 )
@@ -3594,7 +3578,7 @@ app.add_typer(permissions_app, name="permissions")
 
 
 async def _permissions(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
-    """Open the engine and run one permission-line act, inside one error boundary."""
+    """Open the engine and run one permission-table act, inside one error boundary."""
     try:
         engine = await _open_engine()
         return await act(engine)
@@ -3603,133 +3587,182 @@ async def _permissions(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
         return _EXIT_ERROR
 
 
+class _Threshold(Enum):
+    """A row's threshold, as a command takes it (ADR-0418 §2:6)."""
+
+    WEAK = "weak"
+    NORMAL = "normal"
+    CONFIRMED = "confirmed"
+
+
+class _Default(Enum):
+    """A default row's threshold, or none, as ``permissions defaults`` takes it."""
+
+    WEAK = "weak"
+    NORMAL = "normal"
+    CONFIRMED = "confirmed"
+    NONE = "none"
+
+
+class _UnknownMay(Enum):
+    """Whether Unknown may, as ``permissions defaults`` takes it."""
+
+    MAY = "may"
+    MAY_NOT = "may-not"
+
+
+#: The parameters the row commands share, hoisted to module scope for the reason the
+#: ``beliefs`` enum options are (ruff's B008).
+_ROW_CAPABILITY_ARGUMENT = typer.Argument(
+    ...,
+    callback=_present_id,
+    help="The capability, as 'assistant permissions list' shows it, such as send_text.",
+)
+_ROW_KIND_ARGUMENT = typer.Argument(
+    ...,
+    callback=_present_id,
+    help="The kind, as 'assistant permissions list' shows it, such as reply or any.",
+)
+_ROW_SPEAKER_ARGUMENT = typer.Argument(
+    ...,
+    callback=_present_id,
+    help="Whom the row is for: 'me', or a person's or an entity's identifier.",
+)
+_ROW_THRESHOLD_OPTION = typer.Option(
+    None,
+    "--threshold",
+    help=(
+        "Then set the row at this threshold: how sure I must be of them, at least. "
+        "Without it the row takes the kind's default row's threshold, or weak."
+    ),
+)
+
+
+def _kind(capability: str, name: str) -> CallKind:
+    """The kind a command names, or a usage error before anything is sent."""
+    try:
+        return CallKind(capability=capability, name=name)
+    except ValidationError as exc:
+        msg = "is not a capability and a kind's name"
+        raise typer.BadParameter(msg) from exc
+
+
 @permissions_app.command(
     "list",
     help=(
-        "List every line that stands: each grant and limit you made, with the id "
-        "'assistant permissions remove' takes, and each tool's default grant."
+        "List every kind's table: each row for someone, the default row and whether "
+        "Unknown may, with the ids the hub keeps them under."
     ),
 )
 def permissions_list() -> None:
-    """List every line that stands."""
+    """List every kind's table."""
 
     async def read(engine: AssistantEngine) -> int:
-        line_inspection.render_listing(console, await engine.permission_lines())
+        table_inspection.render_listing(console, await engine.permission_tables())
         return _EXIT_OK
 
     raise typer.Exit(asyncio.run(_permissions(read)))
 
 
-#: The parameters the grant and limit commands share, hoisted to module scope for the
-#: reason the ``beliefs`` enum options are (ruff's B008).
-_LINE_ACTION_ARGUMENT = typer.Argument(
-    ...,
-    callback=_present_id,
-    help="The capability, as 'assistant permissions list' shows it, such as send_text.",
-)
-_LINE_WHO_OPTION = typer.Option(
-    ...,
-    "--who",
-    callback=_present_id,
-    help="Whom the line is about: 'me', or 'anyone', which includes everyone.",
-)
-_LINE_ON_OPTION = typer.Option(
-    None,
-    "--on",
-    callback=_present_optional_id,
-    help=(
-        "Only calls that act through this connection: where send_text sends, or the "
-        "account send_email sends from. " + line_inspection.CONNECTION_SPELLING
-    ),
-)
-_GRANT_HOW_OPTION = typer.Option(
-    ...,
-    "--how",
-    help="'allowed', or 'with_approval', which asks you first.",
-)
-_GRANT_BAR_OPTION = typer.Option(
-    ...,
-    "--bar",
-    callback=_a_built_level,
-    help="How sure I must be that the work is the person's, at least, for it to apply.",
-)
-_GRANT_ASKED_THROUGH_OPTION = typer.Option(
-    None,
-    "--asked-through",
-    callback=_present_optional_id,
-    help=(
-        "Only where every message the work acts on came by this connection. "
-        + line_inspection.CONNECTION_SPELLING
-    ),
-)
-
-
 @permissions_app.command(
-    "grant",
+    "add",
     help=(
-        "Make a grant: who may have me call a capability, how, and how sure I must be. "
-        "Making one you already made changes nothing."
+        "Add a row for someone on a kind: at the kind's default threshold, or at "
+        "--threshold, which sets the row in the same command. Adding one that stands "
+        "changes nothing but its threshold."
     ),
 )
-def permissions_grant(  # noqa: PLR0913 — ADR-0376 §4:3's six parts of a grant
-    action: str = _LINE_ACTION_ARGUMENT,
-    who: str = _LINE_WHO_OPTION,
-    how: GrantHow = _GRANT_HOW_OPTION,
-    bar: Sureness = _GRANT_BAR_OPTION,
-    on: str | None = _LINE_ON_OPTION,
-    asked_through: str | None = _GRANT_ASKED_THROUGH_OPTION,
+def permissions_add(
+    capability: str = _ROW_CAPABILITY_ARGUMENT,
+    kind: str = _ROW_KIND_ARGUMENT,
+    speaker: str = _ROW_SPEAKER_ARGUMENT,
+    threshold: _Threshold | None = _ROW_THRESHOLD_OPTION,
 ) -> None:
-    """Make a grant."""
+    """Add a row, and set its threshold where one is given (ADR-0415 §10's one command)."""
+    named = _kind(capability, kind)
+    who = table_inspection.speaker_named(speaker)
 
     async def write(engine: AssistantEngine) -> int:
-        result = await engine.make_grant(
-            who=line_inspection.who_named(who),
-            action=action,
-            how=how,
-            bar=bar,
-            thing=on,
-            condition=asked_through,
+        added = await engine.add_row(kind=named, speaker=who)
+        if not table_inspection.render_change(console, added):
+            return _EXIT_ERROR
+        if threshold is None:
+            return _EXIT_OK
+        set_at = await engine.set_row_threshold(
+            kind=named, speaker=who, threshold=Sureness(threshold.value)
         )
-        return _EXIT_OK if line_inspection.render_made(console, result) else _EXIT_ERROR
+        return _EXIT_OK if table_inspection.render_change(console, set_at) else _EXIT_ERROR
 
     raise typer.Exit(asyncio.run(_permissions(write)))
 
 
 @permissions_app.command(
-    "limit",
-    help=(
-        "Make a limit: no call of a capability for whom it names, however sure I am. "
-        "Making one you already made changes nothing."
-    ),
+    "set", help="Set someone's row on a kind at a threshold: how sure I must be of them."
 )
-def permissions_limit(
-    action: str = _LINE_ACTION_ARGUMENT,
-    who: str = _LINE_WHO_OPTION,
-    on: str | None = _LINE_ON_OPTION,
+def permissions_set(
+    capability: str = _ROW_CAPABILITY_ARGUMENT,
+    kind: str = _ROW_KIND_ARGUMENT,
+    speaker: str = _ROW_SPEAKER_ARGUMENT,
+    threshold: _Threshold = typer.Argument(..., help="weak, normal or confirmed."),  # noqa: B008 — typer's own idiom for a required argument
 ) -> None:
-    """Make a limit."""
+    """Set a row's threshold."""
+    named = _kind(capability, kind)
 
     async def write(engine: AssistantEngine) -> int:
-        result = await engine.make_limit(
-            who=line_inspection.who_named(who), action=action, thing=on
+        result = await engine.set_row_threshold(
+            kind=named,
+            speaker=table_inspection.speaker_named(speaker),
+            threshold=Sureness(threshold.value),
         )
-        return _EXIT_OK if line_inspection.render_made(console, result) else _EXIT_ERROR
+        return _EXIT_OK if table_inspection.render_change(console, result) else _EXIT_ERROR
 
     raise typer.Exit(asyncio.run(_permissions(write)))
 
 
-@permissions_app.command("remove")
+@permissions_app.command(
+    "remove",
+    help="Remove someone's row on a kind. It is kept, as removed, but no longer stands.",
+)
 def permissions_remove(
-    line_id: str = typer.Argument(
-        ..., callback=_present_id, help="The line, by the id 'assistant permissions list' shows."
-    ),
+    capability: str = _ROW_CAPABILITY_ARGUMENT,
+    kind: str = _ROW_KIND_ARGUMENT,
+    speaker: str = _ROW_SPEAKER_ARGUMENT,
 ) -> None:
-    """Remove a grant or a limit you made. It is kept, as removed, but no longer stands."""
+    """Remove a row."""
+    named = _kind(capability, kind)
 
     async def write(engine: AssistantEngine) -> int:
-        result = await engine.remove_line(line_id)
-        line_inspection.render_removed(console, line_id, result)
-        return _EXIT_OK
+        result = await engine.remove_row(
+            kind=named, speaker=table_inspection.speaker_named(speaker)
+        )
+        return _EXIT_OK if table_inspection.render_change(console, result) else _EXIT_ERROR
+
+    raise typer.Exit(asyncio.run(_permissions(write)))
+
+
+@permissions_app.command(
+    "defaults",
+    help=(
+        "Set a kind's default row, for everyone known without a row of their own, and "
+        "whether Unknown may, together."
+    ),
+)
+def permissions_defaults(
+    capability: str = _ROW_CAPABILITY_ARGUMENT,
+    kind: str = _ROW_KIND_ARGUMENT,
+    default: _Default = typer.Argument(..., help="weak, normal, confirmed, or none."),  # noqa: B008 — typer's own idiom for a required argument
+    unknown: _UnknownMay = typer.Argument(..., help="may, or may-not."),  # noqa: B008 — typer's own idiom for a required argument
+) -> None:
+    """Set a kind's default row and whether Unknown may."""
+    named = _kind(capability, kind)
+
+    async def write(engine: AssistantEngine) -> int:
+        result = await engine.set_default_rows(
+            kind=named,
+            default_threshold=None if default is _Default.NONE else Sureness(default.value),
+            unknown_may=unknown is _UnknownMay.MAY,
+        )
+        return _EXIT_OK if table_inspection.render_change(console, result) else _EXIT_ERROR
 
     raise typer.Exit(asyncio.run(_permissions(write)))
 

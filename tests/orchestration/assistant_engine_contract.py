@@ -83,7 +83,7 @@ from domain_export_contract import DomainExportContract
 from episode_inspection_contract import EpisodeInspectionContract
 from linked_accounts_contract import LinkedAccountsContract
 from pending_candidates_contract import PendingCandidatesContract
-from permission_lines_contract import PermissionLinesContract
+from permission_tables_contract import PermissionTablesContract
 from person_model_contract import PersonModelContract
 from place_acts_contract import PlaceActsContract
 from pydantic import SecretStr
@@ -1207,7 +1207,7 @@ class AssistantEngineContract(
     PersonModelContract,
     ApprovalsPanelContract,
     LinkedAccountsContract,
-    PermissionLinesContract,
+    PermissionTablesContract,
     DomainExportContract,
     PlaceActsContract,
     ABC,

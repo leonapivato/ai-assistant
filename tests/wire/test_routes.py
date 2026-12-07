@@ -146,15 +146,20 @@ def test_the_linked_accounts_members_are_the_surfaces_own() -> None:
 
 
 #: ADR-0376 §4:1's four members for the owner's permission lines.
-_LINE_MEMBERS: Final = frozenset({"permission_lines", "make_grant", "make_limit", "remove_line"})
+_ROW_MEMBERS: Final = frozenset(
+    {"permission_tables", "add_row", "set_row_threshold", "remove_row", "set_default_rows"}
+)
+_RETIRED_LINE_MEMBERS: Final = frozenset(
+    {"permission_lines", "make_grant", "make_limit", "remove_line"}
+)
 
 
-@pytest.mark.parametrize("method", sorted(_LINE_MEMBERS))
-def test_the_permission_line_members_are_commands(method: str) -> None:
-    """ADR-0376 §6:2: in the command-or-query row, refused without the command role.
+@pytest.mark.parametrize("method", sorted(_ROW_MEMBERS))
+def test_the_permission_row_members_are_commands(method: str) -> None:
+    """ADR-0418 §9:4: in the command-or-query row, refused without the command role.
 
-    And §6:5: the row alone admits a call, so the hub's own machine, which holds every role
-    (ADR-0298 §3:2), is let through with no line, level or lowering asked.
+    And the row alone admits a call, so the hub's own machine, which holds every role
+    (ADR-0298 §3:2), is let through with no row, level or lowering asked.
     """
     assert route_of(method) is Route.COMMAND
     with pytest.raises(DeviceRefusedError) as refused:
@@ -166,9 +171,12 @@ def test_the_permission_line_members_are_commands(method: str) -> None:
     )
 
 
-def test_the_permission_line_members_are_the_surfaces_own() -> None:
-    """The four are on the surface, so the row names no stale method."""
-    assert _LINE_MEMBERS <= METHODS
+def test_the_permission_row_members_are_the_surfaces_own() -> None:
+    """The five are on the surface, and the four line members gone (§9:1), so the route
+    table names no stale method."""
+    assert _ROW_MEMBERS <= METHODS
+    assert not _RETIRED_LINE_MEMBERS & METHODS
+    assert not any(_RETIRED_LINE_MEMBERS & one for one in ROWS.values())
 
 
 @pytest.mark.parametrize("method", ["approvals", "tap_approval"])

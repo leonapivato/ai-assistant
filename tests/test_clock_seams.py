@@ -59,7 +59,6 @@ from ai_assistant.core.errors import (
     MemoryStoreError,
     NotificationOutboxError,
     NotificationStoreError,
-    PermissionLineStoreError,
     PermissionTableStoreError,
     PersonModelStoreError,
     PlanningError,
@@ -81,13 +80,11 @@ from ai_assistant.core.types import (
     DataTier,
     EpisodicMemory,
     Idempotency,
-    LineParts,
     Memory,
     MemoryDecisionKind,
     MemorySource,
     MemoryUpdateProposal,
     PermissionDecision,
-    PermissionLineKind,
     PermissionOutcome,
     PermissionRuling,
     PersonActHow,
@@ -162,7 +159,6 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.traces import OperationTraces
 from ai_assistant.permissions import (
     SqliteAuditTrail,
-    SqlitePermissionLineStore,
     SqliteThingRecordStore,
 )
 from ai_assistant.permissions.tables import SqlitePermissionTableStore
@@ -189,7 +185,6 @@ from ai_assistant.testing import (
     FakeModelProvider,
     FakeNotificationOutbox,
     FakeNotificationStore,
-    FakePermissionLineStore,
     FakePermissionTableStore,
     FakePersonModelStore,
     FakePlanStore,
@@ -826,25 +821,6 @@ async def _sqlite_identity_store(now: Clock) -> None:
         SqliteIdentityStore(path=Path(directory) / "identities.db", now=now).close()
 
 
-#: A line to make, so a making reads the store's clock (ADR-0376 §4:8).
-_LIMIT: Final = LineParts(kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_email")
-
-
-async def _fake_permission_line_store(now: Clock) -> None:
-    """A making stamps the line from the store's own clock (ADR-0376 §4:8)."""
-    await FakePermissionLineStore(now=now).record_making(_LIMIT, by=OWNER_PERSON_ID)
-
-
-async def _sqlite_permission_line_store(now: Clock) -> None:
-    """A making stamps the line from the store's own clock (ADR-0376 §4:8)."""
-    with tempfile.TemporaryDirectory() as directory:
-        store = SqlitePermissionLineStore(path=Path(directory) / "permission_lines.db", now=now)
-        try:
-            await store.record_making(_LIMIT, by=OWNER_PERSON_ID)
-        finally:
-            store.close()
-
-
 #: A kind's starting table, so writing it reads the store's clock (ADR-0418 §3:2).
 _EMAIL_START: Final = StartingTable(
     kind=CallKind(capability="send_email", name=SOLE_KIND),
@@ -1002,8 +978,6 @@ SEAMS = [
     Seam("SqlitePersonModelStore", _sqlite_person_model_store, PersonModelStoreError),
     Seam("FakeIdentityStore", _fake_identity_store, IdentityStoreError),
     Seam("SqliteIdentityStore", _sqlite_identity_store, IdentityStoreError),
-    Seam("FakePermissionLineStore", _fake_permission_line_store, PermissionLineStoreError),
-    Seam("SqlitePermissionLineStore", _sqlite_permission_line_store, PermissionLineStoreError),
     Seam("FakePermissionTableStore", _fake_permission_table_store, PermissionTableStoreError),
     Seam("SqlitePermissionTableStore", _sqlite_permission_table_store, PermissionTableStoreError),
     Seam("FakeThingRecordStore", _fake_thing_record_store, ThingRecordStoreError),

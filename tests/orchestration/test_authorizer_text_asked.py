@@ -10,7 +10,9 @@ comes back needing the person, as any call does (§2:1), and one whose very text
 already asks about waits on that card (§3:4, ADR-0361 §2:8).
 
 Over the stage and the canonical fakes, counting as the composition root builds it, the
-owner's work read at a level the case names.
+owner's work read at a level the case names. Each place here is the owner's alone, so a text
+into one that is no reply is ``send_text``'s ``to_household`` kind (ADR-0418 §4:8), whose
+table here holds a default row at normal: below it a text needs a yes.
 """
 
 from __future__ import annotations
@@ -28,16 +30,16 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ActivationEffect,
     ApprovalRequest,
+    CallKind,
     CheckedFor,
-    LineParts,
     PeopleSet,
-    PermissionLineKind,
     PermissionOutcome,
     PermissionRuling,
     PlanningRound,
     ProposedCall,
     RecordHome,
     RequestedCall,
+    StartingTable,
     Sureness,
 )
 from ai_assistant.orchestration import authorizer
@@ -55,12 +57,13 @@ from ai_assistant.orchestration.authorizer import (
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SendCheckMode
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeMemoryStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePlanStore,
     FakeStoryStore,
     FakeToolRegistry,
@@ -79,8 +82,8 @@ _WORDS: Final = "Running late, <exact>back by six</exact>."
 #: The words as the send will carry them, which the phases read (ADR-0408 §4:2).
 _SENT: Final = "Running late, back by six."
 
-#: The owner, read at each level a case needs: below ``send_text``'s bar of weak, and above.
-_AT_NONE: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),))
+#: The owner, read at each level a case needs: below ``to_household``'s row of normal, and at.
+_AT_WEAK: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),))
 _AT_NORMAL: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),))
 
 
@@ -99,11 +102,21 @@ class _Allowing:
         return PermissionRuling(outcome=PermissionOutcome.ALLOW, reason="allowed")
 
 
+_TO_HOUSEHOLD: Final = CallKind(capability="send_text", name="to_household")
+
+#: ``send_text``'s kinds' tables here: a text to the household at normal, and every other as
+#: the starting values give it.
+_STARTING: Final = (
+    StartingTable(kind=_TO_HOUSEHOLD, default_threshold=Sureness.NORMAL, unknown_may=False),
+    *(one for one in starting_tables((TEXT_CALL,)) if one.kind != _TO_HOUSEHOLD),
+)
+
+
 class _Hub:
-    """The stage counting, ``request_approval`` registered, with a line store, over fakes."""
+    """The stage counting, ``request_approval`` registered, with a table store, over fakes."""
 
     def __init__(self, *, send_check: SendCheckMode = SendCheckMode.COUNT) -> None:
-        self.lines = FakePermissionLineStore(now=_now)
+        self.tables = FakePermissionTableStore(now=_now)
         self.memory = FakeMemoryStore(now=_now)
         self.plans = FakePlanStore()
         self.policy = _Allowing()
@@ -112,7 +125,7 @@ class _Hub:
             registry=FakeToolRegistry((REQUEST_APPROVAL,)),
             policy=self.policy,
             trail=FakeAuditTrail(now=_now),
-            lines=self.lines,
+            tables=self.tables,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -120,6 +133,7 @@ class _Hub:
         )
 
     async def authorize(self, given: RoundToAuthorize) -> RoundAuthorization:
+        await self.tables.write_starting_tables(_STARTING)
         episode = _episode()
         if await self.memory.get(episode.id) is None:
             await self.memory.add(episode)
@@ -162,7 +176,7 @@ def _round(
     """The owner's round, asked in the hub chat, the line's chat the one card place."""
     handed: dict[str, Any] = {
         "person": OWNER_PERSON_ID,
-        "check_for": _AT_NONE,
+        "check_for": _AT_WEAK,
         "writes_for": PeopleSet.owner(),
         "card_line": PeopleSet.owner(),
         "card_places": frozenset({_LINE}),
@@ -189,7 +203,7 @@ def _asked_round(*asking: tuple[CallToAuthorize, ProposedCall], **facts: Any) ->
 # --- §3:1, §3:2: the request records the place, ruled as a direct text would be ----------------
 
 
-@pytest.mark.parametrize("subject", [_AT_NONE, _AT_NORMAL], ids=["needs-a-yes", "allowed"])
+@pytest.mark.parametrize("subject", [_AT_WEAK, _AT_NORMAL], ids=["needs-a-yes", "allowed"])
 async def test_a_request_for_a_text_records_its_place_and_keeps_its_label(
     subject: CheckSubject,
 ) -> None:
@@ -210,22 +224,18 @@ async def test_a_request_for_a_text_records_its_place_and_keeps_its_label(
 
 
 async def test_a_text_the_check_leaves_not_done_is_not_asked_about() -> None:
-    """§3:2: a limit on texts into the line's chat leaves a direct one not done, so no
-    request is written, saying why."""
+    """§3:2: a kind with no rows leaves a direct text of it not done, so no request is
+    written, saying why (ADR-0415 §3:5)."""
     hub = _Hub()
-    await hub.lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_text", thing=_LINE
-        ),
-        by=OWNER_PERSON_ID,
-    )
+    await hub.tables.write_starting_tables(_STARTING)
+    await hub.tables.set_default_rows(_TO_HOUSEHOLD, None, unknown_may=False, by=OWNER_PERSON_ID)
 
     decided = await hub.authorize(_asked_round(_asking()))
 
     (verdict,) = decided.verdicts
     assert (verdict.verdict, verdict.reason) == (
         Verdict.NOT_DONE,
-        authorizer._not_asked(authorizer._LIMITED),
+        authorizer._not_asked(authorizer._NOT_GRANTED),
     )
     assert decided.allowed == ()
 

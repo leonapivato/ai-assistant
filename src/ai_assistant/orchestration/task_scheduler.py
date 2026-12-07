@@ -49,17 +49,16 @@ from ai_assistant.core.config import Settings
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
     LOWERS_NOTHING,
+    SOLE_KIND,
     CapabilityEffect,
     CapabilityResult,
     ChannelIdentity,
     CostBasis,
     DataTier,
-    DefaultGrant,
     DueAfterTasks,
     DueAt,
     DueNow,
     DueOnRule,
-    GrantHow,
     Idempotency,
     LabelKind,
     OccurrenceState,
@@ -120,6 +119,7 @@ __all__ = [
     "SPAWN",
     "SPAWNING_KINDS",
     "SPAWN_CAPABILITY",
+    "SPAWN_KINDS",
     "TASK_SCHEDULER_CALLS",
     "TASK_SCHEDULER_CAPABILITIES",
     "TASK_SCHEDULER_DESCRIPTION",
@@ -202,6 +202,15 @@ LIST_TASKS_CAPABILITY: Final = "list_tasks"
 #: Each declaration's id: its capability's name before ADR-0364 §8:1 renamed it.
 _IDS: Final[Mapping[str, str]] = {SPAWN_CAPABILITY: "spawn"}
 
+#: ``spawn_task``'s kinds (ADR-0418 §4:7): a task with no rule, and one with a rule.
+ONE_OFF_KIND: Final = "one_off"
+WITH_RULE_KIND: Final = "with_rule"
+SPAWN_KINDS: Final = (ONE_OFF_KIND, WITH_RULE_KIND)
+
+#: The kinds of each capability with more than one; every other names
+#: :data:`~ai_assistant.core.types.SOLE_KIND` alone (ADR-0423 §3:4).
+_KINDS: Final[Mapping[str, tuple[str, ...]]] = {SPAWN_CAPABILITY: SPAWN_KINDS}
+
 #: Every capability this module declares.
 TASK_SCHEDULER_CAPABILITIES: Final = frozenset(
     {SPAWN_CAPABILITY, CANCEL_TASK_CAPABILITY, LIST_TASKS_CAPABILITY}
@@ -245,9 +254,9 @@ def _declared(  # noqa: PLR0913 — the capability, its words, its schema, and t
     own rendering of the stored record, with any text resting on outside content withheld
     (§4:7). Spawn and cancel write the person's tier; the list pull writes nothing.
 
-    The default grant is to anyone, at a bar of weak for spawn and cancel, which write and
-    so stay a person's (ADR-0407 §8:3), and at none for the list pull, which writes nothing
-    and reads only the hub's own records, so anyone's voice may make it (§8:1, §8:2).
+    Its kinds are ADR-0418 §4:7's for spawn, ``one_off`` and ``with_rule``, and the one
+    kind :data:`~ai_assistant.core.types.SOLE_KIND` for cancel and the list pull (ADR-0423
+    §3:4); what each kind's table starts with is ``permissions``' (§3:14).
     """
     if reversibility is None:
         # A write can be cancelled or replaced; a read has nothing to reverse.
@@ -269,9 +278,7 @@ def _declared(  # noqa: PLR0913 — the capability, its words, its schema, and t
         result=CapabilityResult.NO_OUTSIDE_TEXT,
         outcome_can_be_unknown=False,
         safe_to_repeat=safe_to_repeat,
-        default_grant=DefaultGrant(
-            how=GrantHow.ALLOWED, bar=Sureness.WEAK if writes else Sureness.NONE
-        ),
+        kinds=_KINDS.get(capability, (SOLE_KIND,)),
         parameters_schema=schema,
     )
 
@@ -1475,3 +1482,18 @@ def lineage_steps(
             )
         )
     return tuple(steps)
+
+
+def spawn_kind(parameters: Mapping[str, FrozenJson]) -> str:
+    """The kind a ``spawn_task`` call is sorted into (ADR-0418 §4:7).
+
+    ``with_rule`` where it states a ``rule`` argument, and ``one_off`` where it states
+    none; a ``rule`` given as null states none.
+
+    Args:
+        parameters: The call's arguments.
+
+    Returns:
+        The kind's name.
+    """
+    return WITH_RULE_KIND if parameters.get(RULE_ARGUMENT) is not None else ONE_OFF_KIND

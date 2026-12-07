@@ -215,7 +215,6 @@ from ai_assistant.core.types import (
     relay_mark_counts,
     statement_citations,
 )
-from ai_assistant.orchestration.approval_rules import approval_rule
 from ai_assistant.orchestration.approvals import (
     ALREADY_ON_A_CARD,
     ARGUMENTS_KEY,
@@ -1860,7 +1859,6 @@ _CHANGES_NOTHING: Final = "It changes nothing"
 _LEAVES_THE_SYSTEM: Final = ", but what it sends leaves the system"
 _SAFE_TO_REPEAT: Final = "Safe to repeat."
 _NOT_SAFE_TO_REPEAT: Final = "Not safe to repeat."
-_ALWAYS_NEEDS_APPROVAL: Final = "Always needs approval first: ask for it with request_approval."
 
 #: §7:3: what each reversibility says of undoing, joined to what the call changes. A
 #: ``RECOVERABLE`` tool says nothing, since no one phrase fits every tool declared so.
@@ -1878,9 +1876,9 @@ def effects_line(tool: ToolDefinition) -> str:
     ``writes`` is not empty changes only those; any other changes nothing, and says that
     what it sends leaves the system where it declares ``leaves_hub``. Where it changes
     something, whether it can be undone, from ``reversibility`` (§7:3), and whether it is
-    safe to repeat, from ``safe_to_repeat`` (§7:4). And where a rule asks for approval of
-    its every call, that it always needs approval first, read from the one register
-    authorizing reads too (§7:5), so the two cannot disagree.
+    safe to repeat, from ``safe_to_repeat`` (§7:4). §7:5's sentence that a tool always needs
+    approval first retired with the register it read (ADR-0418 §6:20): a kind's rows say
+    whether a call needs a yes, and no line says it.
 
     ``run_approved`` is no declaration, and takes no line (§7:6).
 
@@ -1903,8 +1901,6 @@ def effects_line(tool: ToolDefinition) -> str:
         undoing = _UNDOING.get(tool.reversibility)
         sentences.append(f"{changes}{'' if undoing is None else joined + undoing}.")
         sentences.append(_SAFE_TO_REPEAT if tool.safe_to_repeat else _NOT_SAFE_TO_REPEAT)
-    if approval_rule(str(tool.capability)) is not None:
-        sentences.append(_ALWAYS_NEEDS_APPROVAL)
     return " ".join(sentences)
 
 

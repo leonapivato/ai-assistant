@@ -227,7 +227,7 @@ if TYPE_CHECKING:
         ActionPolicy,
         EgressBinder,
         MemoryStore,
-        PermissionLineStore,
+        PermissionTableStore,
         ThingRecordStore,
     )
     from ai_assistant.core.types import (
@@ -390,7 +390,7 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
     path: type[PhasePath] = PhasePath,
     authorizing: type[AuthorizingStage] = AuthorizingStage,
     round_limit: int = 3,
-    lines: PermissionLineStore | None = None,
+    tables: PermissionTableStore | None = None,
     things: ThingRecordStore | None = None,
 ) -> Callable[[Harness], PhasePath]:
     """The thin path as the composition root builds it, over the harness's own stores.
@@ -404,7 +404,7 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
     ``episode_look_ups`` the episode look-ups too (ADR-0358 §7-§10), over the harness's
     memory, story and conversation stores, every score kept. ``path`` and
     ``authorizing`` are the classes built, which a case may vary. ``round_limit`` is the
-    most rounds an activation runs. ``lines`` is the line store the check reads, where a
+    most rounds an activation runs. ``tables`` is the table store the check reads, where a
     case records what it makes of each call (ADR-0379 §3:2), and which narrows what each
     work is offered and shown to what its authority could use, as the composition root
     hands the path the same store (ADR-0368 §8); ``things`` is the store of whose each
@@ -495,7 +495,7 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
                 binder=binder,
                 registered_search=registered_search,
                 registered_forecast=registered_forecast,
-                lines=lines,
+                tables=tables,
                 things=things,
                 now=lambda: AT,
                 diagnostics=diagnostics,
@@ -544,7 +544,7 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
             story_reads=reads,
             now=lambda: AT,
             diagnostics=diagnostics,
-            lines=lines,
+            tables=tables,
             things=things,
         )
 
@@ -800,12 +800,10 @@ async def _configured_search_run(*, registered: bool) -> tuple[Harness, FakeWebS
 
 
 async def test_the_real_policy_allows_the_configured_search_after_outside_content() -> None:
-    """ADR-0306 §4:4, ADR-0247 §2-§4: the configured provider's route reaches the phases.
-
-    Authorizing writes ``closed_loop`` for the registered search as the old path does,
-    so the first search is allowed, and so is the second, planned after the first's
-    digest had been read: ADR-0247 §3's exception holds in an activation that has read
-    outside content.
+    """ADR-0306 §4:4, ADR-0247 §4: authorizing writes ``closed_loop`` for the registered
+    search as the old path does, and both searches are allowed, the second planned after
+    the first's digest had been read. The policy asks nothing (ADR-0418 §6:19), so route
+    (c) is reached by neither (§6's table): what is pinned is the fact on the binding.
     """
     harness, searcher, search_id = await _configured_search_run(registered=True)
 
@@ -821,15 +819,19 @@ async def test_the_real_policy_allows_the_configured_search_after_outside_conten
     assert outside == [False, True]
 
 
-async def test_without_the_registration_the_real_policy_sends_the_search_to_the_user() -> None:
-    """What the hook fixes: no ``closed_loop``, so ADR-0247 §2's route is never reached
-    and the disclosure floor rules every phases search *needs you*."""
+async def test_without_the_registration_the_real_policy_names_no_configured_provider() -> None:
+    """No ``closed_loop``, so ADR-0247 §2's route is never reached; the disclosure floor that
+    once asked fires on no request (ADR-0418 §6:19), so the policy allows each search naming
+    no provider, the check being a kind's rows' (none here: no table store is wired)."""
     harness, searcher, search_id = await _configured_search_run(registered=False)
 
-    assert searcher.searched == []
+    assert len(searcher.searched) == 2
     decisions = [one for one in await harness.trail.recent(limit=10) if one.tool.id == search_id]
     assert decisions
-    assert all(one.ruling.outcome is PermissionOutcome.CONFIRM for one in decisions)
+    assert all(one.ruling.outcome is PermissionOutcome.ALLOW for one in decisions)
+    assert all(one.ruling.authorised_by is None for one in decisions)
+    bindings = [one.egress_binding for one in decisions]
+    assert all(isinstance(one, EgressBinding) and not one.closed_loop for one in bindings)
 
 
 async def test_a_forecast_pull_is_digested_under_the_hubs_attribution_then_answered() -> None:
@@ -953,10 +955,9 @@ async def _configured_forecast_run(*, registered: bool) -> tuple[Harness, FakeFo
 
 
 async def test_the_real_policy_allows_the_configured_forecast_with_no_grant() -> None:
-    """ADR-0324 §5:7, ADR-0260 §6: checked as every call is, on its configured route.
-
-    Authorizing writes ``forecast_reach`` for the deployment's forecast read, so the
-    policy's configured-provider route allows it, and no grant is asked for.
+    """ADR-0324 §5:7, ADR-0260 §6: authorizing writes ``forecast_reach`` for the
+    deployment's forecast read, and the policy, which asks nothing (ADR-0418 §6:19),
+    allows it; no grant is asked for.
     """
     harness, forecaster, forecast_id = await _configured_forecast_run(registered=True)
 
@@ -969,14 +970,18 @@ async def test_the_real_policy_allows_the_configured_forecast_with_no_grant() ->
     assert not binding.closed_loop
 
 
-async def test_without_the_registration_the_real_policy_does_not_run_the_forecast() -> None:
-    """No ``forecast_reach``, so the configured route is never reached and nothing is sent."""
+async def test_without_the_registration_the_real_policy_names_no_forecast_provider() -> None:
+    """No ``forecast_reach``, so the configured route is never reached; the policy asks
+    nothing (ADR-0418 §6:19), so it allows the read naming no provider."""
     harness, forecaster, forecast_id = await _configured_forecast_run(registered=False)
 
-    assert forecaster.read_calls == []
+    assert len(forecaster.read_calls) == 1
     decisions = [one for one in await harness.trail.recent(limit=10) if one.tool.id == forecast_id]
-    assert decisions
-    assert all(one.ruling.outcome is not PermissionOutcome.ALLOW for one in decisions)
+    assert [one.ruling.outcome for one in decisions] == [PermissionOutcome.ALLOW]
+    (decision,) = decisions
+    assert decision.ruling.authorised_by is None
+    assert isinstance(decision.egress_binding, EgressBinding)
+    assert not decision.egress_binding.forecast_reach
 
 
 async def test_a_remember_records_a_candidate_through_the_assistants_own_records() -> None:

@@ -75,13 +75,13 @@ from ai_assistant.app.composition import (
 )
 from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     COMMON_PROVIDERS_GROUP_ID,
     HUB_ENTITY_ID,
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     UNKNOWN,
     Account,
     ActionRequest,
@@ -97,6 +97,7 @@ from ai_assistant.core.types import (
     ApprovalWriteAnswer,
     Attestation,
     AuthorityKind,
+    CallKind,
     CandidateDecline,
     ChannelContext,
     ChannelIdentity,
@@ -105,7 +106,6 @@ from ai_assistant.core.types import (
     ControllerStage,
     CostBasis,
     DataTier,
-    DefaultGrant,
     DeviceAccess,
     DeviceRole,
     DueAfterTasks,
@@ -116,13 +116,11 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     EvaluationTrace,
     FindingAnnotations,
-    GrantHow,
     GrantScope,
     Idempotency,
     InputPart,
     InputSender,
     JoinedInput,
-    LineParts,
     LinkAct,
     LinkActHow,
     Memory,
@@ -147,7 +145,6 @@ from ai_assistant.core.types import (
     OccurrenceState,
     PeopleSet,
     PermissionDecision,
-    PermissionLineKind,
     PermissionOutcome,
     PermissionRuling,
     PersonActHow,
@@ -186,6 +183,7 @@ from ai_assistant.core.types import (
     SourceReadRecord,
     StageEntry,
     StageOutcome,
+    StartingTable,
     StoryActor,
     StoryMember,
     StoryMemberKind,
@@ -233,7 +231,7 @@ from ai_assistant.memory.person_model_store import SqlitePersonModelStore
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.permissions import (
     SqliteAuditTrail,
-    SqlitePermissionLineStore,
+    SqlitePermissionTableStore,
     SqlitePlaceSettingsStore,
     SqliteSourceGrantStore,
     SqliteSourceReadTrail,
@@ -1674,9 +1672,9 @@ def _tool(**overrides: object) -> ToolDefinition:
         "discloses": (),
         "cost": ToolCost(basis=CostBasis.FREE),
         "idempotency": Idempotency.NONE,
-        # ADR-0380 §4:1: the hub's declarations carry one, so the audit trail and the plan
-        # store a later head reads back hold a declaration with its default grant.
-        "default_grant": DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NORMAL),
+        # ADR-0418 §4:1, §4:4: the hub's declarations name their kinds and carry no default
+        # grant, so the audit trail and the plan store a later head reads back hold one so.
+        "kinds": (SOLE_KIND,),
     }
     fields.update(overrides)
     return ToolDefinition(**with_phase_declaration(fields))  # type: ignore[arg-type]
@@ -3278,83 +3276,84 @@ def _lowerings_carried(identity: Json) -> Json:
 
 
 # --- permission_lines.db -------------------------------------------------------------
+#
+# The table store's file, the line store's before it (ADR-0418 §3:12). Shape 2 is the table
+# store's read-back; shape 1 was the line store's, which its step drops (§3:13).
 
-#: The identifiers the writer mints, in order, so the reader can read every line back by
-#: its identifier, the removed ones included: the store lists only the standing lines.
-_LINE_IDS: Final = tuple(f"line:upgrade-{number}" for number in range(1, 5))
+#: The identifiers the writer mints, in order, so every row reads back under a known key.
+_ROW_IDS: Final = tuple(f"row:upgrade-{number}" for number in range(1, 9))
+
+#: The kinds the writer holds: a kind with ordinary rows, one with Unknown's row, and one
+#: written with none.
+_EMAIL_KIND: Final = CallKind(capability="send_email", name=SOLE_KIND)
+_REPLY_KIND: Final = CallKind(capability="send_text", name="reply")
+_SPAWN_KIND: Final = CallKind(capability="spawn_task", name="with_rule")
 
 
-def _permission_lines(directory: Path, *, minted: Sequence[str] = ()) -> SqlitePermissionLineStore:
+def _permission_tables(
+    directory: Path, *, minted: Sequence[str] = ()
+) -> SqlitePermissionTableStore:
     ids = iter(minted)
-    return SqlitePermissionLineStore(
+    return SqlitePermissionTableStore(
         path=directory / PERMISSION_LINES_FILENAME, new_id=lambda: next(ids)
     )
 
 
-async def _write_permission_lines(directory: Path, moment: Moment) -> None:
+async def _write_permission_tables(directory: Path, moment: Moment) -> None:
     del moment  # the store stamps its own instants
-    store = _permission_lines(directory, minted=_LINE_IDS)
+    store = _permission_tables(directory, minted=_ROW_IDS)
     try:
-        # A grant with every part, a grant with none of its optional ones, and a limit
-        # on one account; then one more grant, removed, which the store keeps.
-        await store.record_making(
-            LineParts(
-                kind=PermissionLineKind.GRANT,
-                who=OWNER_PERSON_ID,
-                action="send_text",
-                thing="telegram:upgrade-line",
-                how=GrantHow.WITH_APPROVAL,
-                bar=Sureness.NORMAL,
-                condition=OWN_CHAT_CONNECTION,
-            ),
-            by=OWNER_PERSON_ID,
+        # Three kinds' starting tables; then the owner's own row, raised, beside another
+        # speaker's, removed; and the default rows changed, so a removed default row is
+        # kept too.
+        await store.write_starting_tables(
+            [
+                StartingTable(
+                    kind=_EMAIL_KIND, default_threshold=Sureness.CONFIRMED, unknown_may=False
+                ),
+                StartingTable(kind=_REPLY_KIND, default_threshold=Sureness.WEAK, unknown_may=True),
+                StartingTable(kind=_SPAWN_KIND, default_threshold=None, unknown_may=False),
+            ]
         )
-        await store.record_making(
-            LineParts(
-                kind=PermissionLineKind.GRANT,
-                who=ANYONE_GROUP_ID,
-                action="search_memories",
-                how=GrantHow.ALLOWED,
-                bar=Sureness.WEAK,
-            ),
-            by=OWNER_PERSON_ID,
+        await store.add_row(_EMAIL_KIND, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
+        await store.set_threshold(_EMAIL_KIND, OWNER_PERSON_ID, Sureness.NORMAL, by=OWNER_PERSON_ID)
+        await store.add_row(_REPLY_KIND, "entity:upgrade-weather", by=OWNER_PERSON_ID)
+        await store.remove_row(_REPLY_KIND, "entity:upgrade-weather", by=OWNER_PERSON_ID)
+        await store.set_default_rows(
+            _SPAWN_KIND, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
         )
-        await store.record_making(
-            LineParts(
-                kind=PermissionLineKind.LIMIT,
-                who=OWNER_PERSON_ID,
-                action="send_email",
-                thing="account:conn-mail-upgrade",
-            ),
-            by=OWNER_PERSON_ID,
-        )
-        removed = await store.record_making(
-            LineParts(
-                kind=PermissionLineKind.GRANT,
-                who=OWNER_PERSON_ID,
-                action="report_current_time",
-                how=GrantHow.ALLOWED,
-                bar=Sureness.NONE,
-            ),
-            by=OWNER_PERSON_ID,
-        )
-        await store.record_removal(removed.line.id, by=OWNER_PERSON_ID)
     finally:
         store.close()
 
 
-async def _read_permission_lines(directory: Path) -> Records:
-    store = _permission_lines(directory)
+async def _read_permission_tables(directory: Path) -> Records:
+    store = _permission_tables(directory)
     try:
-        records: Records = {}
-        for line_id in _LINE_IDS:
-            line = await store.line(line_id)
-            if line is not None:
-                records[f"line/{line.id}"] = to_json(line)
-        records["standing"] = [one.id for one in await store.standing()]
+        tables = await store.tables()
+        records: Records = {"tables": [to_json(one.kind) for one in tables]}
+        for table in tables:
+            for row in await store.history(table.kind):
+                records[f"row/{row.id}"] = to_json(row)
         return records
     finally:
         store.close()
+
+
+def _permission_lines_dropped_carry(records: Records) -> Records:
+    """ADR-0418 §3:13, on the owner's ruling recorded on issue #4008: the lines dropped.
+
+    The table store's step drops every line a file the line store wrote holds, standing or
+    removed, and holds no kind: the starting tables are written as the hub starts, which
+    the check's composing does not. So what the head reads back is no line and no table.
+
+    Raises:
+        ValueError: If the base read back anything but lines and the standing list.
+    """
+    for key in records:
+        if key != "standing" and not key.startswith("line/"):
+            msg = f"permission_lines: the drop restates lines alone, not {key!r}"
+            raise ValueError(msg)
+    return {"tables": []}
 
 
 # --- thing_records.db ----------------------------------------------------------------
@@ -3571,8 +3570,10 @@ STORES: Final[tuple[Store, ...]] = (
     Store(
         "permission_lines",
         (PERMISSION_LINES_FILENAME,),
-        _write_permission_lines,
-        _read_permission_lines,
+        _write_permission_tables,
+        _read_permission_tables,
+        shape=2,
+        carries={1: _permission_lines_dropped_carry},
     ),
     Store("thing_records", (THING_RECORDS_FILENAME,), _write_thing_records, _read_thing_records),
     Store(

@@ -43,7 +43,6 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
 )
-from ai_assistant.orchestration.approval_rules import ALWAYS_NEEDS_APPROVAL, approval_rule
 from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.candidates import _digest as _candidate_digest
 from ai_assistant.orchestration.channel_kinds import (
@@ -293,16 +292,11 @@ async def test_an_email_from_the_accounts_label_names_the_persons_account() -> N
     assert sent.call.arguments["from"] == "user"
 
 
-def test_every_email_needs_approval_and_so_do_the_person_models_calls() -> None:
-    """§7:5, §9:12, §13:1: one register, which the effects lines say."""
-    assert approval_rule("send_email") is not None
-    assert set(ALWAYS_NEEDS_APPROVAL) == {
-        "send_email",
-        *(str(one.capability) for one in PERSON_MODEL_CALLS),
-    }
+def test_no_effects_line_says_an_email_or_a_person_model_call_always_needs_approval() -> None:
+    """ADR-0418 §6:20: the register §7:5 read is retired, each of these calls' kinds
+    starting at confirmed instead (ADR-0415 §5:1), so no effects line says it."""
     for declaration in (EMAIL, *PERSON_MODEL_CALLS):
-        assert "Always needs approval first" in effects_line(declaration)
-    assert approval_rule("send_text") is None
+        assert "Always needs approval first" not in effects_line(declaration)
 
 
 # --- exact parts (§9:6-§9:9) ---------------------------------------------------------------------

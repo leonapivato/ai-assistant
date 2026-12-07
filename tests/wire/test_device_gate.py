@@ -37,7 +37,6 @@ from ai_assistant.core.errors import (
     DeviceRefusedError,
 )
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     HUB_DEVICE_ID,
     HUB_REQUESTING_DEVICE,
     OWNER_PERSON_ID,
@@ -46,15 +45,15 @@ from ai_assistant.core.types import (
     ApprovalChoice,
     ApprovalPanelTapAnswer,
     ApprovalRequestState,
+    CallKind,
     ChatDevice,
     DeviceAccess,
     DeviceRole,
-    GrantHow,
-    MakeLineOutcome,
     PeopleSet,
     RecordHome,
-    RemoveLineOutcome,
     RequestingDevice,
+    RowChangeKind,
+    StartingTable,
     Sureness,
     ThingKey,
     ThingKind,
@@ -65,7 +64,7 @@ from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import (
     FakeAssistantEngine,
     FakeIdentityStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePersonModelStore,
     FakePlanStore,
 )
@@ -460,67 +459,75 @@ async def test_the_hubs_own_machine_withdraws_whatever_level_every_link_stands_a
     assert {one for one, _ in roster.asked} == {HUB_DEVICE_ID}
 
 
-async def test_the_owners_lines_are_refused_to_a_device_without_the_command_role(
+_REPLY: Final = CallKind(capability="send_text", name="reply")
+
+
+async def _tables_engine() -> FakeAssistantEngine:
+    """A fake hub declaring ``send_text``, its reply kind's table held."""
+    engine = FakeAssistantEngine()
+    tables = FakePermissionTableStore()
+    await tables.write_starting_tables(
+        [StartingTable(kind=_REPLY, default_threshold=Sureness.WEAK, unknown_may=True)]
+    )
+    engine.tables = tables
+    engine.identities = FakeIdentityStore()
+    engine.declared_tools = (TEXT_CALL,)
+    return engine
+
+
+async def test_the_owners_tables_are_refused_to_a_device_without_the_command_role(
     tmp_path: Path,
 ) -> None:
-    """ADR-0376 §6:2, through a served connection: refused before dispatch, nothing written.
+    """ADR-0418 §9:4, through a served connection: refused before dispatch, nothing written.
 
-    A device the owner gave the command role lists and makes lines; one without it is
-    refused the listing, a grant, a limit and a removal, and the store holds only what the
-    device with the role made.
+    A device the owner gave the command role lists and changes rows; one without it is
+    refused the listing and each of the four row commands, and the store holds only what
+    the device with the role made.
     """
-    engine = FakeAssistantEngine()
-    lines = FakePermissionLineStore()
-    engine.lines = lines
-    engine.declared_tools = (TEXT_CALL,)
+    engine = await _tables_engine()
     roster = _Roster(devices={"bare": _BARE, "phone": _PHONE})
     async with _client(engine, roster, tmp_path) as client:
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as listed:
-            await client.permission_lines()
-        with acting_for("bare"), pytest.raises(DeviceRefusedError) as granted:
-            await client.make_grant(
-                who=OWNER_PERSON_ID, action="send_text", how=GrantHow.ALLOWED, bar=Sureness.WEAK
+            await client.permission_tables()
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as added:
+            await client.add_row(kind=_REPLY, speaker=OWNER_PERSON_ID)
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as set_at:
+            await client.set_row_threshold(
+                kind=_REPLY, speaker=OWNER_PERSON_ID, threshold=Sureness.NORMAL
             )
-        with acting_for("bare"), pytest.raises(DeviceRefusedError) as limited:
-            await client.make_limit(who=OWNER_PERSON_ID, action="send_text")
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as removed:
-            await client.remove_line("line:1")
+            await client.remove_row(kind=_REPLY, speaker=OWNER_PERSON_ID)
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as defaults:
+            await client.set_default_rows(kind=_REPLY, default_threshold=None, unknown_may=False)
         with acting_for("phone"):
-            made = await client.make_limit(who=OWNER_PERSON_ID, action="send_text")
-            shown = await client.permission_lines()
-    for refused in (listed, granted, limited, removed):
+            made = await client.add_row(kind=_REPLY, speaker=OWNER_PERSON_ID)
+            shown = await client.permission_tables()
+    for refused in (listed, added, set_at, removed, defaults):
         assert refused.value.reason is DeviceRefusal.NOT_ALLOWED
-    assert made.outcome is MakeLineOutcome.MADE
-    assert made.line is not None
-    assert [one.line_id for one in shown if one.made] == [made.line.id]
-    assert len(await lines.standing()) == 1
-    assert [name for name, _ in engine.calls] == ["make_limit", "permission_lines"]
+    assert made.kind is RowChangeKind.CHANGED
+    (table,) = shown
+    assert made.made[0] in table.rows
+    assert [name for name, _ in engine.calls] == ["add_row", "permission_tables"]
 
 
-async def test_the_hubs_own_machine_lists_and_removes_whatever_lines_stand(
+async def test_the_hubs_own_machine_lists_and_changes_whatever_rows_stand(
     tmp_path: Path,
 ) -> None:
-    """ADR-0376 §6:5: on the local socket, the hub's machine always lists and removes.
-
-    A limit to anyone on every capability the hub declares stands, and the requests come
-    from the hub's own machine over the local socket under a roster, as the ``assistant``
-    command line on the hub sends them: each is admitted by the route table's row alone,
-    and the limits are removed.
-    """
-    engine = FakeAssistantEngine()
-    engine.lines = FakePermissionLineStore()
-    engine.declared_tools = (TEXT_CALL,)
+    """ADR-0418 §9:4: on the local socket, the hub's machine is admitted by the route
+    table's row alone, whatever rows stand, even a kind left with none."""
+    engine = await _tables_engine()
     roster = _Roster(devices={None: HUB_REQUESTING_DEVICE})
     async with _client(engine, roster, tmp_path) as client:
-        made = await client.make_limit(who=ANYONE_GROUP_ID, action="send_text")
-        listed = await client.permission_lines()
-        assert made.line is not None
-        removed = await client.remove_line(made.line.id)
-        after = await client.permission_lines()
-    assert made.outcome is MakeLineOutcome.MADE
-    assert [one.line_id for one in listed if one.made] == [made.line.id]
-    assert removed.outcome is RemoveLineOutcome.REMOVED
-    assert [one for one in after if one.made] == []
+        emptied = await client.set_default_rows(
+            kind=_REPLY, default_threshold=None, unknown_may=False
+        )
+        listed = await client.permission_tables()
+        restored = await client.set_default_rows(
+            kind=_REPLY, default_threshold=Sureness.WEAK, unknown_may=True
+        )
+    assert emptied.kind is RowChangeKind.CHANGED
+    assert listed[0].rows == ()
+    assert restored.kind is RowChangeKind.CHANGED
     assert {one for one, _ in roster.asked} == {HUB_DEVICE_ID}
 
 

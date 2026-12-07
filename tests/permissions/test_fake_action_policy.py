@@ -39,12 +39,12 @@ class TestConfiguredFakeActionPolicyContract(ActionPolicyContract):
 
     A fake that could be set up to violate its own contract would be a trap for
     every consumer that reached for it, so the thresholds are run through the
-    suite at their extremes too — here, refusing everything.
+    suite with its one knob set — here, refusing from high risk.
     """
 
     @pytest.fixture
     def policy(self) -> ActionPolicy:
-        return FakeActionPolicy(confirm_at=RiskLevel.LOW, deny_at=RiskLevel.HIGH)
+        return FakeActionPolicy(deny_at=RiskLevel.HIGH)
 
 
 async def test_a_harmless_tool_is_allowed_outright() -> None:
@@ -68,11 +68,13 @@ async def test_a_harmless_tool_is_allowed_outright() -> None:
     ],
     ids=["risky", "irreversible", "disclosing"],
 )
-async def test_each_rule_can_raise_the_outcome_on_its_own(declared: ToolDefinition) -> None:
-    """Each clause bites independently, so the suite's ladders are not testing one rule."""
-    ruled = await FakeActionPolicy().decide(action(tool=declared))
-
-    assert ruled.outcome is PermissionOutcome.CONFIRM
+async def test_it_never_asks_and_denies_from_its_knob(declared: ToolDefinition) -> None:
+    """ADR-0418 §6:17: no ``CONFIRM``; ``deny_at`` is a knob for the Protocol's ``DENY``."""
+    assert (await FakeActionPolicy().decide(action(tool=declared))).outcome is (
+        PermissionOutcome.ALLOW
+    )
+    refused = await FakeActionPolicy(deny_at=RiskLevel.LOW).decide(action(tool=declared))
+    assert refused.outcome is PermissionOutcome.DENY
 
 
 async def test_the_fake_records_what_it_was_asked() -> None:

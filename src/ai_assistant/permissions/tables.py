@@ -13,12 +13,15 @@ never changes (§2:7).
 
 **The file is the line store's** (ADR-0418 §3:12): the table store is the line store's
 successor in ``permission_lines.db``, and its schema advances that file's label, from the
-line store's ``1`` to ``2``. **This store opens a file at its own label and creates its
-tables on a new file, and does nothing else.** A file at any other label, the line
-store's among them, is refused before anything is written, as ADR-0326 §5:3 refuses a
-label this code does not step: stepping a file the line store wrote, which drops its
-lines, is the upgrade's (§3:13), which the lane that wires this store ships on the
-owner's recorded ruling. So nothing the line store wrote is dropped or changed here.
+line store's ``1`` to ``2``. **This store opens a file at its own label, creates its
+tables on a new file, and steps a file at the line store's label in place** (§3:13): the
+step **drops every line the file holds, standing or removed**, on the owner's ruling
+recorded on issue #4008 (ADR-0326 §3:4, §4:4), since a made line cannot be carried whole
+into rows (ADR-0418 §3's note), and creates this store's tables holding no kind, all in
+the one transaction that opens the file. Rows then start from the starting tables the
+hub writes as it starts (§3:14 to §3:16). A file at any other label, or one at the line
+store's label that does not hold the line store's table alone, is refused before
+anything is written, as ADR-0326 §5:3 refuses a label this code does not step.
 
 **The house style** of the stores beside this one: one owned connection, an
 :class:`asyncio.Lock` around SQL run in a worker thread that the lock outlives (ADR-0054),
@@ -36,8 +39,9 @@ compared as given, since SQLite's text comparison is exact.
 * *Purge* (ADR-0126 §1): the unit is the directory, with no per-store list, so deleting
   the owner's data destroys this file with everything else, and nothing is registered.
 * *Upgrades* (ADR-0326): the schema is version 2, written as ``PRAGMA user_version`` when
-  the tables are created. Its entry in ``scripts/upgrade_stores.py`` and its upgrade from
-  version 1 are the wiring lane's (ADR-0418 §3:12, §3:13, §14 item 2).
+  the tables are created, and the step from the line store's version 1 drops its lines
+  (§3:13). Its entry in ``scripts/upgrade_stores.py`` is the line store's, raised, with the
+  carry that restates the drop.
 
 Where the file goes is the composition root's.
 """
@@ -85,7 +89,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractContextManager
 
-__all__ = ["PERMISSION_TABLES_SCHEMA_VERSION", "SqlitePermissionTableStore"]
+__all__ = [
+    "LINE_STORE_SCHEMA_VERSION",
+    "PERMISSION_TABLES_SCHEMA_VERSION",
+    "SqlitePermissionTableStore",
+]
 
 _log = structlog.get_logger(__name__)
 
@@ -95,10 +103,16 @@ _OWNER_ONLY: Final = 0o600
 #: database does, so ADR-0004 §4 reaches them too (#490).
 _SIDECARS: Final = ("-journal", "-wal", "-shm")
 
-#: The schema this code writes and the only one it opens (ADR-0326 §5:3): the line store's
-#: file's label advanced (ADR-0418 §3:12). The line store wrote version 1; stepping a file
-#: from it is the upgrade's (§3:13), not this store's.
+#: The schema this code writes (ADR-0326 §5:3): the line store's file's label advanced
+#: (ADR-0418 §3:12).
 PERMISSION_TABLES_SCHEMA_VERSION: Final = 2
+
+#: The line store's label, the one this store steps from, dropping its lines (§3:13).
+LINE_STORE_SCHEMA_VERSION: Final = 1
+
+#: What a file the line store wrote holds: its one table of lines, whose index goes with it,
+#: and SQLite's own sequence table, which its ``AUTOINCREMENT`` made.
+_LINE_STORE_TABLES: Final = frozenset({"lines", "sqlite_sequence"})
 
 #: How many times a write re-mints an identifier that a row already carries before it
 #: fails as a store fault.
@@ -439,7 +453,7 @@ class SqlitePermissionTableStore:
 
         Raises:
             PermissionTableStoreError: If the database cannot be opened or prepared, or it
-                carries tables under another schema version, the line store's among them.
+                carries tables under a schema version this build neither opens nor steps.
         """
         # ADR-0026 §2: every reading aware and converted to UTC, checked where it is read.
         self._clock = checked_clock(now, owner="SqlitePermissionTableStore")
@@ -483,23 +497,37 @@ class SqlitePermissionTableStore:
         return conn
 
     def _prepare(self, conn: sqlite3.Connection) -> None:
-        """Check the file's version, and create the tables where the file is new.
+        """Check the file's version, step the line store's, and create the tables where new.
 
         Raises:
-            PermissionTableStoreError: If the file carries tables under another version.
+            PermissionTableStoreError: If the file carries tables under a version this build
+                neither opens nor steps, or the line store's label over other tables.
         """
-        tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()
+        tables = {
+            str(name)
+            for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        # A file is created only where it holds no table and no label. Every other label
-        # is refused before anything is written, a table-free file's included: a newer one
-        # is a label this code does not understand (ADR-0326 §5:3); the line store's, 1,
-        # is one only the upgrade steps (ADR-0418 §3:13); and a file that holds tables
-        # under any other version, or a label with no tables, is not one any release wrote.
-        if tables[0] or version != 0:
-            if not tables[0] or version != PERMISSION_TABLES_SCHEMA_VERSION:
+        # A file is created only where it holds no table and no label, and stepped only
+        # where it holds the line store's table at the line store's label (ADR-0418 §3:13).
+        # Every other label is refused before anything is written, a table-free file's
+        # included: a newer one is a label this code does not understand (ADR-0326 §5:3),
+        # and a file that holds tables under any other version, or a label with no tables,
+        # is not one any release wrote.
+        if version == LINE_STORE_SCHEMA_VERSION and "lines" in tables:
+            if not tables <= _LINE_STORE_TABLES:
+                msg = (
+                    f"the file at {self._path!r} holds the line store's label beside tables "
+                    "the line store never wrote, so it is not stepped"
+                )
+                raise PermissionTableStoreError(msg)
+            self._drop_the_lines(conn, sequenced="sqlite_sequence" in tables)
+        elif tables or version != 0:
+            if not tables or version != PERMISSION_TABLES_SCHEMA_VERSION:
                 msg = (
                     f"the table store at {self._path!r} has schema version {version}; "
-                    f"this build opens only version {PERMISSION_TABLES_SCHEMA_VERSION}"
+                    f"this build opens only version {PERMISSION_TABLES_SCHEMA_VERSION}, and "
+                    f"steps only the line store's version {LINE_STORE_SCHEMA_VERSION}"
                 )
                 raise PermissionTableStoreError(msg)
             return
@@ -507,6 +535,28 @@ class SqlitePermissionTableStore:
             conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {PERMISSION_TABLES_SCHEMA_VERSION}")
         _log.info("permission_table_store_created")
+
+    @staticmethod
+    def _drop_the_lines(conn: sqlite3.Connection, *, sequenced: bool) -> None:
+        """Drop every line a file the line store wrote holds, standing or removed (§3:13).
+
+        Inside the transaction that opens the file, so the drop, the new tables and the
+        new label land together or not at all (ADR-0326 §4:3). The counts alone are
+        logged: no line's parts, maker or identifier (ADR-0326 §4:4's record of the drop).
+        """
+        standing, removed = conn.execute(
+            "SELECT count(*) FILTER (WHERE removed_at IS NULL), "
+            "count(*) FILTER (WHERE removed_at IS NOT NULL) FROM lines"
+        ).fetchone()
+        conn.execute("DROP TABLE lines")
+        if sequenced:
+            conn.execute("DELETE FROM sqlite_sequence WHERE name = 'lines'")
+        _log.info(
+            "permission_lines_dropped",
+            standing=int(standing),
+            removed=int(removed),
+            ruling="issue 4008",
+        )
 
     def _restrict_permissions(self) -> None:
         """Make the database file and any sidecar beside it owner-only (ADR-0004 §4).

@@ -460,21 +460,16 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         "LowerLinkRefusal",
         "WithdrawLoweringResult",
         "WithdrawLoweringOutcome",
-        # ADR-0376 §4's four members for the owner's permission lines, and the types they
-        # carry (§4:10, §5): the listing's entry, each making's and removal's outcome with
-        # its closed reasons, and the line as the store recorded it with its kind.
-        # ``GrantHow`` and ``Sureness`` were already on a frame, in a tool's default grant.
-        "PermissionLineEntry",
-        # ADR-0397 §6:7: what declares a default line, a tool or a kind of connection.
-        "LineDeclarer",
-        "LineDeclarerKind",
-        "PermissionLine",
-        "PermissionLineKind",
-        "MakeLineResult",
-        "MakeLineOutcome",
-        "MakeLineRefusal",
-        "RemoveLineResult",
-        "RemoveLineOutcome",
+        # ADR-0418 §9's five members for the owner's permission tables, in place of
+        # ADR-0376 §4's four for lines and their types (§9:1, §12): a kind's table with its
+        # rows, a kind, and what a change did with its closed kind and refusal.
+        # ``Sureness`` was already on a frame.
+        "KindTable",
+        "CallKind",
+        "Row",
+        "RowChange",
+        "RowChangeKind",
+        "RowRefusal",
         # ADR-0385 §6's ``export_domain`` and the types it carries (§6:8, §11): the
         # result with its closed outcome and reason, the export, and each store's own
         # export as its part. The story store's export reaches its stories' members,
@@ -983,8 +978,13 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
 
     **ADR-0414 §5:7 removes one**, ``guard``, the owner's narrowing of a stored record
     after the fact, and ``unguard`` stays (§17:2) — so the count falls to eighty.
+
+    **ADR-0418 §9:1 replaces ADR-0376's four line members by five row members**,
+    ``permission_tables``, ``add_row``, ``set_row_threshold``, ``remove_row`` and
+    ``set_default_rows`` — so the count rises to eighty-one. ADR-0177 §1:1's enumeration
+    gains none of them (§9:4).
     """
-    assert len(_method_names()) == 80
+    assert len(_method_names()) == 81
     assert "converse_spoken" not in _method_names()
     for retired in (
         "converse",
@@ -2176,6 +2176,11 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     link's level may be Unknown, which a peer at 157 refuses, while a hub at 158 refuses
     a lowering to none. **The method set does not move and stays at 80.**
 
+    **159 is ADR-0418 §10:7, on both limbs.** ``AssistantEngine`` loses the four line
+    members and gains five row members (§9:1), so **the method set moves to 81**; and
+    ``CheckOutcome.bar`` admits ``confirmed`` and ``ToolDefinition`` gains ``kinds``,
+    each of which a peer at 158 refuses (ADR-0124 §9:2).
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2184,7 +2189,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (80, 158), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 159), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

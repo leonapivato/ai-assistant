@@ -31,6 +31,7 @@ from upgrade_check import compare, label_notes, read, read_back, stored_labels, 
 from upgrade_stores import STORES, LabelCarry, Records, Store, to_json
 
 from ai_assistant.core.types import OWNER_PERSON_ID, Say
+from ai_assistant.memory._episode_format import MEMORY_RECORD_FORMAT
 
 if TYPE_CHECKING:
     from upgrade_stores import Json
@@ -75,8 +76,9 @@ def stepped(
         _set_label(directory, store, label)
     assert stored_labels(directory, STORES) == _BEFORE
     assert read(directory, snapshot_path) == []
-    # The directory is now at the step's labels, stepped by this build.
-    assert stored_labels(directory, STORES) == _AT
+    # The directory is now past the step's labels, stepped by this build, the memory store
+    # carried on by the label alone to its own (ADR-0418 §10:2's step).
+    assert stored_labels(directory, STORES) == {**_AT, "memory": MEMORY_RECORD_FORMAT}
     records, problems = asyncio.run(read_back(directory, STORES))
     assert problems == []
     snapshot = json.loads(snapshot_path.read_text())

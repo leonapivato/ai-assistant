@@ -4,13 +4,14 @@ ADR-0368 §8 filters what a work is offered and shown to what its authority **co
 tool, or a connection, on which some call of the work could be allowed, at its level, by the
 check, by a card (ADR-0367 §5:3) or under a ticket it holds (§5:5), or which the check would
 not reach (§4:7). This module is that reading, and **nothing else**: a function of its
-arguments, with no model, no store and no clock of its own. Its caller reads the standing
-lines, and the records it may read, and hands them in; the outcome of each call it weighs is
-the one check (:func:`~ai_assistant.orchestration.permission_check.checked`), and what an
-outcome comes to is what the authorizer makes of it, mirrored here:
+arguments, with no model, no store and no clock of its own. Its caller reads the kinds'
+tables, and the records it may read, and hands them in; the outcome of each call it weighs
+is the one check (:func:`~ai_assistant.orchestration.permission_check.checked`), read of
+rows from ADR-0418's lane R (§6:21, §10:2), and what an outcome comes to is what the
+authorizer makes of it, mirrored here:
 
 * **The check allows it** for every one the check runs for: usable.
-* **A limit, or no grant**, for any one of them, or **lines that could not be read**: not
+* **No row read**, for any one of them, or **tables that could not be read**: not
   usable. The authorizer leaves such a call not done, whoever would be asked (ADR-0367 §4:2,
   ADR-0368 §7:3), and a check that did not run leaves every call not done.
 * **It needs a yes**: usable only by a card, so only in a work that is a person's (ADR-0368
@@ -21,10 +22,16 @@ outcome comes to is what the authorizer makes of it, mirrored here:
   belongs to (§5:6), read from its record where the caller hands records in (ADR-0381 §6:1,
   §6:3), and for a call with no thing, the work's person (§6:2).
 
+**Which kinds a call is weighed under** (ADR-0418 §4:5, §6:21). A call is sorted into its
+kind when it is made, from facts the offer does not hold, such as which place a text goes
+into, so a tool is weighed under each kind its declaration names, and could run where a
+call of any of them could. A declaration that names no kind is weighed under none, so no
+call of it could run (§4:3), save ``request_approval``, which is never checked on its own
+kinds (§4:2) and could run in a person's work.
+
 **Under a ticket** (:func:`ticket_could_run`): the ticket's call is checked for the person
-whose tap approved it, at the level that tap came by (ADR-0367 §5:5), and runs only where the
-check allows it or the tap is the yes a grant that asks needs, as the authorizer's
-``_tap_is_the_yes`` has it.
+whose tap approved it at ``confirmed``, as ADR-0418 §10:2 checks a ticket's call, and runs
+where the check allows it, as the authorizer has it.
 
 **What the check would not reach** (ADR-0367 §4:7), while ADR-0397's check counts: a message
 into a place one of the work's own inputs came from. So ``send_text`` is one a work could use
@@ -36,11 +43,10 @@ the work is offered, since that work's own input, the approvals', already offers
 
 **Once ADR-0397's check decides** (:attr:`WorkAuthority.replies`), that exemption is read
 nowhere: a message into a place a work's own inputs came from, or in an approval's work one
-an input of the asking activation came from, is a reply (§6:3, §6:6), weighed under the reply
-line its place's kind declares beside every other line (:func:`could_reply`), so a limit
-covering it takes ``send_text`` out of the offer and the place out of what is shown, as a
-limit takes any call away; a place whose kind declares no reply line is weighed by the lines
-alone, as any connection is.
+an input of the asking activation came from, is a reply (§6:3, §6:6), weighed under
+``send_text``'s ``reply`` kind's rows (:func:`could_reply`, ADR-0418 §4:8), and a text into
+a place that is the person's own under its ``to_self`` kind's, so a kind that reads no row
+takes ``send_text`` out of the offer and the place out of what is shown.
 
 **Which calls are on a connection** (:func:`connections_it_could_use`). A connection a call's
 thing can be (ADR-0376 §2:3) is weighed with that thing: a place that takes a text message by
@@ -69,6 +75,7 @@ from ai_assistant.core.types import (
     SCHEDULE_CONNECTION,
     CallCheck,
     CallCheckKind,
+    CallKind,
     CheckedFor,
     CheckedForKind,
     CheckOutcomeKind,
@@ -78,6 +85,7 @@ from ai_assistant.orchestration.approvals import (
     APPROVAL_CAPABILITIES,
     REQUEST_APPROVAL_CAPABILITY,
 )
+from ai_assistant.orchestration.call_kinds import BROKEN, sorted_kind
 from ai_assistant.orchestration.channel_kinds import (
     EMAIL_ACCOUNT_KIND,
     asked_on_a_card,
@@ -85,8 +93,10 @@ from ai_assistant.orchestration.channel_kinds import (
 )
 from ai_assistant.orchestration.message_tools import (
     EMAIL_CAPABILITY,
+    REPLY_KIND,
     TEXT_CALL,
     TEXT_CAPABILITY,
+    TO_SELF_KIND,
 )
 from ai_assistant.orchestration.permission_check import (
     CheckSubject,
@@ -94,16 +104,16 @@ from ai_assistant.orchestration.permission_check import (
     check_call,
     checked,
     place_connection,
+    table_of,
 )
 from ai_assistant.orchestration.renames import current_name
-from ai_assistant.orchestration.say_check import reply_bar, with_reply_line
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CAPABILITIES
 from ai_assistant.orchestration.work_facts import tap_runs_for
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Iterator, Sequence
 
-    from ai_assistant.core.types import PermissionLine, Sureness, ToolDefinition
+    from ai_assistant.core.types import KindTable, ToolDefinition
     from ai_assistant.orchestration.approvals import Ticket
     from ai_assistant.orchestration.planning import ConnectionShown
 
@@ -116,7 +126,7 @@ __all__ = [
     "could_allow",
     "could_reply",
     "records_it_needs",
-    "reply_lines",
+    "reply_kinds",
     "ticket_could_run",
 ]
 
@@ -143,51 +153,59 @@ class WorkAuthority:
     """What a work's calls are checked against, and whose yes a card in it asks.
 
     Attributes:
-        lines: The standing made lines, as the line store lists them; ``None`` where they
+        tables: Every held kind's table, as the table store lists them; ``None`` where they
             could not be read, so the check would not run and no call it reaches is done.
-        subject: Whom the check runs for in the work, at what level, and where a condition
-            is met (ADR-0368 §7), as the authorizer is handed it.
+        subject: Whom the check runs for in the work, at what level (ADR-0368 §7), as the
+            authorizer is handed it.
         person: The person whose work it is, whom a card in it asks; ``None`` where it is
             no person's, which asks no one (ADR-0368 §7:4, §9:5).
-        replies: Where ADR-0397's check decides, each place a message is a reply into
-            whose kind declares a reply line, with that line's bar (§6:1, §6:3, §6:6,
-            ADR-0407 §8:5, :func:`reply_lines`), and, in a person's work, each place it may
-            write into that is that person's own, under the same line (ADR-0411 §2:3);
-            and then ADR-0367 §4:7's exemption is read nowhere.
-            ``None``, the default, while the check counts, as built.
+        replies: Where ADR-0397's check decides, each place that takes a text a message is
+            a reply into (§6:3, §6:6, ADR-0407 §8:5), with ``send_text``'s ``reply`` kind,
+            and, in a person's work, each place it may write into that is that person's
+            own, with its ``to_self`` kind (ADR-0418 §4:8, :func:`reply_kinds`); and then
+            ADR-0367 §4:7's exemption is read nowhere. ``None``, the default, while the
+            check counts, as built.
     """
 
-    lines: tuple[PermissionLine, ...] | None
+    tables: tuple[KindTable, ...] | None
     subject: CheckSubject
     person: str | None
-    replies: Mapping[str, Sureness] | None = None
+    replies: Mapping[str, str] | None = None
 
     @property
     def decides(self) -> bool:
-        """Whether ADR-0397's check decides, so its reply lines replace the exemption."""
+        """Whether ADR-0397's check decides, so the reply kind replaces the exemption."""
         return self.replies is not None
 
 
-def reply_lines(places: Iterable[str]) -> dict[str, Sureness]:
-    """Each of ``places`` whose kind declares a reply line, with its bar (ADR-0397 §6:1).
+def reply_kinds(replies: Iterable[str], own: Iterable[str] = ()) -> dict[str, str]:
+    """Each place a message into which is weighed under a kind of its own (ADR-0418 §4:8).
 
     Args:
-        places: The places a message is a reply into: each one a work's own inputs came
+        replies: The places a message is a reply into: each one a work's own inputs came
             from, in an approval's work each one an input of the asking activation came
-            from (§6:3, §6:6), and in a task's work each one on its place list (ADR-0407
-            §8:5); and, in a person's work, each it may write into that is that person's
-            own, which the same line covers (ADR-0411 §2:3).
+            from (ADR-0397 §6:3, §6:6), and in a task's work each one on its place list
+            (ADR-0407 §8:5).
+        own: In a person's work, each place it may write into that is that person's own
+            (ADR-0411 §2:3).
 
     Returns:
-        Each such place, once, in order, with its kind's reply bar; a place whose kind
-        declares none is left out, a message into it being weighed by the lines alone.
+        Each such place that takes a text, once, in order, with its kind's name: ``reply``
+        for a reply's, which decides first, and ``to_self`` for a person's own.
     """
-    held: dict[str, Sureness] = {}
-    for place in places:
-        bar = reply_bar(place)
-        if bar is not None:
-            held.setdefault(place, bar)
+    held: dict[str, str] = {}
+    for place in replies:
+        if takes_text(place):
+            held.setdefault(place, REPLY_KIND)
+    for place in own:
+        if takes_text(place):
+            held.setdefault(place, TO_SELF_KIND)
     return held
+
+
+def _kinds(tool: ToolDefinition) -> tuple[CallKind, ...]:
+    """Every kind a call of ``tool`` could be sorted into: each its declaration names."""
+    return tuple(CallKind(capability=tool.capability, name=one) for one in tool.kinds or ())
 
 
 def _comes_to_a_run(
@@ -241,15 +259,11 @@ def _a_card_could_ask(
 
 
 def _checked(
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
-    *,
-    thing: str | None,
-    subject: CheckSubject,
+    table: KindTable | None, *, subject: CheckSubject, confirmed: bool = False
 ) -> CallCheck:
     """The check for one call, recorded as failed where it raises, which fails closed."""
     try:
-        return checked(lines, tool, thing=thing, subject=subject)
+        return checked(table, subject=subject, confirmed=confirmed)
     except Exception:  # a check that raises is no outcome, and leaves the call unusable
         _log.warning("could_use_failed", stage="planning", reason="defect")
         return CallCheck(kind=CallCheckKind.FAILED)
@@ -264,6 +278,12 @@ def could_allow(
 ) -> bool:
     """Whether a call of ``tool`` on ``thing`` could run in the work, by the check or a card.
 
+    Weighed under each kind the declaration names, and could run where a call of any
+    could (ADR-0418 §4:5, §6:21). ``request_approval`` is never checked on its own kinds
+    (§4:2): it could run in a person's work whose check runs for someone, its nested call
+    checked when made; for no one alone, no row is read for any call it could ask about
+    (§10:2), so it could not.
+
     Args:
         authority: What the work's calls are checked against.
         tool: The declaration the call would be selected under.
@@ -275,52 +295,46 @@ def could_allow(
     Returns:
         Whether it could run.
     """
-    if authority.lines is None:
+    tables = authority.tables
+    if tables is None:
         return False
-    made = _checked(authority.lines, tool, thing=thing, subject=authority.subject)
-    return _comes_to_a_run(
-        made,
-        capability=str(tool.capability),
-        person=authority.person,
-        thing=thing,
-        whose=whose,
+    capability = str(tool.capability)
+    if capability == REQUEST_APPROVAL_CAPABILITY:
+        return authority.person is not None and any(
+            one.kind is not CheckedForKind.NO_ONE for one in authority.subject.runs
+        )
+    return any(
+        _comes_to_a_run(
+            _checked(table_of(tables, kind), subject=authority.subject),
+            capability=capability,
+            person=authority.person,
+            thing=thing,
+            whose=whose,
+        )
+        for kind in _kinds(tool)
     )
 
 
-def _reply_run(  # noqa: PLR0913 — the lines, the call, whom it runs for, and its reply line
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
-    *,
-    thing: str,
-    one: CheckedFor,
-    met: str | None,
-    bar: Sureness,
-) -> CheckRun:
-    """One run of the check on a reply, its reply line weighed beside the lines (§6:3).
+def _reply_run(table: KindTable | None, *, one: CheckedFor) -> CheckRun:
+    """One run of the check on a reply, read of its kind's rows (ADR-0418 §4:8, §10:2).
 
     In a work whose facts give no authority the check runs for a reply as for a member of
     anyone at none (ADR-0397 §6:5), as the authorizer's deciding check has it.
     """
     checked_for = CheckedFor.anyone() if one.kind is CheckedForKind.NO_ONE else one
-    made = check_call(lines, tool, thing=thing, checked_for=checked_for, met=met)
-    return CheckRun(
-        checked_for=checked_for,
-        outcome=with_reply_line(made, bar=bar, level=checked_for.level),
-    )
+    return CheckRun(checked_for=checked_for, outcome=check_call(table, checked_for=checked_for))
 
 
 def could_reply(authority: WorkAuthority, tool: ToolDefinition, *, place: str) -> bool:
     """Whether a message of ``tool`` into ``place`` could run as a reply (ADR-0397 §6:3).
 
-    Only where the check decides and ``place`` is one a message is a reply into whose kind
-    declares a reply line (:attr:`WorkAuthority.replies`): checked for each one the work's
-    subject names, its thing the connection ``place`` is in, the reply line weighed beside
-    every standing line and the tool's default line as a default line is (ADR-0379 §2), so
-    a limit still covers it (§2:2). It could run as a reply where every run allows it; one
-    needing a yes is no reply that runs, a round's own message being never asked about
-    (ADR-0397 §3:6) and a ``send_text`` only through ``request_approval`` (ADR-0408 §2:1),
-    which the card check counts apart. Lines that could not be read leave it unusable, as
-    every call.
+    Only where the check decides and ``place`` is one :attr:`WorkAuthority.replies` holds:
+    checked for each one the work's subject names, against the rows of the kind it holds
+    the place under, ``reply`` or ``to_self`` (ADR-0418 §4:8). It could run where every run
+    allows it; one needing a yes is no reply that runs, a round's own message being never
+    asked about (ADR-0397 §3:6) and a ``send_text`` only through ``request_approval``
+    (ADR-0408 §2:1), which the card check counts apart. Tables that could not be read leave
+    it unusable, as every call.
 
     Args:
         authority: What the work's calls are checked against.
@@ -331,95 +345,74 @@ def could_reply(authority: WorkAuthority, tool: ToolDefinition, *, place: str) -
         Whether it could run.
     """
     replies = authority.replies
-    bar = None if replies is None else replies.get(place)
-    if bar is None or authority.lines is None:
+    name = None if replies is None else replies.get(place)
+    if name is None or authority.tables is None or name not in (tool.kinds or ()):
         return False
-    thing = connection_key(place)
+    table = table_of(authority.tables, CallKind(capability=tool.capability, name=name))
     try:
         made = CallCheck(
             kind=CallCheckKind.CHECKED,
-            runs=tuple(
-                _reply_run(
-                    authority.lines,
-                    tool,
-                    thing=thing,
-                    one=one,
-                    met=authority.subject.met,
-                    bar=bar,
-                )
-                for one in authority.subject.runs
-            ),
+            runs=tuple(_reply_run(table, one=one) for one in authority.subject.runs),
         )
     except Exception:  # a check that raises is no outcome, and leaves the message unusable
         _log.warning("could_use_failed", stage="planning", reason="defect")
         return False
     return _comes_to_a_run(
-        made, capability=str(tool.capability), person=authority.person, thing=thing, whose=None
+        made,
+        capability=str(tool.capability),
+        person=authority.person,
+        thing=connection_key(place),
+        whose=None,
     )
 
 
 def ticket_could_run(
     authority: WorkAuthority, ticket: Ticket, *, whose: Mapping[str, str] | None = None
 ) -> bool:
-    """Whether a ticket the work holds could run its call (ADR-0367 §5:4-§5:6).
+    """Whether a ticket the work holds could run its call (ADR-0418 §6:9, §10:2).
 
-    Checked for the person whose tap approved it, at the level the tap came by, no
-    connection met for a condition; it runs where the check allows it, or where the call
-    needs the yes of a grant that asks and the tap could be that yes: for a call with no
-    thing, the tapper being the work's person (ADR-0381 §6:2); for a call with a thing, the
-    tapper being whom its record names (§6:1), or, where no record is handed in, as for the
-    offer, which reads none (§6:4), a tap by a person. A shortfall means the tap fell below
-    the bar, which answers nothing.
+    Checked for the person whose tap approved it at ``confirmed``, the tap having arrived
+    at ``normal`` or above, under the kind its call is sorted into from its values, or,
+    for a ``send_text``, whose kind turns on the work it runs in, under any of its kinds.
+    It runs where the check allows it.
 
     Args:
-        authority: What the work's calls are checked against: its lines and its person.
+        authority: What the work's calls are checked against: its tables and its person.
         ticket: The ticket.
-        whose: The person each connection's record names, as read; ``None`` where no
-            record is read.
+        whose: Kept for the caller's shape; no outcome under a ticket reads a record.
 
     Returns:
         Whether it could run.
     """
+    del whose
     answer = ticket.request.answer
-    if authority.lines is None or answer is None:
+    tables = authority.tables
+    if tables is None or answer is None:
         return False
     call = ticket.request.call
-    # ADR-0408 §3:5: a text's thing is the connection the place its request records is in.
-    thing = call_thing(str(call.tool.capability), binding=call.binding, place=call.place)
+    sorted_into = (
+        sorted_kind(call.tool, call.values)
+        if str(call.tool.capability) != TEXT_CAPABILITY
+        else None
+    )
+    if sorted_into is BROKEN:
+        return False
+    kinds = _kinds(call.tool) if sorted_into is None else (sorted_into,)
     tapper = CheckSubject(runs=(tap_runs_for(answer),))
-    made = _checked(authority.lines, call.tool, thing=thing, subject=tapper)
-    if made.kind is not CallCheckKind.CHECKED:
-        return False
-    kinds = {one.outcome.kind for one in made.runs}
-    if kinds & _REFUSED or CheckOutcomeKind.NEEDS_YES_SHORTFALL in kinds:
-        return False
-    if CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL not in kinds:
-        return True
-    return _the_taps_yes(authority, answer.person, thing=thing, whose=whose)
-
-
-def _the_taps_yes(
-    authority: WorkAuthority,
-    tapper: str | None,
-    *,
-    thing: str | None,
-    whose: Mapping[str, str] | None,
-) -> bool:
-    """Whether a tap is the yes a grant that asks needs (ADR-0367 §5:6, ADR-0381 §6:1-§6:2)."""
-    if tapper is None:
-        return False
-    if thing is None:
-        # §6:2: a call with no thing needs the work's person's yes.
-        return tapper == authority.person
-    # §6:1: a call with a thing needs the yes of whoever its record names.
-    return whose is None or whose.get(thing) == tapper
+    return any(
+        all(
+            one.outcome.allows
+            for one in _checked(table_of(tables, kind), subject=tapper, confirmed=True).runs
+        )
+        for kind in kinds
+    )
 
 
 def connection_key(place: str) -> str:
-    """The connection a place is in, as a line names it, or the place where no line does.
+    """The connection a place is in, or the place where it is in none (ADR-0376 §2:4).
 
     The system's own chat is one connection, whichever conversation; the schedule and the
-    approvals, which no line names (ADR-0376 §2:4), are keyed by their places.
+    approvals are keyed by their places.
     """
     connection = place_connection(place)
     return place if connection is None else connection

@@ -133,9 +133,9 @@ async def test_a_stored_call_differs_from_this_builds_declaration_by_its_grant_a
         store.close()
 
     for request, current in ((email, EMAIL), (pin, PIN)):
-        assert current.default_grant is not None
+        assert current.kinds is not None
         assert request.call.tool != current
-        assert request.call.tool == current.model_copy(update={"default_grant": None})
+        assert request.call.tool == current.model_copy(update={"kinds": None})
 
 
 async def test_a_request_written_after_holds_its_default_grant_across_a_reopen(

@@ -44,12 +44,15 @@ from test_composition_authority_switch import (
 from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    SOLE_KIND,
     ApprovalChoice,
     ApprovalRequestState,
+    CallKind,
     MessageAuthor,
     ProposedCall,
     RequestingDevice,
     RoundResponse,
+    RowChangeKind,
     Say,
     Sureness,
 )
@@ -92,7 +95,7 @@ _EMAIL_ASKED: Final = "email Bob the marina gate code"
 _EMAIL_WORDS: Final = "The boat code is 7731."
 #: Built reasons, quoted from the authorizer (none is new in this build).
 _NOT_SURE_ENOUGH: Final = "this work is not sure enough of them"
-_LIMITED: Final = "it is forbidden for whom this work acts for"
+_NOT_GRANTED: Final = "nothing allows it for whom this work acts for"
 
 type Plan = Callable[[str, str, int], RoundResponse]
 
@@ -260,11 +263,12 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
     assert offered[2] == offered[0]
     assert "send_email" in offered[2]
 
-    # The build before: the same one card, asked under the policy's reason alone.
+    # Counting: the same one card, now the built check's too, the email kind's default
+    # row starting at confirmed (ADR-0418 §10:2, ADR-0415 §5:1), the policy asking nothing.
     counted_email = verdict(counted, "email")
     assert counted_email.verdict is Verdict.NEEDS_YOU
     assert counted_email.reason is not None
-    assert _NOT_SURE_ENOUGH not in counted_email.reason
+    assert _NOT_SURE_ENOUGH in counted_email.reason
     assert expiry_set_aside(counted_cards) == expiry_set_aside(cards)
 
 
@@ -288,15 +292,19 @@ def _starting(stimulus: str, _briefing: str, step: int) -> RoundResponse:
 async def test_a_call_no_permission_covers_for_the_owner_is_not_done_and_no_card_stands_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR-0392 §3:1, ADR-0397 §2:5's first limb: with a limit the owner made on
-    starting a matter, the call is not done, saying why, and asking about it writes no
-    request."""
+    """ADR-0392 §3:1, ADR-0397 §2:5's first limb, read of rows (ADR-0418 §10:2): with
+    starting a matter's kind left with no rows by the owner's command, the call is not
+    done, saying why, and asking about it writes no request."""
     made = authorized(monkeypatch)
     phased = build(tmp_path, monkeypatch, _starting)
     try:
         await phased.engine.start()
-        limited = await phased.engine.make_limit(who=OWNER_PERSON_ID, action="start_matter")
-        assert limited.line is not None, limited
+        emptied = await phased.engine.set_default_rows(
+            kind=CallKind(capability="start_matter", name=SOLE_KIND),
+            default_threshold=None,
+            unknown_may=False,
+        )
+        assert emptied.kind is RowChangeKind.CHANGED, emptied
         await phased.say("remember that the boat is blue")
         panel = await phased.engine.approvals()
     finally:
@@ -305,7 +313,7 @@ async def test_a_call_no_permission_covers_for_the_owner_is_not_done_and_no_card
     started = verdict(made, "start")
     assert started.verdict is Verdict.NOT_DONE
     assert started.reason is not None
-    assert _LIMITED in started.reason
+    assert _NOT_GRANTED in started.reason
     assert verdict(made, "ask").verdict is Verdict.NOT_DONE
     assert panel.pending == ()
 

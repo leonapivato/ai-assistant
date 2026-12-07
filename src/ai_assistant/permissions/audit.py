@@ -50,11 +50,9 @@ from ai_assistant.core.types import (
     CoverageUnrecordedBinding,
     DurableIdentifier,
     EgressBinding,
-    GrantHow,
     Idempotency,
     OriginUnrecordedBinding,
     PermissionDecision,
-    PermissionLineKind,
     PermissionOutcome,
     RecordedInvocation,
     SpendAdmissionHandle,
@@ -87,8 +85,8 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
     from decimal import Decimal
 
-    from ai_assistant.core.protocols import PermissionLineStore
-    from ai_assistant.core.types import PermissionLine
+    from ai_assistant.core.protocols import PermissionTableStore
+    from ai_assistant.core.types import Row
 
 
 _OWNER_ONLY = 0o600
@@ -650,7 +648,7 @@ class SqliteAuditTrail:
         now: Callable[[], datetime] = _utc_now,
         identifiers: IdentifierFactory | None = None,
         spend: SpendConfiguration | None = None,
-        lines: PermissionLineStore | None = None,
+        tables: PermissionTableStore | None = None,
     ) -> None:
         """Open (or create) the trail at ``path``.
 
@@ -693,9 +691,9 @@ class SqliteAuditTrail:
                 the process's own, so two stores in one process never mint from
                 independent sequences (ADR-0192 §2). Injected so a suite can force
                 a collision or pin a sequence.
-            lines: The line store a ruling resting on a grant a person made is
-                resolved against (ADR-0367 §3:6, §4:6): read, never written. ``None``
-                where none is wired, and then every such ruling is refused.
+            tables: The table store a ruling resting on a row is resolved against
+                (ADR-0418 §6:15, ADR-0367 §4:6 read of rows): read, never written.
+                ``None`` where none is wired, and then every such ruling is refused.
 
         Raises:
             AuditError: If the database cannot be opened or initialised.
@@ -707,7 +705,7 @@ class SqliteAuditTrail:
         )
         self._lock = asyncio.Lock()
         self._spend = spend if spend is not None else SpendConfiguration()
-        self._lines = lines
+        self._tables = tables
         # Its own lock: ADR-0194 §3 serialises admissions against each other and
         # deliberately not against the appends, so a completion can land while an
         # admission reads and an admission never sits in front of a write.
@@ -1158,16 +1156,16 @@ class SqliteAuditTrail:
                 ``AuditError`` because a replayed write, a substituted resolution
                 subject and an unvalidated standing pointer are three facts an
                 operator must be able to tell apart. Also if any other non-resolving
-                ``ALLOW`` naming an authorisation names none the line store holds as
-                a standing grant that allows, made by the ruling's moment, for the
-                decision's capability, or no line store is wired or it cannot be
-                read (ADR-0367 §4:6).
+                ``ALLOW`` naming an authorisation names no speaker's row the table
+                store holds standing, made by the ruling's moment, of a kind of the
+                decision's capability, or no table store is wired or it cannot be read
+                (ADR-0418 §6:15).
         """
         snapshot = _rebuilt(decision)
-        names_a_line = _check_standing_shape(snapshot)
+        names_a_row = _check_standing_shape(snapshot)
         _refuse_origin_unrecorded(snapshot)
-        if names_a_line:
-            await _resolve_line(self._lines, snapshot)
+        if names_a_row:
+            await _resolve_row(self._tables, snapshot)
         async with self._lock:
             await _run_to_completion(self._record_sync, snapshot)
         return snapshot.id
@@ -2670,9 +2668,10 @@ def _rests_on_a_standing_authorisation(decision: PermissionDecision) -> bool:
 
     **Two standing routes are left.** Route (c), the deployment's own configured provider
     for the request's kind (ADR-0247 §2, ADR-0260 §6), which only an egress row can take
-    and is read off the row alone; and a grant a person made, ADR-0021 §6's standing grant
-    as ADR-0367 §4:6 opens it for every action, an egress call's or not, whose pointer
-    names the grant in the line store (§3:6) and is resolved there. A row carrying an
+    and is read off the row alone; and a row of a kind's table, ADR-0021 §6's standing
+    grant as ADR-0367 §4:6 opens it for every action, read of rows (ADR-0418 §6:15), an
+    egress call's or not, whose pointer names the row in the table store and is resolved
+    there. A row carrying an
     ``authorised_subject`` is refused before it is read as either (ADR-0321 §7:7).
     """
     ruling = decision.ruling
@@ -2710,9 +2709,9 @@ def _check_standing_shape(decision: PermissionDecision) -> bool:
     store is read for it, no ``Settings`` value is held by this module, and no clock is
     consulted**; the trail asserts what it can see and the policy asserts the rest, and
     neither component is offered the other's job. **Every other standing row names a
-    grant a person made** (ADR-0367 §4:6), which this answers so and :func:`_resolve_line`
+    speaker's row** (ADR-0418 §6:15), which this answers so and :func:`_resolve_row`
     resolves: a pointer the binding contradicts, on an egress row of no configured kind,
-    or on a row that is no egress call, is admitted only where it names such a grant.
+    or on a row that is no egress call, is admitted only where it names such a row.
 
     **The ``OriginUnrecordedBinding`` arm is taken first**, so an egress call whose
     origin was never recorded is refused **by name** (ADR-0247 §2, ADR-0184 §7):
@@ -2723,7 +2722,7 @@ def _check_standing_shape(decision: PermissionDecision) -> bool:
     carries the facts at all.
 
     Returns:
-        Whether the decision's pointer must resolve to a grant in the line store.
+        Whether the decision's pointer must resolve to a row in the table store.
 
     Raises:
         InvalidAuthorisationError: If an ``ALLOW``, resolving or not, carries an
@@ -2769,8 +2768,8 @@ def _at_its_configuration(decision: PermissionDecision, binding: EgressBinding) 
     ``authorised_subject`` is route (c)'s **only** where **exactly one** of its binding's
     ``closed_loop`` and ``forecast_reach`` is ``True`` **and** its ``authorised_by``
     equals that binding's ``account.reference``. Failing either, the row claims no
-    configuration, and is admitted only where its pointer names a grant a person made
-    (:func:`_resolve_line`), which the line store, and never the row, says.
+    configuration, and is admitted only where its pointer names a speaker's row
+    (:func:`_resolve_row`), which the table store, and never the decision, says.
 
     **The kind's own fact is the eligibility and the pointer's agreement with the binding
     is what the row is read by** (ADR-0247 §2). The two facts say whether the row is of a
@@ -2821,62 +2820,61 @@ def _at_its_configuration(decision: PermissionDecision, binding: EgressBinding) 
     )
 
 
-def _line_fault(decision: PermissionDecision, line: PermissionLine | None) -> str | None:
-    """Why the line a standing row names is not the grant it rests on, or ``None``.
+def _row_fault(decision: PermissionDecision, row: Row | None) -> str | None:
+    """Why the row a standing row of the trail names is not one it rests on, or ``None``.
 
-    ADR-0367 §4:6, ADR-0379 §4: a grant a person made that allows, covering the
-    decision's capability, and standing at the resolution read, which is when a removal
-    is read, as ADR-0193 §6:17 read a revocation; and made no later than the ruling, which
-    could not have rested on a line not yet made. The trail compares what the two records
-    hold and nothing else: whom the line covers, its thing and its bar are the check's to
-    read (ADR-0376 §2:7), not what a decision carries.
+    ADR-0418 §6:15, ADR-0367 §4:6 read of rows: a speaker's own row, of a kind of the
+    decision's capability, standing at the resolution read, which is when a removal is
+    read, and made no later than the ruling, which could not have rested on a row not yet
+    made. A ruling names a speaker's own row and never the default row or Unknown's
+    (§6:14). Every row allows at its threshold: whom it holds and at what threshold are
+    the check's to read (§6, §10:2), not what a decision carries.
     """
-    if line is None:
-        return "names no line the line store holds"
-    if line.kind is not PermissionLineKind.GRANT or line.how is not GrantHow.ALLOWED:
-        return "names a line that is not a grant that allows"
-    if str(line.action) != str(decision.tool.capability):
-        return "names a grant for another action than the call it rules on"
-    if line.made_at > decision.decided_at:
-        return "names a grant made after the ruling"
-    if not line.standing:
-        return "names a grant that has been removed"
+    if row is None:
+        return "names no row the table store holds"
+    if not isinstance(row.subject, str):
+        return "names a default row or Unknown's row, which no ruling rests on"
+    if str(row.kind.capability) != str(decision.tool.capability):
+        return "names a row of another capability's kind than the call it rules on"
+    if row.made_at > decision.decided_at:
+        return "names a row made after the ruling"
+    if not row.standing:
+        return "names a row that has been removed"
     return None
 
 
-async def _resolve_line(lines: PermissionLineStore | None, decision: PermissionDecision) -> None:
-    """Resolve a standing row's pointer to the grant a person made (ADR-0367 §4:6).
+async def _resolve_row(tables: PermissionTableStore | None, decision: PermissionDecision) -> None:
+    """Resolve a standing row's pointer to the row the ruling rests on (ADR-0418 §6:15).
 
-    Read from the line store it lives in (§3:6), before the append, through the store's
-    read alone: the trail writes no line. A store not wired, or one that cannot be read,
+    Read from the table store it lives in, before the append, through the store's read
+    alone: the trail writes no row. A store not wired, or one that cannot be read,
     refuses the write, which fails closed (ADR-0193 §6:19's reading, one store over).
 
     Raises:
-        InvalidAuthorisationError: If no line store is wired, it cannot be read, or the
-            line the pointer names is not the grant the row rests on (:func:`_line_fault`).
+        InvalidAuthorisationError: If no table store is wired, it cannot be read, or the
+            row the pointer names is not one the ruling rests on (:func:`_row_fault`).
     """
     pointer = str(decision.ruling.authorised_by)
-    if lines is None:
+    if tables is None:
         msg = (
             f"decision {decision.id!r} names standing authorisation {pointer!r}, which no "
-            f"configuration on its row supports, and this trail resolves no grant a person "
-            f"made (ADR-0367 §4:6, ADR-0247 §2)"
+            f"configuration on its row supports, and this trail resolves no row "
+            f"(ADR-0418 §6:15, ADR-0247 §2)"
         )
         raise InvalidAuthorisationError(msg)
     try:
-        line = await lines.line(pointer)
+        row = await tables.row(pointer)
     except Exception as exc:  # a read that got no answer resolves nothing: refuse
         msg = (
             f"decision {decision.id!r} names standing authorisation {pointer!r}, and the "
-            f"line store could not be read to resolve it (ADR-0367 §4:6)"
+            f"table store could not be read to resolve it (ADR-0418 §6:15)"
         )
         raise InvalidAuthorisationError(msg) from exc
-    fault = _line_fault(decision, line)
+    fault = _row_fault(decision, row)
     if fault is not None:
         msg = (
             f"decision {decision.id!r} {fault}: its standing authorisation {pointer!r} is "
-            f"not a grant a person made that this ruling can rest on (ADR-0367 §4:6, "
-            f"ADR-0379 §4)"
+            f"not a row this ruling can rest on (ADR-0418 §6:15, ADR-0379 §4)"
         )
         raise InvalidAuthorisationError(msg)
 

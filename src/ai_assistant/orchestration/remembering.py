@@ -36,14 +36,11 @@ from ai_assistant.core.types import (
     CapabilityResult,
     CostBasis,
     DataTier,
-    DefaultGrant,
-    GrantHow,
     Idempotency,
     LabelKind,
     Memory,
     Reversibility,
     RiskLevel,
-    Sureness,
     ToolCost,
     ToolDefinition,
 )
@@ -71,10 +68,13 @@ __all__ = [
     "STATEMENT_MAX_CHARS",
     "USER_MESSAGES_ARGUMENT",
     "WHY_ARGUMENT",
+    "WITHOUT_CONFIRM_KIND",
+    "WITH_CONFIRM_KIND",
     "Candidate",
     "NeedsYou",
     "candidate_of",
     "is_remember",
+    "remember_kind",
 ]
 
 #: The capability planning is offered, ``remember_fact`` since ADR-0364 §8:1. The
@@ -120,6 +120,11 @@ NOTE_ARGUMENT: Final = "note"
 
 #: Whether planning wants the user's yes to the fact's wording first (ADR-0329 §5:1).
 CONFIRM_ARGUMENT: Final = "confirm"
+
+#: ``remember_fact``'s kinds (ADR-0418 §4:6): a call asking no confirmation, and one asking
+#: for it, each a kind of its own with its own rows (ADR-0415 §5:3).
+WITHOUT_CONFIRM_KIND: Final = "without_confirm"
+WITH_CONFIRM_KIND: Final = "with_confirm"
 
 #: The longest why or note a candidate carries.
 _REASON_MAX_CHARS: Final = 500
@@ -228,7 +233,7 @@ REMEMBER_CANDIDATE: Final = ToolDefinition(
     result=CapabilityResult.NO_OUTSIDE_TEXT,
     outcome_can_be_unknown=False,
     safe_to_repeat=False,
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+    kinds=(WITHOUT_CONFIRM_KIND, WITH_CONFIRM_KIND),
     system_supplied=(EPISODE_ARGUMENT, OUTSIDE_CONTENT_ARGUMENT),
     parameters_schema=_CANDIDATE_SCHEMA,
 )
@@ -406,3 +411,23 @@ class NeedsYou:
     """
 
     replaces: tuple[Memory, ...] = ()
+
+
+def remember_kind(parameters: Mapping[str, FrozenJson]) -> str | None:
+    """The kind a ``remember_fact`` call is sorted into (ADR-0418 §4:6).
+
+    ``with_confirm`` where its ``confirm`` argument is true, ``without_confirm`` where it is
+    false or not given, as :func:`candidate_of` reads it; and no kind where it is anything
+    else, a broken call (ADR-0423 §3:2).
+
+    Args:
+        parameters: The call's arguments.
+
+    Returns:
+        The kind's name, or ``None`` for a call it cannot sort.
+    """
+    try:
+        confirm = _flag(parameters, CONFIRM_ARGUMENT)
+    except ValueError:
+        return None
+    return WITH_CONFIRM_KIND if confirm else WITHOUT_CONFIRM_KIND

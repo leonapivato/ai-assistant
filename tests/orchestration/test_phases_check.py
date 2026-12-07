@@ -4,9 +4,10 @@ ADR-0379 §3:2: the episode's entry for each call keeps what the check made of i
 what was decided, which is what it was before the check was built (ADR-0367 §4:5). The
 owner's message on the hub chat, from a linked device at normal: its reply into the
 input's place stays outside the check (§4:7), and a call on the assistant's own records is
-*allowed, on no line*, for the owner at normal. A task the owner set: its work's text into
-a connection its task suggests is checked for the task's author, at the level the task
-records (ADR-0368 §6:1, §7's fifth row), though the work's own facts still carry none.
+*allowed, on no line*, for the owner at normal, reading its kind's default row (ADR-0418
+§10:2). A task the owner set: its work's text into a connection its task suggests is checked
+for the task's author, at the level the task records (ADR-0368 §6:1, §7's fifth row), though
+the work's own facts still carry none; where the author's own row stands, it rests on it.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from ai_assistant.core.types import (
     Account,
     CallCheck,
     CallCheckKind,
+    CallKind,
     CallOutcomeKind,
     ChannelIdentity,
     ChannelInput,
@@ -44,10 +46,7 @@ from ai_assistant.core.types import (
     CheckRun,
     DueNow,
     EpisodicMemory,
-    GrantHow,
-    LineParts,
     MessageAuthor,
-    PermissionLineKind,
     PermissionRuling,
     ProposedCall,
     RoundResponse,
@@ -59,6 +58,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.channel_kinds import ACCOUNT_KINDS, CONNECTION_KINDS
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.phase_path import (
     PhasePath,
@@ -67,12 +67,14 @@ from ai_assistant.orchestration.phase_path import (
     had_connections,
 )
 from ai_assistant.orchestration.planning import ConnectionShown, PlaceWindow
-from ai_assistant.orchestration.task_scheduler import SCHEDULE
+from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
+from ai_assistant.orchestration.task_scheduler import SCHEDULE, TASK_SCHEDULER_CALLS
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_MARK,
     OWNERS_SCORE,
     FakeIdentityStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
 )
 from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.tool_calling import FakeToolCallingCompleter
@@ -99,6 +101,16 @@ def _linked() -> FakeIdentityStore:
             Account(kind="conversation", identifier=HUB_DEVICE_ID),
         ]
     )
+
+
+async def _tables() -> FakePermissionTableStore:
+    """A table store holding the starting tables of the calls these cases make (ADR-0418
+    §3:14): ``remember_fact``'s, ``send_text``'s and the Task Scheduler's."""
+    store = FakePermissionTableStore()
+    await store.write_starting_tables(
+        starting_tables((REMEMBER_CANDIDATE, TEXT_CALL, *TASK_SCHEDULER_CALLS))
+    )
+    return store
 
 
 def _entries(episode: EpisodicMemory) -> dict[str, RecordedCall]:
@@ -130,11 +142,10 @@ def _remembering_then_replying(
 
 async def test_the_owners_calls_record_the_check_beside_what_was_decided() -> None:
     """Outside for the reply into the input's place; allowed, on no line, for the rest."""
-    lines = FakePermissionLineStore()
     harness = phases_harness(
         FakeToolCallingCompleter(response=_remembering_then_replying),
         identities=_linked(),
-        phases={"lines": lines, "capabilities": ("remember_fact",)},
+        phases={"tables": await _tables(), "capabilities": ("remember_fact",)},
     )
     conversation = await open_conversation(harness)
     await harness.engine.write_message(conversation, message=said("m-1", "I water on Sundays"))
@@ -173,7 +184,7 @@ async def test_a_tasks_text_is_checked_for_its_author_at_the_level_it_records() 
         completer,
         task_scheduler=seams(),
         identities=_linked(),
-        phases={"lines": FakePermissionLineStore()},
+        phases={"tables": await _tables()},
     )
     await harness.engine.start()
     try:
@@ -198,24 +209,17 @@ async def test_a_tasks_text_is_checked_for_its_author_at_the_level_it_records() 
         await harness.engine.aclose()
 
 
-async def test_a_tasks_call_meets_the_condition_its_task_records() -> None:
-    """ADR-0368 §6:4: a grant whose condition names the connection the task was set by
-    applies in its work, which meets it though it holds no activation state of its own."""
-    lines = FakePermissionLineStore()
-    made = await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action="send_text",
-            how=GrantHow.ALLOWED,
-            bar=Sureness.WEAK,
-            condition=OWN_CHAT_CONNECTION,
-        ),
-        by=OWNER_PERSON_ID,
+async def test_a_tasks_text_rests_on_its_authors_own_row() -> None:
+    """ADR-0418 §10:2, §6:14: a text into a place on its task's list is a reply (ADR-0407
+    §8:5, §4:8), and where the author's own row on the reply kind stands, the check for the
+    author rests on it, naming it."""
+    tables = await _tables()
+    made = await tables.add_row(
+        CallKind(capability="send_text", name="reply"), OWNER_PERSON_ID, by=OWNER_PERSON_ID
     )
     completer = _responder(_spawning(connections="first place"), _texting_its_place)
     harness = phases_harness(
-        completer, task_scheduler=seams(), identities=_linked(), phases={"lines": lines}
+        completer, task_scheduler=seams(), identities=_linked(), phases={"tables": tables}
     )
     await harness.engine.start()
     try:
@@ -231,7 +235,7 @@ async def test_a_tasks_call_meets_the_condition_its_task_records() -> None:
 
         await until(spoken, what="the task's message")
         entry = _entries(episode)["t1"]
-        resting = CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=made.line.id)
+        resting = CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=made.made[0].id)
         assert entry.check == CallCheck(
             kind=CallCheckKind.CHECKED,
             runs=(CheckRun(checked_for=_OWNER_AT_NORMAL, outcome=resting),),
@@ -259,7 +263,7 @@ async def test_a_check_made_before_authorizing_fails_is_kept_on_the_entry() -> N
     harness = phases_harness(
         FakeToolCallingCompleter(response=_remembering_then_replying),
         identities=_linked(),
-        phases={"lines": FakePermissionLineStore(), "policy": _Raising()},
+        phases={"tables": await _tables(), "policy": _Raising()},
     )
     conversation = await open_conversation(harness)
     await harness.engine.write_message(conversation, message=said("m-1", "I water on Sundays"))

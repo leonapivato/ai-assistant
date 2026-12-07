@@ -8,9 +8,10 @@ outcome of §4, with its reason, and the card held off the line (§5:3).
 
 Every work here is the owner's and carries no mark, so the check reads the home's people of
 the records it writes (§4:2, ADR-0393 §4:4): the owner. An email is beyond that mark, and
-already needs the owner's yes by rule (§4's closing note); a text into the owner's chat is
-inside it, a chat set to anyone included, since a message's audience is its place's kind's
-and never its start level (§3:1).
+already needs the owner's yes, falling short of its kind's confirmed row (§4's closing
+note; ADR-0415 §5:1, ADR-0418 §10:2), each round checked for the owner at normal; a text
+into the owner's chat is inside it, a chat set to anyone included, since a message's
+audience is its place's kind's and never its start level (§3:1).
 """
 
 from __future__ import annotations
@@ -32,12 +33,15 @@ from ai_assistant.core.types import (
     ApprovalRequest,
     ApprovalRequestState,
     ApprovalTap,
+    CallKind,
+    CheckedFor,
     PeopleSet,
     PermissionOutcome,
     PermissionRuling,
     PlanningRound,
     ProposedCall,
     RecordHome,
+    StartingTable,
     Sureness,
 )
 from ai_assistant.orchestration import authorizer, place_acts
@@ -51,13 +55,17 @@ from ai_assistant.orchestration.authorizer import (
     Verdict,
     WorkingRecord,
 )
+from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckMode
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeEgressBinder,
     FakeMemoryStore,
+    FakePermissionTableStore,
     FakePlanStore,
     FakeStoryStore,
     FakeToolRegistry,
@@ -78,8 +86,8 @@ _WORDS: Final = "One o'clock at the usual place?"
 _ACCOUNT: Final = "account:conn-a"
 _CHAT: Final = "conversation:c1"
 _OPEN: Final = "event:open-board"
-_LOOKUP: Final = _tool("lookup")
-_RULE: Final = "every email needs approval"
+_LOOKUP: Final = _tool("lookup", kinds=("any",))
+_EMAIL_KIND: Final = CallKind(capability="send_email", name="any")
 
 
 class _Allowing:
@@ -103,7 +111,24 @@ class _Denying(_Allowing):
 class _Hub:
     """The stage in ``mode``, with the owner's email account bound, over fakes."""
 
-    def __init__(self, mode: SendCheckMode, *, policy: ActionPolicy | None = None) -> None:
+    def __init__(
+        self,
+        mode: SendCheckMode,
+        *,
+        policy: ActionPolicy | None = None,
+        email_row: Sureness = Sureness.CONFIRMED,
+        checked: bool = True,
+    ) -> None:
+        self.tables = FakePermissionTableStore(now=_now)
+        self._starting = (
+            *starting_tables((TEXT_CALL,)),
+            StartingTable(kind=_EMAIL_KIND, default_threshold=email_row, unknown_may=False),
+            StartingTable(
+                kind=CallKind(capability="lookup", name="any"),
+                default_threshold=Sureness.WEAK,
+                unknown_may=True,
+            ),
+        )
         self.binder = FakeEgressBinder()
         self.binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
         self.memory = FakeMemoryStore(now=_now)
@@ -114,6 +139,7 @@ class _Hub:
             policy=_Allowing() if policy is None else policy,
             trail=FakeAuditTrail(now=_now),
             binder=self.binder,
+            tables=self.tables if checked else None,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -121,6 +147,8 @@ class _Hub:
         )
 
     async def authorize(self, given: RoundToAuthorize) -> RoundAuthorization:
+        # A kind's table is written once (ADR-0418 §3:2), so a second write changes nothing.
+        await self.tables.write_starting_tables(self._starting)
         episode = _episode()
         if await self.memory.get(episode.id) is None:
             await self.memory.add(episode)
@@ -141,6 +169,7 @@ def _sends(given: RoundToAuthorize, **facts: Any) -> RoundToAuthorize:
     """``given`` as the phases hand it: the owner's work, its records the owner's, and its
     account known to reach named addresses."""
     handed: dict[str, Any] = {
+        "check_for": CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)),
         "person": OWNER_PERSON_ID,
         "writes_for": _OWNER,
         "reaching_named": frozenset({_ACCOUNT}),
@@ -270,8 +299,7 @@ async def test_counting_an_email_asks_as_today_and_writes_one_event() -> None:
 
     (verdict,) = decided.verdicts
     assert verdict.verdict is Verdict.NEEDS_YOU
-    assert verdict.reason is not None
-    assert _RULE in verdict.reason
+    assert verdict.reason == authorizer._NOT_SURE_ENOUGH
     assert decided.allowed == ()
     assert _counted(logs) == [_event("email", "send_email", "beyond_the_mark", another=True)]
 
@@ -391,18 +419,14 @@ async def test_deciding_an_email_another_check_asks_about_comes_back_once_under_
     _decided_alike(deciding, counting)
     (verdict,) = deciding.verdicts
     assert verdict.verdict is Verdict.NEEDS_YOU
-    assert verdict.reason is not None
-    assert _RULE in verdict.reason
+    assert verdict.reason == authorizer._NOT_SURE_ENOUGH
 
 
-async def test_deciding_a_send_beyond_the_mark_alone_needs_the_persons_yes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """§4:4: a send beyond the mark that nothing else asks about needs the yes of whom its
-    work is for, and runs nothing."""
-    monkeypatch.setattr(authorizer, "_needs_you_by_rule", lambda request: None)
-    allowed = await _Hub(SendCheckMode.COUNT).authorize(_email())
-    deciding = await _Hub(SendCheckMode.DECIDE).authorize(_email())
+async def test_deciding_a_send_beyond_the_mark_alone_needs_the_persons_yes() -> None:
+    """§4:4: a send beyond the mark that nothing else asks about, its kind's row lowered to
+    normal, needs the yes of whom its work is for, and runs nothing."""
+    allowed = await _Hub(SendCheckMode.COUNT, email_row=Sureness.NORMAL).authorize(_email())
+    deciding = await _Hub(SendCheckMode.DECIDE, email_row=Sureness.NORMAL).authorize(_email())
 
     assert [one.verdict for one in allowed.verdicts] == [Verdict.ALLOWED]
     (verdict,) = deciding.verdicts
@@ -424,8 +448,9 @@ async def test_deciding_a_send_beyond_the_mark_no_one_can_pass_is_not_done(
     facts: dict[str, Any], reason: str
 ) -> None:
     """§4:5: whom the work is for not in its mark, or a work that is no person's: not done,
-    saying why, and no one is asked."""
-    decided = await _Hub(SendCheckMode.DECIDE).authorize(_email(**facts))
+    saying why, and no one is asked. Its kind's row is lowered to normal, so no earlier
+    check refuses it first."""
+    decided = await _Hub(SendCheckMode.DECIDE, email_row=Sureness.NORMAL).authorize(_email(**facts))
 
     (verdict,) = decided.verdicts
     assert (verdict.verdict, verdict.reason) == (Verdict.NOT_DONE, reason)
@@ -438,8 +463,7 @@ async def test_deciding_a_send_inside_the_mark_passes() -> None:
 
     (verdict,) = decided.verdicts
     assert verdict.verdict is Verdict.NEEDS_YOU
-    assert verdict.reason is not None
-    assert _RULE in verdict.reason
+    assert verdict.reason == authorizer._NOT_SURE_ENOUGH
 
 
 async def test_the_mark_handed_in_is_read_before_the_homes_people() -> None:
@@ -660,10 +684,12 @@ async def test_a_call_under_a_ticket_its_person_answered_passes_and_writes_no_co
 
 
 async def test_deciding_a_ticket_someone_else_answered_is_checked_as_any_call() -> None:
-    """§4:7: only its person's answer passes the mark; counting, it writes no count."""
-    deciding = _Hub(SendCheckMode.DECIDE)
+    """§4:7: only its person's answer passes the mark; counting, it writes no count. A
+    person the hub does not admit reads no row (ADR-0418 §10:2), so the stage here checks
+    nothing but the mark."""
+    deciding = _Hub(SendCheckMode.DECIDE, checked=False)
     decided = await deciding.authorize(await _ticketed(deciding, tapper="person:someone"))
-    counting = _Hub(SendCheckMode.COUNT)
+    counting = _Hub(SendCheckMode.COUNT, checked=False)
     given = await _ticketed(counting, tapper="person:someone")
     with capture_logs() as logs:
         counted = await counting.authorize(given)

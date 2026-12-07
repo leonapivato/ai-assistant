@@ -31,19 +31,18 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     CostBasis,
-    DefaultGrant,
-    GrantHow,
     Idempotency,
     LabelKind,
     Reversibility,
     RiskLevel,
-    Sureness,
     ToolCost,
     ToolDefinition,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
+
+    from ai_assistant.core.types import PeopleSet
 
 __all__ = [
     "BCC_ARGUMENT",
@@ -57,10 +56,15 @@ __all__ = [
     "FROM_ARGUMENT",
     "FROM_THE_PERSONS_ACCOUNT",
     "PLACE_LABEL",
+    "REPLY_KIND",
     "SUBJECT_ARGUMENT",
     "TEXT_CALL",
     "TEXT_CAPABILITY",
+    "TEXT_KINDS",
     "TO_ARGUMENT",
+    "TO_CONTACT_KIND",
+    "TO_HOUSEHOLD_KIND",
+    "TO_SELF_KIND",
     "WORDS_ARGUMENT",
     "ExactWords",
     "TextArguments",
@@ -70,11 +74,20 @@ __all__ = [
     "platform_name",
     "reworded",
     "text_arguments",
+    "text_kind",
 ]
 
 # --- the names ------------------------------------------------------------------------
 
 TEXT_CAPABILITY: Final = "send_text"
+
+#: ``send_text``'s kinds (ADR-0418 §4:8), each a target place's sort: a reply's place, a
+#: requester's own place, a place for the household alone, and any other.
+REPLY_KIND: Final = "reply"
+TO_SELF_KIND: Final = "to_self"
+TO_HOUSEHOLD_KIND: Final = "to_household"
+TO_CONTACT_KIND: Final = "to_contact"
+TEXT_KINDS: Final = (REPLY_KIND, TO_SELF_KIND, TO_HOUSEHOLD_KIND, TO_CONTACT_KIND)
 WORDS_ARGUMENT: Final = "words"
 CONNECTION_ARGUMENT: Final = "connection"
 
@@ -136,7 +149,7 @@ TEXT_CALL: Final = ToolDefinition(
     result=CapabilityResult.NO_OUTSIDE_TEXT,
     outcome_can_be_unknown=True,
     safe_to_repeat=True,
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+    kinds=TEXT_KINDS,
     parameters_schema={
         "type": "object",
         "properties": {
@@ -371,3 +384,38 @@ def emailed_to(arguments: Mapping[str, object]) -> str | None:
         if isinstance(values, list | tuple):
             named.extend(one.strip() for one in values if isinstance(one, str) and one.strip())
     return ", ".join(dict.fromkeys(named)) or None
+
+
+def text_kind(
+    *, reply: bool, own_requester: bool, audience: PeopleSet | None, household: PeopleSet
+) -> str | None:
+    """The kind a ``send_text`` call is sorted into, by its target place (ADR-0418 §4:8).
+
+    The first that holds decides: ``reply`` where the place is one a reply goes into
+    (ADR-0397 §6:3, §6:6, ADR-0407 §8:5); ``to_self`` where it is the own place of a person
+    among the activation's requesters (ADR-0411 §2:3); ``to_household`` where its audience,
+    as the hub looks it up, is not anyone and names no one outside the household; and
+    ``to_contact`` where it is anyone or names someone outside it. A place whose audience
+    could not be looked up, and that is neither of the first two, is sorted into no kind:
+    a broken call (ADR-0423 §3:2), which its caller turns into one not done.
+
+    Args:
+        reply: Whether the place is one a reply goes into.
+        own_requester: Whether it is the own place of a person among the requesters.
+        audience: The place's audience as the hub looks it up, or ``None`` where it could
+            not be.
+        household: Who the household is: the owner alone until the groups work says
+            otherwise (ADR-0418 §4's note).
+
+    Returns:
+        The kind's name, or ``None`` for a call it cannot sort.
+    """
+    if reply:
+        return REPLY_KIND
+    if own_requester:
+        return TO_SELF_KIND
+    if audience is None:
+        return None
+    if audience.is_anyone or audience.groups or not set(audience.people) <= set(household.people):
+        return TO_CONTACT_KIND
+    return TO_HOUSEHOLD_KIND

@@ -2,8 +2,8 @@
 
 **The offer event** (``ceiling_offer_counted``): where the capabilities §5:1's ceiling would
 offer at a work's first round differ from the built set, how many it would add and how many
-take away, weighed over the lines the round read. It is read from what the work already
-holds and read: it reads no line or record of its own, a fault in it changes nothing built,
+take away, weighed over the kinds' tables the round read. It is read from what the work
+already holds and read: it reads no table or record of its own, a fault in it changes nothing built,
 and with it on or off the briefing, the offer and the episode are equal.
 
 **The freezing event** (``capped_sight_counted``, §7:4's first) is no longer written
@@ -20,19 +20,20 @@ from typing import TYPE_CHECKING, Any, Final
 
 from phases_support import chat_turn, phases_harness, processing, replying
 from structlog.testing import capture_logs
+from test_authorizer import _tool
 from test_phases_check import _linked
 from test_said import OWNERS, _block, _joined, _version, _work
-from test_say_check import _BOOK, _LOOKUP, _OWNER, _UNIDENTIFIED, _message, _on_the_line
+from test_say_check import _LOOKUP, _OWNER, _UNIDENTIFIED, _kind_table, _message, _on_the_line
 from understanding_support import understanding_stage
 
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    SOLE_KIND,
+    CallKind,
     CheckedFor,
-    GrantHow,
-    LineParts,
+    KindTable,
     PeopleSet,
-    PermissionLineKind,
     Say,
     Sureness,
 )
@@ -47,6 +48,7 @@ from ai_assistant.orchestration.cut import (
     handed_round,
     handed_understanding,
 )
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import (
@@ -59,14 +61,15 @@ from ai_assistant.orchestration.say_check import (
     would_carry,
 )
 from ai_assistant.orchestration.work_facts import check_runs_for, persons_work
-from ai_assistant.testing import FakeModelProvider, FakePermissionLineStore
+from ai_assistant.permissions.starting_tables import starting_tables
+from ai_assistant.testing import FakeModelProvider, FakePermissionTableStore
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, MutableMapping, Sequence
 
     import pytest
 
-    from ai_assistant.core.types import PermissionLine, ToolDefinition
+    from ai_assistant.core.types import ToolDefinition
     from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.cut import Block
 
@@ -121,35 +124,28 @@ def test_the_steps_placed_are_the_steps_the_fold_takes() -> None:
 # --- the offer event (§7:4's second half) -------------------------------------------------
 
 
-async def _owners_grant(action: str) -> tuple[PermissionLine, ...]:
-    """The standing lines with one grant to the owner of ``action``, at weak."""
-    lines = FakePermissionLineStore()
-    await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action=action,
-            how=GrantHow.ALLOWED,
-            bar=Sureness.WEAK,
-        ),
-        by=OWNER_PERSON_ID,
-    )
-    return tuple(await lines.standing())
+#: The declarations the hub offers in these cases, each one kind: a look-up, its kind
+#: starting as anyone, and a booking, which only the owner's own row covers.
+_OFFERED: Final[tuple[ToolDefinition, ...]] = (
+    _tool("lookup", kinds=(SOLE_KIND,)),
+    _tool("book", kinds=(SOLE_KIND,)),
+)
 
 
-#: The declarations the hub offers in these cases: a look-up, its default grant to anyone at
-#: weak, and a booking, which only a grant the owner makes covers.
-_OFFERED: Final[tuple[ToolDefinition, ...]] = (_LOOKUP, _BOOK)
+async def _owners_grant(capability: str) -> tuple[KindTable, ...]:
+    """The look-up's table, as it starts, and ``capability``'s holding the owner's own row
+    alone, at weak."""
+    return (_LOOKUP, _kind_table(capability, None, own=Sureness.WEAK))
 
 
 def _built(
-    state: ActivationState, lines: tuple[PermissionLine, ...] | None
+    state: ActivationState, tables: tuple[KindTable, ...] | None
 ) -> tuple[Callable[[CheckSubject], frozenset[str]], frozenset[str]]:
     """The built weighing, for a subject handed it, and the built set, as ``_narrowed``
-    weighs them: over the lines, for the check's subject and the work's person."""
+    weighs them: over the tables, for the check's subject and the work's person."""
     relayed = any(one.step.kind == "relay" for one in state.placed_said_steps())
     authority = WorkAuthority(
-        lines=lines,
+        tables=tables,
         subject=CheckSubject(
             runs=check_runs_for(
                 state.work_facts,
@@ -168,12 +164,10 @@ def _built(
     return weigh, weigh(authority.subject)
 
 
-def _offered(
-    state: ActivationState, lines: tuple[PermissionLine, ...] | None
-) -> list[dict[str, Any]]:
-    weigh, built = _built(state, lines)
+def _offered(state: ActivationState, tables: tuple[KindTable, ...] | None) -> list[dict[str, Any]]:
+    weigh, built = _built(state, tables)
     with capture_logs() as logs:
-        ceiling_offer_counted(state, built=built, met=None, weigh=None if lines is None else weigh)
+        ceiling_offer_counted(state, built=built, met=None, weigh=None if tables is None else weigh)
     return _events(logs, CEILING_OFFER_COUNTED)
 
 
@@ -184,9 +178,9 @@ async def test_the_owners_own_words_write_no_offer_event() -> None:
 
 
 async def test_a_forwards_work_would_be_offered_its_authors_tools() -> None:
-    """§5's closing note: the built check runs for no one at none, so neither the look-up,
-    its default grant at weak, nor the booking the owner granted is offered; the ceiling
-    runs for the owner at their sureness, and would offer both."""
+    """§5's closing note: the built check runs for no one at none, so neither the look-up
+    nor the booking the owner's own row covers is offered; the ceiling runs for the owner at
+    their sureness, and would offer both."""
     state = _on_the_line(_message(_OWNER, forwarded=True))
     lines = await _owners_grant("book")
     weigh, built = _built(state, lines)
@@ -233,7 +227,7 @@ def test_the_ceiling_weighs_for_whose_authority_the_work_carries_at_its_sureness
     assert ceiling_subject(WouldCarry(), None, met="m").met == "m"
 
 
-def test_lines_that_could_not_be_read_write_nothing() -> None:
+def test_tables_that_could_not_be_read_write_nothing() -> None:
     """The built check would not run; the count has nothing to weigh."""
     assert _offered(_on_the_line(_message(_OWNER, forwarded=True)), None) == []
 
@@ -262,7 +256,7 @@ _MINTED: Final = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}
 
 
 async def _relayed_turn() -> tuple[list[Any], str, list[MutableMapping[str, Any]]]:
-    """The owner's paste, its model marking it relayed, through the engine with lines wired.
+    """The owner's paste, its model marking it relayed, through the engine with tables wired.
 
     Returns each round's request (its tools and exchange), the frozen episode's processing
     record without its times, and the logs.
@@ -270,23 +264,19 @@ async def _relayed_turn() -> tuple[list[Any], str, list[MutableMapping[str, Any]
     model = FakeModelProvider.scripted(
         json.dumps({"understanding": "A pasted note about a trip.", "relayed": True}),
     )
-    lines = FakePermissionLineStore()
-    await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action="book",
-            how=GrantHow.ALLOWED,
-            bar=Sureness.WEAK,
-        ),
-        by=OWNER_PERSON_ID,
+    booking = _tool("book", kinds=(SOLE_KIND,))
+    tables = FakePermissionTableStore()
+    await tables.write_starting_tables(starting_tables((TEXT_CALL, booking)))
+    await tables.add_row(
+        CallKind(capability="book", name=SOLE_KIND), OWNER_PERSON_ID, by=OWNER_PERSON_ID
     )
     planning = replying()
     harness = phases_harness(
         planning,
         understanding=understanding_stage(model=model),
         identities=_linked(),
-        phases={"lines": lines},
+        tools=(booking,),
+        phases={"tables": tables},
     )
     with capture_logs() as logs:
         _, episode = await chat_turn(harness, "a note someone sent me")

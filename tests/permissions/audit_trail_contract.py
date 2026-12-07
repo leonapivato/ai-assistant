@@ -46,41 +46,43 @@ from ai_assistant.core.errors import (
     InvalidResolutionError,
 )
 from ai_assistant.core.types import (
+    ANY_KNOWN_SPEAKER,
     DEFAULT_PAGE_SIZE,
     OWNER_PERSON_ID,
+    SOLE_KIND,
+    UNKNOWN,
     ActionRequest,
     Approval,
     ApprovalEnd,
     ApprovalGiven,
     ApprovalGiver,
     BoundAccount,
+    CallKind,
     CostBasis,
     CoverageUnrecordedBinding,
     EgressBinding,
-    GrantHow,
     Idempotency,
-    LineParts,
     OriginUnrecordedBinding,
     PermissionDecision,
-    PermissionLineKind,
     PermissionOutcome,
     QuestionPart,
     RiskLevel,
     SpanCoverage,
+    StartingTable,
     Sureness,
     ToolCost,
     ToolDefinition,
     ToolOutcome,
     YesToQuestion,
 )
-from ai_assistant.testing import FakePermissionLineStore
+from ai_assistant.testing import FakePermissionTableStore
 from ai_assistant.testing.cancellation import settle
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
     from contextlib import AbstractAsyncContextManager
 
-    from ai_assistant.core.protocols import AuditTrail, PermissionLineStore
+    from ai_assistant.core.protocols import AuditTrail, PermissionTableStore
     from ai_assistant.testing.cancellation import SuspendedMidWrite
 
 
@@ -391,15 +393,15 @@ class AuditTrailContract:
 
     @pytest.fixture
     def trail(self) -> AuditTrail:
-        """Return an empty trail under test, constructed with no line store."""
+        """Return an empty trail under test, constructed with no table store."""
         raise NotImplementedError
 
-    def trail_over(self, lines: PermissionLineStore) -> AuditTrail:
-        """Return an empty trail under test that resolves a grant's name in ``lines``.
+    def trail_over(self, tables: PermissionTableStore) -> AuditTrail:
+        """Return an empty trail under test that resolves a row's name in ``tables``.
 
-        ADR-0367 §4:6: a ruling resting on a grant a person made names it, resolvable to
-        its record in the line store (§3:6). An implementation is constructed with the
-        store it reads; this is how a case hands it one.
+        ADR-0418 §6:15: a ruling resting on a row names it, resolvable to its record in
+        the table store. An implementation is constructed with the store it reads; this
+        is how a case hands it one.
         """
         raise NotImplementedError
 
@@ -497,8 +499,8 @@ class AuditTrailContract:
         """ADR-0367 §4:6 opens ADR-0021 §6's standing grants for every action.
 
         A non-resolving ``ALLOW`` whose ``egress_binding`` is ``None`` and which names an
-        authorisation rests on a grant a person made, resolvable in the line store; a
-        trail given none resolves nothing, and refuses it, writing nothing.
+        authorisation rests on a row, resolvable in the table store; a trail given none
+        resolves nothing, and refuses it, writing nothing.
         """
         await _refuses(
             trail,
@@ -506,26 +508,37 @@ class AuditTrailContract:
             InvalidAuthorisationError,
         )
 
-    # --- ADR-0367 §4:6, ADR-0379 §4: a ruling resting on a grant a person made ---
+    # --- ADR-0418 §6:15: a ruling resting on a row -------------------------------
     #
     # A non-resolving ``ALLOW`` naming an authorisation that is not route (c)'s is
-    # accepted only where its pointer names, in the line store, a grant that allows, for
-    # the decision's capability, made by the ruling's moment and standing when read.
+    # accepted only where its pointer names, in the table store, a speaker's own row of a
+    # kind of the decision's capability, made by the ruling's moment and standing when
+    # read; never the default row or Unknown's (§6:14).
 
-    async def _grant(
-        self, lines: FakePermissionLineStore, *, how: GrantHow = GrantHow.ALLOWED
-    ) -> str:
-        made = await lines.record_making(
-            LineParts(
-                kind=PermissionLineKind.GRANT,
-                who=OWNER_PERSON_ID,
-                action="send_email",
-                how=how,
-                bar=Sureness.NORMAL,
-            ),
-            by=OWNER_PERSON_ID,
+    async def _rows(self, tables: FakePermissionTableStore) -> dict[str, str]:
+        """The owner's own row on ``send_email/any``, its default row, and Unknown's row
+        on another kind, by what each is."""
+        email = CallKind(capability="send_email", name=SOLE_KIND)
+        other = CallKind(capability="search_web", name=SOLE_KIND)
+        await tables.write_starting_tables(
+            [
+                StartingTable(kind=email, default_threshold=Sureness.CONFIRMED, unknown_may=False),
+                StartingTable(kind=other, default_threshold=Sureness.WEAK, unknown_may=True),
+            ]
         )
-        return str(made.line.id)
+        own = await tables.add_row(email, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
+        email_table = await tables.table(email)
+        other_table = await tables.table(other)
+        assert email_table is not None
+        assert other_table is not None
+        return {
+            "own": own.made[0].id,
+            "default": next(one.id for one in email_table.rows if one.subject == ANY_KNOWN_SPEAKER),
+            "unknowns": next(one.id for one in other_table.rows if one.subject == UNKNOWN),
+            "another kind's own": (await tables.add_row(other, OWNER_PERSON_ID, by=OWNER_PERSON_ID))
+            .made[0]
+            .id,
+        }
 
     @pytest.mark.parametrize(
         "bound",
@@ -534,50 +547,58 @@ class AuditTrailContract:
             pytest.param(binding(ALICE), id="an email's binding, of no configured kind"),
         ],
     )
-    async def test_a_row_naming_a_grant_the_owner_made_is_recorded(
+    async def test_a_row_naming_the_owners_own_row_is_recorded(
         self, bound: EgressBinding | None
     ) -> None:
-        """The grant that allows, for the call's capability, resolves: the row is kept."""
-        lines = FakePermissionLineStore(now=lambda: AT - timedelta(minutes=1))
-        line_id = await self._grant(lines)
-        trail = self.trail_over(lines)
-        recorded = _resting_on(line_id, bound)
+        """A speaker's own row, of a kind of the call's capability, resolves: it is kept."""
+        tables = FakePermissionTableStore(now=lambda: AT - timedelta(minutes=1))
+        row_id = (await self._rows(tables))["own"]
+        trail = self.trail_over(tables)
+        recorded = _resting_on(row_id, bound)
 
         assert await trail.record(recorded) == recorded.id
         assert await trail.get(recorded.id) == recorded
-        held = await lines.line(str(recorded.ruling.authorised_by))
+        held = await tables.row(str(recorded.ruling.authorised_by))
         assert held is not None
-        assert held.id == line_id
+        assert held.id == row_id
 
     @pytest.mark.parametrize(
         "case",
-        ["unknown", "limit", "asks", "another action", "made after", "removed", "unread"],
+        [
+            "unknown",
+            "default",
+            "unknowns",
+            "another capability",
+            "made after",
+            "removed",
+            "unread",
+        ],
     )
-    async def test_a_row_naming_no_grant_that_allows_it_is_refused(self, case: str) -> None:
-        """Each way the pointer is not the grant the row rests on refuses it, writing nothing."""
-        lines = FakePermissionLineStore(now=lambda: AT - timedelta(minutes=1))
-        line_id = await self._grant(
-            lines, how=GrantHow.WITH_APPROVAL if case == "asks" else GrantHow.ALLOWED
-        )
-        if case == "limit":
-            made = await lines.record_making(
-                LineParts(kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_email"),
+    async def test_a_row_naming_no_row_it_rests_on_is_refused(self, case: str) -> None:
+        """Each way the pointer is not the row the ruling rests on refuses it, writing
+        nothing."""
+        tables = FakePermissionTableStore(now=lambda: AT - timedelta(minutes=1))
+        rows = await self._rows(tables)
+        row_id = rows["own"]
+        if case in {"default", "unknowns"}:
+            row_id = rows[case]
+        if case == "another capability":
+            row_id = rows["another kind's own"]
+        if case == "removed":
+            await tables.remove_row(
+                CallKind(capability="send_email", name=SOLE_KIND),
+                OWNER_PERSON_ID,
                 by=OWNER_PERSON_ID,
             )
-            line_id = str(made.line.id)
-        if case == "removed":
-            await lines.record_removal(line_id, by=OWNER_PERSON_ID)
-        recorded = _resting_on(line_id, binding(ALICE))
+        recorded = _resting_on(row_id, binding(ALICE))
         if case == "unknown":
-            recorded = _resting_on("line:none", binding(ALICE))
-        if case == "another action":
-            recorded = _resting_on(line_id, binding(ALICE), capability="fetch_url")
+            recorded = _resting_on("row:none", binding(ALICE))
         if case == "made after":
             recorded = recorded.model_copy(update={"decided_at": AT - timedelta(minutes=2)})
         if case == "unread":
-            lines.fail_next()  # ADR-0193 §6:19's reading: a read with no answer resolves nothing
+            tables.fail_next()  # ADR-0193 §6:19's reading: a read with no answer resolves nothing
 
-        await _refuses(self.trail_over(lines), recorded, InvalidAuthorisationError)
+        await _refuses(self.trail_over(tables), recorded, InvalidAuthorisationError)
 
     # --- ADR-0247 §2: the configured-provider route, read off the row alone ---
     #

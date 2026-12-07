@@ -43,19 +43,15 @@ from ai_assistant.core.errors import (
     UnrecordedAuthorisationError,
 )
 from ai_assistant.core.types import (
-    CostBasis,
     CoverageUnrecordedBinding,
     DurableIdentifier,
     EgressBinding,
-    GrantHow,
     Idempotency,
     OriginUnrecordedBinding,
     PermissionDecision,
-    PermissionLineKind,
     PermissionOutcome,
     PermissionRuling,
     RecordedInvocation,
-    Reversibility,
     RiskLevel,
     SpendAdmissionHandle,
     SpendPeriod,
@@ -81,8 +77,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from decimal import Decimal
 
-    from ai_assistant.core.protocols import PermissionLineStore
-    from ai_assistant.core.types import ActionRequest, PermissionLine
+    from ai_assistant.core.protocols import PermissionTableStore
+    from ai_assistant.core.types import ActionRequest, Row
     from ai_assistant.testing.cancellation import ResourceLog
 
 
@@ -99,9 +95,9 @@ def _rests_on_a_standing_authorisation(decision: PermissionDecision) -> bool:
 
     **Two standing routes are left.** Route (c), the deployment's own configured provider
     for the request's kind (ADR-0247 §2, ADR-0260 §6), which only an egress row can take
-    and is read off the row alone; and a grant a person made, ADR-0021 §6's standing grant
-    as ADR-0367 §4:6 opens it for every action, an egress call's or not, whose pointer
-    names the grant in the line store (§3:6) and is resolved there. A row carrying an
+    and is read off the row alone; and a row of a kind's table, an egress call's or not,
+    whose pointer names that row in the table store (ADR-0418 §6:15) and is resolved
+    there. A row carrying an
     ``authorised_subject`` is refused before it is read as either (ADR-0321 §7:7).
     """
     ruling = decision.ruling
@@ -139,9 +135,9 @@ def _check_standing_shape(decision: PermissionDecision) -> bool:
     store is read for it, no ``Settings`` value is held by this module, and no clock is
     consulted**; the trail asserts what it can see and the policy asserts the rest, and
     neither component is offered the other's job. **Every other standing row names a
-    grant a person made** (ADR-0367 §4:6), which this answers so and :func:`_resolve_line`
+    speaker's row** (ADR-0418 §6:15), which this answers so and :func:`_resolve_row`
     resolves: a pointer the binding contradicts, on an egress row of no configured kind,
-    or on a row that is no egress call, is admitted only where it names such a grant.
+    or on a row that is no egress call, is admitted only where it names such a row.
 
     **The ``OriginUnrecordedBinding`` arm is taken first**, so an egress call whose
     origin was never recorded is refused **by name** (ADR-0247 §2, ADR-0184 §7):
@@ -152,7 +148,7 @@ def _check_standing_shape(decision: PermissionDecision) -> bool:
     carries the facts at all.
 
     Returns:
-        Whether the decision's pointer must resolve to a grant in the line store.
+        Whether the decision's pointer must resolve to a row in the table store.
 
     Raises:
         InvalidAuthorisationError: If an ``ALLOW``, resolving or not, carries an
@@ -198,8 +194,8 @@ def _at_its_configuration(decision: PermissionDecision, binding: EgressBinding) 
     ``authorised_subject`` is route (c)'s **only** where **exactly one** of its binding's
     ``closed_loop`` and ``forecast_reach`` is ``True`` **and** its ``authorised_by``
     equals that binding's ``account.reference``. Failing either, the row claims no
-    configuration, and is admitted only where its pointer names a grant a person made
-    (:func:`_resolve_line`), which the line store, and never the row, says.
+    configuration, and is admitted only where its pointer names a speaker's row
+    (:func:`_resolve_row`), which the table store, and never the decision, says.
 
     **The kind's own fact is the eligibility and the pointer's agreement with the binding
     is what the row is read by** (ADR-0247 §2). The two facts say whether the row is of a
@@ -250,62 +246,54 @@ def _at_its_configuration(decision: PermissionDecision, binding: EgressBinding) 
     )
 
 
-def _line_fault(decision: PermissionDecision, line: PermissionLine | None) -> str | None:
-    """Why the line a standing row names is not the grant it rests on, or ``None``.
+def _row_fault(decision: PermissionDecision, row: Row | None) -> str | None:
+    """Why the row a standing row of the trail names is not one it rests on, or ``None``.
 
-    ADR-0367 §4:6, ADR-0379 §4: a grant a person made that allows, covering the
-    decision's capability, and standing at the resolution read, which is when a removal
-    is read, as ADR-0193 §6:17 read a revocation; and made no later than the ruling, which
-    could not have rested on a line not yet made. The trail compares what the two records
-    hold and nothing else: whom the line covers, its thing and its bar are the check's to
-    read (ADR-0376 §2:7), not what a decision carries.
+    ADR-0418 §6:15, as :mod:`ai_assistant.permissions.audit` reads it: a speaker's own row,
+    of a kind of the decision's capability, standing at the resolution read, and made no
+    later than the ruling.
     """
-    if line is None:
-        return "names no line the line store holds"
-    if line.kind is not PermissionLineKind.GRANT or line.how is not GrantHow.ALLOWED:
-        return "names a line that is not a grant that allows"
-    if str(line.action) != str(decision.tool.capability):
-        return "names a grant for another action than the call it rules on"
-    if line.made_at > decision.decided_at:
-        return "names a grant made after the ruling"
-    if not line.standing:
-        return "names a grant that has been removed"
+    if row is None:
+        return "names no row the table store holds"
+    if not isinstance(row.subject, str):
+        return "names a default row or Unknown's row, which no ruling rests on"
+    if str(row.kind.capability) != str(decision.tool.capability):
+        return "names a row of another capability's kind than the call it rules on"
+    if row.made_at > decision.decided_at:
+        return "names a row made after the ruling"
+    if not row.standing:
+        return "names a row that has been removed"
     return None
 
 
-async def _resolve_line(lines: PermissionLineStore | None, decision: PermissionDecision) -> None:
-    """Resolve a standing row's pointer to the grant a person made (ADR-0367 §4:6).
-
-    Read from the line store it lives in (§3:6), before the append, through the store's
-    read alone: the trail writes no line. A store not wired, or one that cannot be read,
-    refuses the write, which fails closed (ADR-0193 §6:19's reading, one store over).
+async def _resolve_row(tables: PermissionTableStore | None, decision: PermissionDecision) -> None:
+    """Resolve a standing row's pointer to the row the ruling rests on (ADR-0418 §6:15).
 
     Raises:
-        InvalidAuthorisationError: If no line store is wired, it cannot be read, or the
-            line the pointer names is not the grant the row rests on (:func:`_line_fault`).
+        InvalidAuthorisationError: If no table store is wired, it cannot be read, or the
+            row the pointer names is not one the ruling rests on (:func:`_row_fault`).
     """
     pointer = str(decision.ruling.authorised_by)
-    if lines is None:
+    if tables is None:
         msg = (
             f"decision {decision.id!r} names standing authorisation {pointer!r}, which no "
-            f"configuration on its row supports, and this trail resolves no grant a person "
-            f"made (ADR-0367 §4:6, ADR-0247 §2)"
+            f"configuration on its row supports, and this trail resolves no row "
+            f"(ADR-0418 §6:15, ADR-0247 §2)"
         )
         raise InvalidAuthorisationError(msg)
     try:
-        line = await lines.line(pointer)
+        row = await tables.row(pointer)
     except Exception as exc:  # a read that got no answer resolves nothing: refuse
         msg = (
             f"decision {decision.id!r} names standing authorisation {pointer!r}, and the "
-            f"line store could not be read to resolve it (ADR-0367 §4:6)"
+            f"table store could not be read to resolve it (ADR-0418 §6:15)"
         )
         raise InvalidAuthorisationError(msg) from exc
-    fault = _line_fault(decision, line)
+    fault = _row_fault(decision, row)
     if fault is not None:
         msg = (
             f"decision {decision.id!r} {fault}: its standing authorisation {pointer!r} is "
-            f"not a grant a person made that this ruling can rest on (ADR-0367 §4:6, "
-            f"ADR-0379 §4)"
+            f"not a row this ruling can rest on (ADR-0418 §6:15, ADR-0379 §4)"
         )
         raise InvalidAuthorisationError(msg)
 
@@ -330,110 +318,60 @@ _COVERAGE_UNRECORDED = (
 
 
 class FakeActionPolicy:
-    """A conservative, monotone ``ActionPolicy`` test double.
+    """A monotone ``ActionPolicy`` test double that never asks (ADR-0418 §6:17).
 
     Structurally implements :class:`~ai_assistant.core.protocols.ActionPolicy`.
     Unlike :class:`~ai_assistant.testing.policy.FakeMemoryPolicy` this is not a
     constant-answer fake: a policy that returned a configured outcome regardless
-    of the request would satisfy the monotonicity obligation *vacuously* — a
-    constant function is monotone — leaving the conformance suite's central
-    check with nothing to bite on. So the rules are real, and the two knobs move
-    the thresholds rather than replacing the reasoning.
+    of the request would satisfy the monotonicity obligation *vacuously*, leaving
+    the conformance suite's central check with nothing to bite on. So its one rule
+    is real, and its knob moves the threshold rather than replacing the reasoning.
 
-    The rules, combined by taking the **most restrictive** result:
-
-    * ``risk_level`` at or above ``confirm_at`` — ``CONFIRM``.
-    * ``IRREVERSIBLE`` — ``CONFIRM``, whatever the risk level says.
-    * a non-empty ``discloses`` — ``CONFIRM``. The ADR-0021 §5 floor, over
-      *any* tier rather than a list of them.
-    * an ``UNKNOWN`` cost — ``CONFIRM``. ADR-0016 §4's fail-closed clause.
-    * ``risk_level`` at or above ``deny_at``, when one is configured — ``DENY``.
+    The rule, as the Protocol has it from ADR-0418's lane R: ``risk_level`` at or above
+    ``deny_at``, when one is configured, is ``DENY``; every other request is ``ALLOW``,
+    naming the row it rests on where it rests on one. **It never returns** ``CONFIRM``
+    (§6:17): whether a call needs a yes is the check's, read of a kind's rows.
+    ``deny_at`` is a knob for the Protocol's ``DENY``, which stays, and no setting
+    (ADR-0423 §4's note).
 
     **No clause reads whether a call was planned over outside content** (ADR-0398
-    §2:4): ADR-0181 §5's lineage floor retired with the outside-content stand-in
-    (§2:3), so a request whose binding carries ``planned_with_external_content`` is
-    ruled as the same request whose binding does not.
-
-    Each clause is a monotone step function of one declared field, and the
-    maximum of monotone functions is monotone, so no configuration of the knobs
-    can produce a non-conforming policy. That is deliberate: a fake configurable
-    into violating its own conformance suite is a trap.
+    §2:4), and a step function of one declared field is monotone, so no configuration
+    of the knob can produce a non-conforming policy.
 
     Beyond the contract it records every call to :attr:`requests` and
     :attr:`resolutions`, so a consumer's test can assert *that* the gate was
     consulted and with what.
     """
 
-    def __init__(
-        self,
-        *,
-        confirm_at: RiskLevel | None = RiskLevel.MEDIUM,
-        deny_at: RiskLevel | None = None,
-    ) -> None:
+    def __init__(self, *, deny_at: RiskLevel | None = None) -> None:
         """Create the fake policy.
 
         Args:
-            confirm_at: Risk level at or above which an action needs the user's
-                confirmation; ``None`` never confirms on risk alone (the floors
-                still apply).
             deny_at: Risk level at or above which an action is refused outright;
                 ``None`` never denies on risk. Set it to ``RiskLevel.LOW`` for a
                 policy that refuses everything.
         """
-        self.confirm_at = confirm_at
         self.deny_at = deny_at
         self.requests: list[ActionRequest] = []
         self.resolutions: list[tuple[PermissionDecision, bool]] = []
 
     async def decide(self, request: ActionRequest) -> PermissionRuling:
-        """Rule on ``request`` by the thresholds and floors in the class docstring.
+        """Rule on ``request`` by the rule in the class docstring: never ``CONFIRM``.
 
-        **A grant the person made is the one standing route reachable here** (ADR-0367
-        §4:6): a request carrying one (``rests_on``) has every ``ALLOW`` name it, and the
-        disclosure floor, where it alone asks, met by it. This fake holds no configured
-        provider and no grant seam — recipient grants retired (ADR-0321 §7:1) — so it
-        has no other ``ALLOW`` for a standing route to open. A closed-loop request ruled by
-        this fake is a ``CONFIRM``, which is exactly what ADR-0021 §3 requires of a
-        policy with no authorisation source. The grant only meets the disclosure
-        floor and lifts no other clause, so the knobs still cannot configure this fake
-        out of conformance. It reads no binding, so whether one carries
-        ``planned_with_external_content`` changes no ruling (ADR-0398 §2:4).
+        An ``ALLOW`` names the row the request rests on (``rests_on``, ADR-0418 §6:15),
+        where it rests on one, and nothing else. It reads no binding, so whether one
+        carries ``planned_with_external_content`` changes no ruling (ADR-0398 §2:4).
         """
         self.requests.append(request.model_copy(deep=True))
         tool = request.tool
-
-        grounds: list[tuple[PermissionOutcome, str]] = [
-            (PermissionOutcome.ALLOW, f"{tool.risk_level} risk, nothing disclosed off-device")
-        ]
-        if self.confirm_at is not None and tool.risk_level >= self.confirm_at:
-            grounds.append((PermissionOutcome.CONFIRM, f"risk is {tool.risk_level}"))
-        if tool.reversibility is Reversibility.IRREVERSIBLE:
-            grounds.append((PermissionOutcome.CONFIRM, "the effect cannot be undone"))
-        disclosure: tuple[PermissionOutcome, str] | None = None
-        if tool.discloses:
-            tiers = ", ".join(tier.value for tier in tool.discloses)
-            disclosure = (PermissionOutcome.CONFIRM, f"it may disclose {tiers} data off-device")
-            grounds.append(disclosure)
-        if tool.cost.basis is CostBasis.UNKNOWN:
-            grounds.append((PermissionOutcome.CONFIRM, "its cost is undeclared"))
         if self.deny_at is not None and tool.risk_level >= self.deny_at:
-            grounds.append((PermissionOutcome.DENY, f"risk is {tool.risk_level}"))
-
-        line = request.rests_on
-        outcome = max(outcome for outcome, _ in grounds)
-        if line is not None and disclosure is not None and grounds[1:] == [disclosure]:
-            # ADR-0367 §4:6: a grant the person made meets the disclosure floor, and
-            # nothing else that asks.
             return PermissionRuling(
-                outcome=PermissionOutcome.ALLOW,
-                reason="fake: a permission you made allows this call",
-                authorised_by=line,
+                outcome=PermissionOutcome.DENY, reason=f"fake: risk is {tool.risk_level}"
             )
-        reasons = [reason for ruled, reason in grounds if ruled is outcome]
         return PermissionRuling(
-            outcome=outcome,
-            reason=f"fake: {'; '.join(reasons)}",
-            authorised_by=line if outcome is PermissionOutcome.ALLOW else None,
+            outcome=PermissionOutcome.ALLOW,
+            reason=f"fake: {tool.risk_level} risk, no rule refuses it",
+            authorised_by=request.rests_on,
         )
 
     async def resolve(self, confirmed: PermissionDecision, *, approved: bool) -> PermissionRuling:
@@ -610,7 +548,7 @@ class FakeAuditTrail:
         month_ceiling: Decimal | None = None,
         allowance: Decimal | None = None,
         timezone: str = "UTC",
-        lines: PermissionLineStore | None = None,
+        tables: PermissionTableStore | None = None,
     ) -> None:
         """Create an empty trail.
 
@@ -630,14 +568,14 @@ class FakeAuditTrail:
             allowance: What an unpriced call is accounted at, or ``None``.
             timezone: The IANA zone the calendar periods are computed in — what
                 ``Settings.timezone`` supplies in the running system.
-            lines: The line store a ruling resting on a grant a person made is resolved
-                against (ADR-0367 §4:6); ``None``, and every such ruling is refused.
+            tables: The table store a ruling resting on a row is resolved against
+                (ADR-0418 §6:15); ``None``, and every such ruling is refused.
         **Explicit values, never a ``Settings`` read** (ADR-0194 §11): the
         composition root is the sole reader of those five settings, and a fixture
         builds them here directly.
         """
         self._decisions: dict[str, PermissionDecision] = {}
-        self._lines = lines
+        self._tables = tables
         # Insertion order **is** the durable append order every admission rule in
         # ADR-0192 §1 is decided on — deliberately not an ordering over
         # ``recorded_at``, so a clock that steps backwards cannot make a completed
@@ -767,8 +705,8 @@ class FakeAuditTrail:
                 one of ``closed_loop`` and ``forecast_reach``, or a pointer that is
                 not its ``account.reference`` (ADR-0247 §2, ADR-0272 §1); or if any
                 other non-resolving ``ALLOW`` naming an authorisation names no standing
-                grant that allows, made by the ruling's moment, for its capability, in
-                the line store it was handed, or none was (ADR-0367 §4:6).
+                speaker's row, made by the ruling's moment, of a kind of its capability,
+                in the table store it was handed, or none was (ADR-0418 §6:15).
         """
         snapshot = _revalidated_decision(decision)
         # The store-free standing-row refusals run **before** the origin-unrecorded
@@ -776,7 +714,7 @@ class FakeAuditTrail:
         # as an ``InvalidAuthorisationError`` rather than as a bare ``AuditError``
         # — a subclass of it, so ADR-0184 §4 is satisfied either way, and a
         # decision that is not a standing row is refused below exactly as before.
-        names_a_line = _check_standing_shape(snapshot)
+        names_a_row = _check_standing_shape(snapshot)
         if isinstance(snapshot.egress_binding, OriginUnrecordedBinding):
             msg = (
                 f"decision {snapshot.id!r} is not a valid record: its egress binding "
@@ -791,8 +729,8 @@ class FakeAuditTrail:
                 f"ADR-0233 can have; the trail reads such rows and never writes one"
             )
             raise AuditError(msg)
-        if names_a_line:
-            await _resolve_line(self._lines, snapshot)
+        if names_a_row:
+            await _resolve_row(self._tables, snapshot)
         # The checks are *inside* the resource, not before it: a caller that
         # validated against a trail it no longer holds could pass a duplicate or
         # resolution check that the append then contradicts. This is where the

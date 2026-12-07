@@ -1,571 +1,239 @@
-"""The check (ADR-0367 §4, §5; ADR-0376 §2, §3; ADR-0379 §2 to §4), as a function of its arguments.
+"""Rows decide inside the built check (ADR-0418 §10:2, §6's table, §6:9, §6:14).
 
-Table-driven over ADR-0379's rules and worked calls, ADR-0376's worked lines and its rule for
-when a line covers a call, and ADR-0367 §5:1 and §5:2's levels; then, for every tool the
-composed hub declares, the owner at normal with no made line gets *allowed, on no line*, as
-today's rules allow it (#3678, "Nothing changes for what the owner asks").
+:func:`~ai_assistant.orchestration.permission_check.check_call` reads, for each one the
+check runs for, the row :func:`~ai_assistant.core.types.read_row` gives on the call's
+kind, a person at the run's level (``none`` read as Unknown, ``strong`` as ``normal``),
+Unknown for a member of anyone, and no row for no one, and maps it onto ADR-0379 §3:1's
+outcomes. :func:`~ai_assistant.orchestration.permission_check.check_confirmed` checks a
+ticket's call for its tapper at ``confirmed``, beside the built condition that the tap
+arrived at ``normal`` or above (the coordinator's ruling on method for lane R).
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final
+from datetime import UTC, datetime
+from itertools import count
+from typing import Final
 
 import pytest
 
-from ai_assistant.app import build_engine
-from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
-    OWN_CHAT_CONNECTION,
+    ANY_KNOWN_SPEAKER,
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
-    BoundAccount,
+    SOLE_KIND,
+    UNKNOWN,
     CallCheckKind,
+    CallKind,
     CheckedFor,
     CheckOutcome,
     CheckOutcomeKind,
-    DataTier,
-    DefaultGrant,
-    DestinationProtocol,
-    DiscloserProvenance,
-    EgressBinding,
-    EgressDestination,
-    EgressSpan,
-    GrantHow,
-    PermissionLine,
-    PermissionLineKind,
-    SpanCoverage,
+    KindTable,
+    Row,
+    RowFor,
     Sureness,
-    ToolDefinition,
 )
-from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import (
+    TAP_LEVEL_NEEDED,
     CheckSubject,
-    call_thing,
     check_call,
+    check_confirmed,
     checked,
-    place_connection,
+    table_of,
 )
-from ai_assistant.tools.send_email import EMAIL
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-_AT: Final = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
-_A: Final = "account:conn-a"
-_B: Final = "account:conn-b"
-_LINE: Final = "telegram:line"
-
-_OWNER_AT: Final = {
-    level: CheckedFor.for_person(OWNER_PERSON_ID, level)
-    for level in Sureness
-    if level is not Sureness.CONFIRMED
-}
-_NORMAL: Final = _OWNER_AT[Sureness.NORMAL]
-_WEAK: Final = _OWNER_AT[Sureness.WEAK]
+_AT: Final = datetime(2026, 12, 6, 9, tzinfo=UTC)
+_KIND: Final = CallKind(capability="search_web", name=SOLE_KIND)
+_OTHER: Final = CallKind(capability="send_email", name=SOLE_KIND)
+_GUEST: Final = "person:guest"
+_ids = count(1)
 
 
-def _tool(
-    capability: str = "send_email",
-    *,
-    how: GrantHow = GrantHow.ALLOWED,
-    bar: Sureness | None = Sureness.NORMAL,
-) -> ToolDefinition:
-    """A declaration of ``capability`` whose default grant is ``how`` at ``bar``, or none."""
-    grant = None if bar is None else DefaultGrant(how=how, bar=bar)
-    return ToolDefinition.model_validate(
-        {
-            **TEXT_CALL.model_dump(),
-            "id": capability,
-            "capability": capability,
-            "default_grant": None if grant is None else grant.model_dump(),
-        }
+def _row(subject: RowFor, threshold: Sureness | None) -> Row:
+    return Row(
+        id=f"row:{next(_ids)}",
+        kind=_KIND,
+        subject=subject,
+        threshold=threshold,
+        made_by=HUB_ENTITY_ID,
+        made_at=_AT,
     )
 
 
-def _line(  # noqa: PLR0913 — one keyword per part of a line a case varies
-    line_id: str,
-    kind: PermissionLineKind = PermissionLineKind.GRANT,
-    *,
-    who: str = OWNER_PERSON_ID,
-    action: str = "send_email",
-    thing: str | None = None,
-    how: GrantHow | None = GrantHow.ALLOWED,
-    bar: Sureness | None = Sureness.NORMAL,
-    condition: str | None = None,
-    after: int = 0,
-    removed: bool = False,
-) -> PermissionLine:
-    """A made line, recorded ``after`` minutes past :data:`_AT`."""
-    made_at = _AT + timedelta(minutes=after)
-    limit = kind is PermissionLineKind.LIMIT
-    return PermissionLine(
-        id=line_id,
-        kind=kind,
-        who=who,
-        action=action,
-        thing=thing,
-        how=None if limit else how,
-        bar=None if limit else bar,
-        condition=None if limit else condition,
-        made_by=OWNER_PERSON_ID,
-        made_at=made_at,
-        removed_by=OWNER_PERSON_ID if removed else None,
-        removed_at=made_at + timedelta(minutes=1) if removed else None,
-    )
+def _table(*rows: Row) -> KindTable:
+    return KindTable(kind=_KIND, rows=rows)
 
 
-def _limit(line_id: str, **parts: object) -> PermissionLine:
-    return _line(line_id, PermissionLineKind.LIMIT, **parts)  # type: ignore[arg-type]  # the parts a case varies
+def _you(level: Sureness) -> CheckedFor:
+    return CheckedFor.for_person(OWNER_PERSON_ID, level)
 
 
-def _outcome(
-    kind: CheckOutcomeKind, *, line: str | None = None, bar: Sureness | None = None
-) -> CheckOutcome:
-    return CheckOutcome(kind=kind, line=line, bar=bar)
-
-
-_NO_LINE: Final = _outcome(CheckOutcomeKind.ALLOWED_ON_NO_LINE)
-_NO_GRANT: Final = _outcome(CheckOutcomeKind.NOT_DONE_NO_GRANT)
-_ASKS: Final = _outcome(CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL)
+_ALLOWED_ON_NO_ROW: Final = CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_NO_LINE)
+_NO_ROW: Final = CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
 
 
 def _short(bar: Sureness) -> CheckOutcome:
-    return _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=bar)
+    return CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=bar)
 
 
-def _resting(line_id: str) -> CheckOutcome:
-    return _outcome(CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=line_id)
-
-
-def _limited(line_id: str | None = None) -> CheckOutcome:
-    return _outcome(CheckOutcomeKind.NOT_DONE_LIMIT, line=line_id)
-
-
-#: Each case: its name, the lines, the declaration, the call's thing, whom the check runs
-#: for, the connection a condition is met for, and the outcome.
-_CASES: Final[
-    list[
-        tuple[
-            str,
-            tuple[PermissionLine, ...],
-            ToolDefinition,
-            str | None,
-            CheckedFor,
-            str | None,
-            CheckOutcome,
-        ]
-    ]
-] = [
-    # ADR-0379 §3's three worked calls.
-    ("worked: the default alone, at normal", (), _tool(), _A, _NORMAL, None, _NO_LINE),
-    (
-        "worked: the owner's grant beside the default, at normal",
-        (_line("g1"),),
-        _tool(),
-        _A,
-        _NORMAL,
-        None,
-        _resting("g1"),
-    ),
-    (
-        "worked: at weak, the owner's limit on account A covers a call from A",
-        (_limit("l1", thing=_A),),
-        _tool(),
-        _A,
-        _WEAK,
-        None,
-        _limited("l1"),
-    ),
-    (
-        "worked: at weak, a call from account B falls short of the default's normal",
-        (_limit("l1", thing=_A),),
-        _tool(),
-        _B,
-        _WEAK,
-        None,
-        _short(Sureness.NORMAL),
-    ),
-    # §2:2: a covering limit decides, whatever grants cover, at every level.
-    (
-        "§2:2: a limit over the owner's grant",
-        (_line("g1", bar=Sureness.WEAK), _limit("l1")),
-        _tool(),
-        None,
-        _OWNER_AT[Sureness.STRONG],
-        None,
-        _limited("l1"),
-    ),
-    # §2:3: a grant that allows decides over one that asks (§5's note).
-    (
-        "§2:3: the owner's grant that asks, beside a default that allows",
-        (_line("g1", how=GrantHow.WITH_APPROVAL),),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _NO_LINE,
-    ),
-    # §2:4, §4:2: only a grant that asks applies; a made one that asks is never named.
-    (
-        "§2:4: only the owner's grant that asks applies",
-        (_line("g1", how=GrantHow.WITH_APPROVAL),),
-        _tool(bar=None),
-        None,
-        _NORMAL,
-        None,
-        _ASKS,
-    ),
-    (
-        "§2:4: a default that asks",
-        (),
-        _tool(how=GrantHow.WITH_APPROVAL, bar=Sureness.WEAK),
-        None,
-        _NORMAL,
-        None,
-        _ASKS,
-    ),
-    # §2:5: the least level at which a covering grant would apply, one that asks counted.
-    (
-        "§2:5: the least bar among covering grants",
-        (_line("g1", bar=Sureness.STRONG), _line("g2", how=GrantHow.WITH_APPROVAL)),
-        _tool(bar=Sureness.STRONG),
-        None,
-        _WEAK,
-        None,
-        _short(Sureness.NORMAL),
-    ),
-    (
-        "§2:5, ADR-0367 §5:2: a named grant at none needs weak",
-        (_line("g1", bar=Sureness.NONE),),
-        _tool(bar=None),
-        None,
-        _OWNER_AT[Sureness.NONE],
-        None,
-        _short(Sureness.WEAK),
-    ),
-    # §2:6, ADR-0380 §2:2: no default and no line is no grant.
-    ("§2:6: no grant covers it", (), _tool(bar=None), None, _NORMAL, None, _NO_GRANT),
-    # §2:8: the earliest made, of two at one moment the identifier sorting first.
-    (
-        "§2:8: the line made first is named",
-        (_line("g-late", after=5), _line("g-early", after=1)),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _resting("g-early"),
-    ),
-    (
-        "§2:8: of two made at once, the identifier sorting first",
-        (_line("g-b"), _line("g-a")),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _resting("g-a"),
-    ),
-    (
-        "§2:8: of two limits, the earliest is named",
-        (_limit("l-late", after=3), _limit("l-early")),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _limited("l-early"),
-    ),
-    # §2:9: a grant that falls short beside one that applies changes nothing.
-    (
-        "§2:9: the owner's strong grant beside the default, at normal",
-        (_line("g1", bar=Sureness.STRONG),),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _NO_LINE,
-    ),
-    # ADR-0367 §5:1: a made grant applies at or above its bar.
-    (
-        "ADR-0367 §5:1: the owner's grant at weak, no default",
-        (_line("g1", bar=Sureness.WEAK),),
-        _tool(bar=None),
-        None,
-        _WEAK,
-        None,
-        _resting("g1"),
-    ),
-    # ADR-0376 §2:5: a line's thing.
-    (
-        "ADR-0376 §2:5: a grant for account A covers no call from B",
-        (_line("g1", thing=_A),),
-        _tool(bar=None),
-        _B,
-        _NORMAL,
-        None,
-        _NO_GRANT,
-    ),
-    (
-        "ADR-0376 §2:5: a grant for account A covers a call from A",
-        (_line("g1", thing=_A),),
-        _tool(bar=None),
-        _A,
-        _NORMAL,
-        None,
-        _resting("g1"),
-    ),
-    (
-        "ADR-0376 §2:5: a call with no thing is covered only by a line with none",
-        (_line("g1", thing=_A),),
-        _tool(bar=None),
-        None,
-        _NORMAL,
-        None,
-        _NO_GRANT,
-    ),
-    # ADR-0376 §2:6, ADR-0368 §4:2: a grant's condition is met for one connection.
-    (
-        "ADR-0368 §4:2: a condition met",
-        (_line("g1", condition=_LINE),),
-        _tool(bar=None),
-        None,
-        _NORMAL,
-        _LINE,
-        _resting("g1"),
-    ),
-    (
-        "ADR-0368 §4:2: a condition not met, by several connections or another",
-        (_line("g1", condition=_LINE),),
-        _tool(bar=None),
-        None,
-        _NORMAL,
-        None,
-        _NO_GRANT,
-    ),
-    # ADR-0376 §2:8: a removed line, or one for another capability, covers nothing.
-    (
-        "a removed limit covers nothing",
-        (_limit("l1", removed=True),),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _NO_LINE,
-    ),
-    (
-        "a line naming another capability covers nothing",
-        (_limit("l1", action="send_text"),),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _NO_LINE,
-    ),
-    # ADR-0368 §7:2, ADR-0367 §5:2: a member of anyone alone, at none.
-    (
-        "ADR-0376 §2's worked line: search_memories at weak, for an unidentified sender",
-        (),
-        _tool("search_memories", bar=Sureness.WEAK),
-        None,
-        CheckedFor.anyone(),
-        None,
-        _short(Sureness.WEAK),
-    ),
-    (
-        "ADR-0368 §7:2: the owner's grant does not cover a member of anyone",
-        (_line("g1", action="search_memories", bar=Sureness.NONE),),
-        _tool("search_memories", bar=None),
-        None,
-        CheckedFor.anyone(),
-        None,
-        _NO_GRANT,
-    ),
-    (
-        "ADR-0368 §7:2: a grant to anyone at none applies to a member of anyone",
-        (_line("g1", who=ANYONE_GROUP_ID, action="search_memories", bar=Sureness.NONE),),
-        _tool("search_memories", bar=None),
-        None,
-        CheckedFor.anyone(),
-        None,
-        _resting("g1"),
-    ),
-    (
-        "ADR-0368 §7:2: the owner's limit does not cover a member of anyone",
-        (_limit("l1", action="search_memories"),),
-        _tool("search_memories", bar=Sureness.NONE),
-        None,
-        CheckedFor.anyone(),
-        None,
-        _NO_LINE,
-    ),
-    (
-        "a limit to anyone covers the owner",
-        (_limit("l1", who=ANYONE_GROUP_ID),),
-        _tool(),
-        None,
-        _NORMAL,
-        None,
-        _limited("l1"),
-    ),
-    # ADR-0368 §7:5: a work that carries no authority holds no grant.
-    (
-        "ADR-0368 §7:5: no one holds no grant",
-        (),
-        _tool(),
-        None,
-        CheckedFor.no_one(),
-        None,
-        _NO_GRANT,
-    ),
-    (
-        "ADR-0368 §7:5: not even a grant to anyone at none",
-        (_line("g1", who=ANYONE_GROUP_ID, bar=Sureness.NONE),),
-        _tool(),
-        None,
-        CheckedFor.no_one(),
-        None,
-        _NO_GRANT,
-    ),
-    # DO-02: the owner's limit on one account holds however sure the system is.
-    (
-        "DO-02: a limit on account A, at strong",
-        (_limit("l1", thing=_A),),
-        _tool(),
-        _A,
-        _OWNER_AT[Sureness.STRONG],
-        None,
-        _limited("l1"),
-    ),
-]
+# --- check_call (§10:2) ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("lines", "tool", "thing", "checked_for", "met", "expected"),
-    [case[1:] for case in _CASES],
-    ids=[case[0] for case in _CASES],
-)
-def test_the_check_decides_by_adr_0379s_order(  # noqa: PLR0913 — one parameter per column of the table
-    lines: tuple[PermissionLine, ...],
-    tool: ToolDefinition,
-    thing: str | None,
-    checked_for: CheckedFor,
-    met: str | None,
-    expected: CheckOutcome,
-) -> None:
-    """ADR-0379 §2:1 to §2:9, §3:1, §4: exactly one outcome, carrying what it carries."""
-    assert check_call(lines, tool, thing=thing, checked_for=checked_for, met=met) == expected
-
-
-def test_the_check_reads_its_arguments_alone() -> None:
-    """The same lines, call and person always give the same outcome, and nothing changes them."""
-    lines = (_line("g1", bar=Sureness.STRONG), _limit("l1", thing=_A))
-    tool = _tool()
-    first = check_call(lines, tool, thing=_B, checked_for=_WEAK, met=None)
-    again = check_call(lines, tool, thing=_B, checked_for=_WEAK, met=None)
-    assert first == again == _short(Sureness.NORMAL)
-    assert lines == (_line("g1", bar=Sureness.STRONG), _limit("l1", thing=_A))
-
-
-def test_checked_runs_for_each_in_order_and_records_each_outcome() -> None:
-    """ADR-0379 §3:2, ADR-0368 §7:3: one outcome for each one the check runs for."""
-    subject = CheckSubject(runs=(_OWNER_AT[Sureness.NONE], CheckedFor.anyone()), met=None)
-
-    made = checked((), _tool(bar=Sureness.WEAK), thing=None, subject=subject)
-
-    assert made.kind is CallCheckKind.CHECKED
-    assert [one.checked_for for one in made.runs] == list(subject.runs)
-    assert [one.outcome for one in made.runs] == [_short(Sureness.WEAK), _short(Sureness.WEAK)]
-
-
-def test_a_subject_handed_nothing_runs_for_no_one() -> None:
-    """A round handed no subject holds no grant: it fails closed."""
-    assert CheckSubject().runs == (CheckedFor.no_one(),)
-    with pytest.raises(ValueError, match="always for one"):
-        CheckSubject(runs=())
-
-
-# --- a call's thing (ADR-0376 §2:3, §2:4) ------------------------------------------------
-
-_BINDING: Final = EgressBinding(
-    spans=(
-        EgressSpan(
-            argument="to",
-            provenance=DiscloserProvenance.SYSTEM_SELECTED,
-            extent=len("a@example.com"),
-            tier=DataTier.PERSONAL,
-            destination=EgressDestination(
-                protocol=DestinationProtocol.SMTP,
-                supplied="a@example.com",
-                canonical="a@example.com",
-            ),
-        ),
-    ),
-    account=BoundAccount(identity="work@example.com", reference="conn-a"),
-    transport_endpoint="smtp://mail.example.com:587",
-    planned_with_external_content=False,
-    coverage=SpanCoverage.NOT_COVERED,
-)
-
-
-@pytest.mark.parametrize(
-    ("place", "connection"),
+    ("threshold", "level", "allowed"),
     [
-        ("conversation:c-1", OWN_CHAT_CONNECTION),
-        ("conversation:c-2", OWN_CHAT_CONNECTION),
-        (_LINE, _LINE),
-        ("task_scheduler:schedule", None),
-        ("approvals:approvals", None),
-        (None, None),
+        (Sureness.WEAK, Sureness.WEAK, True),
+        (Sureness.WEAK, Sureness.NORMAL, True),
+        (Sureness.NORMAL, Sureness.WEAK, False),
+        (Sureness.NORMAL, Sureness.NORMAL, True),
+        (Sureness.NORMAL, Sureness.STRONG, True),
+        (Sureness.CONFIRMED, Sureness.NORMAL, False),
+        (Sureness.CONFIRMED, Sureness.STRONG, False),
     ],
 )
-def test_a_text_calls_thing_is_the_connection_its_place_is_in(
-    place: str | None, connection: str | None
+def test_a_person_meets_the_default_row_at_or_above_its_threshold(
+    threshold: Sureness, level: Sureness, allowed: bool
 ) -> None:
-    """ADR-0376 §2:3, §2:4: the own chat is one connection; the schedule is named by none."""
-    assert place_connection(place) == connection
-    assert call_thing("send_text", place=place) == connection
+    """§2:11, §6's table: met, allowed on no row; not met, short of the row's threshold,
+    ``confirmed`` among the bars (§10:2); ``strong`` read as ``normal``."""
+    outcome = check_call(_table(_row(ANY_KNOWN_SPEAKER, threshold)), checked_for=_you(level))
+
+    assert outcome == (_ALLOWED_ON_NO_ROW if allowed else _short(threshold))
 
 
-def test_an_emails_thing_is_the_account_it_is_bound_to() -> None:
-    """ADR-0376 §2:3: the account ``from`` names, as the hub bound the call to it."""
-    assert call_thing("send_email", binding=_BINDING) == _A
-    assert call_thing("send_email") is None
+def test_a_persons_own_row_is_read_first_and_named() -> None:
+    """§2:10, §6:14: an own row allows naming it; the default row is never named."""
+    own = _row(OWNER_PERSON_ID, Sureness.WEAK)
+    table = _table(own, _row(ANY_KNOWN_SPEAKER, Sureness.CONFIRMED))
+
+    assert check_call(table, checked_for=_you(Sureness.WEAK)) == CheckOutcome(
+        kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=own.id
+    )
+    assert check_call(table, checked_for=CheckedFor.for_person(_GUEST, Sureness.STRONG)) == (
+        _short(Sureness.CONFIRMED)
+    )
 
 
-@pytest.mark.parametrize(
-    "capability", ["search_web", "read_forecast", "book_stay", "spawn_task", "remember_fact"]
-)
-def test_every_other_capabilitys_call_has_no_thing(capability: str) -> None:
-    """ADR-0376 §2:3's table: none, whatever its values or binding."""
-    assert call_thing(capability, binding=_BINDING, place=_LINE) is None
+def test_an_own_row_above_the_default_holds_its_speaker_short() -> None:
+    own = _row(OWNER_PERSON_ID, Sureness.CONFIRMED)
+    table = _table(own, _row(ANY_KNOWN_SPEAKER, Sureness.WEAK), _row(UNKNOWN, None))
+
+    assert check_call(table, checked_for=_you(Sureness.NORMAL)) == _short(Sureness.CONFIRMED)
 
 
-# --- the owner at normal, for every tool the hub declares ---------------------------------
+@pytest.mark.parametrize("checked_for", [CheckedFor.anyone(), _you(Sureness.NONE)])
+def test_anyones_voice_and_a_person_at_none_read_unknowns_row(checked_for: CheckedFor) -> None:
+    """§10:2: a member of anyone, and a person at ``none``, are Unknown, which reads
+    Unknown's row or none and never the default row."""
+    with_unknown = _table(_row(ANY_KNOWN_SPEAKER, Sureness.WEAK), _row(UNKNOWN, None))
+    without = _table(_row(ANY_KNOWN_SPEAKER, Sureness.WEAK))
+
+    assert check_call(with_unknown, checked_for=checked_for) == _ALLOWED_ON_NO_ROW
+    assert check_call(without, checked_for=checked_for) == _NO_ROW
 
 
-@pytest.mark.integration
-async def test_the_owner_at_normal_is_allowed_every_declared_tool_on_no_line(
-    tmp_path: Path,
-) -> None:
-    """#3678: nothing changes for what the owner asks at normal. With no made line, every
-    tool the composed hub declares, its own records' calls and ``send_text`` included,
-    is *allowed, on no line* for the owner at normal, with no thing and with one."""
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        phases = engine._phases
-        assert phases is not None
-        declared = [*await phases._tools.all_tools(), TEXT_CALL, EMAIL]
-    finally:
-        await engine.aclose()
+def test_no_one_reads_no_row() -> None:
+    table = _table(_row(ANY_KNOWN_SPEAKER, Sureness.WEAK), _row(UNKNOWN, None))
 
-    capabilities = {str(one.capability) for one in declared}
-    assert {"send_text", "send_email", "request_approval"} <= capabilities
-    # ADR-0416 §6:1: `remember` is not offered while the observer is out.
-    assert "remember_fact" not in capabilities
-    for tool in declared:
-        for thing in (None, _A, _LINE):
-            outcome = check_call((), tool, thing=thing, checked_for=_NORMAL, met=None)
-            assert outcome == _NO_LINE, (tool.id, thing)
-        made = checked(
-            (), tool, thing=None, subject=CheckSubject(runs=(_NORMAL,), met=OWN_CHAT_CONNECTION)
+    assert check_call(table, checked_for=CheckedFor.no_one()) == _NO_ROW
+
+
+def test_a_kind_with_no_table_or_no_rows_is_one_nobody_may_call() -> None:
+    """ADR-0415 §3:5, ADR-0418 §4:3."""
+    assert check_call(None, checked_for=_you(Sureness.STRONG)) == _NO_ROW
+    assert check_call(_table(), checked_for=_you(Sureness.STRONG)) == _NO_ROW
+
+
+def test_no_limit_and_no_grant_that_asks_is_ever_reached() -> None:
+    """ADR-0415 §4:10, §4:11: a row has no how and limits nothing."""
+    tables = (
+        _table(),
+        _table(_row(ANY_KNOWN_SPEAKER, Sureness.NORMAL)),
+        _table(_row(OWNER_PERSON_ID, Sureness.CONFIRMED), _row(UNKNOWN, None)),
+    )
+    reached = {
+        check_call(table, checked_for=one).kind
+        for table in tables
+        for one in (
+            _you(Sureness.WEAK),
+            _you(Sureness.NORMAL),
+            CheckedFor.anyone(),
+            CheckedFor.no_one(),
         )
-        assert [one.outcome for one in made.runs] == [_NO_LINE], tool.id
+    }
+
+    assert not reached & {
+        CheckOutcomeKind.NOT_DONE_LIMIT,
+        CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL,
+    }
+
+
+# --- check_confirmed (§6:9 inside the built check, §10:2) ------------------------------
+
+
+def test_a_tickets_call_passes_wherever_the_tapper_reads_a_row() -> None:
+    """``confirmed`` meets every row read, a default row at ``confirmed`` included."""
+    table = _table(_row(ANY_KNOWN_SPEAKER, Sureness.CONFIRMED))
+
+    assert check_confirmed(table, tapper=_you(Sureness.NORMAL)) == _ALLOWED_ON_NO_ROW
+
+
+def test_a_tickets_call_rests_on_the_tappers_own_row() -> None:
+    own = _row(OWNER_PERSON_ID, Sureness.CONFIRMED)
+
+    assert check_confirmed(_table(own), tapper=_you(Sureness.STRONG)) == CheckOutcome(
+        kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=own.id
+    )
+
+
+def test_a_tickets_call_is_not_done_where_the_tapper_reads_no_row() -> None:
+    table = _table(_row(_GUEST, Sureness.WEAK))
+
+    assert check_confirmed(table, tapper=_you(Sureness.NORMAL)) == _NO_ROW
+    assert check_confirmed(None, tapper=_you(Sureness.NORMAL)) == _NO_ROW
+
+
+@pytest.mark.parametrize("tapper", [CheckedFor.anyone(), CheckedFor.no_one()])
+def test_a_tapper_read_as_anyone_or_no_one_reads_no_row(tapper: CheckedFor) -> None:
+    table = _table(_row(ANY_KNOWN_SPEAKER, Sureness.WEAK), _row(UNKNOWN, None))
+
+    assert check_confirmed(table, tapper=tapper) == _NO_ROW
+
+
+@pytest.mark.parametrize("level", [Sureness.NONE, Sureness.WEAK])
+def test_a_tap_that_arrived_below_normal_falls_short_whatever_the_row(level: Sureness) -> None:
+    """The built condition kept beside §10:2 (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it):
+    a tap below ``normal`` passes no row, a row at ``weak`` included."""
+    table = _table(_row(ANY_KNOWN_SPEAKER, Sureness.WEAK), _row(UNKNOWN, None))
+
+    assert TAP_LEVEL_NEEDED is Sureness.NORMAL
+    assert check_confirmed(table, tapper=_you(level)) == _short(Sureness.NORMAL)
+
+
+def test_checked_records_each_run_at_the_level_it_came_by() -> None:
+    """§10:2: a ticket's run is recorded at the tap's level, never at ``confirmed``."""
+    table = _table(_row(ANY_KNOWN_SPEAKER, Sureness.CONFIRMED))
+    subject = CheckSubject(runs=(_you(Sureness.NORMAL),))
+
+    made = checked(table, subject=subject, confirmed=True)
+
+    assert made.kind is CallCheckKind.CHECKED
+    (run,) = made.runs
+    assert run.checked_for == _you(Sureness.NORMAL)
+    assert run.outcome == _ALLOWED_ON_NO_ROW
+    assert checked(table, subject=subject).runs[0].outcome == _short(Sureness.CONFIRMED)
+
+
+def test_a_shortfalls_bar_may_be_confirmed() -> None:
+    """§10:2, §12: ``CheckOutcome.bar`` admits ``confirmed``, a row's threshold."""
+    outcome = CheckOutcome.model_validate({"kind": "needs_yes_shortfall", "bar": "confirmed"})
+
+    assert outcome.bar is Sureness.CONFIRMED
+
+
+def test_table_of_finds_the_calls_kinds_table_or_none() -> None:
+    table = _table()
+
+    assert table_of((table,), _KIND) is table
+    assert table_of((table,), _OTHER) is None
+    assert table_of((table,), None) is None

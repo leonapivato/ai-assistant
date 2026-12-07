@@ -721,47 +721,21 @@ def _spy_on_trail(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     return calls
 
 
-async def test_build_engine_passes_the_configured_thresholds_to_the_policy(
+async def test_build_engine_hands_the_policy_no_threshold(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each Settings threshold reaches its own policy parameter, unswapped (#239)."""
+    """ADR-0418 §6:19, ADR-0423 §4:1: the policy's table holds no rule, so the root hands
+    it no threshold, the two confirm settings read by nothing and the two refusal settings
+    retired, whatever the configuration names."""
     calls = _spy_on_policy(monkeypatch)
     settings = Settings(
         confirm_at_risk=RiskLevel.HIGH,
         confirm_at_reversibility=Reversibility.RECOVERABLE,
-        deny_at_risk=RiskLevel.CRITICAL,
-        deny_at_reversibility=Reversibility.IRREVERSIBLE,
         embedder=EmbedderKind.HASHING,
     )
     engine = build_engine(settings, data_dir=tmp_path)
     try:
-        assert _thresholds(calls) == [
-            {
-                "confirm_at_risk": RiskLevel.HIGH,
-                "confirm_at_reversibility": Reversibility.RECOVERABLE,
-                "deny_at_risk": RiskLevel.CRITICAL,
-                "deny_at_reversibility": Reversibility.IRREVERSIBLE,
-            }
-        ]
-    finally:
-        await engine.aclose()
-
-
-async def test_build_engine_defaults_the_policy_to_todays_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """With nothing configured, the policy is built with the pre-#239 defaults (#239)."""
-    calls = _spy_on_policy(monkeypatch)
-    engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
-    try:
-        assert _thresholds(calls) == [
-            {
-                "confirm_at_risk": RiskLevel.MEDIUM,
-                "confirm_at_reversibility": Reversibility.IRREVERSIBLE,
-                "deny_at_risk": None,
-                "deny_at_reversibility": None,
-            }
-        ]
+        assert _thresholds(calls) == [{}]
     finally:
         await engine.aclose()
 

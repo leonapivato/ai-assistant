@@ -37,11 +37,7 @@ from ai_assistant.core.types import (
     ApprovalPanelTapAnswer,
     ApprovalRequestState,
     ChannelContext,
-    DefaultGrant,
-    GrantHow,
-    LineParts,
-    PermissionLine,
-    PermissionLineKind,
+    Link,
     RecordedCall,
     RecordedChannelTrigger,
     RecordedTextInput,
@@ -57,7 +53,6 @@ from ai_assistant.testing import (
     FakeAssistantEngine,
     FakeIdentityStore,
     FakeMemoryStore,
-    FakePermissionLineStore,
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
@@ -72,7 +67,6 @@ def _engine(
     woken: list[None],
     *,
     identities: FakeIdentityStore | None = None,
-    lines: FakePermissionLineStore | None = None,
 ) -> tuple[Engine, FakePlanStore]:
     plans = FakePlanStore(now=lambda: APPROVALS_AT)
     engine = _wire(
@@ -80,7 +74,6 @@ def _engine(
         memory=FakeMemoryStore(now=lambda: APPROVALS_AT),
         now=lambda: APPROVALS_AT,
         identities=identities,
-        lines=lines,
     )
     # The sensor's wake, observed: this subject wires no Approvals channel, so the
     # engine's own would wake nothing.
@@ -158,21 +151,20 @@ async def test_the_fake_counts_the_wake_where_the_engine_runs_it() -> None:
 _PHONE: Final = Account(kind=CHAT_ACCOUNT_KIND, identifier="phone")
 
 
-async def _tapped_from(  # noqa: PLR0913 — one knob per part of the tap a case varies
+async def _tapped_from(
     device: str,
     identities: FakeIdentityStore | None,
     *,
     through: str | None = None,
     tool: ToolDefinition = BOOK,
-    lines: FakePermissionLineStore | None = None,
     woken: list[None] | None = None,
 ) -> tuple[ApprovalPanelTapAnswer, ApprovalRequest]:
     """A tap on the panel from ``device``, as the wire server serves it; what it recorded.
 
     ``through`` is the connecting device where a gateway named ``device`` (ADR-0378 §4:7).
-    The request is for ``tool``'s call, weighed against ``lines`` (ADR-0377 §3:2).
+    The request is for ``tool``'s call.
     """
-    engine, plans = _engine([] if woken is None else woken, identities=identities, lines=lines)
+    engine, plans = _engine([] if woken is None else woken, identities=identities)
     await engine.start()
     try:
         await hold_request(plans, "approval:1", tool=tool)
@@ -187,19 +179,19 @@ async def _tapped_from(  # noqa: PLR0913 — one knob per part of the tap a case
 
 async def test_a_tap_records_the_requesting_devices_link_at_its_level() -> None:
     """§2:4, §4:1: the hub chat's account for the requesting device, read at the façade,
-    as a message written from it is, its lowering included; at weak it answers a call that
-    needs weak (§3:1, §3:2)."""
-    identities = FakeIdentityStore(configured=(_PHONE,))
-    link = await identities.find_link(_PHONE)
-    assert link is not None
-    await identities.lower(link.id, Sureness.WEAK, by=OWNER_PERSON_ID)
-
-    answer, held = await _tapped_from("phone", identities)
+    as a message written from it is: at normal it answers and is recorded at normal; its
+    lowering included, at weak it answers nothing (§3:1 as ADR-0413 §4:8 replaces it)."""
+    answer, held = await _tapped_from("phone", FakeIdentityStore(configured=(_PHONE,)))
 
     assert answer is ApprovalPanelTapAnswer.ANSWERED
     assert held.state is ApprovalRequestState.APPROVED
     assert held.answer is not None
-    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.WEAK)
+    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
+
+    lowered, untouched = await _tapped_from("phone", await _phone_at(Sureness.WEAK))
+
+    assert lowered is ApprovalPanelTapAnswer.NOT_ANSWERED
+    assert untouched.answer is None
 
 
 async def test_a_tap_from_a_device_no_link_ties_is_anyone_elses() -> None:
@@ -245,8 +237,10 @@ _GATEWAY: Final = Account(kind=CHAT_ACCOUNT_KIND, identifier="gateway-1")
 
 
 async def test_a_tap_through_a_gateway_is_read_from_both_devices() -> None:
-    """ADR-0378 §4:7: the identity both hub chat accounts tie, at the lower level; what a
-    tap records keeps B5's shape (ADR-0377 §4:1)."""
+    """ADR-0378 §4:7: the identity both hub chat accounts tie, at the lower level: the
+    gateway's lowered link puts a tap through it at weak, which answers nothing (§3:1 as
+    ADR-0413 §4:8 replaces it); the phone alone, at normal, answers, keeping B5's shape
+    (ADR-0377 §4:1)."""
     identities = FakeIdentityStore(configured=(_PHONE, _GATEWAY))
     link = await identities.find_link(_GATEWAY)
     assert link is not None
@@ -255,9 +249,8 @@ async def test_a_tap_through_a_gateway_is_read_from_both_devices() -> None:
     answer, held = await _tapped_from("phone", identities, through="gateway-1")
     _, alone = await _tapped_from("phone", identities)
 
-    assert answer is ApprovalPanelTapAnswer.ANSWERED
-    assert held.answer is not None
-    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.WEAK)
+    assert answer is ApprovalPanelTapAnswer.NOT_ANSWERED
+    assert held.answer is None
     assert alone.answer is not None
     assert (alone.answer.person, alone.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
 
@@ -306,16 +299,7 @@ async def test_the_fake_reads_the_tapper_as_the_engine_does() -> None:
     assert held.answer.level is not None
 
 
-# --- a tap answers only at the level its call needs (ADR-0377 §3) ---
-
-#: :data:`BOOK`, declared with a default line whose bar is normal, as what leaves the hub
-#: is (#3678).
-_BOOK_AT_NORMAL: Final = ToolDefinition.model_validate(
-    {
-        **BOOK.model_dump(),
-        "default_grant": DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NORMAL).model_dump(),
-    }
-)
+# --- a tap answers only at normal or above (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it) ---
 
 
 async def _phone_at(level: Sureness) -> FakeIdentityStore:
@@ -326,12 +310,10 @@ async def _phone_at(level: Sureness) -> FakeIdentityStore:
     return identities
 
 
-async def test_a_tap_below_its_calls_level_answers_nothing_and_wakes_nothing() -> None:
-    """§3:1 to §3:4: the owner's phone at weak, a call that needs normal."""
+async def test_a_tap_below_normal_answers_nothing_and_wakes_nothing() -> None:
+    """§3:1 to §3:4: the owner's phone at weak; the panel reads no row for the level."""
     woken: list[None] = []
-    answer, held = await _tapped_from(
-        "phone", await _phone_at(Sureness.WEAK), tool=_BOOK_AT_NORMAL, woken=woken
-    )
+    answer, held = await _tapped_from("phone", await _phone_at(Sureness.WEAK), woken=woken)
 
     assert answer is ApprovalPanelTapAnswer.NOT_ANSWERED
     assert held.state is ApprovalRequestState.PENDING
@@ -339,93 +321,62 @@ async def test_a_tap_below_its_calls_level_answers_nothing_and_wakes_nothing() -
     assert woken == []
 
 
-async def test_a_tap_at_its_calls_level_answers_it_as_today() -> None:
-    """§3:1, #3678: the owner at normal answers a call that needs normal."""
-    answer, held = await _tapped_from(
-        "phone", FakeIdentityStore(configured=(_PHONE,)), tool=_BOOK_AT_NORMAL
-    )
+async def test_a_tap_at_normal_answers_it_as_today() -> None:
+    """§3:1, #3678: the owner at normal answers."""
+    answer, held = await _tapped_from("phone", FakeIdentityStore(configured=(_PHONE,)))
 
     assert answer is ApprovalPanelTapAnswer.ANSWERED
     assert held.state is ApprovalRequestState.APPROVED
 
 
-async def _owners_grant(lines: FakePermissionLineStore, bar: Sureness) -> None:
-    await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action=str(BOOK.capability),
-            how=GrantHow.ALLOWED,
-            bar=bar,
-        ),
-        by=OWNER_PERSON_ID,
-    )
+class _HeldIdentities:
+    """Over a :class:`FakeIdentityStore`, ``store``: its first ``find_link`` of ``only`` after
+    :meth:`hold` waits until a case lets it go, so a tap's tapper is read while another tap
+    lands; later reads do not wait."""
 
-
-async def test_the_level_is_read_from_the_lines_the_engine_holds() -> None:
-    """§3:2: the owner's grant at strong, the only line covering the call, puts it past the
-    hub's own machine at normal; the line store is the engine's own."""
-    lines = FakePermissionLineStore(now=lambda: APPROVALS_AT)
-    await _owners_grant(lines, Sureness.STRONG)
-
-    answer, held = await _tapped_from("hub", None, lines=lines)
-
-    assert answer is ApprovalPanelTapAnswer.NOT_ANSWERED
-    assert held.answer is None
-
-
-async def test_a_tap_whose_lines_cannot_be_read_answers_nothing() -> None:
-    """§3:2 cannot be read: the closed direction, as below the level."""
-    lines = FakePermissionLineStore(now=lambda: APPROVALS_AT)
-    lines.fail_next()
-
-    answer, held = await _tapped_from("hub", None, lines=lines)
-
-    assert answer is ApprovalPanelTapAnswer.NOT_ANSWERED
-    assert held.answer is None
-
-
-class _HeldLines:
-    """Over a :class:`FakePermissionLineStore`, ``store``: its first read waits until a case
-    lets it go, so a tap's level is read while another tap lands; later reads do not."""
-
-    def __init__(self) -> None:
-        self.store = FakePermissionLineStore(now=lambda: APPROVALS_AT)
+    def __init__(self, store: FakeIdentityStore, only: Account) -> None:
+        self.store = store
+        self.held = False
         self.reading = asyncio.Event()
         self.go = asyncio.Event()
-        read = self.store.standing
+        read = store.find_link
 
-        async def standing() -> tuple[PermissionLine, ...]:
-            if not self.reading.is_set():
+        async def find_link(account: Account) -> Link | None:
+            if self.held and account == only and not self.reading.is_set():
                 self.reading.set()
                 await self.go.wait()
-            return await read()
+            return await read(account)
 
-        self.store.standing = standing  # type: ignore[method-assign]  # the read a case holds
+        store.find_link = find_link  # type: ignore[method-assign]  # the read a case holds
+
+    def hold(self) -> None:
+        self.held = True
 
 
 async def test_below_the_level_a_tap_another_answered_meanwhile_gets_its_state() -> None:
-    """§4:9, ``ApprovalPanelTap``'s request as it now stands: the phone's weak tap reads the
-    lines while the hub's own machine denies the request; the weak tap marks nothing and is
-    answered ``already_answered`` with the request denied, never ``not_answered``."""
-    lines = _HeldLines()
+    """§4:9, ``ApprovalPanelTap``'s request as it now stands: the phone's weak tap is read
+    through its link while the hub's own machine denies the request; the weak tap marks
+    nothing and is answered ``already_answered`` with the request denied, never
+    ``not_answered``."""
     identities = FakeIdentityStore(
         configured=(_PHONE, Account(kind=CHAT_ACCOUNT_KIND, identifier=HUB_DEVICE_ID))
     )
     link = await identities.find_link(_PHONE)
     assert link is not None
     await identities.lower(link.id, Sureness.WEAK, by=OWNER_PERSON_ID)
-    engine, plans = _engine([], identities=identities, lines=lines.store)
+    engine, plans = _engine([], identities=identities)
     await engine.start()
     try:
-        await hold_request(plans, "approval:1", tool=_BOOK_AT_NORMAL)
+        await hold_request(plans, "approval:1", tool=BOOK)
+        holding = _HeldIdentities(identities, _PHONE)
+        holding.hold()
         with serving_device(RequestingDevice(device_id="phone")):
             weak = asyncio.ensure_future(
                 engine.tap_approval("approval:1", choice=ApprovalChoice.APPROVE)
             )
-        await lines.reading.wait()
+        await holding.reading.wait()
         denied = await engine.tap_approval("approval:1", choice=ApprovalChoice.DENY)
-        lines.go.set()
+        holding.go.set()
         tapped = await weak
     finally:
         await engine.aclose()
@@ -436,16 +387,16 @@ async def test_below_the_level_a_tap_another_answered_meanwhile_gets_its_state()
     assert tapped.entry.state is ApprovalCardState.DENIED
 
 
-async def test_the_fake_weighs_a_tap_against_its_lines_as_the_engine_does() -> None:
-    """The canonical fake reads :attr:`lines` as the engine reads its line store."""
+async def test_the_fake_weighs_a_tap_below_normal_as_the_engine_does() -> None:
+    """The canonical fake answers nothing for a tap below normal, as the engine does."""
     fake = FakeAssistantEngine()
     fake.approval_clock = lambda: APPROVALS_AT
     fake.plan_store = FakePlanStore(now=lambda: APPROVALS_AT)
-    fake.lines = FakePermissionLineStore(now=lambda: APPROVALS_AT)
-    await _owners_grant(fake.lines, Sureness.STRONG)
+    fake.identities = await _phone_at(Sureness.WEAK)
     await hold_request(fake.plan_store, "approval:1")
 
-    tapped = await fake.tap_approval("approval:1", choice=ApprovalChoice.APPROVE)
+    with serving_device(RequestingDevice(device_id="phone")):
+        tapped = await fake.tap_approval("approval:1", choice=ApprovalChoice.APPROVE)
 
     assert tapped.answer is ApprovalPanelTapAnswer.NOT_ANSWERED
     assert fake.approvals_woken == 0

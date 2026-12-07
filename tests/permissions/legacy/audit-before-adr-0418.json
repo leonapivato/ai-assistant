@@ -1,0 +1,191 @@
+{
+  "d-before-rows-email": {
+    "approval": null,
+    "approved_part": null,
+    "decided_at": "2026-12-06T09:02:00Z",
+    "effect": null,
+    "egress_binding": null,
+    "expires_at": null,
+    "id": "d-before-rows-email",
+    "parameters_digest": "d0037741528b40c779d84dba783a13808dcf00be445d481b7bdef48ee22c9dcf",
+    "resolves": null,
+    "ruling": {
+      "authorised_by": null,
+      "authorised_subject": null,
+      "outcome": "confirm",
+      "reason": "its effect is irreversible"
+    },
+    "tool": {
+      "capability": "send_email",
+      "cost": {
+        "amount": null,
+        "basis": "unknown",
+        "currency": null
+      },
+      "default_grant": {
+        "bar": "normal",
+        "how": "allowed"
+      },
+      "description": "Send an email from one of the system's email accounts.\n\noutcome: done | not done | unknown | refused\nbecause: why, with not done, unknown or refused",
+      "discloses": [
+        "personal"
+      ],
+      "effect": "world",
+      "id": "email",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "bcc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "Who it is copied to, unseen by the other recipients: an email address, or a list of them. Left out: no one.",
+            "x-egress-destination": "smtp",
+            "x-egress-tier": "personal"
+          },
+          "cc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "Who it is copied to: an email address, or a list of them. Left out: no one.",
+            "x-egress-destination": "smtp",
+            "x-egress-tier": "personal"
+          },
+          "from": {
+            "description": "Which email account to send it from. It must be one of the system's connections.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "subject": {
+            "description": "The subject line.",
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            ],
+            "description": "Who it is to: an email address, or a list of them.",
+            "x-egress-destination": "smtp",
+            "x-egress-tier": "personal"
+          },
+          "words": {
+            "description": "What to say. Wrap any part that must be sent exactly as written, such as a quote, in <exact>\u2026</exact>; the rest may be reworded for the recipient and the connection.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "subject",
+          "words"
+        ],
+        "type": "object"
+      },
+      "reads": [
+        "secret"
+      ],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+    }
+  },
+  "d-before-rows-search": {
+    "approval": null,
+    "approved_part": null,
+    "decided_at": "2026-12-06T09:01:00Z",
+    "effect": null,
+    "egress_binding": null,
+    "expires_at": null,
+    "id": "d-before-rows-search",
+    "parameters_digest": "f3a83a2ee16ae539332642e92b57e56da9dd63fc8edc20aa06250fde2fc6a003",
+    "resolves": null,
+    "ruling": {
+      "authorised_by": "line:legacy-grant",
+      "authorised_subject": null,
+      "outcome": "allow",
+      "reason": "a permission you made allows this call"
+    },
+    "tool": {
+      "capability": "search_memories",
+      "cost": {
+        "amount": null,
+        "basis": "free",
+        "currency": null
+      },
+      "default_grant": {
+        "bar": "none",
+        "how": "allowed"
+      },
+      "description": "Search the system's memories, what it has learned, for a query.\n\nMemories that rest on what a source reported are read for you against looking_for; the rest are shown as they are.\n\noutcome: done | not done | unknown | refused\nbecause: why, with not done, unknown or refused\nresult: with done, under its R label:\n  remembered: the memories found, best first, each as long-term memory shows one, or none\n  resting_on_outside_content: where some found rest on what a source reported, that they were read for you\nevidence: with those, what was read of them for looking_for",
+      "discloses": [],
+      "effect": "own_records",
+      "id": "search_memory",
+      "idempotency": "natural",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": false,
+      "outcome_can_be_unknown": false,
+      "parameters_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "What to search for, in a few words.",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "reads": [
+        "personal"
+      ],
+      "result": "may_carry_outside_text",
+      "reversibility": "reversible",
+      "risk_level": "low",
+      "safe_to_repeat": true,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+    }
+  }
+}

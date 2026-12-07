@@ -14,7 +14,7 @@ A declaration with no default grant leaves the field out of its dump, so each st
 decision validates unchanged: the upgrade is the empty one ADR-0326 §4's note names, and
 the label stays ``6``. The head opens a copy, reads every record back as it was, each
 declaration with no default grant (ADR-0380 §3:1), and a decision it then records holds
-the declaration this build declares, default grant and all.
+the declaration this build declares, its kinds named (ADR-0418 §4:1).
 """
 
 from __future__ import annotations
@@ -104,12 +104,12 @@ async def test_every_record_reads_back_as_the_previous_release_wrote_it(legacy: 
     assert _label(legacy) == "6"
 
 
-async def test_a_stored_declaration_differs_from_this_builds_by_its_default_grant_alone(
+async def test_a_stored_declaration_differs_from_this_builds_by_its_kinds_alone(
     legacy: Path,
 ) -> None:
-    """The one change across the release: what an earlier decision pinned lacks the grant.
-
-    So a decision recorded before the field never equals a request built from the
+    """What an earlier decision pinned names no kinds, which this build's declaration
+    does, and holds no default grant, which no declaration from ADR-0418's lane R sets
+    (§4:4). So a decision recorded before never equals a request built from the
     declaration this build declares, as after any edit to a declaration (ADR-0380's
     consequences).
     """
@@ -123,9 +123,10 @@ async def test_a_stored_declaration_differs_from_this_builds_by_its_default_gran
         (decisions["d-before-email"], EMAIL),
         (decisions["d-before-pin"], PIN),
     ):
-        assert current.default_grant is not None
+        assert current.default_grant is None
+        assert current.kinds is not None
         assert decision.tool != current
-        assert decision.tool == current.model_copy(update={"default_grant": None})
+        assert decision.tool == current.model_copy(update={"kinds": None})
 
 
 async def test_a_decision_recorded_after_holds_its_default_grant_across_a_reopen(

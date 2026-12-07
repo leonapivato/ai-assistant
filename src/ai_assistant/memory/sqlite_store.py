@@ -116,6 +116,7 @@ from ai_assistant.memory._episode_format import (
     TAKEN_OVER_RECORD_FORMAT,
     UNDERSTOOD_RECORD_FORMAT,
     UNREAD_RECORD_FORMAT,
+    VOICES_RECORD_FORMAT,
     inspect_existing,
     stored_format,
 )
@@ -795,6 +796,7 @@ class SqliteMemoryStore:
         self._upgrade_to_shown(conn, found)
         self._upgrade_to_said(conn, found)
         self._upgrade_to_voices(conn, found)
+        self._upgrade_to_bar(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -2164,7 +2166,7 @@ class SqliteMemoryStore:
             found: The label the file held when it was opened; ``None`` for a fresh
                 store, which is already written at the new label.
         """
-        if found is None or found >= MEMORY_RECORD_FORMAT:
+        if found is None or found >= VOICES_RECORD_FORMAT:
             return
         counts = VoicesCounts()
 
@@ -2191,8 +2193,30 @@ class SqliteMemoryStore:
             return changed or refolded
 
         self._rewrite_rows(conn, voiced)
-        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
+        conn.execute("UPDATE episode_record_format SET version = ?", (VOICES_RECORD_FORMAT,))
         log_voices(counts, store="memory")
+
+    @staticmethod
+    def _upgrade_to_bar(conn: sqlite3.Connection, found: int | None) -> None:
+        """Move the label to :data:`MEMORY_RECORD_FORMAT`, for ADR-0418 §10:2's bar.
+
+        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
+        :data:`MEMORY_RECORD_FORMAT`, after :meth:`_upgrade_to_voices` has carried a file
+        to 33, so the upgrades chain (ADR-0326 §4:5), and it completes or rolls back with
+        the transaction (§4:3).
+
+        **The label alone moves.** ``CheckOutcome.bar`` admits ``confirmed`` from here, and
+        every outcome a file at 33 holds carries a bar it already held, so every record
+        validates unchanged, and none is rewritten (§4:4, ADR-0418 §10's note).
+
+        Args:
+            conn: The connection, inside :meth:`_setup`'s transaction.
+            found: The label the file held when it was opened; ``None`` for a fresh
+                store, which is already written at the new label.
+        """
+        if found is None or found >= MEMORY_RECORD_FORMAT:
+            return
+        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
 
     @classmethod
     def _upgrade_to_home_columns(cls, conn: sqlite3.Connection, found: int | None) -> None:

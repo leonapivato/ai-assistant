@@ -57,7 +57,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.channel_validation import snapshot
 from ai_assistant.core.device_context import current_acting_for
@@ -65,18 +65,21 @@ from ai_assistant.core.episode_encoding import check_detail, check_list
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     DEFAULT_PAGE_SIZE,
+    CallKind,
     ChatStreamChunk,
     EpisodeChunk,
     EpisodePage,
     ProcessingStatus,
+    RowThreshold,
+    Sureness,
     approval_choice,
     chat_conversation_ids,
     check_chat_cursor,
     check_chat_position,
     check_story_page,
     checked_chat_devices,
-    grant_bar,
-    grant_how,
+    describe_untrusted,
+    identity_kind,
     lowering_level,
     named_domain,
     person_model_lists,
@@ -119,8 +122,6 @@ if TYPE_CHECKING:
     from datetime import timedelta
     from pathlib import Path
 
-    from pydantic import TypeAdapter
-
     from ai_assistant.core.types import (
         ActivationStop,
         ApprovalChoice,
@@ -142,13 +143,12 @@ if TYPE_CHECKING:
         DomainExportResult,
         EncodableText,
         GrantableSource,
-        GrantHow,
         GrantScope,
         HeldNotification,
         Identifier,
+        KindTable,
         LinkedAccount,
         LowerLinkResult,
-        MakeLineResult,
         MemoryKind,
         MessageReceipt,
         NonBlankEncodableText,
@@ -157,7 +157,6 @@ if TYPE_CHECKING:
         PendingCandidate,
         PeopleSet,
         PermissionDecision,
-        PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
         PersonModelView,
@@ -167,7 +166,7 @@ if TYPE_CHECKING:
         ProfileField,
         RecordedInvocation,
         RecordHome,
-        RemoveLineResult,
+        RowChange,
         SecretValue,
         SourceGrant,
         SourceReadRecord,
@@ -184,7 +183,6 @@ if TYPE_CHECKING:
         StoryStanding,
         StorySummaryView,
         StoryView,
-        Sureness,
         TranscriptPage,
         Unknown,
         UserMessage,
@@ -791,105 +789,79 @@ class HubClient:
             "withdraw_lowering", lowering_id=named
         )
 
-    # --- the owner's permission lines (ADR-0376 §4 to §7) ---------------------
+    # --- the owner's permission tables (ADR-0418 §9) -----------------------------
     #
-    # The client relays and decides nothing: which lines stand, the default lines, and
-    # every outcome and refusal are the hub's (§4:5, §7). Each identifier is refused blank
-    # or unwritable here and stripped, and a ``how`` or a ``bar`` that is not one of its
-    # values refused, before the socket is opened (ADR-0085 §9, ADR-0376 §4:7). Each sits
+    # The client relays and decides nothing: which tables are held, and every outcome and
+    # refusal, ``unknown_kind`` and ``unknown_speaker`` among them, are the hub's (§9:3).
+    # A kind that is not one, a speaker that is not an identifier of ADR-0417 §3:1's
+    # scheme, and a threshold that is not ``weak``, ``normal`` or ``confirmed`` are refused
+    # here before the socket is opened, as the engine refuses them (ADR-0085 §9). Each sits
     # in the route table's command row, so a device without the command role is refused by
-    # the hub before dispatch (§6:2).
+    # the hub before dispatch (§9:4).
 
-    async def permission_lines(self) -> tuple[PermissionLineEntry, ...]:
-        """Every line that stands, one entry each (ADR-0376 §4:2, §5).
+    async def permission_tables(self) -> tuple[KindTable, ...]:
+        """Every held kind's table, with its standing rows (ADR-0418 §9:2).
 
         Returns:
-            The entries, as the hub listed them, never truncated.
+            The tables, as the hub listed them, never truncated.
         """
-        return await self._call("permission_lines")  # type: ignore[no-any-return]
+        return await self._call("permission_tables")  # type: ignore[no-any-return]
 
-    async def make_grant(  # noqa: PLR0913 — ADR-0376 §4:3's six parts of a grant, keyword-only
-        self,
-        *,
-        who: Identifier,
-        action: Identifier,
-        how: GrantHow,
-        bar: Sureness,
-        thing: Identifier | None = None,
-        condition: Identifier | None = None,
-    ) -> MakeLineResult:
-        """Make a grant, by the owner's act (ADR-0376 §4:3, §4:5).
-
-        Args:
-            who: The owner's identity or anyone.
-            action: The capability it allows.
-            how: How it allows.
-            bar: The least level it accepts.
-            thing: The one connection its calls must act through, or ``None``.
-            condition: The one connection its work's senders' inputs must have come by,
-                or ``None``.
-
-        Returns:
-            What the hub did.
+    async def add_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Make a row naming ``speaker`` on ``kind``, by the owner's act (§9:3).
 
         Raises:
-            ValueError: If an identifier is not one, ``how`` is not one of its two values,
-                or ``bar`` is not one of the four, refused here before anything is sent.
+            ValueError: If an argument is malformed, refused here before anything is sent.
         """
-        named_who = identifier(who, name="who")
-        named_action = identifier(action, name="action")
-        named_thing = None if thing is None else identifier(thing, name="thing")
-        allows = grant_how(how)
-        least = grant_bar(bar)
-        named_condition = None if condition is None else identifier(condition, name="condition")
         return await self._call(  # type: ignore[no-any-return]
-            "make_grant",
-            who=named_who,
-            action=named_action,
-            how=allows,
-            bar=least,
-            thing=named_thing,
-            condition=named_condition,
+            "add_row", kind=_row_kind(kind), speaker=_row_speaker(speaker)
         )
 
-    async def make_limit(
-        self, *, who: Identifier, action: Identifier, thing: Identifier | None = None
-    ) -> MakeLineResult:
-        """Make a limit, by the owner's act (ADR-0376 §4:4, §4:5).
-
-        Args:
-            who: The owner's identity or anyone.
-            action: The capability it says no to.
-            thing: The one connection its calls must act through, or ``None``.
-
-        Returns:
-            What the hub did.
+    async def set_row_threshold(
+        self, *, kind: CallKind, speaker: Identifier, threshold: Sureness
+    ) -> RowChange:
+        """Replace ``speaker``'s row on ``kind`` by one at ``threshold`` (§9:3).
 
         Raises:
-            ValueError: If an identifier is not one, refused here before anything is sent.
+            ValueError: If an argument is malformed, refused here before anything is sent.
         """
-        named_who = identifier(who, name="who")
-        named_action = identifier(action, name="action")
-        named_thing = None if thing is None else identifier(thing, name="thing")
         return await self._call(  # type: ignore[no-any-return]
-            "make_limit", who=named_who, action=named_action, thing=named_thing
+            "set_row_threshold",
+            kind=_row_kind(kind),
+            speaker=_row_speaker(speaker),
+            threshold=_row_threshold(threshold, name="threshold"),
         )
 
-    async def remove_line(self, line_id: Identifier) -> RemoveLineResult:
-        """Remove a made line, by the owner's act (ADR-0376 §4:6).
-
-        Args:
-            line_id: The line, by the identifier :meth:`permission_lines` shows.
-
-        Returns:
-            What the hub did.
+    async def remove_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Remove ``speaker``'s standing row on ``kind``, by the owner's act (§9:3).
 
         Raises:
-            ValueError: If ``line_id`` is not an identifier, refused here before anything
-                is sent.
+            ValueError: If an argument is malformed, refused here before anything is sent.
         """
-        named = identifier(line_id, name="line_id")
-        return await self._call("remove_line", line_id=named)  # type: ignore[no-any-return]
+        return await self._call(  # type: ignore[no-any-return]
+            "remove_row", kind=_row_kind(kind), speaker=_row_speaker(speaker)
+        )
+
+    async def set_default_rows(
+        self, *, kind: CallKind, unknown_may: bool, default_threshold: Sureness | None = None
+    ) -> RowChange:
+        """Set ``kind``'s default row and whether Unknown may, together (§9:3).
+
+        Raises:
+            ValueError: If an argument is malformed, refused here before anything is sent.
+        """
+        may: object = unknown_may
+        if not isinstance(may, bool):
+            msg = f"unknown_may must be a bool, got {describe_untrusted(may)}"
+            raise ValueError(msg)
+        return await self._call(  # type: ignore[no-any-return]
+            "set_default_rows",
+            kind=_row_kind(kind),
+            default_threshold=None
+            if default_threshold is None
+            else _row_threshold(default_threshold, name="default_threshold"),
+            unknown_may=may,
+        )
 
     # --- the person model, for the panels (ADR-0338 §8:1-§8:3) -------------
     #
@@ -2433,3 +2405,39 @@ async def hang_up(writer: asyncio.StreamWriter) -> None:
 def _person_ids(person_id: str, record_id: str, *, name: str) -> tuple[str, str]:
     """A person-model write's two ids, refused blank or unwritable and kept verbatim."""
     return non_blank_text(person_id, name="person_id"), non_blank_text(record_id, name=name)
+
+
+#: A row's threshold, as a row command takes it (ADR-0418 §2:6).
+_ROW_THRESHOLD: Final = TypeAdapter[Sureness](RowThreshold)
+
+
+def _row_kind(kind: object) -> CallKind:
+    """A row command's kind, revalidated whole, or a ``ValueError`` before anything is sent."""
+    if not isinstance(kind, CallKind):
+        msg = f"kind must be a CallKind, got {describe_untrusted(kind)}"
+        raise ValueError(msg)
+    try:
+        return CallKind.model_validate(kind.model_dump())
+    except ValidationError as exc:
+        msg = "kind is not a valid CallKind"
+        raise ValueError(msg) from exc
+
+
+def _row_speaker(speaker: str) -> str:
+    """A row command's speaker, stripped: an identifier of ADR-0417 §3:1's scheme."""
+    named = identifier(speaker, name="speaker")
+    try:
+        identity_kind(named)
+    except (TypeError, ValueError) as exc:
+        msg = "speaker must be a person's, an entity's or a group's identifier"
+        raise ValueError(msg) from exc
+    return named
+
+
+def _row_threshold(threshold: object, *, name: str) -> Sureness:
+    """A row command's threshold: ``weak``, ``normal`` or ``confirmed``."""
+    try:
+        return _ROW_THRESHOLD.validate_python(threshold)
+    except ValidationError as exc:
+        msg = f"{name} must be weak, normal or confirmed, got {describe_untrusted(threshold)}"
+        raise ValueError(msg) from exc

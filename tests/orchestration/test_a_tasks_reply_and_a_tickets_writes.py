@@ -1,7 +1,8 @@
 """A task's message into its places is a reply; a ticket's call writes under its tapper's voice.
 
 ADR-0407 §8:5: in a task's work, a message into a place on its place list (ADR-0350 §6:7) is
-a reply under the reply line of that place's kind, the mark still checking it; every other
+a reply, of ``send_text``'s ``reply`` kind whose starting row lets anyone (ADR-0418 §4:8,
+§6:20), the mark still checking it; every other
 call of the work keeps its bar (§8:3), a place off the list is still not written into
 (ADR-0350 §6:8), and a ticket's text gains nothing from it (ADR-0408 §5:5). Over the
 authorizer with the check deciding, and end to end over the engine and the Task Scheduler.
@@ -24,6 +25,7 @@ from phases_support import open_conversation, phases_harness, until, written
 from sight_support import in_a_work
 from task_support import AT, activation, seams, spawn_effect
 from test_authorizer_say_check import (
+    _BOOK_KIND,
     _CHAT,
     _OWNER_AT_NORMAL,
     _SCHEDULE,
@@ -69,6 +71,7 @@ from ai_assistant.core.types import (
     ApprovalGiver,
     ApprovalRequestState,
     ApprovalTap,
+    CallKind,
     ChannelIdentity,
     ChannelInput,
     CheckedFor,
@@ -92,14 +95,21 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.authorizer import RoundMessage, Verdict
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.story_calls import NOTE_ARGUMENT, NOTE_STORY, STORY_ARGUMENT
-from ai_assistant.orchestration.task_scheduler import SCHEDULE, SPAWN, spawning
+from ai_assistant.orchestration.task_scheduler import (
+    SCHEDULE,
+    SPAWN,
+    TASK_SCHEDULER_CALLS,
+    spawning,
+)
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_MARK,
     OWNERS_SCORE,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakeToolCallingCompleter,
 )
 
@@ -156,8 +166,8 @@ def _a_tasks(given: Any, *places: str, **facts: Any) -> Any:
 
 async def test_a_tasks_report_after_a_search_into_its_lines_chat_is_sent_with_no_card() -> None:
     """§15's row: the task's work holds the owner and anyone's voice after its search; its
-    report into the line's chat, on its list, is a reply under the line's reply line at
-    none, sent with no card and no request, the round's own message and a ``send_text``
+    report into the line's chat, on its list, is a reply, whose row lets anyone, sent with
+    no card and no request, the round's own message and a ``send_text``
     alike."""
     given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
 
@@ -172,25 +182,34 @@ async def test_a_tasks_report_after_a_search_into_its_lines_chat_is_sent_with_no
 
 async def test_the_same_list_in_an_approvals_work_makes_no_reply() -> None:
     """§8:5 is a task's work's alone: the same place on an approval's work's list, which is
-    no place its inputs came from, is no reply, so the text needs the person and the
-    round's own message, never asked about, is not sent (ADR-0408 §2:1, ADR-0397 §3:6)."""
+    no place its inputs came from, is no reply but a text to the household, read on that
+    kind's rows (ADR-0418 §4:8). With nobody on the household's rows, the text and the
+    round's own message are not done there, while the task's same text, a reply, is sent."""
+    household = CallKind(capability="send_text", name="to_household")
     given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    approvals = _Hub()
+    await approvals.no_rows(household)
+    tasks = _Hub()
+    await tasks.no_rows(household)
 
-    decided = await _Hub().authorize(
+    decided = await approvals.authorize(
         replace(_a_tasks(given), task_places=(), card_places=frozenset({_LINE}))
     )
+    replied = await tasks.authorize(_a_tasks(given))
 
     assert decided.message is not None
-    assert (decided.message.allowed, decided.message.reason) == (
-        False,
-        authorizer._MESSAGE_NOT_ASKED,
-    )
+    assert (decided.message.allowed, decided.message.reason) == (False, authorizer._NOT_GRANTED)
     (text,) = decided.call_messages
-    assert (text.allowed, text.needs_you) == (False, True)
+    assert (text.allowed, text.reason, text.needs_you) == (False, authorizer._NOT_GRANTED, False)
+    assert set(dict(_runs(text.check)).values()) == {CheckOutcomeKind.NOT_DONE_NO_GRANT}
+    assert replied.message is not None
+    assert (replied.message.allowed, replied.message.reason) == (True, None)
+    (reply,) = replied.call_messages
+    assert (reply.allowed, reply.reason) == (True, None)
 
 
 async def test_the_mark_still_checks_a_tasks_reply() -> None:
-    """§8:5, ADR-0370 §5:1: the reply line covers the check alone; with the check of a send
+    """§8:5, ADR-0370 §5:1: the reply's row covers the check alone; with the check of a send
     deciding, a report into a place whose audience is beyond the work's mark is not sent."""
     given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
     wide = replace(
@@ -211,8 +230,8 @@ async def test_the_mark_still_checks_a_tasks_reply() -> None:
 async def test_a_tasks_text_into_another_persons_chat_it_suggests_is_a_reply_the_mark_holds() -> (
     None
 ):
-    """§15's row for a suggested place that is another person's chat: a reply at the hub
-    chat's reply bar, none, so the check allows it for anyone's voice; the mark then meets
+    """§15's row for a suggested place that is another person's chat: a reply, whose row
+    lets anyone, so the check allows it for anyone's voice; the mark then meets
     the place's audience, someone the work's mark does not hold, and it is not sent."""
     given = _messages(place=_THEIRS, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
     theirs = replace(
@@ -240,7 +259,7 @@ async def test_a_tasks_text_into_another_persons_chat_it_suggests_is_a_reply_the
 async def test_every_other_call_of_a_tasks_work_keeps_its_bar() -> None:
     """§8:3, §8:5: a look-up runs; a booking and an email take the first card."""
     hub = _Hub()
-    await hub.grant("book", Sureness.NORMAL)
+    await hub.own_row(_BOOK_KIND, Sureness.NORMAL)
     given = _calls(
         "lookup",
         "book",
@@ -270,10 +289,10 @@ async def test_a_place_off_a_tasks_list_is_still_not_written_into() -> None:
 
 async def test_a_tickets_text_into_a_place_on_a_tasks_list_gains_nothing_from_the_reply() -> None:
     """ADR-0408 §5:5: in a task's work holding a ticket whose text goes into the line's chat,
-    on its list, the ticket's text is checked for its tapper alone with no reply line, so a
+    on its list, the ticket's text is checked for its tapper alone and is no reply, so a
     tap whose level was not recorded falls short and it is not sent; a direct text of the
     same round into the same place is a reply and is sent."""
-    hub = _TicketHub(lines=FakePermissionLineStore(now=lambda: AT))
+    hub = _TicketHub(tables=FakePermissionTableStore(now=lambda: AT))
     hub.stage._say_check = SayCheckMode.DECIDE
     await _text_ticket(hub.plans, tap=_ticket_tap(None))
     direct = RoundMessage("On my way.", _LINE, "t-2")
@@ -319,10 +338,12 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
         offered.append({str(one.name) for one in tools})
         return task(request)
 
+    tables = FakePermissionTableStore()
+    await tables.write_starting_tables(starting_tables((TEXT_CALL, *TASK_SCHEDULER_CALLS)))
     harness = phases_harness(
         FakeToolCallingCompleter(response=respond),
         task_scheduler=seams(),
-        phases={"lines": FakePermissionLineStore()},
+        phases={"tables": tables},
     )
     # The switch's build: the engine's mode, and its authorizer's, which no build constructs
     # deciding before the switch.
@@ -375,8 +396,7 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
     assert (trigger.say, trigger.level) == (BOTH, Sureness.NORMAL)
     assert exported.approval_requests == (), "no card was asked"
     # It is offered ``send_text``: its offer is weighed for its ceiling, its author at the
-    # task's setting level (ADR-0397 §5:1), and its places on the list under their reply
-    # lines (§8:5).
+    # task's setting level (ADR-0397 §5:1), and its places on the list as replies (§8:5).
     assert offered
     assert "send_text" in offered[0]
 

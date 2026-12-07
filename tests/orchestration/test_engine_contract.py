@@ -80,7 +80,7 @@ from episode_inspection_contract import (
 )
 from linked_accounts_contract import CONFIGURED, LINKS_LIMIT, LinkedAccountsSubject
 from pending_candidates_contract import PENDING_AT, PENDING_LIMIT, PendingCandidatesSubject
-from permission_lines_contract import HELD, LINES_LIMIT, PermissionLinesSubject
+from permission_tables_contract import GUEST, TABLES_LIMIT, PermissionTablesSubject
 from person_model_contract import (
     PERSON_BUDGET,
     PERSON_LIMIT,
@@ -155,7 +155,7 @@ from ai_assistant.testing import (
     FakeNotificationOutbox,
     FakeNotificationPolicy,
     FakeNotificationStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePersonModelStore,
     FakePlaceSettingsStore,
     FakePlanStore,
@@ -363,7 +363,7 @@ def _wire(  # noqa: PLR0913 — one knob per state the shared suite needs a subj
     person_blocks: PersonBlocks | None = None,
     now: Callable[[], datetime] | None = None,
     identities: FakeIdentityStore | None = None,
-    lines: FakePermissionLineStore | None = None,
+    tables: FakePermissionTableStore | None = None,
     held_things: tuple[ThingKey, ...] = (),
     notifications: FakeNotificationStore | None = None,
     place_settings: FakePlaceSettingsStore | None = None,
@@ -533,7 +533,7 @@ def _wire(  # noqa: PLR0913 — one knob per state the shared suite needs a subj
         person_blocks=person_blocks,
         now=(lambda: datetime.now(UTC)) if now is None else now,
         identities=identities,
-        lines=lines,
+        tables=tables,
         held_things=held_things,
         place_settings=place_settings,
         # ADR-0309 §2:6: the phases plan what the chat's reader takes in and every event,
@@ -578,13 +578,19 @@ async def _linked(*, store: bool = True) -> AsyncIterator[LinkedAccountsSubject]
         await built.aclose()
 
 
-async def _lines(*, store: bool = True) -> AsyncIterator[PermissionLinesSubject]:
-    """An engine at the listing's bound over an empty line store, holding ``HELD``."""
-    lines = FakePermissionLineStore()
-    built = _wire(max_payload_bytes=LINES_LIMIT, lines=lines if store else None, held_things=HELD)
+async def _tables(*, store: bool = True) -> AsyncIterator[PermissionTablesSubject]:
+    """An engine at the listing's bound over an empty table store and ``GUEST``'s identity."""
+    tables = FakePermissionTableStore()
+    identities = FakeIdentityStore()
+    identities.hold_identity(GUEST)
+    built = _wire(
+        max_payload_bytes=TABLES_LIMIT,
+        tables=tables if store else None,
+        identities=identities,
+    )
     await built.start()
     try:
-        yield PermissionLinesSubject(engine=built, lines=lines)
+        yield PermissionTablesSubject(engine=built, tables=tables, identities=identities)
     finally:
         await built.aclose()
 
@@ -759,15 +765,15 @@ class TestEngineContract(AssistantEngineContract):
             yield subject.engine
 
     @pytest.fixture
-    async def permission_lines_subject(self) -> AsyncIterator[PermissionLinesSubject]:
-        """The production engine handed the line store and the held things, as the root."""
-        async for subject in _lines():
+    async def permission_tables_subject(self) -> AsyncIterator[PermissionTablesSubject]:
+        """The production engine handed the table store and the identity store, as the root."""
+        async for subject in _tables():
             yield subject
 
     @pytest.fixture
-    async def permission_lines_storeless(self) -> AsyncIterator[AssistantEngine]:
-        """The production engine handed no line store."""
-        async for subject in _lines(store=False):
+    async def permission_tables_storeless(self) -> AsyncIterator[AssistantEngine]:
+        """The production engine handed no table store."""
+        async for subject in _tables(store=False):
             yield subject.engine
 
     @pytest.fixture

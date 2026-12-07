@@ -4542,31 +4542,20 @@ class Settings(BaseSettings):
     )
 
     # --- Permissions -----------------------------------------------------
-    # The four thresholds ThresholdActionPolicy gates on (ADR-0036 §1). These are
-    # the *user's* configuration, not the contract's — ADR-0021 §5 records that
-    # "confirm at or above MEDIUM" is a deployment setting, not a decision the
-    # policy makes for the operator — so they belong here rather than hardcoded at
-    # the composition root (#239, the scope PR #237 cut per ADR-0036 §1). The
-    # defaults reproduce the policy constructor's own defaults exactly, so an
-    # unset deployment keeps today's behaviour: confirm at or above MEDIUM risk,
-    # confirm on an IRREVERSIBLE effect, deny nothing outright.
+    # The two thresholds ThresholdActionPolicy once asked on (ADR-0036 §1). **From
+    # ADR-0418's lane R no rule reads either** (§6:19): whether a call needs a yes is
+    # the check's, read of a kind's rows, whose starting values stand in for these
+    # rules (ADR-0415 §5:1), so the composition root hands the policy neither. They
+    # stay here, unread, until a change retires them. The policy's two refusal
+    # settings, ``deny_at_risk`` and ``deny_at_reversibility``, are retired (ADR-0423
+    # §4:1): a configuration that still names either loads as if it did not, since
+    # ``Settings`` ignores a name it does not know (§4:2).
     #
     # Each is the scale it names or ``None``. pydantic parses the lowercase member
-    # value from the environment (e.g. ``ASSISTANT_CONFIRM_AT_RISK=high``,
-    # ``ASSISTANT_DENY_AT_REVERSIBILITY=irreversible``) and refuses anything off
-    # the scale at load, as a ConfigurationError. To **disable** a gate entirely —
-    # "never confirm/deny on this field alone", the field's ``None`` — set the
-    # variable to ``none`` (case-insensitive), the sentinel a per-field
-    # BeforeValidator maps to ``None`` before scale validation
-    # (:data:`_DISABLE_SENTINEL`); this matters most for the two confirm
-    # gates, whose non-None defaults omission cannot reach.
-    #
-    # No cross-field ordering is imposed: the policy accepts a deny threshold below
-    # its matching confirm one (the combination is still a maximum, so the result
-    # only ever denies where it would otherwise ask — strictly safer), so imposing
-    # an order here would be this layer deciding how cautious the operator is
-    # allowed to be. The floors — off-device disclosure and unknown cost — are the
-    # contract's and take no setting.
+    # value from the environment (e.g. ``ASSISTANT_CONFIRM_AT_RISK=high``) and refuses
+    # anything off the scale at load, as a ConfigurationError. ``none``
+    # (case-insensitive) is the sentinel a per-field BeforeValidator maps to ``None``
+    # before scale validation (:data:`_DISABLE_SENTINEL`).
     confirm_at_risk: _RiskThreshold = Field(
         default=RiskLevel.MEDIUM,
         description=(
@@ -4578,19 +4567,6 @@ class Settings(BaseSettings):
         description=(
             "Reversibility at or above which an action needs confirmation; "
             "'none' never confirms on reversibility."
-        ),
-    )
-    deny_at_risk: _RiskThreshold = Field(
-        default=None,
-        description=(
-            "Risk at or above which an action is refused outright; 'none' never denies on risk."
-        ),
-    )
-    deny_at_reversibility: _ReversibilityThreshold = Field(
-        default=None,
-        description=(
-            "Reversibility at or above which an action is refused outright; "
-            "'none' never denies on reversibility."
         ),
     )
 

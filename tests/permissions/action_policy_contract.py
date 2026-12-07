@@ -5,15 +5,17 @@ Every ``ActionPolicy`` implementation must pass this suite (CONTRIBUTING,
 :class:`ActionPolicyContract` and overrides the ``policy`` fixture.
 
 **This suite fixes a shape, not a threshold.** A policy is the *user's*, so the
-contract cannot decide "confirm at or above MEDIUM" on their behalf. Within the
-floors below a conforming implementation may be arbitrarily permissive — one
-returning ``CONFIRM`` for everything and one returning ``ALLOW`` for every
-non-disclosing, known-cost tool both pass, and neither is what a user would
-want. The suite deliberately cannot tell a good policy from a mediocre one.
+contract cannot decide a threshold on their behalf. A conforming implementation may
+be arbitrarily permissive: one returning ``ALLOW`` for everything passes. The suite
+deliberately cannot tell a good policy from a mediocre one.
 
-What it does guarantee is that the failures which are *not* matters of taste
-cannot occur: an inverted comparison, a disclosure auto-granted, a cost nobody
-declared treated as free, and a user's refusal converted into an approval.
+What it does guarantee is that the failures which are *not* matters of taste cannot
+occur: an inverted comparison, a policy that asks (ADR-0418 §6:17: ``decide`` returns
+``ALLOW`` or ``DENY`` and never ``CONFIRM``, whether a call needs a yes being the
+check's, read of a kind's rows), an invented authorisation, and a user's refusal
+converted into an approval. The two obligations that off-device disclosure and an
+unknown cost are never auto-granted retired with lane R (§6:17): each is a kind's
+starting row now (ADR-0415 §5:2, §5:4).
 
 Named ``*_contract`` (not ``test_*``) so pytest collects it only via a
 ``Test``-prefixed subclass, never the abstract base directly.
@@ -65,12 +67,6 @@ _REACHES = [
     for size in range(4)
     for tiers in combinations((DataTier.SECRET, DataTier.PERSONAL, DataTier.OPERATIONAL), size)
 ]
-
-#: Every non-empty reach. The floor is over *non-emptiness*, not over a list of
-#: tiers: ``OPERATIONAL`` is the tier a tool assigns to a disclosure it
-#: considers unremarkable, so exempting it would let the declaration decide
-#: whether it gets gated — the self-certifying fast path ADR-0016 §3 refused.
-_DISCLOSING = [tiers for tiers in _REACHES if tiers]
 
 #: Cost is carried as a *context* the comparisons hold fixed, not as a severity
 #: axis. ADR-0021 §5 states monotonicity over risk, reversibility and
@@ -387,35 +383,25 @@ class ActionPolicyContract:
 
         assert first == second, "the whole ruling, not just the outcome, is the answer"
 
-    # --- the two floors --------------------------------------------------
+    # --- it never asks (ADR-0418 §6:17) ----------------------------------
 
-    @pytest.mark.parametrize("tiers", _DISCLOSING, ids=_name_tiers)
-    async def test_off_device_disclosure_is_never_auto_granted(
-        self, policy: ActionPolicy, tiers: tuple[DataTier, ...]
-    ) -> None:
-        """A disclosing tool may not be ``ALLOW``ed by the policy's own reasoning.
-
-        The enforceable form of ADR-0016 §2's two-field rule. It has to be a
-        floor rather than something weaker, because nothing weaker is checkable:
-        a function that ignores an input is monotone in that input, so no
-        monotonicity requirement can ever force ``discloses`` to be read.
-
-        The floor is written against *auto*-granting rather than against the
-        outcome, which is what keeps the standing-grant relief valve reachable
-        without amending the rule. Today nothing populates ``authorised_by`` on
-        a fresh ruling, so in practice this is absolute.
-        """
-        ruled = await _ruling_for(policy, action(tool=tool(discloses=tiers)))
-
-        assert not (ruled.outcome is PermissionOutcome.ALLOW and ruled.authorised_by is None), (
-            f"disclosing {tiers} was auto-granted"
+    async def test_deciding_never_asks(self, policy: ActionPolicy) -> None:
+        """``decide`` returns ``ALLOW`` or ``DENY`` and never ``CONFIRM``, over every axis
+        the contract varies, a disclosing and an unpriced tool among them."""
+        varied = (
+            [action(tool=tool(risk_level=level)) for level in _RISK_LADDER]
+            + [action(tool=tool(reversibility=level)) for level in _REVERSIBILITY_LADDER]
+            + [action(tool=tool(discloses=tiers)) for tiers in _REACHES]
+            + [
+                action(tool=tool(cost=ToolCost(basis=basis)))
+                for basis in (CostBasis.FREE, CostBasis.UNKNOWN)
+            ]
         )
 
-    async def test_an_undeclared_cost_is_never_auto_granted(self, policy: ActionPolicy) -> None:
-        """ADR-0016 §4 ratified ``UNKNOWN`` as "policy must fail closed"."""
-        ruled = await _ruling_for(policy, action(tool=tool(cost=ToolCost(basis=CostBasis.UNKNOWN))))
+        for request in varied:
+            ruled = await _ruling_for(policy, request)
 
-        assert not (ruled.outcome is PermissionOutcome.ALLOW and ruled.authorised_by is None)
+            assert ruled.outcome is not PermissionOutcome.CONFIRM, request.tool
 
     async def test_deciding_a_fresh_request_invents_no_authorisation(
         self, policy: ActionPolicy
@@ -470,9 +456,9 @@ class ActionPolicyContract:
 
         for declared in varied:
             bare = await _ruling_for(policy, action(tool=declared))
-            resting = await _ruling_for(policy, action(tool=declared, rests_on="line:granted"))
+            resting = await _ruling_for(policy, action(tool=declared, rests_on="row:granted"))
 
-            assert resting.authorised_by in {None, "line:granted"}, declared
+            assert resting.authorised_by in {None, "row:granted"}, declared
             if resting.outcome is not PermissionOutcome.ALLOW:
                 assert resting.authorised_by is None, declared
             if bare.outcome is PermissionOutcome.DENY:

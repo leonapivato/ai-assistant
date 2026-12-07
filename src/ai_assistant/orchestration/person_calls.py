@@ -68,14 +68,13 @@ import structlog
 
 from ai_assistant.core.errors import MemoryStoreError, PersonModelStoreError, PlanningError
 from ai_assistant.core.types import (
+    SOLE_KIND,
     WORDED_CAPABILITIES,
     ApprovalRequest,
     CapabilityEffect,
     CapabilityResult,
     CostBasis,
     DataTier,
-    DefaultGrant,
-    GrantHow,
     Idempotency,
     LabelKind,
     PersonActHow,
@@ -86,7 +85,6 @@ from ai_assistant.core.types import (
     RecordHome,
     Reversibility,
     RiskLevel,
-    Sureness,
     TapOnCard,
     ToolCost,
     ToolDefinition,
@@ -205,7 +203,7 @@ def _declared(capability: str, description: str, schema: dict[str, FrozenJson]) 
         result=CapabilityResult.NO_OUTSIDE_TEXT,
         outcome_can_be_unknown=False,
         safe_to_repeat=True,
-        default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+        kinds=(SOLE_KIND,),
         parameters_schema=schema,
     )
 

@@ -7729,11 +7729,18 @@ class CheckOutcome(BaseModel):
     covers it* carries, where a made limit covers the call, the identifier of one (§2:8).
     No other outcome carries a line or a bar.
 
+    **Rows decide inside this check** (ADR-0418 §10:2): from lane R, ``line`` names a
+    speaker's own row, by its identifier in the table store, and ``bar`` is the threshold
+    of the row a shortfall falls short of, which may be ``confirmed``: a stored
+    requirement (ADR-0415 §4:1), never a voice's sureness. A limit's outcome is reached by
+    no row (ADR-0415 §4:10), and is kept so every record holding one reads unchanged.
+
     Attributes:
         kind: Which of the six it is.
-        line: The made line it names, by its identifier in the line store, where it names
-            one.
-        bar: A shortfall's bar.
+        line: The row it names, by its identifier in the table store, where it names one;
+            a made line's identifier in a record written before lane R.
+        bar: A shortfall's bar: ``weak``, ``normal``, ``strong`` in a record written
+            before lane R, or ``confirmed``.
 
     Raises:
         ValueError: If it carries a line or a bar its kind does not carry, or lacks one its
@@ -7743,7 +7750,7 @@ class CheckOutcome(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     kind: CheckOutcomeKind
     line: NonBlankEncodableText | None = None
-    bar: BuiltSureness | None = None
+    bar: Sureness | None = None
 
     @model_validator(mode="after")
     def _carries_what_its_kind_carries(self) -> Self:
@@ -7858,7 +7865,8 @@ class CallCheckKind(StrEnum):
     """A message into a place one of the work's own inputs came from, which stays outside
     the check, checked by its place alone (ADR-0367 §4:7)."""
     LINES_UNREAD = "lines_unread"
-    """The check did not run: the standing lines could not be read."""
+    """The check did not run: the kinds' tables could not be read, or, in a record written
+    before ADR-0418's lane R, the standing lines."""
     FAILED = "failed"
     """The check did not run to an outcome: it raised."""
 
@@ -17966,6 +17974,24 @@ def _system_supplied(value: tuple[str, ...]) -> tuple[str, ...]:
     return value
 
 
+def _declared_kinds(value: tuple[str, ...]) -> tuple[str, ...]:
+    """Require a declaration's kinds to be named, each once (ADR-0418 §4:1).
+
+    A declaration that names no kind leaves ``kinds`` absent; an empty tuple would be a
+    second spelling of that, so it is refused.
+
+    Raises:
+        ValueError: If no kind is named, or one is named twice.
+    """
+    if not value:
+        msg = "a declaration names its kinds, or leaves them absent (ADR-0418 §4:1)"
+        raise ValueError(msg)
+    if len(set(value)) != len(value):
+        msg = "a declaration names each of its kinds once (ADR-0418 §4:1)"
+        raise ValueError(msg)
+    return value
+
+
 # --- tools: the declaration a permission decision rules on (ADR-0016 §1) -----
 # States facts and draws no conclusions — `permissions` does that (ADR-0016
 # §3). Every field a decision depends on is required, because a default is a
@@ -18011,7 +18037,11 @@ class CapabilityResult(StrEnum):
 
 
 class GrantHow(StrEnum):
-    """How a grant allows its call (ADR-0367 §3:1). Closed, never renamed."""
+    """How a grant allows its call (ADR-0367 §3:1). Closed, never renamed.
+
+    Decoded only (ADR-0418 §4:4): kept so a declaration a store holds by value decodes
+    unchanged. No declaration made from lane R sets a default grant.
+    """
 
     ALLOWED = "allowed"
     """The call is allowed."""
@@ -18028,6 +18058,10 @@ class DefaultGrant(BaseModel):
     line held by its declaration, not by the line store: it has no identifier there and
     no ruling names it (§3:3). Whether it covers a call, and what it decides, are the
     check's.
+
+    **Decoded only** (ADR-0418 §4:4): kept so that a declaration a store holds by value,
+    the audit trail's above all, decodes unchanged. No declaration made from lane R sets
+    one, and no check reads one: a tool's kinds and their rows decide (§4:1, §3:14).
 
     Attributes:
         how: How it allows the tool's calls.
@@ -18056,10 +18090,18 @@ class ToolDefinition(BaseModel):
     force, and one that can be edited
     afterwards makes the audit trail a description of the present.
 
-    ``default_grant`` is the one field here a permission decision depends on that is
-    optional, by ADR-0380's scoped exception to ADR-0016 §1: absent, the declaration has
-    no default line, which can refuse a call and never allow one (§2). Every tool the
-    running hub declares carries one all the same (§4:1), and a test holds that.
+    ``kinds`` is the one field here a permission decision depends on that is optional,
+    by ADR-0418 §4:1's exception to ADR-0016 §1, on ADR-0380 §2's ground: absent, the
+    declaration names no kind, so a call through it has no table and nobody may make it
+    (§4:3), which can refuse a call and never allow one. Every tool the running hub
+    declares names its kinds all the same, save ``request_approval``, whose nested call is
+    checked as its own kind (§4:2), and a test holds that. **No tool has a catch-all
+    kind** (ADR-0423 §3:1): ``kinds`` names the kinds its calls are sorted into and no
+    other, and a one-kind tool's one kind is :data:`SOLE_KIND`.
+
+    ``default_grant`` is **decoded only** (ADR-0418 §4:4): kept, optional and absent by
+    default, so a declaration a store holds by value decodes unchanged; no declaration
+    made from lane R sets it, and no check reads it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -18147,12 +18189,23 @@ class ToolDefinition(BaseModel):
         default=None,
         exclude_if=_is_none,
         description=(
-            "The tool's default grant: its how and its bar, the rest of the line being "
-            "ADR-0376 §3:1's (ADR-0367 §4:3). Optional and absent by default, and absence "
-            "is read as no default line, never as any how or bar (ADR-0380 §2:1, §2:2). "
-            "Left out of a dump where it is absent, so a declaration encoded before the "
-            "field, stored or on the wire, decodes and encodes unchanged (§3:1). Every "
-            "tool the running hub declares carries one (§4:1)."
+            "The tool's default grant, as a declaration made before ADR-0418's lane R "
+            "held it. **Decoded only** (ADR-0418 §4:4): no declaration made from R sets "
+            "it and no check reads it. Optional and absent by default, and left out of a "
+            "dump where it is absent, so a declaration encoded before the field, stored "
+            "or on the wire, decodes and encodes unchanged (ADR-0380 §3:1)."
+        ),
+    )
+    kinds: Annotated[tuple[VisibleIdentifier, ...], AfterValidator(_declared_kinds)] | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "The names of the kinds the capability's calls are sorted into, each once "
+            "(ADR-0418 §4:1, as ADR-0423 §3:1 amends it): no catch-all among them, a "
+            "one-kind tool's one kind being ``any``. Optional and absent by default, "
+            "and absent reads as no kind, so a call through the declaration has no "
+            "table and nobody may make it (§4:3). Left out of a dump where it is "
+            "absent, so a declaration encoded before the field decodes unchanged."
         ),
     )
 
@@ -20054,8 +20107,9 @@ class ActionRequest(BaseModel):
     rests_on: NonBlankEncodableText | None = Field(
         default=None,
         description=(
-            "The line the call rests on (ADR-0367 §4:6, §16): the made grant the check's "
-            "outcome names, by its identifier in the line store (ADR-0379 §4:1), so a "
+            "The row the call rests on (ADR-0418 §6:15): a speaker's own row the check's "
+            "outcome names, by its identifier in the table store (ADR-0379 §4:1, read of "
+            "rows), so a "
             "policy reads no store and stays a function of its argument (ADR-0021 §3). "
             "``None`` where the outcome names none. The authorizer sets it from the "
             "check's outcome, and the policy names it in ``PermissionRuling."
@@ -29819,543 +29873,17 @@ def sureness_level(value: object) -> Sureness:
     raise ValueError(msg)
 
 
-# --- permission lines, and the store that keeps the made ones (ADR-0367 §3, ADR-0376 §2) --
+# --- the built-in group anyone (ADR-0367 §2:3) -----------------------------------------
 #
-# What a person may do is **lines** (ADR-0367 §3): a **grant** says who may do what, how and
-# at what bar; a **limit** is the same line saying no, at every level. ADR-0376 §2 names what
-# a line names today: a who of the owner's identity or anyone, an action of exactly one
-# capability, a thing of one connection or none, and, on a grant alone, a condition of one
-# connection or none. Here are the line a person makes, as the line store keeps it, and the
-# two spellings ADR-0376 §4 leaves to the implementing lane: anyone, and a connection.
-#
-# Nothing here is ADR-0097's source grant (`SourceGrant`), which ADR-0367 §14 keeps apart:
-# neither is read, cited or checked as the other. Nothing here is a tool's default line
-# either, which its declaration holds and no store keeps (ADR-0376 §3:3). Whether a line
-# covers a call, and which of several decides, are the check's, not these types'.
+# The permission lines that named it as their who retired with lane R of ADR-0418 (§3:12,
+# §12): a permission is a row in a kind's table (ADR-0415 §4), whose speakers are never a
+# group (ADR-0418 §2:4). The group stays, as the identity store and every record that
+# names it hold it.
 
 #: The built-in group every person is in, identified or not (ADR-0367 §2:3), as a line's
 #: ``who`` names it. Spelled like :data:`OWNER_PERSON_ID`, a kind and a name, so a group's
 #: identifier never reads as a person's; stable, and never another group's.
 ANYONE_GROUP_ID: Final = "group:anyone"
-
-#: Who a line may name in this milestone: the owner's identity or anyone, and nothing else
-#: until a decision for milestone 5 adds groups and other people (ADR-0376 §2:1).
-LINE_WHO: Final = frozenset({OWNER_PERSON_ID, ANYONE_GROUP_ID})
-
-
-def _line_who(value: str) -> str:
-    """Refuse a who that is neither the owner's identity nor anyone (ADR-0376 §2:1).
-
-    Raises:
-        ValueError: If it names anyone else.
-    """
-    if value not in LINE_WHO:
-        msg = "a line's who is the owner's identity or anyone (ADR-0376 §2:1)"
-        raise ValueError(msg)
-    return value
-
-
-type LineWho = Annotated[NonBlankEncodableText, AfterValidator(_line_who)]
-"""Who a line names: :data:`OWNER_PERSON_ID` or :data:`ANYONE_GROUP_ID` (ADR-0376 §2:1)."""
-
-
-class PermissionLineKind(StrEnum):
-    """Whether a line is a grant or a limit (ADR-0367 §3:1, §3:2). Closed, never renamed."""
-
-    GRANT = "grant"
-    """It allows: who may do its action on its thing, how, and at what bar."""
-    LIMIT = "limit"
-    """It says no: no how, no bar and no condition, and it holds at every level."""
-
-
-# `GrantHow`, how a grant allows its call, is declared beside `ToolDefinition`, whose
-# default grant carries one too (ADR-0376 §3:1).
-
-
-class LineParts(BaseModel):
-    """What a line says, without who made it or when: the parts a making names (ADR-0376 §4).
-
-    Two lines of the same kind with exactly the same parts say the same thing, so a making
-    that repeats a standing line's parts makes no second line (ADR-0376 §4:5).
-
-    Attributes:
-        kind: Grant or limit.
-        who: The owner's identity or anyone (ADR-0376 §2:1).
-        action: Exactly one capability, by its ``capability`` value (§2:2).
-        thing: The one connection it is about, or ``None`` for a line that covers a call
-            whatever the call's thing (§2:5).
-        how: For a grant, how it allows; ``None`` for a limit.
-        bar: For a grant, the least level it accepts (ADR-0366 §5:1); ``None`` for a limit.
-        condition: For a grant, the one connection its work's senders' inputs must all have
-            come by (§2:6, ADR-0368 §4:2), or ``None``; always ``None`` for a limit.
-
-    Raises:
-        ValueError: If a grant lacks its how or its bar, or a limit carries a how, a bar or
-            a condition.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: PermissionLineKind
-    who: LineWho
-    action: VisibleIdentifier
-    thing: LineConnection | None = None
-    how: GrantHow | None = None
-    bar: BuiltSureness | None = None
-    condition: LineConnection | None = None
-
-    @model_validator(mode="after")
-    def _shaped_as_its_kind(self) -> Self:
-        _check_line_shape(self.kind, how=self.how, bar=self.bar, condition=self.condition)
-        return self
-
-
-def _check_line_shape(
-    kind: PermissionLineKind,
-    *,
-    how: GrantHow | None,
-    bar: Sureness | None,
-    condition: str | None,
-) -> None:
-    """Refuse parts that do not fit their kind (ADR-0367 §3:1, §3:2; ADR-0376 §2:6).
-
-    Raises:
-        ValueError: If a grant lacks its how or its bar, or a limit carries a how, a bar or
-            a condition.
-    """
-    if kind is PermissionLineKind.GRANT and (how is None or bar is None):
-        msg = "a grant says how it allows and its bar"
-        raise ValueError(msg)
-    if kind is PermissionLineKind.LIMIT and (how, bar, condition) != (None, None, None):
-        msg = "a limit has no how, no bar and no condition"
-        raise ValueError(msg)
-
-
-class PermissionLine(BaseModel):
-    """One line a person made, as the line store keeps it (ADR-0367 §3, ADR-0376 §4:8).
-
-    It stands from when it is made until it is removed, and is kept, removed, afterwards,
-    so that an identifier a ruling names still resolves to its line (ADR-0367 §3:6, §4:6).
-    Its identifier is stable and never another line's, a removed one's included. A tool's
-    default line is not one of these: its declaration holds it (ADR-0376 §3:3).
-
-    Attributes:
-        id: Its identifier, never reused.
-        kind: Grant or limit.
-        who: The owner's identity or anyone.
-        action: Exactly one capability.
-        thing: Its one connection, or ``None``.
-        how: For a grant, how it allows; ``None`` for a limit.
-        bar: For a grant, its bar; ``None`` for a limit.
-        condition: For a grant, its one connection condition, or ``None``.
-        made_by: The person whose act made it, by their identity's id.
-        made_at: When the store recorded the making.
-        removed_by: The person whose act removed it, or ``None`` while it stands.
-        removed_at: When the store recorded the removal, or ``None`` while it stands.
-
-    Raises:
-        ValueError: If its parts do not fit its kind, or it records a remover without a
-            removal's instant or the other way round.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    id: NonBlankEncodableText
-    kind: PermissionLineKind
-    who: LineWho
-    action: VisibleIdentifier
-    thing: LineConnection | None = None
-    how: GrantHow | None = None
-    bar: BuiltSureness | None = None
-    condition: LineConnection | None = None
-    made_by: NonBlankEncodableText
-    made_at: UtcInstant
-    removed_by: NonBlankEncodableText | None = None
-    removed_at: UtcInstant | None = None
-
-    @model_validator(mode="after")
-    def _shaped_and_removed_whole(self) -> Self:
-        _check_line_shape(self.kind, how=self.how, bar=self.bar, condition=self.condition)
-        if (self.removed_by is None) != (self.removed_at is None):
-            msg = "a removed line records both who removed it and when"
-            raise ValueError(msg)
-        return self
-
-    @property
-    def standing(self) -> bool:
-        """Whether it stands: made and not removed."""
-        return self.removed_at is None
-
-    @property
-    def parts(self) -> LineParts:
-        """What it says, without who made or removed it, or when."""
-        return LineParts(
-            kind=self.kind,
-            who=self.who,
-            action=self.action,
-            thing=self.thing,
-            how=self.how,
-            bar=self.bar,
-            condition=self.condition,
-        )
-
-
-class LineMakingKind(StrEnum):
-    """What recording a making did in the line store. Closed, added to, never renamed."""
-
-    MADE = "made"
-    """It recorded a new line, under a new identifier."""
-    UNCHANGED = "unchanged"
-    """A standing line of the same kind with exactly the same parts was already held, so
-    nothing was written and no second line made (ADR-0376 §4:5)."""
-
-
-class LineMaking(BaseModel):
-    """What recording a making did, with the line it names (ADR-0376 §4:3 to §4:5).
-
-    Attributes:
-        kind: What it did.
-        line: The line it recorded, or the standing line it repeated.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: LineMakingKind
-    line: PermissionLine
-
-    @model_validator(mode="after")
-    def _a_standing_line(self) -> Self:
-        if not self.line.standing:
-            msg = "a making names a line that stands"
-            raise ValueError(msg)
-        return self
-
-
-class LineRemovalKind(StrEnum):
-    """What recording a removal did in the line store. Closed, added to, never renamed."""
-
-    REMOVED = "removed"
-    """It recorded the removal of a standing line, which is kept, removed."""
-    NOT_STANDING = "not_standing"
-    """No standing line has that identifier, because none was made or it was already
-    removed, so nothing was written (ADR-0376 §4:6)."""
-
-
-class LineRemoval(BaseModel):
-    """What recording a removal did (ADR-0376 §4:6).
-
-    Attributes:
-        kind: What it did.
-        line: The line as the store now keeps it, its removal recorded; set exactly where
-            it was removed.
-
-    Raises:
-        ValueError: If the line does not fit the outcome.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: LineRemovalKind
-    line: PermissionLine | None = None
-
-    @model_validator(mode="after")
-    def _a_removed_line_exactly_when_removed(self) -> Self:
-        removed = self.kind is LineRemovalKind.REMOVED
-        if removed != (self.line is not None):
-            msg = "a removal names its line exactly when it removed one"
-            raise ValueError(msg)
-        if self.line is not None and self.line.standing:
-            msg = "a removal names the line with its removal recorded"
-            raise ValueError(msg)
-        return self
-
-
-# --- the owner's lines, as the engine lists, makes and removes them (ADR-0376 §4, §5) ---
-#
-# What ``AssistantEngine``'s four members for lines carry (ADR-0376 §4:1): one entry per line
-# that stands, a made line or a tool's default line (§5:1), and what a making or a removal
-# did. Each outcome and each reason is a closed set of exactly the members §4 names (§4:10).
-# A refused or repeated act is an outcome, never an error (§4:7). Nothing here carries a
-# credential, a token or any other secret the hub holds, and no entry says whether its line
-# has covered any call (§5:2): an entry carries a line's parts, an identifier and a maker, or
-# what declares it: the tool whose declaration holds it, or, for a reply line, the kind of
-# connection that declares it (ADR-0397 §6:7).
-
-
-class LineDeclarerKind(StrEnum):
-    """What declares a default line (ADR-0376 §3:1, ADR-0397 §6:2).
-
-    Closed, added to, never renamed.
-    """
-
-    TOOL = "tool"
-    """A tool, whose declaration holds its default line (ADR-0376 §3:1)."""
-    CONNECTION_KIND = "connection_kind"
-    """A kind of connection, whose declaration holds its reply line (ADR-0397 §6:1, §6:2)."""
-
-
-class LineDeclarer(BaseModel):
-    """What declares a default line, as its entry names it (ADR-0376 §5:1, ADR-0397 §6:7).
-
-    **One value that is either** a tool, by its id, or a kind of connection, by its name:
-    its ``kind`` says which, and ``id`` is that tool's id or that kind's name, never both
-    and never neither.
-
-    Attributes:
-        kind: A tool or a kind of connection.
-        id: The tool's id, or the kind's name, such as ``telegram``.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: LineDeclarerKind
-    id: VisibleIdentifier
-
-    @classmethod
-    def tool(cls, tool_id: str) -> LineDeclarer:
-        """The tool ``tool_id``, whose declaration holds a default line."""
-        return cls(kind=LineDeclarerKind.TOOL, id=tool_id)
-
-    @classmethod
-    def connection_kind(cls, kind: str) -> LineDeclarer:
-        """The kind of connection ``kind``, whose declaration holds a reply line."""
-        return cls(kind=LineDeclarerKind.CONNECTION_KIND, id=kind)
-
-
-class PermissionLineEntry(BaseModel):
-    """One line that stands, as ``permission_lines`` lists it (ADR-0376 §5:1).
-
-    **What §5:1 names, and no more**: whether the line is a grant or a limit; its who, its
-    action and its thing or none; for a grant, its how, its bar and its condition or none;
-    and either, for a made line, its identifier and the identity of whoever made it, or,
-    for a default line, what declares it and no identifier. A default line is a grant to
-    anyone with no thing and no condition (§3:1). What declares it is the tool whose
-    declaration holds it, or, for a **reply line**, the kind of connection that declares
-    it, in place of a tool's id (ADR-0397 §6:7); a reply line also allows, as ADR-0397 §6:2
-    has it.
-
-    Attributes:
-        kind: Grant or limit.
-        who: The owner's identity or anyone (§2:1).
-        action: Exactly one capability (§2:2).
-        thing: Its one connection, or ``None`` (§2:5).
-        how: For a grant, how it allows; ``None`` for a limit.
-        bar: For a grant, its bar; ``None`` for a limit.
-        condition: For a grant, its one connection condition, or ``None`` (§2:6).
-        line_id: For a made line, its identifier in the line store, which ``remove_line``
-            names it by; ``None`` for a default line, which has none (§3:3).
-        made_by: For a made line, the identity of whoever made it; ``None`` for a default
-            line, which no person set (§3:1).
-        declared_by: For a default line, the tool or the kind of connection whose
-            declaration holds it; ``None`` for a made line.
-
-    Raises:
-        ValueError: If its parts do not fit its kind, it is neither exactly a made line
-            nor exactly a default line, a default line is not §3:1's shape, or a reply
-            line does not allow.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: PermissionLineKind
-    who: LineWho
-    action: VisibleIdentifier
-    thing: LineConnection | None = None
-    how: GrantHow | None = None
-    bar: BuiltSureness | None = None
-    condition: LineConnection | None = None
-    line_id: NonBlankEncodableText | None = None
-    made_by: NonBlankEncodableText | None = None
-    declared_by: LineDeclarer | None = None
-
-    @model_validator(mode="after")
-    def _a_made_line_or_a_default_line(self) -> Self:
-        _check_line_shape(self.kind, how=self.how, bar=self.bar, condition=self.condition)
-        made = self.line_id is not None
-        if made != (self.made_by is not None):
-            msg = "a made line's entry carries its identifier and its maker together (§5:1)"
-            raise ValueError(msg)
-        if made == (self.declared_by is not None):
-            msg = "an entry is a made line's or a default line's, exactly one (§5:1)"
-            raise ValueError(msg)
-        if not made and (
-            self.kind is not PermissionLineKind.GRANT
-            or self.who != ANYONE_GROUP_ID
-            or self.thing is not None
-            or self.condition is not None
-        ):
-            msg = "a default line is a grant to anyone with no thing and no condition (§3:1)"
-            raise ValueError(msg)
-        if self.reply_line and self.how is not GrantHow.ALLOWED:
-            msg = "a reply line allows, at its kind's bar (ADR-0397 §6:2)"
-            raise ValueError(msg)
-        return self
-
-    @property
-    def made(self) -> bool:
-        """Whether a person made it, rather than a declaration holding it."""
-        return self.line_id is not None
-
-    @property
-    def reply_line(self) -> bool:
-        """Whether it is a reply line: one a kind of connection declares (ADR-0397 §6:2)."""
-        declared_by = self.declared_by
-        return declared_by is not None and declared_by.kind is LineDeclarerKind.CONNECTION_KIND
-
-    @property
-    def tool_id(self) -> str | None:
-        """The id of the tool whose declaration holds it, for a tool's default line.
-
-        ``None`` for a made line, and for a reply line, which no tool declares.
-        """
-        declared_by = self.declared_by
-        if declared_by is None or declared_by.kind is not LineDeclarerKind.TOOL:
-            return None
-        return declared_by.id
-
-
-class MakeLineOutcome(StrEnum):
-    """What ``make_grant`` or ``make_limit`` did (ADR-0376 §4:3 to §4:5). Closed: these three."""
-
-    MADE = "made"
-    """It recorded a new line, made by the owner, under a new identifier."""
-    UNCHANGED = "unchanged"
-    """A made line of the same kind with exactly the same parts already stood, so nothing
-    was written and no second line was made."""
-    REFUSED = "refused"
-    """It was refused, with its reason, and nothing was written."""
-
-
-class MakeLineRefusal(StrEnum):
-    """Why ``make_grant`` or ``make_limit`` was refused (ADR-0376 §4:5). Closed: these four.
-
-    Listed in the order the members decide them: the first that applies is the one given.
-    """
-
-    UNKNOWN_WHO = "unknown_who"
-    """The who is neither the owner's identity nor anyone (§2:1)."""
-    UNKNOWN_ACTION = "unknown_action"
-    """No tool the running hub declares has the capability."""
-    NO_THING = "no_thing"
-    """A thing was given, and the action's calls have none (§2:3)."""
-    UNKNOWN_CONNECTION = "unknown_connection"
-    """A thing or a condition names no connection a line may name (§2:4) that the hub has."""
-
-
-class MakeLineResult(BaseModel):
-    """What ``make_grant`` or ``make_limit`` did, with the line it names (ADR-0376 §4).
-
-    Attributes:
-        outcome: What it did.
-        line: The line as the store recorded it, or the standing line it repeated; set
-            exactly where it was not refused.
-        refusal: Why it was refused; set exactly where it was.
-
-    Raises:
-        ValueError: If the fields do not fit the outcome, or the line does not stand.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    outcome: MakeLineOutcome
-    line: PermissionLine | None = None
-    refusal: MakeLineRefusal | None = None
-
-    @model_validator(mode="after")
-    def _the_fields_fit_the_outcome(self) -> Self:
-        refused = self.outcome is MakeLineOutcome.REFUSED
-        if refused != (self.refusal is not None):
-            msg = "a making names its refusal exactly when it was refused"
-            raise ValueError(msg)
-        if refused != (self.line is None):
-            msg = "a making carries its line exactly when it was not refused"
-            raise ValueError(msg)
-        if self.line is not None and not self.line.standing:
-            msg = "a making names a line that stands"
-            raise ValueError(msg)
-        return self
-
-
-class RemoveLineOutcome(StrEnum):
-    """What ``remove_line`` did (ADR-0376 §4:6). Closed: exactly these two."""
-
-    REMOVED = "removed"
-    """It recorded the removal of a standing made line, by the owner."""
-    NOT_STANDING = "not_standing"
-    """No standing made line has that identifier, because none was made or it was already
-    removed, so nothing was written. Not an error."""
-
-
-class RemoveLineResult(BaseModel):
-    """What ``remove_line`` did, with the line as it stood (ADR-0376 §4:6).
-
-    The store keeps the removed line with its removal recorded (§4:8); what the member
-    returns is the line as it stood before the act, standing, its parts, identifier and
-    maker unchanged.
-
-    Attributes:
-        outcome: What it did.
-        line: The line it removed, as it stood; set exactly where it removed one.
-
-    Raises:
-        ValueError: If the line does not fit the outcome, or does not stand.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    outcome: RemoveLineOutcome
-    line: PermissionLine | None = None
-
-    @model_validator(mode="after")
-    def _a_removed_line_exactly_when_removed(self) -> Self:
-        removed = self.outcome is RemoveLineOutcome.REMOVED
-        if removed != (self.line is not None):
-            msg = "a removal carries its line exactly when it removed one"
-            raise ValueError(msg)
-        if self.line is not None and not self.line.standing:
-            msg = "a removal carries the line as it stood (ADR-0376 §4:6)"
-            raise ValueError(msg)
-        return self
-
-
-def grant_how(value: object) -> GrantHow:
-    """How a grant allows, from ``make_grant``'s ``how`` argument (ADR-0376 §4:7).
-
-    Refused locally, before any I/O, by every implementation of
-    ``AssistantEngine.make_grant``, the wire client included (ADR-0085 §9).
-
-    Args:
-        value: The argument as the caller passed it: a :class:`GrantHow`, or its value.
-
-    Returns:
-        How the grant allows.
-
-    Raises:
-        ValueError: If it names neither ``allowed`` nor ``with_approval``.
-    """
-    if isinstance(value, GrantHow):
-        return value
-    if isinstance(value, str):
-        try:
-            return GrantHow(value)
-        except ValueError:
-            pass
-    msg = "how must be one of allowed and with_approval (ADR-0367 §3:1)"
-    raise ValueError(msg)
-
-
-def grant_bar(value: object) -> Sureness:
-    """A grant's bar, from ``make_grant``'s ``bar`` argument (ADR-0376 §4:7).
-
-    :func:`sureness_level` under the argument's own name, refused locally before any I/O
-    by every implementation, the wire client included (ADR-0085 §9).
-
-    Args:
-        value: The argument as the caller passed it: a :class:`Sureness`, or its value.
-
-    Returns:
-        The bar.
-
-    Raises:
-        ValueError: If it names none of the four (ADR-0366 §5:1).
-    """
-    try:
-        return sureness_level(value)
-    except ValueError:
-        msg = "bar must be one of none, weak, normal and strong (ADR-0366 §5:1)"
-        raise ValueError(msg) from None
 
 
 # --- whose a thing is: one record per connection and source (ADR-0381 §2, §3) ---------

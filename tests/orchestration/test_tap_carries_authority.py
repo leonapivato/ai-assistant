@@ -18,12 +18,12 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 from test_approval_calls import _request
-from test_authorizer import _now
 from test_authorizer_check import (
     _LINE,
-    _NO_ONE_NO_GRANT,
+    _NO_ONE_NO_ROW,
     _approvals_texts,
     _Hub,
+    _tables,
 )
 
 from ai_assistant.core.types import (
@@ -72,7 +72,6 @@ from ai_assistant.orchestration.work_facts import (
     started,
     tapper,
 )
-from ai_assistant.testing import FakePermissionLineStore
 from ai_assistant.testing.scores import OWNERS_MARK, OWNERS_SAY, OWNERS_SCORE
 
 if TYPE_CHECKING:
@@ -488,12 +487,12 @@ async def test_a_text_the_place_list_allows_is_checked_for_its_tapper() -> None:
     whose facts carry its tapper's authority, as from the switch: its text into the line's
     chat, where the request was not asked, is checked for the tapper as any work's text and
     sent; a work carrying none, an expiry's and a tap's before the switch, as built."""
-    hub = _Hub(lines=FakePermissionLineStore(now=_now))
+    hub = _Hub(tables=await _tables())
     round_ = _approvals_texts(_LINE, asked=AskedFrom(read=False), listed=(_LINE,))
 
     built = await hub.authorize(round_)
     (refused,) = built.call_messages
-    assert refused.check == _NO_ONE_NO_GRANT
+    assert refused.check == _NO_ONE_NO_ROW
     assert (refused.allowed, refused.reason) == (False, authorizer._ASKED_UNREAD)
 
     tappers = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),))
