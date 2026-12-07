@@ -62,10 +62,11 @@ it is handed; each that changes one gives it its score and the one handed taken 
 (:func:`~ai_assistant.core.types.scores_together`, ADR-0417 §4:5); a field's write sets
 the profile's score to its parts' as they then stand with the hub's stamp (ADR-0419
 §2:4); and the change an accepted field suggestion makes names it, and so carries its
-score as recorded (ADR-0390 §5:5, ADR-0417 §4:14), accepting being no review (ADR-0395
-§3:6). The owner's first profile sets no field and carries the hub's stamp alone, and the
-hub's seed's change, which code writes from the hub's configuration, carries the hub's
-stamp (ADR-0414 §3:6). A score
+score as recorded (ADR-0417 §4:14), accepting being no review (ADR-0395 §3:6), taken
+together with the hub's stamp whose viewers are the acceptance's privacy, so it narrows
+with the suggestion in the same step (ADR-0390 §5:5). The owner's first profile sets no
+field and carries the hub's stamp alone, and the hub's seed's change, which code writes
+from the hub's configuration, carries the hub's stamp (ADR-0414 §3:6). A score
 :func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError``, and one that
 is no score a ``TypeError``, before any I/O. A row whose score is missing or does not read
 as one, or a profile whose score is not its parts' with the hub's stamp, is corrupt,
@@ -133,11 +134,13 @@ from ai_assistant.core.types import (
     SuggestionKind,
     SuggestionState,
     checked_stamps,
+    derived_placement,
     describe_untrusted,
     encodable_text,
     home_say,
     home_score,
     profile_score,
+    rule_score,
     said_taken_together,
     scores_together,
 )
@@ -1850,10 +1853,12 @@ class SqlitePersonModelStore:
                 return found
             proposed = found.proposed
             # The change a field's acceptance makes names the suggestion, so it carries the
-            # suggestion's score as it was recorded (ADR-0390 §5:5, ADR-0417 §4:14): accepting
-            # is no review (ADR-0395 §3:6), so the acceptance's own score, which the
-            # suggestion takes, adds no speaker to the field's change or its part.
-            named = found.score
+            # suggestion's score as it was recorded (ADR-0417 §4:14), taken together with the
+            # hub's stamp whose viewers are the acceptance's privacy: the suggestion narrows
+            # in this step, so the change and its part narrow with it (ADR-0390 §5:5).
+            # Accepting is no review (ADR-0395 §3:6): the hub adds no speaker to the say and
+            # level the person block chooses fields by (ADR-0410 §3:1).
+            named = scores_together(found.score, rule_score(derived_placement(score)))
             if proposed.kind is SuggestionKind.FIELD:
                 assert proposed.field is not None  # noqa: S101 — the type requires it
                 # §3:2: every write is validated, an accepted suggestion's included, against

@@ -16076,10 +16076,11 @@ class PersonModelStore(Protocol):
         memory as made on the panel (ADR-0338 §4:1). Either marks the suggestion, and
         every pending one equal to it, accepted (§8:9), each taking its score and
         ``score`` together (ADR-0417 §4:5); the change a field suggestion makes names it
-        and so carries its score as it was recorded (ADR-0390 §5:5, ADR-0417 §4:14), which
-        the field's part takes too (ADR-0419 §2:2): accepting is no review (ADR-0395
-        §3:6), so the acceptance's score adds no speaker to it. The pin a pin suggestion
-        makes takes ``score``.
+        and so carries its score as it was recorded (ADR-0417 §4:14), taken together with
+        the hub's stamp whose viewers are the privacy of ``score``, which the field's part
+        takes too (ADR-0419 §2:2): the change narrows with the suggestion in the same step
+        (ADR-0390 §5:5), and, accepting being no review (ADR-0395 §3:6), no speaker but the
+        hub is added to it. The pin a pin suggestion makes takes ``score``.
         The caller has checked a pin's
         memory as :meth:`add_pin` requires. A field suggestion's value is validated
         again, as every field write is (§3:2), against the bound the store holds now,
