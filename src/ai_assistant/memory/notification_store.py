@@ -140,6 +140,7 @@ from ai_assistant.core.types import (
     Score,
     SightMode,
     checked_stamps,
+    derived_home,
     describe_untrusted,
     home_say,
     home_score,
@@ -808,6 +809,25 @@ class _StoreFacts:
     at_cap: bool
     budget_spent: int
     budget_frees_at: datetime | None
+
+
+def _refuse_outside_sight(sight: Sight | None, score: Score) -> None:
+    """Refuse an admission whose record lands where ``sight`` does not see (ADR-0388 §6:2).
+
+    A store bound to a sight rules an offer against the records it holds alone, the cap
+    and the duplicate lookup among them (§6:1), so a record of a home that sight does not
+    see would be ruled against records that are not its own. The record's home is the one
+    its score derives (ADR-0417 §9). An unbound store sees every home.
+
+    Raises:
+        ValueError: If ``sight`` does not see the home ``score`` derives.
+    """
+    if sight is not None and not sight.sees(derived_home(score)):
+        msg = (
+            "an admission whose record lands in a home the store's sight does not see "
+            "is not made (ADR-0388 §6:2)"
+        )
+        raise ValueError(msg)
 
 
 class SqliteNotificationStore:
@@ -1597,8 +1617,9 @@ class SqliteNotificationStore:
         Raises:
             TypeError: If ``score`` or the candidate's is no score.
             ValueError: If the record's score is one
-                :func:`~ai_assistant.core.types.checked_stamps` refuses. Nothing is
-                read, ruled or written.
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, or, for a store
+                bound to a sight, derives a home that sight does not see (ADR-0388 §6:2).
+                Nothing is read, ruled or written.
             NotificationStoreError: If the clock's reading is unusable, the id
                 source returns an unusable id, or the store cannot be read or
                 written. Nothing is committed by a failed admission — no record,
@@ -1609,6 +1630,10 @@ class SqliteNotificationStore:
         record_score = checked_stamps(
             scores_together(checked_stamps(candidate.score), checked_stamps(score))
         )
+        # ADR-0388 §6:2: the cap and the duplicate lookup are figures of the records this
+        # store holds, so the write is made only where its sight sees the home the record
+        # lands in, the one its score derives (ADR-0417 §9).
+        _refuse_outside_sight(self._sight, record_score)
         # The fault path's instant, absent until the clock reads. A crossing that
         # never obtained a reading emits nothing at all (ADR-0141 §3): there is no
         # instant to stamp, `occurred_at` is not optional, and inventing one would
