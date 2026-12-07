@@ -1,6 +1,6 @@
 # 422. A power is a row in a hub command's kind, whose thing a command acts on sorts its kind, changing the tables is a kind of its own, and deleting removes only one's own hold
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0426 (§3:2 and §8:3: no command has a catch-all kind; §7:7 and §7:8: no row lapses; §9:1, §9:3, §9:4, §9:6 and §9:8 to §9:10: no deleting for now, anyone who may see a record removing themselves as a viewer of it, a remover who is a speaker staying a holder; §11's rows on ADR-0367 §7:4, ADR-0414 and ADR-0417, as ADR-0426 §6 gives)
 - Date: 2026-12-06
 - Scope: the owner's powers design, settled in a design walk with the coordinator on 2026-12-06,
   the mirror for hub commands of ADR-0415's permissions for tool calls. It states its status and
@@ -33,6 +33,7 @@
   withdrawn from a record by deleting), ADR-0418 (§4:5 in the addition alone, §9:3's *the owner's
   identity*, and §9:4) and ADR-0420 (§3:9's, §8:1's, §8:8's and §8:12's gate and maker, and §9:1's
   maker and sureness), each in the scope §11 gives.
+- Partially superseded: 2026-12-07 by [ADR-0426](0426-nothing-lapses-a-command-has-no-catch-all-kind-and-in-place-of-deleting-a-person-removes-themselves-as-a-viewer.md) — §7:7 and §7:8, with the sentences of §7's note that serve them: no row lapses because its giver stops holding a row or is removed; a row stands on its own and records who gave it, and whoever removes a row naming a person, or removes a person, is shown every row that person gave and may remove any of them in the same step, where a row they hold lets them (ADR-0426 §2). §3:2 and §8:3, with §8's note's catch-all sentence: no command has a catch-all kind; a request its command's code cannot sort, or sorts into a kind the command does not name, is a broken request, refused as bad input before any table is read, and a command with one kind keeps it with ordinary rows (ADR-0426 §3). §9:1, §9:3, §9:4, §9:6 and §9:8 to §9:10: there is no deleting for now; anyone who may see a record may remove themselves as a viewer of it, the stored record listing them and nothing else about it changing; a remover may not see the record in any sight or export, and no widening may ask them; a remover who is a speaker of the record stays a holder of it, the record in their slice; a record nobody may see stays stored and is shown to no one; no act withdraws a holder, Unknown or the hub; and what a tool call that deletes does is left to a later decision (ADR-0426 §4). §9:2, §9:5, §9:7 and §9:11 to §9:15 stand, read of a person who removed themselves as a viewer. §11's rows on ADR-0367 §7:4, ADR-0414 and ADR-0417 read as ADR-0426 §6 gives. Every other clause stands. This replacement takes effect on ratification of ADR-0426. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
