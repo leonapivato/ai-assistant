@@ -544,12 +544,18 @@ class SqliteNotificationOutbox:
         """ADR-0417's format step, in the caller's transaction (§8:2, §8:3, §8:6).
 
         Run after the earlier step (§8:8), under the owner's ruling recorded on issue
-        #3998. It decodes nothing: the queue and its counters are dropped with their
-        indexes, and :meth:`_prepare` makes them again as it does in a file first created,
-        so the outbox holds no entry and its counters start where a new outbox's do.
+        #3998. It decodes nothing: every table the file holds, the queue, its counters and
+        any table no build of the outbox made, is dropped with its indexes, and
+        :meth:`_prepare` makes the outbox's again as it does in a file first created, so the
+        outbox holds no entry and no other table, and its counters start where a new
+        outbox's do (§8:3).
         """
-        for table in ("outbox", "outbox_counters"):
-            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        for (table,) in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+        ).fetchall():
+            # A quoted identifier, its own quotes doubled, so any name SQLite holds drops.
+            conn.execute(f'DROP TABLE IF EXISTS "{str(table).replace('"', '""')}"')
 
     @staticmethod
     def _upgrade_to_said(conn: sqlite3.Connection) -> None:

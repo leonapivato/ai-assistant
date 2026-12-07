@@ -13,12 +13,15 @@ with the change they record (ADR-0302 §§2-4), ``left`` or ``not_applied`` wher
 changed (ADR-0303 §8), and a summary write refused over what its story does not hold
 (ADR-0302 §7). Each story, note and summary version carries one score (ADR-0417 §6's
 rows), the one its minting write hands it, refused with ``ValueError`` before any check or
-write where ``checked_stamps`` refuses it, as the durable store refuses it: a split's new
-story takes its own with its source's, a summary version its draft's with those of each
-note it takes in, each version its run read and the version it replaces, a merge takes
-the absorbed story's into the target's, a story given a story member takes the member's,
-each story holding a narrowed story taking it in turn (ADR-0390 §5:5), and every other
-write that changes a story takes its rule's (§4:5). A story's home, and every built
+write where ``checked_stamps`` refuses it, as the durable store refuses it: a summary
+version takes its draft's with those of each note it takes in, each version its run read
+and the version it replaces. A story's score is its creating write's (ruling A7, ADR-0433):
+a later write adds no speaker, narrowing its privacy alone with ``narrowed_to``, as the
+durable store does: a split's new story takes its source's narrowed to the split's rule's
+privacy, a merge's target is narrowed to the absorbed story's privacy, a story given a
+story member to the member's, each story holding a narrowed story narrowed in turn
+(ADR-0390 §5:5), and every other write that changes a story to its rule's privacy; a
+note's write leaves its story's score as it is. A story's home, and every built
 field, is derived from its score (§9:2). A write naming a story of another home than the
 story it mints or writes, as a member or as the other side of a merge or a move, is
 refused ``another_home`` and writes nothing (ADR-0383 §4:7).
@@ -101,6 +104,8 @@ from ai_assistant.core.types import (
     checked_stamps,
     derived_home,
     home_may_be_written,
+    narrowed_to,
+    privacy_of,
     scores_together,
     story_members,
     story_note_ids,
@@ -112,7 +117,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from ai_assistant.core.clock import Clock
-    from ai_assistant.core.types import Sight
+    from ai_assistant.core.types import Sight, Viewers
 
 __all__ = ["FakeStoryStore"]
 
@@ -404,31 +409,35 @@ def _changing_score(score: object) -> Score | None:
 
 
 def _narrow_each(state: _State, score: Score | None, *stories: str) -> None:
-    """Take ``score``, where a changing write's rule gives one, into each story named."""
+    """Narrow each story named to ``score``'s privacy, where a changing write gives one."""
     if score is not None:
+        viewers = privacy_of(score)
         for story_id in stories:
-            _narrow(state, story_id, score)
+            _narrow(state, story_id, viewers)
 
 
-def _narrow(state: _State, story_id: str, score: Score) -> None:
-    """Take ``score`` into ``story_id``'s, and into each story that names it.
+def _narrow(state: _State, story_id: str, viewers: Viewers) -> None:
+    """Narrow ``story_id``'s privacy to ``viewers``, and each story that names it.
 
-    ADR-0417 §4:5, ADR-0390 §5:5, as the durable store narrows: each story holding a
-    narrowed story takes that story's score into its own, and so on up.
+    Ruling A7, ADR-0390 §5:5, as the durable store narrows: a stamp under each speaker the
+    story already holds (``narrowed_to``), no speaker added, so its derived home stays;
+    each story holding a narrowed story is narrowed to that story's privacy, and so on up.
+    A narrowing that leaves a privacy as it was changes nothing further.
     """
-    pending = [(story_id, score)]
+    pending = [(story_id, viewers)]
     while pending:
-        current, taken = pending.pop()
+        current, narrower = pending.pop()
         story = state.stories.get(current)
         if story is None:
             continue
-        met = scores_together(story.score, taken)
-        if met == story.score:
+        narrowed = narrowed_to(story.score, narrower)
+        privacy = privacy_of(narrowed)
+        if privacy == privacy_of(story.score):
             continue
-        story.score = met
+        story.score = narrowed
         held = StoryMember(kind=StoryMemberKind.STORY, id=current)
         pending.extend(
-            (holder, met) for holder, one in state.stories.items() if held in one.entries
+            (holder, privacy) for holder, one in state.stories.items() if held in one.entries
         )
 
 
@@ -844,8 +853,8 @@ class FakeStoryStore:
         if member.kind is StoryMemberKind.ACTIVATION:
             story.pending[member.id] = _tick(state)
         elif (named := state.stories.get(member.id)) is not None:
-            # ADR-0390 §5:5: adding a name gives the naming story the meet with it.
-            _narrow(state, story_id, named.score)
+            # ADR-0390 §5:5: adding a name narrows the naming story to the named one's privacy.
+            _narrow(state, story_id, privacy_of(named.score))
 
     def _remove(self, state: _State, story_id: str, member: StoryMember, stamp: _Stamp) -> None:
         story = state.stories[story_id]
@@ -1108,9 +1117,9 @@ class FakeStoryStore:
             self._add(state, holder, target_member, stamp)
             logged += 1
         state.stories[absorbed].merged_into = target
-        # The target folds the absorbed story in: the meet of the two, every side kept,
-        # and every story naming the target narrows with it (ADR-0393 §4:5).
-        _narrow(state, target, state.stories[absorbed].score)
+        # The target folds the absorbed story in: it is narrowed to the absorbed story's
+        # privacy, and every story naming the target narrows with it (ADR-0390 §5:5).
+        _narrow(state, target, privacy_of(state.stories[absorbed].score))
         # The absorbed story's notes go with it (ADR-0300 §3:12).
         self._carry(
             state,
@@ -1175,11 +1184,12 @@ class FakeStoryStore:
         ):
             return StoryOutcome(refusal=refused)
         stamp = self._stamp(checked_actor, checked_trigger)
-        # The story a split mints takes its own score with that of the story it is split
-        # from, so that story's home (ADR-0417 §6's row, ADR-0386 §2:3).
-        split_off = self._mint(state, stamp, scores_together(score, state.stories[source].score))
-        # ADR-0417 §4:5: the story split is changed by the write too, so it takes the score.
-        _narrow(state, source, score)
+        # The story a split mints takes its source's score narrowed to the privacy of the
+        # split's rule's, so its source's home (ADR-0386 §2:3), adding no speaker (A7).
+        narrower = privacy_of(score)
+        split_off = self._mint(state, stamp, narrowed_to(state.stories[source].score, narrower))
+        # The story split is changed by the write too, so it is narrowed alike.
+        _narrow(state, source, narrower)
         self._append(state, source, StoryChange.SPLIT_OFF, stamp, other=split_off)
         self._append(state, split_off, StoryChange.SPLIT_OFF, stamp, other=source)
         for member in moved:

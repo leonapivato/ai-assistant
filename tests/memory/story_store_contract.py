@@ -90,6 +90,7 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWNER_PERSON_ID,
@@ -133,11 +134,13 @@ from ai_assistant.core.types import (
     Sureness,
     Viewers,
     converted_score,
+    narrowed_to,
+    privacy_of,
     rule_score,
     scores_together,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
@@ -186,6 +189,9 @@ _NARROWING: Final = rule_score(OWNERS_SCORE)
 
 #: The hub's stamp alone: a rule that gives nothing narrower.
 _HUB: Final = rule_score(Placement())
+
+#: A shared story's score as its creating write gives it, seen by anyone: Unknown's stamp.
+_SHARED_ANYONE: Final = placed_home_stamps(RecordHome.shared(), Placement())
 
 #: A score naming a person other than the owner, which no write may store (§10:2).
 _ANOTHER_PERSONS: Final = Score.of(
@@ -583,11 +589,12 @@ class StoryStoreContract:
         (again,) = await notes_of(store, split.story_id)
         assert again.score == _OWNERS_NOTE
 
-    async def test_a_split_mints_its_score_with_its_source_s_and_takes_it_into_the_source(
+    async def test_a_split_mints_its_source_s_score_narrowed_and_narrows_the_source(
         self, store: StoryStore
     ) -> None:
-        """ADR-0417 §6's row, §4:5: the new story is written from its source, so it takes
-        the source's score with the one handed; the source takes the one handed."""
+        """Ruling A7 (ADR-0433), ADR-0386 §2:3: the new story is written from its source, so
+        it takes the source's score narrowed to the privacy of the one handed, adding no
+        speaker; the source is narrowed alike."""
         source = await store.create([act("a1"), act("a2")], actor=_OWNER, score=_OWNERS_ANYONE)
         assert source.story_id is not None
         split = await store.split(source.story_id, [act("a2")], score=_NARROWING, actor=_OWNER)
@@ -596,15 +603,17 @@ class StoryStoreContract:
         left = await store.header(source.story_id)
         assert minted is not None
         assert left is not None
-        assert minted.score == left.score == scores_together(_OWNERS_ANYONE, _NARROWING)
+        narrowed = narrowed_to(_OWNERS_ANYONE, privacy_of(_NARROWING))
+        assert minted.score == left.score == narrowed
+        assert privacy_of(minted.score) == Viewers.named((HUB_ENTITY_ID, OWNER_PERSON_ID))
         assert minted.home == RecordHome.owners()
         assert minted.placement.reach == PeopleSet.owner()
 
-    async def test_a_merge_takes_the_absorbed_story_s_score_into_the_target_s(
+    async def test_a_merge_narrows_the_target_to_the_absorbed_story_s_privacy(
         self, store: StoryStore
     ) -> None:
-        """ADR-0417 §4:5, ADR-0390 §5:5: the target takes the absorbed story's score; the
-        absorbed story's own is left as it was."""
+        """Ruling A7, ADR-0390 §5:5: the target is narrowed to the absorbed story's privacy,
+        a stamp under its own speaker; the absorbed story's own is left as it was."""
         absorbed = await store.create([act("a1")], actor=_OWNER, score=_OWNERS_NARROW)
         target = await store.create([act("a2")], actor=_OWNER, score=_OWNERS_ANYONE)
         assert absorbed.story_id is not None
@@ -614,13 +623,16 @@ class StoryStoreContract:
         gone = await store.header(absorbed.story_id)
         assert into is not None
         assert gone is not None
+        assert into.score == narrowed_to(_OWNERS_ANYONE, privacy_of(_OWNERS_NARROW))
         assert into.score == scores_together(_OWNERS_ANYONE, _OWNERS_NARROW)
+        assert privacy_of(into.score) == Viewers.named((OWNER_PERSON_ID,))
         assert into.placement.reach == PeopleSet.owner()
         assert gone.score == _OWNERS_NARROW
 
     async def test_a_narrowed_story_narrows_every_story_holding_it(self, store: StoryStore) -> None:
-        """ADR-0390 §5:5: a story given a story member takes its score, and a story taking
-        a score narrows every story holding it in the same step, and so on up."""
+        """ADR-0390 §5:5, ruling A7: a story given a story member is narrowed to its privacy,
+        and a narrowed story narrows every story holding it in the same step, and so on up,
+        each adding no speaker."""
         inner = await store.create([act("a1")], actor=_OWNER, score=_OWNERS_ANYONE)
         assert inner.story_id is not None
         middle = await store.create([sub(inner.story_id)], actor=_OWNER, score=_OWNERS_ANYONE)
@@ -632,27 +644,29 @@ class StoryStoreContract:
 
         await store.link(inner.story_id, [act("a2")], actor=_OWNER, score=_NARROWING)
 
-        narrowed = scores_together(_OWNERS_ANYONE, _NARROWING)
+        narrowed = narrowed_to(_OWNERS_ANYONE, privacy_of(_NARROWING))
         for story_id in (inner.story_id, middle.story_id, outer.story_id):
             header = await store.header(story_id)
             assert header is not None
             assert header.score == narrowed, story_id
+            assert privacy_of(header.score) == Viewers.named((HUB_ENTITY_ID, OWNER_PERSON_ID))
             assert header.placement.reach == PeopleSet.owner(), story_id
         assert await store.header(untouched) == before
         holder = await store.create([sub(inner.story_id)], actor=_OWNER, score=_OWNERS_ANYONE)
         assert holder.story_id is not None
         holding = await store.header(holder.story_id)
         assert holding is not None
-        assert holding.score == narrowed, "a story given a member takes the member's score"
+        assert holding.score == narrowed, "a story given a member is narrowed to its privacy"
 
     @pytest.mark.parametrize(
         "operation", ["link", "unlink", "merge", "move", "split", "leave"], ids=str
     )
-    async def test_a_changing_write_takes_its_rule_s_score_into_each_story_it_changes(
+    async def test_a_changing_write_narrows_each_story_it_changes_to_its_rule_s_privacy(
         self, store: StoryStore, operation: str
     ) -> None:
-        """ADR-0417 §4:5: each story the write changes, a ``decided`` line's included, takes
-        the score its rule gives; with no score handed, none changes (``None``)."""
+        """Ruling A7: each story the write changes, a ``decided`` line's included, is
+        narrowed to the privacy of the score its rule gives, adding no speaker; with no
+        score handed, none changes (``None``)."""
         first = await store.create([act("a1"), act("a2")], actor=_OWNER, score=_OWNERS_ANYONE)
         second = await store.create([act("a3")], actor=_OWNER, score=_OWNERS_ANYONE)
         assert first.story_id is not None
@@ -678,10 +692,12 @@ class StoryStoreContract:
             flag = await raised(store, a, StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=b))
             await store.leave_flag(flag, actor=_OWNER, score=_NARROWING)
             changed = (a, b)
+        narrowed = narrowed_to(_OWNERS_ANYONE, privacy_of(_NARROWING))
         for story_id in changed:
             header = await store.header(story_id)
             assert header is not None
-            assert _NARROWING.stamps[0] in header.score.stamps, story_id
+            assert header.score == narrowed, story_id
+            assert privacy_of(header.score) == privacy_of(_NARROWING), story_id
             assert header.placement.reach == PeopleSet.owner(), story_id
 
     async def test_a_changing_write_handed_no_score_changes_none(self, store: StoryStore) -> None:
@@ -692,6 +708,56 @@ class StoryStoreContract:
         header = await store.header(story_id.story_id)
         assert header is not None
         assert header.score == _OWNERS_ANYONE
+
+    async def test_a_narrowing_write_moves_no_home_up_a_parent_or_beside_a_sibling(
+        self, store: StoryStore
+    ) -> None:
+        """Ruling A7 (ADR-0433), ADR-0431 §2:3, ADR-0390 §5:5: a shared parent P holds
+        shared stories A and B; linking an activation into A with the owner's stamps narrows
+        A's privacy, and P's in the same step, and adds no speaker, so both stay shared and
+        P's membership stays within one home; B is left as it was."""
+        a = await store.create([act("a1")], actor=_OWNER, score=_SHARED_ANYONE)
+        b = await store.create([act("b1")], actor=_OWNER, score=_SHARED_ANYONE)
+        assert a.story_id is not None
+        assert b.story_id is not None
+        parent = await store.create(
+            [sub(a.story_id), sub(b.story_id)], actor=_OWNER, score=_SHARED_ANYONE
+        )
+        assert parent.story_id is not None
+        sibling = await store.header(b.story_id)
+
+        linked = await store.link(a.story_id, [act("a2")], actor=_OWNER, score=OWNERS_STAMPS)
+
+        assert linked.refusal is None
+        narrowed = narrowed_to(_SHARED_ANYONE, privacy_of(OWNERS_STAMPS))
+        for story_id in (a.story_id, parent.story_id):
+            header = await store.header(story_id)
+            assert header is not None
+            assert header.home == RecordHome.shared(), story_id
+            assert header.score == narrowed, story_id
+            assert privacy_of(header.score) == Viewers.named((OWNER_PERSON_ID,)), story_id
+        assert await store.header(b.story_id) == sibling
+        assert await held(store, parent.story_id) == [sub(a.story_id), sub(b.story_id)]
+
+    async def test_an_owner_stamped_split_of_a_shared_story_moves_neither_home(
+        self, store: StoryStore
+    ) -> None:
+        """Ruling A7, ADR-0386 §2:3, ADR-0431 §2:3: a split of a shared story handed the
+        owner's stamps narrows the privacy of the story split and of the one it mints,
+        each the source's score narrowed, and adds no speaker: both stay shared."""
+        source = await store.create([act("a1"), act("a2")], actor=_OWNER, score=_SHARED_ANYONE)
+        assert source.story_id is not None
+
+        split = await store.split(source.story_id, [act("a2")], actor=_OWNER, score=OWNERS_STAMPS)
+
+        assert split.story_id is not None
+        narrowed = narrowed_to(_SHARED_ANYONE, privacy_of(OWNERS_STAMPS))
+        for story_id in (source.story_id, split.story_id):
+            header = await store.header(story_id)
+            assert header is not None
+            assert header.home == RecordHome.shared(), story_id
+            assert header.score == narrowed, story_id
+            assert privacy_of(header.score) == Viewers.named((OWNER_PERSON_ID,)), story_id
 
     async def test_a_summary_version_takes_its_draft_s_score_with_what_it_is_written_from(
         self, store: StoryStore

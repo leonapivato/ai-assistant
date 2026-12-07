@@ -27,10 +27,13 @@ the contract would certify consumers a real store rejects.
 
 **Each record carries its score** (ADR-0417 §6): its candidate's, taken together with the
 score its admission's rule gives, and a score no write may carry is a ``ValueError`` before
-the atomic act, as the durable store refuses it (ADR-0386 §6:2, ADR-0417 §10:1). Its home,
-placement, say and level are derived from it (§9:2). :class:`FakeNotificationWriter`
-supplies the rule's score a producer's notification takes: the hub's stamp, the owner's
-domain's people its viewers (ADR-0383 §4:3, :func:`~ai_assistant.core.types.rule_score`).
+the atomic act, as the durable store refuses it (ADR-0386 §6:2, ADR-0417 §10:1). A
+reconsideration, a dismissal and a re-arming narrow a record's privacy alone, adding no
+speaker (``narrowed_to``, ruling A8), so its say, level and home never change after its
+admission. Its home, placement, say and level are derived from it (§9:2).
+:class:`FakeNotificationWriter` supplies the rule's score a producer's notification
+takes: the hub's stamp, the owner's domain's people its viewers (ADR-0383 §4:3,
+:func:`~ai_assistant.core.types.rule_score`).
 
 **Bound to a sight** (ADR-0383 §7), :class:`FakeNotificationStore` is a copy sharing its
 records, settings, spend ledger and lock by reference, with the sight set: withholding, a
@@ -74,6 +77,8 @@ from ai_assistant.core.types import (
     describe_untrusted,
     home_score,
     minute_of_day,
+    narrowed_to,
+    privacy_of,
     rule_score,
     scores_together,
 )
@@ -137,9 +142,17 @@ def _checked_rule_score(score: object) -> Score | None:
     return None if score is None else checked_stamps(score)
 
 
-def _together(held: Score, score: Score | None) -> Score:
-    """A changed record's score: the one it had taken together with ``score`` (§4:5)."""
-    return held if score is None else scores_together(held, score)
+def _narrowed(held: Score, score: Score | None) -> Score:
+    """A changed record's score: the one it had, narrowed to ``score``'s privacy (A8).
+
+    As the durable store narrows: a stamp under each speaker it already holds
+    (``narrowed_to``), adding no speaker, so its home stays; a narrowing that leaves its
+    privacy as it was leaves its score as it is.
+    """
+    if score is None:
+        return held
+    narrowed = narrowed_to(held, privacy_of(score))
+    return held if privacy_of(narrowed) == privacy_of(held) else narrowed
 
 
 def _check_page_bound(name: str, value: object, *, floor: int = 0) -> None:
@@ -633,16 +646,22 @@ class FakeNotificationStore:
             TypeError: If ``score`` or the candidate's is no score.
             ValueError: If the record's score is one
                 :func:`~ai_assistant.core.types.checked_stamps` refuses, or, bound to a
-                sight, derives a home that sight does not see (ADR-0388 §6:2), before
-                the critical section: nothing is ruled or written (ADR-0386 §6:2).
+                sight and withholding, derives a home that sight does not see (ADR-0388
+                §6:2), before the critical section: nothing is ruled or written (ADR-0386
+                §6:2). Counting, it answers as unbound (ADR-0388 §1, ruling A9).
         """
         # ADR-0417 §6, §10:1: the candidate's score with the rule's, judged whole first.
         record_score = checked_stamps(
             scores_together(checked_stamps(candidate.score), checked_stamps(score))
         )
-        # ADR-0388 §6:2: made only where this store's sight sees the home the record
-        # lands in, the one its score derives (ADR-0417 §9).
-        if self._sight is not None and not self._sight.sees(derived_home(record_score)):
+        # ADR-0388 §6:2: withholding, made only where this store's sight sees the home the
+        # record lands in, the one its score derives (ADR-0417 §9); counting, it answers
+        # as unbound (§1, ruling A9).
+        if (
+            self._sight is not None
+            and self._sight_mode is SightMode.WITHHOLD
+            and not self._sight.sees(derived_home(record_score))
+        ):
             msg = (
                 "an admission whose record lands in a home the store's sight does not see "
                 "is not made (ADR-0388 §6:2)"
@@ -695,8 +714,8 @@ class FakeNotificationStore:
         Args:
             notification_id: The record to re-rule.
             policy: The ruling, asked inside the critical section.
-            score: The score the re-ruling's rule gives, taken together with the
-                record's (ADR-0417 §4:5), or ``None`` for one adding nothing.
+            score: The score the re-ruling's rule gives, whose privacy the record is
+                narrowed to (ruling A8), or ``None`` for one narrowing nothing.
 
         Returns:
             The fresh disposition, or ``None`` where nothing was due under that
@@ -729,7 +748,7 @@ class FakeNotificationStore:
             )
             ruled = HeldNotification(
                 id=record.id,
-                score=_together(record.score, written),
+                score=_narrowed(record.score, written),
                 candidate=record.candidate,
                 kind=ruling.kind,
                 reason=ruling.reason,
@@ -815,8 +834,8 @@ class FakeNotificationStore:
 
         Args:
             notification_id: The record to dismiss.
-            score: The score the dismissal's rule gives, taken together with the
-                record's (ADR-0417 §4:5), or ``None`` for one adding nothing.
+            score: The score the dismissal's rule gives, whose privacy the record is
+                narrowed to (ruling A8), or ``None`` for one narrowing nothing.
 
         Returns:
             Whether an actionable record was dismissed.
@@ -834,7 +853,7 @@ class FakeNotificationStore:
             if record is None or not record.is_actionable_at(now):
                 return False
             self._records[record.id] = record.model_copy(
-                update={"dismissed_at": now, "score": _together(record.score, written)}
+                update={"dismissed_at": now, "score": _narrowed(record.score, written)}
             )
             return True
 
@@ -855,8 +874,8 @@ class FakeNotificationStore:
 
         Args:
             preferences: The settings to hold from now on.
-            score: The score the write's rule gives, taken together with each record
-                it re-arms (ADR-0417 §4:5), or ``None`` for one adding nothing.
+            score: The score the write's rule gives, whose privacy each record it
+                re-arms is narrowed to (ruling A8), or ``None`` for one narrowing nothing.
 
         Returns:
             How many records the write made due for reconsideration.
@@ -891,7 +910,7 @@ class FakeNotificationStore:
                 )
                 if reaches:
                     self._records[record.id] = record.model_copy(
-                        update={"reconsider_at": now, "score": _together(record.score, written)}
+                        update={"reconsider_at": now, "score": _narrowed(record.score, written)}
                     )
                     touched += 1
             self._standing.preferences = preferences

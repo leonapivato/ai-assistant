@@ -57,9 +57,12 @@ destroying a notification still destroys everything the notification said.
 **Each record carries its score and no home** (ADR-0417 §6, its notifications row; §9:1),
 as the ``score`` column of its own row, holding the score's JSON text:
 :meth:`~SqliteNotificationStore.admit` writes its candidate's score taken together with the
-one its writer's rule gives; a reconsideration, a dismissal and a settings write's re-arming
-each take a record they change together with the score their caller hands, where it hands one
-(ADR-0417 §4:5); nothing else moves it. A score
+one its writer's rule gives. A held record's say, level and home never change after that
+(ruling A8, ADR-0433): a reconsideration, a dismissal and a settings write's re-arming each
+narrow a record they change to the privacy of the score their caller hands, where it hands
+one, with a stamp under each speaker the record already holds
+(:func:`~ai_assistant.core.types.narrowed_to`), adding no speaker; nothing else moves it. A
+score
 :func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError`` before the
 atomic act, so no record and no unit of budget (ADR-0386 §6:2). Its built home, placement, say
 and level are derived from it (§9:2) and stored nowhere, an index column included (the
@@ -144,6 +147,8 @@ from ai_assistant.core.types import (
     describe_untrusted,
     home_say,
     home_score,
+    narrowed_to,
+    privacy_of,
     scores_together,
 )
 from ai_assistant.memory._home_columns import (
@@ -249,10 +254,6 @@ _NOTIFICATIONS_TABLE: Final = (
     "ruled_at INTEGER NOT NULL, reconsider_at INTEGER, admitted_at INTEGER NOT NULL, "
     "retention INTEGER, dismissed_at INTEGER, dropped_at INTEGER, score TEXT NOT NULL)"
 )
-
-#: Every table this store holds, as ADR-0417's format step drops them (§8:3): each index
-#: goes with its table.
-_TABLES: Final = ("notifications", "notification_preferences", "notification_interruptions")
 
 #: The unlabelled file's table to this layout (ADR-0383 §5:1, ADR-0386 §3:1): every
 #: record gains its home, as its kind and its identifier, and every record the file holds
@@ -643,9 +644,20 @@ def _checked_rule_score(score: object) -> Score | None:
     return None if score is None else checked_stamps(score)
 
 
-def _together(held: Score, score: Score | None) -> Score:
-    """A changed record's score: the one it had taken together with ``score`` (§4:5)."""
-    return held if score is None else scores_together(held, score)
+def _narrowed(held: Score, score: Score | None) -> Score:
+    """A changed record's score: the one it had, narrowed to ``score``'s privacy (A8).
+
+    As the coordinator ruled it for the format step (ruling A8, ADR-0433): a held record's
+    say, level and home never change after its admission, and a dismissal, a
+    reconsideration and a re-arming narrow its privacy alone, with a stamp under each
+    speaker it already holds (:func:`~ai_assistant.core.types.narrowed_to`), adding no
+    speaker, so no such write moves its derived home (ADR-0431 §2:3). A narrowing that
+    leaves its privacy as it was leaves its score as it is.
+    """
+    if score is None:
+        return held
+    narrowed = narrowed_to(held, privacy_of(score))
+    return held if privacy_of(narrowed) == privacy_of(held) else narrowed
 
 
 def _check_page_bound(name: str, value: object, *, floor: int = 0) -> None:
@@ -811,18 +823,22 @@ class _StoreFacts:
     budget_frees_at: datetime | None
 
 
-def _refuse_outside_sight(sight: Sight | None, score: Score) -> None:
+def _refuse_outside_sight(sight: Sight | None, mode: SightMode, score: Score) -> None:
     """Refuse an admission whose record lands where ``sight`` does not see (ADR-0388 §6:2).
 
-    A store bound to a sight rules an offer against the records it holds alone, the cap
-    and the duplicate lookup among them (§6:1), so a record of a home that sight does not
-    see would be ruled against records that are not its own. The record's home is the one
-    its score derives (ADR-0417 §9). An unbound store sees every home.
+    A store bound to a sight and withholding rules an offer against the records it holds
+    alone, the cap and the duplicate lookup among them (§6:1), so a record of a home that
+    sight does not see would be ruled against records that are not its own. The record's
+    home is the one its score derives (ADR-0417 §9). An unbound store sees every home, and
+    one bound in the counting mode answers as an unbound store does (ADR-0388 §1: the
+    decision "changes nothing a bound store in the counting mode answers"; ruling A9), so
+    the refusal is the withholding mode's alone.
 
     Raises:
-        ValueError: If ``sight`` does not see the home ``score`` derives.
+        ValueError: If ``mode`` withholds and ``sight`` does not see the home ``score``
+            derives.
     """
-    if sight is not None and not sight.sees(derived_home(score)):
+    if sight is not None and mode is SightMode.WITHHOLD and not sight.sees(derived_home(score)):
         msg = (
             "an admission whose record lands in a home the store's sight does not see "
             "is not made (ADR-0388 §6:2)"
@@ -1000,12 +1016,17 @@ class SqliteNotificationStore:
 
         Run after every earlier step (§8:8), under the owner's ruling recorded on issue
         #3998. It decodes nothing: every table the file holds, the records, the preferences
-        and the spend ledger, is dropped with its indexes, and :meth:`_create_schema` makes
-        them again as it does in a file first created, so the store holds what a store
-        first created holds and no other record.
+        and the spend ledger, and any table no build of this store made, is dropped with its
+        indexes, and :meth:`_create_schema` makes the store's again as it does in a file
+        first created, so the store holds what a store first created holds and no other
+        record or table.
         """
-        for table in _TABLES:
-            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        for (table,) in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+        ).fetchall():
+            # A quoted identifier, its own quotes doubled, so any name SQLite holds drops.
+            conn.execute(f'DROP TABLE IF EXISTS "{str(table).replace('"', '""')}"')
 
     @staticmethod
     def _upgrade_to_said(conn: sqlite3.Connection) -> None:
@@ -1618,7 +1639,8 @@ class SqliteNotificationStore:
             TypeError: If ``score`` or the candidate's is no score.
             ValueError: If the record's score is one
                 :func:`~ai_assistant.core.types.checked_stamps` refuses, or, for a store
-                bound to a sight, derives a home that sight does not see (ADR-0388 §6:2).
+                bound to a sight and withholding, derives a home that sight does not see
+                (ADR-0388 §6:2); in the counting mode it is answered as unbound (§1).
                 Nothing is read, ruled or written.
             NotificationStoreError: If the clock's reading is unusable, the id
                 source returns an unusable id, or the store cannot be read or
@@ -1630,10 +1652,11 @@ class SqliteNotificationStore:
         record_score = checked_stamps(
             scores_together(checked_stamps(candidate.score), checked_stamps(score))
         )
-        # ADR-0388 §6:2: the cap and the duplicate lookup are figures of the records this
-        # store holds, so the write is made only where its sight sees the home the record
-        # lands in, the one its score derives (ADR-0417 §9).
-        _refuse_outside_sight(self._sight, record_score)
+        # ADR-0388 §6:2: withholding, the cap and the duplicate lookup are figures of the
+        # records this store holds, so the write is made only where its sight sees the home
+        # the record lands in, the one its score derives (ADR-0417 §9). Counting, the store
+        # answers as unbound (§1), so it is not refused.
+        _refuse_outside_sight(self._sight, self._sight_mode, record_score)
         # The fault path's instant, absent until the clock reads. A crossing that
         # never obtained a reading emits nothing at all (ADR-0141 §3): there is no
         # instant to stamp, `occurred_at` is not optional, and inventing one would
@@ -1851,8 +1874,8 @@ class SqliteNotificationStore:
         """Update the record in place, never writing a second one (§5).
 
         Ruled ``DROP`` it records that disposition and the record ceases to be
-        actionable; §7's retention is what removes it. Its score is the one it had taken
-        together with ``score`` (ADR-0417 §4:5).
+        actionable; §7's retention is what removes it. Its score is the one it had,
+        narrowed to ``score``'s privacy, adding no speaker (:func:`_narrowed`).
 
         Raises:
             ValueError: If the ruling makes the updated record unconstructable.
@@ -1860,7 +1883,7 @@ class SqliteNotificationStore:
         """
         ruled = HeldNotification(
             id=record.id,
-            score=_together(record.score, score),
+            score=_narrowed(record.score, score),
             candidate=record.candidate,
             kind=ruling.kind,
             reason=ruling.reason,
@@ -1981,8 +2004,8 @@ class SqliteNotificationStore:
             the cessation instant a retention horizon is measured from may not be
             moved by a second call.
 
-        The record dismissed takes its score taken together with ``score`` (ADR-0417
-        §4:5).
+        The record dismissed keeps its score, narrowed to ``score``'s privacy and adding
+        no speaker (:func:`_narrowed`), so its home stays where it was.
 
         Raises:
             TypeError: If ``score`` is neither a score nor ``None``, before any I/O.
@@ -2004,7 +2027,7 @@ class SqliteNotificationStore:
                 return False
             conn.execute(
                 "UPDATE notifications SET dismissed_at = ?, score = ? WHERE id = ?",
-                (_to_micros(now), _together(record.score, score).model_dump_json(), record.id),
+                (_to_micros(now), _narrowed(record.score, score).model_dump_json(), record.id),
             )
             return True
 
@@ -2031,8 +2054,8 @@ class SqliteNotificationStore:
     ) -> int:
         """Write the standing settings, and re-arm what the change reaches (§6).
 
-        Each record re-armed takes its score taken together with ``score`` (ADR-0417
-        §4:5).
+        Each record re-armed keeps its score, narrowed to ``score``'s privacy and adding
+        no speaker (:func:`_narrowed`), so its home stays where it was.
 
         Returns:
             How many records the write made due for reconsideration.
@@ -2084,7 +2107,7 @@ class SqliteNotificationStore:
                         "UPDATE notifications SET reconsider_at = ?, score = ? WHERE id = ?",
                         (
                             _to_micros(now),
-                            _together(record.score, score).model_dump_json(),
+                            _narrowed(record.score, score).model_dump_json(),
                             record.id,
                         ),
                     )

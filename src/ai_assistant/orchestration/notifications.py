@@ -328,11 +328,12 @@ class NotificationWriteStage:
             produced where ADR-0130 §8 required one.
 
         Raises:
-            ValueError: If the record's score is one no write may carry, or derives a
-                home the run's sight does not see: a candidate of no voice but a
-                stranger's, say, whose record would land in the shared things beside a
-                run of the owner's domain. The store refuses it before its atomic act
-                (ADR-0388 §6:2): nothing is ruled, written or handed off.
+            ValueError: If the record's score is one no write may carry, or, where the
+                store withholds, derives a home the run's sight does not see: a
+                candidate of no voice but a stranger's, say, whose record would land in
+                the shared things beside a run of the owner's domain. The store refuses
+                it before its atomic act (ADR-0388 §6:2): nothing is ruled, written or
+                handed off. Counting, the store answers as unbound (§1).
             NotificationStoreError: If the store cannot be read or written, or the
                 owner's zone could not be read from the person-model store
                 (:class:`RulingPolicy`). Nothing was ruled and nothing was handed
@@ -359,8 +360,9 @@ class NotificationWriteStage:
         placement = home_score(home, at=candidate.noticed_at)
         if zone_score is not None:
             placement = Placement.narrowest_of((placement, zone_score))
-        # ADR-0388 §6:2: the store bound to the run's sight makes the write only where that
-        # sight sees the home the record lands in, the one its score derives (ADR-0417 §9).
+        # ADR-0388 §6:2: the store bound to the run's sight and withholding makes the write
+        # only where that sight sees the home the record lands in, the one its score
+        # derives (ADR-0417 §9); counting, it answers as unbound (§1).
         ruling = await store.admit(candidate, score=rule_score(placement), policy=policy)
         await hand_off(self._outbox, ruling, candidate)
         return ruling

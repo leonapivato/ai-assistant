@@ -57,14 +57,20 @@ and a version's inside the version's own record, beside the identities it holds.
 stores a home, a placement, a say or a level: each is derived from the score on read
 (§9:2). A log line carries its story's score, and a kept summary its version's; neither
 holds one of its own. Each minting write records the score it is handed, refused first with
-``ValueError`` where :func:`~ai_assistant.core.types.checked_stamps` refuses it: the story
-a split mints takes its own with its source's, and a summary version its draft's with
-those of each note it takes in, each version its run read and the version it replaces,
-taken together (:func:`~ai_assistant.core.types.scores_together`); a merge takes the
-absorbed story's score into the target's; a story given a story member takes the member's
-into its own, each story holding a narrowed story taking it in the same step (ADR-0390
-§5:5); and every other write that changes a story takes the score its rule gives into it
-(ADR-0417 §4:5). A row whose score is missing or does not read as one a write may store
+``ValueError`` where :func:`~ai_assistant.core.types.checked_stamps` refuses it, and a
+summary version takes its draft's with those of each note it takes in, each version its
+run read and the version it replaces, taken together
+(:func:`~ai_assistant.core.types.scores_together`). **A story's score is its creating
+write's** (reading 30, ruling A7 for the length of the format step's build, ADR-0433): a
+later write adds no speaker to it, so its derived home, say and level never change
+(ADR-0431 §2:3). A write that changes a story narrows its privacy alone
+(:func:`~ai_assistant.core.types.narrowed_to`, a stamp under each speaker it already
+holds): a link, an unlink, a move and a flag's decision to the privacy of the score their
+rule gives, a merge's target to the absorbed story's privacy too, a story given a story
+member to the member's, each story holding a narrowed story narrowed in the same step
+(ADR-0390 §5:5); the story a split mints takes its source's score narrowed to the privacy
+of the score the split's rule gives, as the source is. A note's write leaves its story's
+score as it is. A row whose score is missing or does not read as one a write may store
 (:func:`~ai_assistant.memory._home_columns.stored_score`) is corrupt, never anyone's.
 
 **A story's home is derived from its score** (ADR-0383 §3, ADR-0417 §9:2,
@@ -176,6 +182,8 @@ from ai_assistant.core.types import (
     home_may_be_written,
     home_say,
     home_score,
+    narrowed_to,
+    privacy_of,
     scores_together,
     story_members,
     story_note_ids,
@@ -204,7 +212,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
-    from ai_assistant.core.types import Sight
+    from ai_assistant.core.types import Sight, Viewers
 
 #: This store's code in ADR-0383 §11:1's count event.
 STORE_CODE: Final = "stories"
@@ -691,23 +699,23 @@ def _migrate(conn: sqlite3.Connection, version: int) -> None:
             step(conn)
 
 
-#: Every table a file at an earlier layout may hold once the earlier steps have run, each
-#: made again by :data:`_SCHEMA` after :func:`_migrate_10` drops it.
-_TABLES: Final = ("stories", "members", "log", "ticks", "notes", "summaries", "versions")
-
-
 def _migrate_10(conn: sqlite3.Connection) -> None:
     """ADR-0417's format step, in the caller's transaction (§8:2, §8:3, §8:6).
 
     Run after every earlier step (§8:8), under the owner's ruling recorded on issue
-    #3998. It decodes nothing: every table the file holds is dropped with its indexes and
-    triggers (dropping a table fires none of them), the log's counter going with it, and
-    :data:`_SCHEMA` makes them again as it does in a file first created, so the store
-    holds what a store first created holds and no other record. With ``secure_delete``
-    on, what the dropped pages held leaves the file.
+    #3998. It decodes nothing: every table the file holds, any no build of this store made
+    among them, is dropped with its indexes and triggers (dropping a table fires none of
+    them), the log's counter going with it, and :data:`_SCHEMA` makes the store's again as
+    it does in a file first created, so the store holds what a store first created holds
+    and no other record or table. With ``secure_delete`` on, what the dropped pages held
+    leaves the file.
     """
-    for table in _TABLES:
-        conn.execute(f"DROP TABLE IF EXISTS {table}")
+    for (table,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+    ).fetchall():
+        # A quoted identifier, its own quotes doubled, so any name SQLite holds drops.
+        conn.execute(f'DROP TABLE IF EXISTS "{str(table).replace('"', '""')}"')
 
 
 def _run(conn: sqlite3.Connection, statements: Sequence[str]) -> None:
@@ -1754,8 +1762,8 @@ class SqliteStoryStore:
     ) -> list[str]:
         """Write one ``decided`` line on each story the flag concerns, as they now stand.
 
-        A ``decided`` line changes the story it is written on, so each takes ``score`` into
-        its own, where the deciding write's rule gives one (ADR-0417 §4:5).
+        A ``decided`` line changes the story it is written on, so each is narrowed to the
+        privacy of ``score``, where the deciding write's rule gives one (:meth:`_narrow`).
         """
         decided = _Stamp(actor=stamp.actor, trigger=None, at=stamp.at)
         concerned = self._concerned(conn, flag)
@@ -1784,43 +1792,48 @@ class SqliteStoryStore:
             ),
         )
         if member.kind is StoryMemberKind.STORY:
-            # ADR-0390 §5:5: the write that adds a name takes the named story's score into
-            # the naming story's, narrowing every story naming it in turn.
+            # ADR-0390 §5:5: the write that adds a name narrows the naming story to the
+            # named one's privacy, narrowing every story naming it in turn.
             named = self._stored_header(conn, member.id)
             if named is not None:
-                self._narrow(conn, story_id, named.score)
+                self._narrow(conn, story_id, privacy_of(named.score))
 
-    def _narrow(self, conn: sqlite3.Connection, story_id: str, score: Score) -> None:
-        """Take ``score`` into ``story_id``'s, and into each story that names it.
+    def _narrow(self, conn: sqlite3.Connection, story_id: str, viewers: Viewers) -> None:
+        """Narrow ``story_id``'s privacy to ``viewers``, and narrow each story that names it.
 
-        ADR-0417 §4:5, ADR-0390 §5:5: a write that narrows a story narrows, in the same
-        step, each story holding it as a member, and so on up, each taking the score of the
-        story it holds into its own (:func:`~ai_assistant.core.types.scores_together`). A
-        score taken in that leaves a score as it was changes nothing further, so the walk
-        ends, a loop a later check refuses included: taking scores together only adds
-        stamps, and taking one in again leaves a score as it is. Every score is read and
-        written inside the caller's transaction, over every story the file holds
-        (ADR-0383 §7:11).
+        ADR-0390 §5:5, as the coordinator ruled it for the format step (A7, reading 30): a
+        header's score is its creating write's, and a later write that narrows a story adds
+        no speaker to it. The story takes, for each speaker its score already holds, a stamp
+        of that speaker at its own lowest sureness with ``viewers``
+        (:func:`~ai_assistant.core.types.narrowed_to`), so its derived say, level and home
+        stay as they were (ADR-0431 §2:3) and its privacy is met with ``viewers``. In the
+        same step each story holding it as a member, and so on up, is narrowed to the
+        privacy of the story it holds. A narrowing that leaves a story's privacy as it was
+        changes nothing, so the walk ends, a loop a later check refuses included. Every
+        score is read and written inside the caller's transaction, over every story the
+        file holds (ADR-0383 §7:11).
         """
-        pending = [(story_id, score)]
+        pending = [(story_id, viewers)]
         while pending:
-            current, taken = pending.pop()
+            current, narrower = pending.pop()
             header = self._stored_header(conn, current)
             if header is None:
                 continue
-            together = scores_together(header.score, taken)
-            if together == header.score:
+            narrowed = narrowed_to(header.score, narrower)
+            privacy = privacy_of(narrowed)
+            if privacy == privacy_of(header.score):
                 continue
             conn.execute(
-                "UPDATE stories SET score = ? WHERE id = ?", (_score_text(together), current)
+                "UPDATE stories SET score = ? WHERE id = ?", (_score_text(narrowed), current)
             )
-            pending.extend((holder, together) for holder in self._holders(conn, current))
+            pending.extend((holder, privacy) for holder in self._holders(conn, current))
 
     def _narrow_each(self, conn: sqlite3.Connection, score: Score | None, *stories: str) -> None:
-        """Take ``score``, where a changing write's rule gives one, into each story named."""
+        """Narrow each story named to ``score``'s privacy, where a changing write gives one."""
         if score is not None:
+            viewers = privacy_of(score)
             for story_id in stories:
-                self._narrow(conn, story_id, score)
+                self._narrow(conn, story_id, viewers)
 
     def _remove(
         self, conn: sqlite3.Connection, story_id: str, member: StoryMember, stamp: _Stamp
@@ -2194,12 +2207,12 @@ class SqliteStoryStore:
             self._add(conn, holder, target_member, stamp)
             logged += 1
         conn.execute("UPDATE stories SET merged_into = ? WHERE id = ?", (target, absorbed))
-        # The target folds the absorbed story in, so it takes the absorbed story's score
-        # into its own, and every story naming the target narrows with it (ADR-0417 §4:5,
-        # ADR-0390 §5:5). The absorbed story's own score does not change.
+        # The target folds the absorbed story in, so it is narrowed to the absorbed story's
+        # privacy, and every story naming the target narrows with it (ADR-0390 §5:5). The
+        # absorbed story's own score does not change.
         gone = self._stored_header(conn, absorbed)
         assert gone is not None  # noqa: S101 — the refusals found it
-        self._narrow(conn, target, gone.score)
+        self._narrow(conn, target, privacy_of(gone.score))
         # The absorbed story's notes go with it (ADR-0300 §3:12).
         rows = conn.execute(
             "SELECT id FROM notes WHERE story_id = ? ORDER BY id", (absorbed,)
@@ -2278,13 +2291,14 @@ class SqliteStoryStore:
                 return StoryOutcome(refusal=refused)
             source = self._header(conn, story_id)
             assert source is not None  # noqa: S101 — the story refusal above found it
-            # The story a split mints takes the score its caller's rule gives it with the
-            # score of the story it is split from, which it is written from, so that
-            # story's home (ADR-0417 §6's row, ADR-0386 §2:3).
-            split_off = self._mint(conn, stamp, scores_together(score, source.score))
-            # ADR-0417 §4:5: the story split is changed by the write too, so it takes the
-            # score the write's rule gives into its own.
-            self._narrow(conn, story_id, score)
+            # The story a split mints is written from the story it is split from: it takes
+            # that story's score narrowed to the privacy of the score its caller's rule
+            # gives, so that story's home, say and level (ADR-0386 §2:3) and the two
+            # privacies met, adding no speaker (A7).
+            narrower = privacy_of(score)
+            split_off = self._mint(conn, stamp, narrowed_to(source.score, narrower))
+            # The story split is changed by the write too, so it is narrowed alike.
+            self._narrow(conn, story_id, narrower)
             self._append(conn, story_id, StoryChange.SPLIT_OFF, stamp, other=split_off)
             self._append(conn, split_off, StoryChange.SPLIT_OFF, stamp, other=story_id)
             for member in moved:
