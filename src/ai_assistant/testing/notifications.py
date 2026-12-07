@@ -70,6 +70,7 @@ from ai_assistant.core.types import (
     Score,
     SightMode,
     checked_stamps,
+    derived_home,
     describe_untrusted,
     home_score,
     minute_of_day,
@@ -631,13 +632,22 @@ class FakeNotificationStore:
         Raises:
             TypeError: If ``score`` or the candidate's is no score.
             ValueError: If the record's score is one
-                :func:`~ai_assistant.core.types.checked_stamps` refuses, before the
-                critical section: nothing is ruled or written (ADR-0386 §6:2).
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, or, bound to a
+                sight, derives a home that sight does not see (ADR-0388 §6:2), before
+                the critical section: nothing is ruled or written (ADR-0386 §6:2).
         """
         # ADR-0417 §6, §10:1: the candidate's score with the rule's, judged whole first.
         record_score = checked_stamps(
             scores_together(checked_stamps(candidate.score), checked_stamps(score))
         )
+        # ADR-0388 §6:2: made only where this store's sight sees the home the record
+        # lands in, the one its score derives (ADR-0417 §9).
+        if self._sight is not None and not self._sight.sees(derived_home(record_score)):
+            msg = (
+                "an admission whose record lands in a home the store's sight does not see "
+                "is not made (ADR-0388 §6:2)"
+            )
+            raise ValueError(msg)
         async with self._lock:
             await asyncio.sleep(0)  # the suspension a real store's I/O has anyway
             now = self._now()

@@ -24,6 +24,7 @@ from ai_assistant.core.types import (
     ClassReach,
     DataTier,
     NotificationCandidate,
+    NotificationCondition,
     NotificationDispositionKind,
     NotificationPreferences,
     NotificationReach,
@@ -31,6 +32,8 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     RecordHome,
+    Score,
+    SightMode,
     rule_score,
     scores_together,
 )
@@ -42,7 +45,7 @@ from ai_assistant.testing import (
     FakeNotificationPolicy,
     FakeNotificationStore,
 )
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, STRANGERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import NotificationOutbox, NotificationPolicy
@@ -68,8 +71,10 @@ class _BrokenOutbox:
         raise NotificationOutboxError(msg)
 
 
-def _candidate(*, key: str = "k-1", expires_at: datetime | None = None) -> NotificationCandidate:
-    """One well-formed candidate, perishable by default."""
+def _candidate(
+    *, key: str = "k-1", expires_at: datetime | None = None, score: Score = OWNERS_STAMPS
+) -> NotificationCandidate:
+    """One well-formed candidate, perishable by default, of the owner's voice by default."""
     return NotificationCandidate(
         candidate_key=key,
         producer="test-producer",
@@ -79,7 +84,7 @@ def _candidate(*, key: str = "k-1", expires_at: datetime | None = None) -> Notif
         expires_at=expires_at if expires_at is not None else _NOW.replace(hour=10),
         confidence=0.9,
         sensitivity=DataTier.PERSONAL,
-        score=OWNERS_STAMPS,
+        score=score,
     )
 
 
@@ -319,3 +324,52 @@ async def test_the_record_is_scored_for_its_home_s_people_when_it_was_noticed() 
         rule_score(Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)),
     )
     assert record.placement.reach == PeopleSet.owner()
+
+
+@pytest.mark.parametrize("mode", list(SightMode))
+async def test_a_candidate_of_a_stranger_s_voice_alone_is_refused_and_nothing_is_written(
+    mode: SightMode,
+) -> None:
+    """ADR-0388 §6:2: the write is made only where the run's sight sees its record's home.
+
+    A candidate no one but a stranger speaks in makes a record whose score derives the
+    shared things (ADR-0417 §9), beside a run of the owner's domain whose sight does not
+    see them: the store refuses it before its atomic act, in either mode, so nothing is
+    ruled, written or handed off.
+    """
+    store = FakeNotificationStore(now=lambda: _NOW, sight_mode=mode)
+    await store.set_preferences(
+        NotificationPreferences(
+            reaches=(ClassReach(notification_class=_CLASS, reach=NotificationReach.INTERRUPT),)
+        )
+    )
+    outbox = FakeNotificationOutbox(records=store, now=lambda: _NOW)
+    stage = _stage(store, policy=FakeNotificationPolicy(), outbox=outbox)
+
+    with pytest.raises(ValueError, match=r"ADR-0388 §6:2"):
+        await stage.offer(_candidate(score=STRANGERS_STAMPS))
+
+    assert await store.held(limit=10) == []
+    assert await outbox.claim() is None
+
+
+async def test_a_withholding_store_still_drops_a_duplicate_and_an_offer_over_the_cap() -> None:
+    """ADR-0388 §6, ADR-0130 §7, §8: the limits are whole for the run's own home.
+
+    Bound to the run's sight and withholding, the store reads the records it holds, the
+    owner's domain's: a second offer of a key is dropped and an offer over a cap of one
+    is dropped on the cap, as before the format step.
+    """
+    store = FakeNotificationStore(now=lambda: _NOW, sight_mode=SightMode.WITHHOLD, cap=1)
+    stage = _stage(store, policy=FakeNotificationPolicy(), outbox=None)
+
+    first = await stage.offer(_candidate(key="same"))
+    duplicate = await stage.offer(_candidate(key="same"))
+    over = await stage.offer(_candidate(key="other"))
+
+    assert first.kind is NotificationDispositionKind.HOLD
+    assert duplicate.kind is NotificationDispositionKind.DROP
+    assert duplicate.reason is NotificationCondition.DUPLICATE
+    assert over.kind is NotificationDispositionKind.DROP
+    assert over.reason is NotificationCondition.AT_CAP
+    assert [record.id for record in await store.held(limit=10)] == [first.notification_id]

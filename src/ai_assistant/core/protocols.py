@@ -9842,8 +9842,12 @@ class NotificationStore(Protocol):
         Raises:
             ValueError: If the record's score is one
                 :func:`~ai_assistant.core.types.checked_stamps` refuses (ADR-0417
-                §10:1). Raised before the atomic act: the policy is not asked, and no record
-                and no unit of budget is written (ADR-0386 §6:2).
+                §10:1), or, for a store bound to a sight, derives a home that sight does
+                not see (ADR-0388 §6:2: the cap and the duplicate lookup are figures of
+                the records the bound store holds, so the write is made only where its
+                sight sees the home the record lands in, the one its score derives under
+                ADR-0417 §9). Raised before the atomic act: the policy is not asked, and
+                no record and no unit of budget is written (ADR-0386 §6:2).
             NotificationStoreError: If the store cannot be read or written.
         """
         ...
@@ -10243,9 +10247,10 @@ class NotificationStore(Protocol):
           records it holds under the key, and the cap counts the actionable records it
           holds (§8:1, §8:2), so a withheld record neither suppresses an offer nor fills a
           slot, and no admission drops, displaces or changes a record it does not hold,
-          as the cap never evicts and a ``DROP`` writes nothing. The record it writes
-          carries the ``home`` it is handed, whether or not the sight sees it (§4).
-          The cap and the duplicate lookup are limits of ADR-0388 §6:1: a check a write
+          as the cap never evicts and a ``DROP`` writes nothing. In either mode it writes
+          no record of a home the sight does not see, the home its score derives
+          (ADR-0417 §9): the admission is refused before the act (ADR-0388 §6:2). The
+          cap and the duplicate lookup are limits of ADR-0388 §6:1: a check a write
           makes over records other than the one written, a cap, a count, a chain or
           pending limit, or whether an equal record is already waiting or already done,
           is a figure of the records the bound store holds (§7:2, §8:1), and is none of

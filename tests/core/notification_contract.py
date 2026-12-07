@@ -2583,6 +2583,81 @@ class NotificationStoreContract(ABC):
         assert record is not None
         assert record.home == RecordHome.owners()
 
+    async def test_a_withholding_binding_drops_a_duplicate_and_refuses_over_its_cap(
+        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
+    ) -> None:
+        """ADR-0388 §6:1, §6:2; ADR-0130 §7, §8: the limits hold whole for the home it sees.
+
+        Bound to a run over the owner's domain and withholding, with a cap of one, the
+        store holds the owner's records: a second offer of a key is dropped as a
+        duplicate, and an offer of another key is dropped on the cap, as before the
+        format step; one record is written.
+        """
+        clock = MutableClock()
+        store = sight_factory(mode=SightMode.WITHHOLD, now=clock, cap=1)
+        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        first = await bound.admit(
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
+        )
+        duplicate = await bound.admit(
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
+        )
+        over = await bound.admit(candidate(key="k2"), policy=policy, score=rule_score(OWNERS_SCORE))
+        assert first.kind is NotificationDispositionKind.HOLD
+        assert (duplicate.kind, duplicate.reason) == (
+            NotificationDispositionKind.DROP,
+            NotificationCondition.DUPLICATE,
+        )
+        assert (over.kind, over.reason) == (
+            NotificationDispositionKind.DROP,
+            NotificationCondition.AT_CAP,
+        )
+        assert [record.id for record in await store.held()] == [first.notification_id]
+
+    @pytest.mark.parametrize("mode", list(SightMode))
+    async def test_an_admission_whose_record_lands_outside_the_sight_is_refused(
+        self, sight_factory: SightStoreFactory, policy: NotificationPolicy, mode: SightMode
+    ) -> None:
+        """ADR-0388 §6:2: the write is made only where the sight sees the record's home.
+
+        A candidate whose only speaker is Unknown makes a record whose score derives the
+        shared things (ADR-0417 §9). Bound to a run over the owner's domain, in either
+        mode, the store refuses it before its atomic act: twice offered, neither is
+        written, so nothing lands in a home the sight's limits do not read, and no unit
+        of budget is spent; the same offer through a run over the shared things is made.
+        """
+        clock = MutableClock()
+        store = sight_factory(mode=mode, now=clock)
+        await store.set_preferences(
+            NotificationPreferences(
+                interruption_budget=1,
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+            )
+        )
+        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        for _ in range(2):
+            with pytest.raises(ValueError, match=r"ADR-0388 §6:2"):
+                await bound.admit(
+                    candidate(
+                        key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS
+                    ),
+                    policy=policy,
+                    score=rule_score(OWNERS_SCORE),
+                )
+        assert await store.held() == []
+        spent = await bound.admit(
+            candidate(key="k2", expires_at=NOW + timedelta(days=1)),
+            policy=policy,
+            score=rule_score(OWNERS_SCORE),
+        )
+        assert spent.kind is NotificationDispositionKind.INTERRUPT
+        shared = await store.bound(SIGHTS["run-over-the-shared-things"]).admit(
+            candidate(key="k1", score=A_STRANGERS_STAMPS),
+            policy=policy,
+            score=rule_score(OWNERS_SCORE),
+        )
+        assert shared.notification_id is not None
+
     async def test_the_budget_is_spent_alike_bound_or_not(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
