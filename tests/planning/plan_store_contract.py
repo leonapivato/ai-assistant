@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     PLACED_CAPABILITY,
+    UNKNOWN,
     ActivationEffect,
     ActivationEffectClaim,
     ApprovalCard,
@@ -104,7 +105,8 @@ from ai_assistant.core.types import (
     derived_level,
     derived_reach,
     derived_say,
-    privacy_score,
+    holders_of,
+    privacy_of,
     rule_score,
     scores_together,
     with_hubs_stamp,
@@ -1617,6 +1619,14 @@ _WRITABLE_SCORES: Final[dict[str, Score]] = {
     ),
     "the-hubs-with-the-owners": with_hubs_stamp(OWNERS_STAMPS),
 }
+
+#: Unknown's stamp at anyone, and at one entity other than the hub alone (ADR-0417 §3:1):
+#: a public stranger's task, and one seen by that entity alone, for a replace's narrowing.
+_VIEWING_ENTITY: Final = "entity:" + "f" * 32
+_ANYONES_UNKNOWN: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+_ENTITYS_UNKNOWN: Final = Score.of(
+    Stamp(speaker=UNKNOWN, viewers=Viewers.named((_VIEWING_ENTITY,)))
+)
 
 
 #: Whom a say no write may carry names: a person other than the owner (ADR-0395 §2:5).
@@ -6200,44 +6210,77 @@ class PlanStoreContract:
         assert held.home == first.home
 
     @pytest.mark.parametrize(
-        ("spawned", "replaced", "mark"),
+        ("spawn", "replaced", "privacy", "mark"),
         [
             pytest.param(
-                "the-owners", "no-ones", PeopleSet.no_one(), id="the-owners-replacing-no-ones"
+                _WRITABLE_SCORES["the-owners"],
+                _WRITABLE_SCORES["no-ones"],
+                # Ruling A1: the owner alone speaks in the spawn, so §4:3 keeps the owner
+                # among the narrowing stamp's viewers; the meet (no one) is not reached.
+                Viewers.named((OWNER_PERSON_ID,)),
+                PeopleSet.no_one(),
+                id="the-owners-replacing-no-ones",
             ),
             pytest.param(
-                "the-owners-for-anyone",
-                "the-owners",
+                _WRITABLE_SCORES["the-owners-for-anyone"],
+                _WRITABLE_SCORES["the-owners"],
+                Viewers.named((OWNER_PERSON_ID,)),
                 PeopleSet.owner(),
                 id="anyones-replacing-the-owners",
             ),
             pytest.param(
-                "the-owners",
-                "the-owners-for-anyone",
+                _WRITABLE_SCORES["the-owners"],
+                _WRITABLE_SCORES["the-owners-for-anyone"],
+                Viewers.named((OWNER_PERSON_ID,)),
                 PeopleSet.owner(),
                 id="the-owners-replacing-anyones",
+            ),
+            pytest.param(
+                _WRITABLE_SCORES["the-hubs-with-the-owners"],
+                _WRITABLE_SCORES["no-ones"],
+                Viewers.no_one(),
+                PeopleSet.no_one(),
+                id="the-hubs-with-the-owners-replacing-no-ones",
+            ),
+            pytest.param(
+                _ANYONES_UNKNOWN,
+                _WRITABLE_SCORES["no-ones"],
+                Viewers.no_one(),
+                PeopleSet.no_one(),
+                id="a-public-strangers-replacing-no-ones",
+            ),
+            pytest.param(
+                _ANYONES_UNKNOWN,
+                _ENTITYS_UNKNOWN,
+                Viewers.named((_VIEWING_ENTITY,)),
+                PeopleSet.no_one(),
+                id="a-public-strangers-replacing-an-entitys-alone",
             ),
         ],
     )
     async def test_a_replace_narrows_by_the_replaced_tasks_privacy_its_say_the_spawns(
-        self, store: PlanStore, spawned: str, replaced: str, mark: PeopleSet
+        self, store: PlanStore, spawn: Score, replaced: Score, privacy: Viewers, mark: PeopleSet
     ) -> None:
         """ADR-0393 §4:3, ADR-0417 §6's plans row: a replace takes the replaced task's places,
-        so its task's score is the spawn's taken together with the hub's stamp carrying the
-        replaced one's privacy (:func:`~ai_assistant.core.types.privacy_score`): its say
-        and level stay the spawn's alone (ADR-0395 §4:1), and its mark, derived from the
-        score (§9:2), is the meet of the two privacies, where the built one was the
-        spawn's alone (the PR's reading 44)."""
-        old = await _written(store, "t-old", score=_WRITABLE_SCORES[replaced])
+        so its task's score is the spawn's narrowed to the replaced one's privacy under the
+        spawn's own speakers (ruling A1, :func:`~ai_assistant.core.types.narrowed_to`): every
+        stamp of the spawn kept and no speaker added, so its say and level stay the spawn's
+        alone (ADR-0395 §4:1); its privacy is the meet, the hub never added beside it, no
+        one and an entity alone included, save where the spawn's one speaker is a person
+        §4:3 keeps among the viewers; and its mark, derived from the score (§9:2), is the
+        meet of the two privacies, where the built one was the spawn's alone (the PR's
+        reading 44)."""
+        await _written(store, "t-old", score=replaced)
 
-        new = await _written(store, "t-new", replaces="t-old", score=_WRITABLE_SCORES[spawned])
+        new = await _written(store, "t-new", replaces="t-old", score=spawn)
 
-        spawn = _WRITABLE_SCORES[spawned]
-        assert new.score == scores_together(spawn, privacy_score(old.score))
+        assert set(spawn.stamps) <= set(new.score.stamps)
+        assert holders_of(new.score) == holders_of(spawn)
+        assert privacy_of(new.score) == privacy
         assert (new.say, new.level) == (derived_say(spawn), derived_level(spawn))
-        assert new.mark == mark == derived_reach(scores_together(spawn, old.score))
+        assert new.mark == mark
         (held_old,) = await store.scheduled_tasks(["t-old"])
-        assert held_old.score == _WRITABLE_SCORES[replaced]
+        assert held_old.score == replaced
 
 
 #: A person whose domain no sight :data:`SIGHTS` holds sees: whom a task or a request

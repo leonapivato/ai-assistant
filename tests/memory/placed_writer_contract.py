@@ -40,8 +40,11 @@ from ai_assistant.core.errors import (
     MemoryStoreStaleError,
 )
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Attestation,
     ChannelContext,
     ChannelIdentity,
@@ -84,18 +87,23 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    Score,
     Sight,
     SightMode,
     SituationLabel,
+    Stamp,
     StatementPart,
     SupportDirection,
     SupportHolder,
     SupportOrigin,
+    Sureness,
     UnderstandingOmission,
     UserConfirmation,
     Validity,
+    Viewers,
     WholeTextReply,
     belief_summary,
+    privacy_of,
     reach_score,
     said_score,
 )
@@ -138,6 +146,19 @@ _TOM: Final = SupportHolder.person("tom")
 _OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
 _PAGE_ID: Final = "santa-maria-staff-page"
 _PAGE: Final = SupportHolder.source(_PAGE_ID, claimed=False)
+
+#: Stamps a fold's case states its scores in (ADR-0417 §4), written out so a case asserts
+#: the exact stamps a fold keeps (rulings A1 and A4), never a value derived back.
+_OWNER_ANYONE: Final = Stamp(
+    speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL
+)
+_UNKNOWN_ANYONE: Final = Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())
+#: The hub's stamp with the hub alone its viewers: a record the hub alone may view.
+_HUB_ONLY: Final = Stamp(
+    speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
+)
+#: An entity other than the hub, as a viewer (ADR-0417 §3:1).
+_VIEWING_ENTITY: Final = "entity:" + "a" * 32
 
 #: The composition-root numbers the label cases wire a writer with.
 _BOUNDS: Final = LabelBounds(max_labels=3, max_chars=40, min_distance=0.1)
@@ -1899,6 +1920,127 @@ class PlacedWriterContract:
         folded = Placement(reach=meet.reach, set_by=PlacementSetter.DERIVED)
         assert (await _all(store))["m-porto"].placement == folded
         assert (await _all(store))["m-porto"].placement.reach == PeopleSet.owner()
+
+    async def test_a_restating_fold_keeps_a_hub_only_stamp_its_target_holds(
+        self, make_placed_writer: PlacedWriterFactory
+    ) -> None:
+        """Ruling A4, ADR-0417 §4:5, ADR-0414 §5:8: a memory the owner said publicly and the
+        hub alone may view keeps the hub-only privacy when a public owner's proposal
+        restates it: the fold takes stamps in and drops none (a rebuild from its derived
+        say, level and placement would widen it to the owner)."""
+        store = await self._world("tom", "sam")
+        await store.add(
+            memory(
+                "m-porto",
+                "Ana lives in Porto",
+                _said("tom", _TOM),
+                score=Score.of(_OWNER_ANYONE, _HUB_ONLY),
+            )
+        )
+        porto = (await _all(store))["m-porto"]
+
+        result = await self._write(
+            make_placed_writer,
+            store,
+            _placed(
+                memory(
+                    "m-again",
+                    "Ana lives in Porto",
+                    _said("sam", _SAM),
+                    score=Score.of(_OWNER_ANYONE),
+                ),
+                _pair(porto, PlacedRelation.RESTATES),
+            ),
+        )
+
+        after = (await _all(store))["m-porto"]
+        assert result.folded == ("m-porto",)
+        # The narrowing at the proposal's privacy, anyone, is a stamp under each speaker
+        # the memory holds at anyone (ruling A1): the hub's own stamp among them.
+        assert after.score == Score.of(_OWNER_ANYONE, _HUB_ONLY, HUB_STAMP)
+        assert privacy_of(after.score) == Viewers.named((HUB_ENTITY_ID,))
+
+    async def test_a_restating_fold_narrows_its_target_to_the_proposals_privacy_exactly(
+        self, make_placed_writer: PlacedWriterFactory
+    ) -> None:
+        """Ruling A1, ADR-0217 §3, ADR-0417 §4:9: a fold narrows the memory to the meet of
+        its privacy and the proposal's, by a stamp under each speaker the memory holds,
+        an entity among the viewers kept and the hub not added; every stamp it held stays
+        and its say and level are as they were."""
+        store = await self._world("tom", "sam")
+        await store.add(
+            memory(
+                "m-porto",
+                "Ana lives in Porto",
+                _said("tom", _TOM),
+                score=Score.of(_OWNER_ANYONE, _UNKNOWN_ANYONE),
+            )
+        )
+        porto = (await _all(store))["m-porto"]
+        narrower = Viewers.named((_VIEWING_ENTITY, OWNER_PERSON_ID))
+
+        await self._write(
+            make_placed_writer,
+            store,
+            _placed(
+                memory(
+                    "m-again",
+                    "Ana lives in Porto",
+                    _said("sam", _SAM),
+                    score=Score.of(
+                        Stamp(speaker=OWNER_PERSON_ID, viewers=narrower, sureness=Sureness.NORMAL)
+                    ),
+                ),
+                _pair(porto, PlacedRelation.RESTATES),
+            ),
+        )
+
+        after = (await _all(store))["m-porto"]
+        assert after.score == Score.of(
+            _OWNER_ANYONE,
+            _UNKNOWN_ANYONE,
+            Stamp(speaker=OWNER_PERSON_ID, viewers=narrower, sureness=Sureness.NORMAL),
+            Stamp(speaker=UNKNOWN, viewers=narrower),
+        )
+        assert privacy_of(after.score) == narrower
+        assert (after.say, after.level) == (porto.say, porto.level)
+
+    async def test_a_restating_fold_of_the_owners_alone_keeps_the_owner_among_its_viewers(
+        self, make_placed_writer: PlacedWriterFactory
+    ) -> None:
+        """Ruling A1, ADR-0417 §4:3: where the owner alone speaks in the memory, the
+        narrowing stamp names the owner, so a proposal no one may view narrows it to the
+        owner, not to no one: the meet a valid score of the owner's alone cannot hold, and
+        the reach §9's conversion gave the built fold of a reach of no one."""
+        store = await self._world("tom", "sam")
+        await store.add(
+            memory(
+                "m-porto", "Ana lives in Porto", _said("tom", _TOM), score=Score.of(_OWNER_ANYONE)
+            )
+        )
+        porto = (await _all(store))["m-porto"]
+        no_ones = Score.of(
+            Stamp(
+                speaker=OWNER_PERSON_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID,)),
+                sureness=Sureness.NORMAL,
+            ),
+            Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()),
+        )
+
+        await self._write(
+            make_placed_writer,
+            store,
+            _placed(
+                memory("m-again", "Ana lives in Porto", _said("sam", _SAM), score=no_ones),
+                _pair(porto, PlacedRelation.RESTATES),
+            ),
+        )
+
+        after = (await _all(store))["m-porto"]
+        assert privacy_of(no_ones) == Viewers.no_one()
+        assert privacy_of(after.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert after.placement.reach == PeopleSet.owner()
 
     async def test_a_confirmed_supersede_on_a_stale_placement_writes_nothing(
         self, make_placed_writer: PlacedWriterFactory

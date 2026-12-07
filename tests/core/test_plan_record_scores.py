@@ -51,10 +51,10 @@ from ai_assistant.core.types import (
     derived_level,
     derived_reach,
     derived_say,
+    narrowed_to,
     plan_record_people_sets,
-    privacy_score,
+    privacy_of,
     rule_score,
-    scores_together,
 )
 from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_SAY, placed_home_stamps
@@ -222,17 +222,27 @@ def _stamped(speaker: str, *viewers: str) -> Score:
 
 
 def test_a_replaces_score_narrows_its_mark_to_the_meet_where_two_people_are_admitted() -> None:
-    """The PR's reading 44: a replace's task is scored as both plan stores score it, the
-    spawn's score taken together with the hub's stamp carrying the replaced task's privacy
-    (ADR-0417 §6's plans row, :func:`privacy_score`). Its say and level stay the spawn's,
-    and its derived mark is the meet of the two privacies, where the built mark was the
-    spawn's alone: with a second person admitted, a spawn seen by the owner and Sam
-    replacing a task seen by the owner alone gives a task marked for the owner alone."""
+    """The PR's reading 44, as ruling A1 gives it: a replace's task is scored as both plan
+    stores score it, the spawn's score narrowed to the replaced task's privacy under the
+    spawn's own speakers (ADR-0417 §6's plans row, :func:`narrowed_to`). Its say and level
+    stay the spawn's, and its derived mark is the meet of the two privacies, where the built
+    mark was the spawn's alone: with a second person admitted, a spawn seen by the owner and
+    Sam replacing a task seen by the owner alone gives a task seen by the owner alone, the
+    hub not added beside them."""
     spawn = _stamped(OWNER_PERSON_ID, OWNER_PERSON_ID, _SAM)
     replaced = _stamped(OWNER_PERSON_ID, OWNER_PERSON_ID)
 
-    task = _task().model_copy(update={"score": scores_together(spawn, privacy_score(replaced))})
+    task = _task().model_copy(update={"score": narrowed_to(spawn, privacy_of(replaced))})
 
     assert derived_reach(spawn) == PeopleSet.named(people=(OWNER_PERSON_ID, _SAM))
+    assert privacy_of(task.score) == Viewers.named((OWNER_PERSON_ID,))
+    assert task.score == Score.of(
+        *spawn.stamps,
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID,)),
+            sureness=Sureness.NORMAL,
+        ),
+    )
     assert task.mark == PeopleSet.named(people=(OWNER_PERSON_ID,))
     assert (task.say, task.level) == (derived_say(spawn), derived_level(spawn))

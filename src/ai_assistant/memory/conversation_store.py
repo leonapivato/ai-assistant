@@ -98,7 +98,7 @@ writes nothing. The replied message's home is the one its stored score derives, 
 whose score is missing or unreadable is another home than any a write carries, never
 read as the message's (§5:3). A message's home is not compared with its conversation's.
 A reply's score is its own taken together with the hub's stamp at the standing replied
-message's privacy (ADR-0390 §5:5, :func:`~ai_assistant.core.types.privacy_score`).
+message's privacy (ADR-0390 §5:5, :func:`~ai_assistant.core.types.narrowed_to`).
 
 **A store bound to a sight** (ADR-0383 §7:1). :meth:`SqliteConversationStore.bound`
 returns this store over the same connection, bound to a sight; whether it withholds or
@@ -196,8 +196,8 @@ from ai_assistant.core.types import (
     derived_placement,
     describe_untrusted,
     home_may_be_written,
-    privacy_score,
-    scores_together,
+    narrowed_to,
+    privacy_of,
     seen_by_score,
     stored_record_judged,
 )
@@ -1166,7 +1166,9 @@ def _drop_every_record(conn: sqlite3.Connection) -> None:
         )
     ]
     for table in tables:
-        conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+        # A quoted identifier, its own quotes doubled, so any name SQLite holds is dropped.
+        quoted = table.replace('"', '""')
+        conn.execute(f'DROP TABLE IF EXISTS "{quoted}"')
     if conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
     ).fetchone():
@@ -2703,11 +2705,11 @@ class SqliteConversationStore:
 
         ADR-0390 §5:5: a reply names the message it replies to, and the write that adds a
         name gives the naming record the meet of its privacy and the named one's: its own
-        score taken together with the hub's stamp at the replied message's privacy
-        (:func:`~ai_assistant.core.types.privacy_score`), which leaves its derived home,
-        say and level as they were (ADR-0417 §4:5). A deleted message is no longer held,
-        so its marker bounds nothing; a message that replies to nothing carries the score
-        it was handed.
+        score narrowed to the replied message's privacy, a stamp under each speaker it
+        already holds (:func:`~ai_assistant.core.types.narrowed_to`), which adds no speaker
+        and leaves its derived home, say and level as they were (ADR-0417 §4:5). A deleted
+        message is no longer held, so its marker bounds nothing; a message that replies to
+        nothing carries the score it was handed.
 
         Raises:
             ConversationStoreError: If the message replied to cannot be read, or its
@@ -2728,7 +2730,7 @@ class SqliteConversationStore:
         except ValueError as exc:
             msg = f"a stored message's score could not be decoded: {exc}"
             raise ConversationStoreError(msg) from exc
-        return scores_together(message.score, privacy_score(replied))
+        return narrowed_to(message.score, privacy_of(replied))
 
     async def delete_message(self, conversation_id: str, position: int) -> bool:
         """Delete one message, leaving its marker, in one ``IMMEDIATE`` transaction.

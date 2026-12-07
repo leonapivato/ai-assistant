@@ -34,14 +34,16 @@ from ai_assistant.core.types import (
     ProfileField,
     ProposedSuggestion,
     Say,
+    Score,
     SuggestionKind,
     SupportOrigin,
     Sureness,
     Validity,
+    Viewers,
     converted_score,
     derived_reach,
     derived_say,
-    privacy_score,
+    privacy_of,
     scores_together,
 )
 from ai_assistant.orchestration import person_panel
@@ -55,7 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from ai_assistant.core.protocols import PersonModelStore
-    from ai_assistant.core.types import Memory, MemoryRecord, PersonModel, PersonModelWrite, Score
+    from ai_assistant.core.types import Memory, MemoryRecord, PersonModel, PersonModelWrite
 
 pytestmark = pytest.mark.anyio
 
@@ -337,7 +339,8 @@ async def test_each_panel_act_is_scored_for_the_owner_s_people_at_the_engine_s_i
     A field and its change and a pin carry it; a removal, an acceptance and a dismissal
     take it with the score of the record they change (§4:5); the change an acceptance
     makes carries the suggestion's score as recorded (§4:14), narrowed in the same step
-    by the hub's stamp whose viewers are the acceptance's privacy (ADR-0390 §5:5).
+    to the acceptance's privacy under the suggestion's own speaker (ADR-0390 §5:5, ruling
+    A1): the owner's stamp at the owner alone, the hub not added beside them.
     """
     world = _World()
     await world.held(_fact("m:diet", "Eats no meat."), _fact("m:style", "Short answers."))
@@ -373,8 +376,9 @@ async def test_each_panel_act_is_scored_for_the_owner_s_people_at_the_engine_s_i
     taken = scores_together(anyones, OWNERS_STAMPS)
     assert person_panel.panel_score(_AT) == OWNERS_STAMPS
     exported = await people.export()
-    narrowed = scores_together(anyones, privacy_score(OWNERS_STAMPS))
+    narrowed = Score.of(*anyones.stamps, *OWNERS_STAMPS.stamps)
     assert [one.score for one in exported.changes] == [OWNERS_STAMPS, narrowed]
+    assert privacy_of(narrowed) == Viewers.named((OWNER_PERSON_ID,))
     assert derived_reach(narrowed) == PeopleSet.owner()
     assert derived_say(narrowed) == derived_say(anyones)
     assert [one.score for one in exported.pins] == [OWNERS_STAMPS]

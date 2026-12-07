@@ -138,7 +138,8 @@ from ai_assistant.core.types import (
     encodable_text,
     home_say,
     home_score,
-    privacy_score,
+    narrowed_to,
+    privacy_of,
     profile_score,
     said_taken_together,
     scores_together,
@@ -274,10 +275,6 @@ _SCHEMA: Final = (
     "score TEXT NOT NULL)",
     "CREATE INDEX suggestions_by_proposal ON suggestions(person_id, kind, field, value, memory_id)",
 )
-
-#: Every table a file at :data:`VOICED_PERSON_MODEL_SCHEMA_VERSION` or earlier holds, which
-#: ADR-0417's format step drops whole (§8:3).
-_TABLES: Final = ("persons", "fields", "changes", "pins", "marks", "suggestions")
 
 #: Each table's score column, as the upgrade from version 1 adds it (ADR-0393 §8:1). Each
 #: is nullable, so a file upgraded in place and one made at version 2 hold the same tables;
@@ -1069,9 +1066,10 @@ class SqlitePersonModelStore:
         Run after every earlier step, in order (§8:8), and decoding no record. Under the
         owner's ruling recorded on issue #3998 (§8:6), every record the file holds is
         dropped, and the store is left at its new label as :meth:`_create` first creates
-        it: every table dropped and made again, and the owner kept, as created, with a
-        profile that sets no field and carries the hub's stamp alone. The hub's seed is not
-        written again: it is written once, when a store is first created (ADR-0338 §3:7).
+        it: every table the file holds dropped, any no build of this store made among them,
+        the store's made again, and the owner kept, as created, with a profile that sets no
+        field and carries the hub's stamp alone. The hub's seed is not written again: it is
+        written once, when a store is first created (ADR-0338 §3:7).
         A file that holds no owner, one :meth:`clear` emptied, holds no one after it, as
         before. The label then advances, so an older build, which opens 4, refuses the file
         (ADR-0326 §5:3), and one log event gives how many records went.
@@ -1080,8 +1078,13 @@ class SqlitePersonModelStore:
             "SELECT created_at FROM persons WHERE id = ?", (OWNER_PERSON_ID,)
         ).fetchone()
         dropped = 0
-        for table in _TABLES:
-            dropped += conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]  # noqa: S608 — only constants are interpolated
+        for (name,) in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+        ).fetchall():
+            # A quoted identifier, its own quotes doubled, so any name SQLite holds drops.
+            table = '"' + str(name).replace('"', '""') + '"'
+            dropped += conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]  # noqa: S608 — a name the file itself lists, quoted
             conn.execute(f"DROP TABLE {table}")
         if owner is None:
             for statement in _SCHEMA:
@@ -1852,12 +1855,12 @@ class SqlitePersonModelStore:
                 return found
             proposed = found.proposed
             # The change a field's acceptance makes names the suggestion, so it carries the
-            # suggestion's score as it was recorded (ADR-0417 §4:14), taken together with the
-            # hub's stamp whose viewers are the acceptance's privacy: the suggestion narrows
+            # suggestion's score as it was recorded (ADR-0417 §4:14), narrowed to the
+            # acceptance's privacy under its own speakers (`narrowed_to`): the suggestion narrows
             # in this step, so the change and its part narrow with it (ADR-0390 §5:5).
             # Accepting is no review (ADR-0395 §3:6): the hub adds no speaker to the say and
             # level the person block chooses fields by (ADR-0410 §3:1).
-            named = scores_together(found.score, privacy_score(score))
+            named = narrowed_to(found.score, privacy_of(score))
             if proposed.kind is SuggestionKind.FIELD:
                 assert proposed.field is not None  # noqa: S101 — the type requires it
                 # §3:2: every write is validated, an accepted suggestion's included, against

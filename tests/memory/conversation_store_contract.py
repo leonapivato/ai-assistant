@@ -42,9 +42,12 @@ from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
     CHAT_SNAPSHOT_ENTRIES,
+    HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
+    UNKNOWN,
     ChatDevice,
     ConversationDeletedChange,
     ConversationStartedChange,
@@ -75,9 +78,8 @@ from ai_assistant.core.types import (
     Viewers,
     converted_score,
     derived_placement,
-    privacy_score,
+    privacy_of,
     rule_score,
-    scores_together,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.cancellation import held_at_its_first_await, settle
@@ -105,6 +107,9 @@ _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 #: set by derivation with no instant. What a record handed :data:`OWNERS_STAMPS`, or a score
 #: converted from :data:`OWNERS_SCORE`, reads back as its placement.
 _OWNERS_PLACED = derived_placement(OWNERS_STAMPS)
+
+#: An entity other than the hub, as the one viewer a message may have (ADR-0417 §3:1).
+_ENTITY_VIEWER: Final = "entity:" + "e" * 32
 
 #: Scores holding a stamp no write may store (ADR-0417 §10:1): another person speaking,
 #: and the owner speaking with another person among the viewers.
@@ -1250,6 +1255,114 @@ class ConversationStoreContract:
             if isinstance(one, TranscriptMessage)
         }
         assert scores == {2: _OWNERS_PLACED, 3: _OWNERS_PLACED, 4: Placement()}
+        privacies = {
+            one.position: privacy_of(one.score)
+            for one in page.entries
+            if isinstance(one, TranscriptMessage)
+        }
+        assert privacies == {
+            2: Viewers.named((OWNER_PERSON_ID,)),
+            3: Viewers.named((OWNER_PERSON_ID,)),
+            4: Viewers.anyone(),
+        }
+
+    async def test_a_public_reply_to_an_owner_private_message_is_seen_by_the_owner_alone(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0390 §5:5, ADR-0417 §4:9, ruling A1: the owner's public reply to a message
+        the owner alone sees is narrowed under its own speaker to that message's privacy:
+        seen by the owner alone, the hub not added beside them, with every stamp it was
+        handed kept and its say, level and home as they were."""
+        conversation_id = await _chat(store)
+        await store.append_message(conversation_id, _answered("Narrow."))
+        public = Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+        reply = _said("Open.", message_id="m-1", replies_to=1).model_copy(
+            update={"score": Score.of(public)}
+        )
+
+        await store.append_message(conversation_id, reply)
+
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        replied = page.entries[1]
+        assert isinstance(replied, TranscriptMessage)
+        assert replied.score == Score.of(public, *OWNERS_STAMPS.stamps)
+        assert privacy_of(replied.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (replied.say, replied.level, replied.home) == (
+            OWNERS_SAY,
+            Sureness.NORMAL,
+            RecordHome.owners(),
+        )
+
+    @pytest.mark.parametrize(
+        ("replied_viewers", "privacy"),
+        [
+            pytest.param(Viewers.no_one(), Viewers.no_one(), id="to-no-one"),
+            pytest.param(
+                Viewers.named((_ENTITY_VIEWER,)),
+                Viewers.named((_ENTITY_VIEWER,)),
+                id="to-an-entity-alone",
+            ),
+        ],
+    )
+    async def test_a_reply_of_two_speakers_is_narrowed_to_no_one_or_an_entity_exactly(
+        self, store: ConversationStore, replied_viewers: Viewers, privacy: Viewers
+    ) -> None:
+        """Ruling A1, ADR-0417 §4:9: a reply whose score holds Unknown beside the hub is
+        narrowed to the replied message's privacy exactly, no one or an entity alone, and
+        no viewer is added."""
+        conversation_id = await _chat(store)
+        shared = Score.of(Stamp(speaker=UNKNOWN, viewers=replied_viewers))
+        await store.append_message(
+            conversation_id,
+            _said("Who?", message_id="m-1").model_copy(update={"score": shared}),
+        )
+        handed = Score.of(HUB_STAMP, Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+        reply = _answered("Them.", replies_to=1).model_copy(update={"score": handed})
+
+        await store.append_message(conversation_id, reply)
+
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        answered = page.entries[1]
+        assert isinstance(answered, TranscriptMessage)
+        assert set(handed.stamps) <= set(answered.score.stamps)
+        assert privacy_of(answered.score) == privacy
+        assert (answered.say, answered.level, answered.home) == (
+            Say.a_stranger(),
+            Sureness.NONE,
+            RecordHome.shared(),
+        )
+
+    async def test_the_hubs_reply_alone_names_the_hub_beside_the_replied_privacy(
+        self, store: ConversationStore
+    ) -> None:
+        """Ruling A1, ADR-0417 §4's closing paragraph: a reply whose only speaker is the hub
+        keeps ``entity:hub`` among its named viewers (§4:3), so narrowed to a message seen
+        by no one it is seen by the hub alone, and nothing else is added."""
+        conversation_id = await _chat(store)
+        shared = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+        await store.append_message(
+            conversation_id,
+            _said("Who?", message_id="m-1").model_copy(update={"score": shared}),
+        )
+        reply = _answered("Them.", replies_to=1).model_copy(update={"score": Score.of(HUB_STAMP)})
+
+        await store.append_message(conversation_id, reply)
+
+        page = await store.transcript(conversation_id)
+        assert page is not None
+        answered = page.entries[1]
+        assert isinstance(answered, TranscriptMessage)
+        assert answered.score == Score.of(
+            HUB_STAMP,
+            Stamp(
+                speaker=HUB_ENTITY_ID,
+                viewers=Viewers.named((HUB_ENTITY_ID,)),
+                sureness=Sureness.NORMAL,
+            ),
+        )
+        assert privacy_of(answered.score) == Viewers.named((HUB_ENTITY_ID,))
 
     @pytest.mark.parametrize("score", _UNSTORABLE, ids=list(_UNSTORABLE_IDS))
     async def test_a_score_no_write_may_carry_is_refused_before_any_write(
@@ -2283,13 +2396,12 @@ class ConversationStoreContract:
                 text="Which weekend?",
                 replies_to=1,
                 # ADR-0390 §5:5: a reply is narrowed to the privacy of the message it
-                # replies to, by the hub's stamp at that privacy (ADR-0417 §4:9).
-                score=scores_together(
-                    converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
-                    privacy_score(converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE)),
-                ),
+                # replies to under its own speaker (ruling A1): the owner's stamp at the
+                # owner's privacy is the one it holds already, so its score is as handed.
+                score=OWNERS_STAMPS,
             ),
         )
+        assert converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE) == OWNERS_STAMPS
 
     async def test_a_repeated_send_is_the_same_message(self, store: ConversationStore) -> None:
         """§4:2: the same device and id is one entry and one change, at one position."""

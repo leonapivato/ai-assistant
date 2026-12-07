@@ -52,7 +52,6 @@ from ai_assistant.core.types import (
     ConflictRelation,
     DataTier,
     EpisodicMemory,
-    LevelField,
     Memory,
     MemoryDecisionKind,
     MemoryIngestResult,
@@ -65,16 +64,17 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     MemoryWriterName,
-    SayField,
+    Score,
     SituationLabel,
     SupportDirection,
     SupportOrigin,
     Validity,
+    Viewers,
     names_not_given,
     part_episode,
     record_band,
-    said_anew,
-    said_folded,
+    score_taken_in,
+    speakers_under,
     stamped_support,
 )
 from ai_assistant.testing._home_guard import (
@@ -595,8 +595,7 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
         msg = f"cannot retire {target.id!r}: {exc}"
         raise MemoryStoreError(msg) from exc
     # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
-    say, level = said_folded(ended, successor.say, successor.level)
-    return said_anew(ended, say=say, level=level)
+    return score_taken_in(ended, speakers_under(successor.score, Viewers.anyone()))
 
 
 def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Memory:
@@ -647,10 +646,7 @@ def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Mem
         msg = f"cannot reinforce {target.id!r}: {fault}"
         raise MemoryStoreError(msg)
     # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels.
-    say, level = said_folded(target, incoming.say, incoming.level)
-    return said_anew(
-        folded, placement=target.placement.folded_with(incoming.placement), say=say, level=level
-    )
+    return score_taken_in(folded, incoming.score)
 
 
 @dataclass(frozen=True, slots=True)
@@ -661,7 +657,7 @@ class _Retiring:
     cited: MemorySupport
     at: datetime
     by: MemoryWriterName
-    said: tuple[SayField, LevelField]
+    said: Score
 
     def write(self, successor: str | None) -> MemoryWrite:
         """The retired memory's write, conditional on its revision as read (§5:4).
@@ -678,9 +674,8 @@ class _Retiring:
             msg = f"refusing to retire {retired.id!r}: {exc}"
             raise MemoryStoreError(msg) from exc
         # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
-        say, level = said_folded(record, *self.said)
         return MemoryWrite(
-            record=said_anew(record, say=say, level=level),
+            record=score_taken_in(record, speakers_under(self.said, Viewers.anyone())),
             mode=MemoryWriteMode.IF_UNCHANGED,
             expected_revision=retired.revision,
         )
@@ -1026,7 +1021,7 @@ class FakeMemoryWriter:
             cited=cited,
             at=self._now_utc(),
             by=proposed.operations[0].by,
-            said=(proposed.say, proposed.level),
+            said=proposed.score,
         )
         retiring.write(proposed.id)
         return retiring

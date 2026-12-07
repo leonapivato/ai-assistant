@@ -55,9 +55,9 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     UtcInstant,
     encodable_text,
+    narrowed_to,
     people_set_may_be_written,
-    privacy_score,
-    scores_together,
+    privacy_of,
 )
 from ai_assistant.planning.activation_effects import refuse_unwritable_said
 
@@ -615,13 +615,14 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             setting_connection=spawn.setting_connection,
             # ADR-0393 §4:3, §4:5: a replace takes the replaced task's places, so the new
             # task's privacy narrows to the meet with the replaced one's; ADR-0417 §6's
-            # plans row: the spawn's score, with the replaced task's privacy as the hub's
-            # stamp's viewers, so no speaker is added and its say and level stay the
-            # spawn's alone (ADR-0395 §4:1, §4:3); its mark is derived from the score.
+            # plans row: the spawn's score narrowed to the replaced task's privacy under
+            # the spawn's own speakers (`narrowed_to`), so no speaker is added and its say
+            # and level stay the spawn's alone (ADR-0395 §4:1, §4:3); its mark is derived
+            # from the score.
             score=(
                 spawn.score
                 if replaced is None
-                else scores_together(spawn.score, privacy_score(replaced.score))
+                else narrowed_to(spawn.score, privacy_of(replaced.score))
             ),
             when=when,
             places=spawn.places if replaced is None else replaced.places,

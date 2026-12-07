@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
@@ -52,12 +52,15 @@ from ai_assistant.core.types import (
     identity_kind,
     level_field_may_be_written,
     lowest_sureness,
+    narrowed_to,
     narrowest_viewers,
     people_set_may_be_written,
     privacy_of,
     said_taken_together,
     say_may_be_written,
+    score_taken_in,
     scores_together,
+    speakers_under,
     stamp_may_be_stored,
     sureness_level,
     viewers_meet,
@@ -506,6 +509,233 @@ def test_a_combined_cubs_parts_stamps_are_all_in_its_score() -> None:
         for part in (one, other):
             assert set(part.stamps) <= set(combined.stamps)
         assert set(combined.stamps) - set(one.stamps) - set(other.stamps) <= {HUB_STAMP}
+
+
+# --- §4:5, §4:9: a narrowing under the speakers a score holds (ruling A1) ---------------
+#
+# The coordinator's ruling A1 for the format step: a record narrowed to another's privacy
+# takes a stamp under each speaker it already holds, at that speaker's lowest sureness,
+# with those viewers (ADR-0414 §5:4, §5:5's shape). No speaker is added, so its derived
+# say, level and home stay; its privacy is the meet wherever a valid score can hold it.
+
+#: The viewers a stamp may carry: every one of :data:`_VIEWERS` that names no group.
+_STAMP_VIEWERS: Final = tuple(one for one in _VIEWERS if not one.groups)
+
+
+def _derived_home(score: Score) -> RecordHome | None:
+    """The derived home, or ``None`` where two persons speak and none is derived (§9)."""
+    try:
+        return derived_home(score)
+    except ValueError:
+        return None
+
+
+def _with(viewers: Viewers, *names: str) -> Viewers:
+    return viewers if viewers.is_anyone else _named(*viewers.names, *names)
+
+
+def test_speakers_under_gives_one_stamp_per_speaker_at_its_lowest_sureness() -> None:
+    """Ruling A1, §4:3, §4:6: exactly the speakers the score names, each once, at its own
+    lowest sureness (none for Unknown), with the viewers, the speaker added where named."""
+    checked = 0
+    for score, viewers in itertools.product(_SCORES, _STAMP_VIEWERS):
+        under = speakers_under(score, viewers)
+        assert holders_of(under) == holders_of(score)
+        assert len(under.stamps) == len(holders_of(score))
+        for stamp in under.stamps:
+            assert stamp.sureness == lowest_sureness(score, stamp.speaker)
+            expected = viewers if stamp.speaker is UNKNOWN else _with(viewers, stamp.speaker)
+            assert stamp.viewers == expected
+            checked += 1
+    assert checked
+
+
+def test_speakers_under_states_its_stamps_exactly() -> None:
+    """Ruling A1: the owner's weak stamp is the lower; Unknown carries the viewers alone."""
+    score = Score.of(_POOL[0], _POOL[1], _POOL[3], _POOL[8])
+
+    assert speakers_under(score, _named(MAIL)) == Score.of(
+        _stamp(OWNER, _named(MAIL, OWNER), Sureness.WEAK),
+        _unknown(_named(MAIL)),
+        _stamp(SEARCH, _named(MAIL, SEARCH), Sureness.NORMAL),
+    )
+    assert speakers_under(score, Viewers.anyone()) == Score.of(
+        _stamp(OWNER, Viewers.anyone(), Sureness.WEAK),
+        _unknown(Viewers.anyone()),
+        _stamp(SEARCH, Viewers.anyone(), Sureness.NORMAL),
+    )
+
+
+def test_speakers_under_refuses_group_viewers_and_values_of_another_type() -> None:
+    """§3:7: a stamp's viewers name no group; §3:6: viewers and a score are their types."""
+    with pytest.raises(ValueError, match="name no group"):
+        speakers_under(Score.of(_POOL[0]), _named(OWNER, FAMILY))
+    with pytest.raises(TypeError, match="a score is expected"):
+        speakers_under(_POOL[0], Viewers.anyone())  # type: ignore[arg-type]  # the refusal
+    with pytest.raises(TypeError, match="viewers meet only viewers"):
+        speakers_under(Score.of(_POOL[0]), OWNER)  # type: ignore[arg-type]  # the refusal
+
+
+def test_narrowed_to_keeps_every_stamp_and_adds_no_speaker() -> None:
+    """Ruling A1, §4:5, ADR-0414 §5:8: every stamp kept, no speaker added, no sureness
+    lowered, so the derived say, level and home are as they were."""
+    for score, viewers in itertools.product(_SCORES, _STAMP_VIEWERS):
+        narrowed = narrowed_to(score, viewers)
+        assert set(score.stamps) <= set(narrowed.stamps)
+        assert narrowed == scores_together(score, speakers_under(score, viewers))
+        assert holders_of(narrowed) == holders_of(score)
+        for speaker in holders_of(score):
+            assert lowest_sureness(narrowed, speaker) == lowest_sureness(score, speaker)
+        assert (derived_say(narrowed), derived_level(narrowed)) == (
+            derived_say(score),
+            derived_level(score),
+        )
+        assert _derived_home(narrowed) == _derived_home(score)
+
+
+def test_narrowed_to_gives_the_meet_where_two_speakers_or_unknown_hold_the_score() -> None:
+    """Ruling A1, §4:9: with two speakers or more, or Unknown among them, the privacy is
+    exactly the meet of the score's and the viewers."""
+    checked = 0
+    for score, viewers in itertools.product(_SCORES, _STAMP_VIEWERS):
+        if len(holders_of(score)) < 2 and UNKNOWN not in holders_of(score):
+            continue
+        assert privacy_of(narrowed_to(score, viewers)) == viewers_meet(privacy_of(score), viewers)
+        checked += 1
+    assert checked
+
+
+@pytest.mark.parametrize(
+    ("score", "viewers", "privacy"),
+    [
+        pytest.param(
+            Score.of(_POOL[2], _unknown(Viewers.anyone())),
+            _named(OWNER),
+            _named(OWNER),
+            id="the-owner-and-unknown-to-the-owner",
+        ),
+        pytest.param(
+            Score.of(_POOL[2], _unknown(Viewers.anyone())),
+            Viewers.no_one(),
+            Viewers.no_one(),
+            id="the-owner-and-unknown-to-no-one",
+        ),
+        pytest.param(
+            Score.of(_POOL[2], _unknown(Viewers.anyone())),
+            _named(SEARCH),
+            _named(SEARCH),
+            id="the-owner-and-unknown-to-an-entity-alone",
+        ),
+        pytest.param(
+            Score.of(_POOL[2], HUB_STAMP),
+            _named(OWNER),
+            _named(OWNER),
+            id="the-owner-and-the-hub-to-the-owner",
+        ),
+        pytest.param(
+            Score.of(_POOL[2], HUB_STAMP),
+            Viewers.no_one(),
+            Viewers.no_one(),
+            id="the-owner-and-the-hub-to-no-one",
+        ),
+        pytest.param(
+            Score.of(_unknown(_named(OWNER))),
+            _named(SEARCH),
+            Viewers.no_one(),
+            id="unknown-alone-met",
+        ),
+        pytest.param(
+            Score.of(_POOL[0], _POOL[8]),
+            _named(SEARCH, MAIL),
+            Viewers.no_one(),
+            id="owner-only-and-an-entity-to-entities",
+        ),
+    ],
+)
+def test_narrowed_to_states_the_meet_exactly(
+    score: Score, viewers: Viewers, privacy: Viewers
+) -> None:
+    """Ruling A1: the privacy as an explicit value, never the hub added beside it."""
+    assert privacy_of(narrowed_to(score, viewers)) == privacy
+
+
+def test_narrowed_to_a_hub_only_score_names_the_hub_beside_the_viewers() -> None:
+    """Ruling A1, ADR-0417 §4's closing paragraph: the hub alone holds the score, so §4:3
+    keeps ``entity:hub`` among any named viewers, and the privacy names nothing else."""
+    hubs = Score.of(HUB_STAMP)
+
+    assert privacy_of(narrowed_to(hubs, _named(OWNER))) == _named(HUB, OWNER)
+    assert privacy_of(narrowed_to(hubs, Viewers.no_one())) == _named(HUB)
+    assert privacy_of(narrowed_to(hubs, _named(SEARCH, MAIL))) == _named(HUB, SEARCH, MAIL)
+    assert privacy_of(narrowed_to(hubs, Viewers.anyone())) == Viewers.anyone()
+    narrower = Score.of(_stamp(HUB, _named(HUB, OWNER), Sureness.NORMAL))
+    assert privacy_of(narrowed_to(narrower, _named(SEARCH))) == _named(HUB)
+
+
+def test_narrowed_to_a_single_named_speaker_keeps_that_speaker_among_its_viewers() -> None:
+    """Ruling A1, §4:3: where one speaker alone that is not Unknown holds the score, the
+    privacy is the meet with the viewers and that speaker, whoever it is: a person's alone
+    narrowed to viewers lacking that person keeps the person (a valid score whose only
+    speaker is that person can hold no privacy without them)."""
+    for score, viewers in itertools.product(_SCORES, _STAMP_VIEWERS):
+        holders = holders_of(score)
+        if len(holders) != 1 or UNKNOWN in holders:
+            continue
+        (speaker,) = holders
+        assert isinstance(speaker, str)
+        assert privacy_of(narrowed_to(score, viewers)) == viewers_meet(
+            privacy_of(score), _with(viewers, speaker)
+        )
+    owners = Score.of(_POOL[2])
+    assert privacy_of(narrowed_to(owners, _named(OTHER))) == _named(OTHER, OWNER)
+    assert privacy_of(narrowed_to(owners, Viewers.no_one())) == _named(OWNER)
+    assert privacy_of(narrowed_to(owners, _named(OWNER, SEARCH))) == _named(OWNER, SEARCH)
+
+
+class _Held(BaseModel):
+    """A record holding a score, for :func:`score_taken_in`."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    text: str
+    score: Score
+
+
+class _Unscored(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    text: str
+
+
+def test_score_taken_in_adds_to_the_stored_score_and_drops_no_stamp() -> None:
+    """Ruling A4, §4:5, ADR-0414 §5:8: the record's score taken together with what the
+    write contributes; every stored stamp kept; the rest of the record as it was."""
+    for stored, contribution in itertools.product(_SCORES, repeat=2):
+        record = _Held(text="kept", score=stored)
+        taken = score_taken_in(record, contribution)
+        assert taken.score == scores_together(stored, contribution)
+        assert set(stored.stamps) <= set(taken.score.stamps)
+        assert taken.text == "kept"
+        assert record.score == stored
+
+
+def test_score_taken_in_keeps_a_hub_only_stamp_beside_a_public_owners() -> None:
+    """Ruling A4: a public owner's stamp and a hub-only one keep the hub-only privacy when
+    a public owner's score is taken in; a rebuild from the derived values would not."""
+    hub_only = _stamp(HUB, _named(HUB), Sureness.NORMAL)
+    record = _Held(text="a memory", score=Score.of(_POOL[2], hub_only))
+
+    taken = score_taken_in(record, Score.of(_POOL[2]))
+
+    assert taken.score == Score.of(_POOL[2], hub_only)
+    assert privacy_of(taken.score) == _named(HUB)
+
+
+def test_score_taken_in_refuses_a_record_without_a_score_or_a_stamp_for_a_score() -> None:
+    """Ruling A4: it takes a record that holds a score, and a score."""
+    held = _Held(text="t", score=Score.of(HUB_STAMP))
+    with pytest.raises(TypeError, match="a record holding a score is expected"):
+        score_taken_in(_Unscored(text="none"), Score.of(HUB_STAMP))
+    with pytest.raises(TypeError, match="a score is expected"):
+        score_taken_in(held, HUB_STAMP)  # type: ignore[arg-type]  # the refusal under test
 
 
 # --- §11: the worked examples -----------------------------------------------------------
