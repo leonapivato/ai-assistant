@@ -6411,6 +6411,7 @@ class PhasePath:
             replies=reply_kinds((*own, *asked, *_task_places(working)), persons_own)
             if decides
             else None,
+            audience=self._audience,
         )
         # ADR-0381 §6:3: a record is read only where an outcome needs its thing's yes.
         needed = records_it_needs(

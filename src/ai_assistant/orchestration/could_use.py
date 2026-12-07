@@ -23,11 +23,12 @@ authorizer makes of it, mirrored here:
   §6:3), and for a call with no thing, the work's person (§6:2).
 
 **Which kinds a call is weighed under** (ADR-0418 §4:5, §6:21). A call is sorted into its
-kind when it is made, from facts the offer does not hold, such as which place a text goes
-into, so a tool is weighed under each kind its declaration names, and could run where a
-call of any of them could. A declaration that names no kind is weighed under none, so no
-call of it could run (§4:3), save ``request_approval``, which is never checked on its own
-kinds (§4:2) and could run in a person's work.
+kind when it is made, from facts the offer does not hold, so a tool is weighed under each
+kind its declaration names, and could run where a call of any of them could; save a
+``send_text`` on a connection, which goes into one place and is weighed under the one kind
+that place sorts it into, as the authorizer sorts it (§4:8). A declaration that names no
+kind is weighed under none, so no call of it could run (§4:3), save ``request_approval``,
+which is never checked on its own kinds (§4:2) and could run in a person's work.
 
 **Under a ticket** (:func:`ticket_could_run`): the ticket's call is checked for the person
 whose tap approved it at ``confirmed``, as ADR-0418 §10:2 checks a ticket's call, and runs
@@ -62,7 +63,7 @@ and every call is still checked when made, whatever was offered or shown (§8:5)
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -80,6 +81,7 @@ from ai_assistant.core.types import (
     CheckedForKind,
     CheckOutcomeKind,
     CheckRun,
+    PeopleSet,
 )
 from ai_assistant.orchestration.approvals import (
     APPROVAL_CAPABILITIES,
@@ -96,7 +98,10 @@ from ai_assistant.orchestration.message_tools import (
     REPLY_KIND,
     TEXT_CALL,
     TEXT_CAPABILITY,
+    TO_CONTACT_KIND,
+    TO_HOUSEHOLD_KIND,
     TO_SELF_KIND,
+    text_kind,
 )
 from ai_assistant.orchestration.permission_check import (
     CheckSubject,
@@ -165,12 +170,17 @@ class WorkAuthority:
             own, with its ``to_self`` kind (ADR-0418 §4:8, :func:`reply_kinds`); and then
             ADR-0367 §4:7's exemption is read nowhere. ``None``, the default, while the
             check counts, as built.
+        audience: A place's audience as the hub looks it up (ADR-0393 §3:2), by which a
+            ``send_text`` into a place that is no reply's and no person's own is sorted
+            (ADR-0418 §4:8); ``None`` where none is attached, and then such a text is
+            weighed under each of the two kinds an audience could sort it into.
     """
 
     tables: tuple[KindTable, ...] | None
     subject: CheckSubject
     person: str | None
     replies: Mapping[str, str] | None = None
+    audience: Callable[[str], PeopleSet] | None = None
 
     @property
     def decides(self) -> bool:
@@ -206,6 +216,47 @@ def reply_kinds(replies: Iterable[str], own: Iterable[str] = ()) -> dict[str, st
 def _kinds(tool: ToolDefinition) -> tuple[CallKind, ...]:
     """Every kind a call of ``tool`` could be sorted into: each its declaration names."""
     return tuple(CallKind(capability=tool.capability, name=one) for one in tool.kinds or ())
+
+
+def _text_place(key: str) -> str:
+    """A place of the connection ``key``, for its audience (ADR-0393 §3:2).
+
+    The connection's own place, or a conversation of the system's own chat, every one of
+    which has its kind's audience.
+    """
+    return f"{OWN_CHAT_CONNECTION}:" if key == OWN_CHAT_CONNECTION else key
+
+
+def _kinds_into(
+    authority: WorkAuthority, tool: ToolDefinition, *, thing: str | None, place: str | None
+) -> tuple[CallKind, ...]:
+    """The kinds a call of ``tool`` on ``thing`` is weighed under (ADR-0418 §4:5, §4:8).
+
+    A ``send_text`` goes into one place, so it is weighed under the one kind that place
+    sorts it into, as the authorizer sorts it: its kind among the authority's replies where
+    it is one, else by its audience, ``to_household`` or ``to_contact``, and under no kind
+    where the audience gives none. Where no audience is attached, under each of those two.
+    Any other call is weighed under each kind its declaration names, whose sorting reads
+    values the offer does not hold.
+    """
+    if str(tool.capability) != TEXT_CAPABILITY or thing is None:
+        return _kinds(tool)
+    target = _text_place(thing) if place is None else place
+    held = (authority.replies or {}).get(target)
+    if held is not None:
+        names: tuple[str, ...] = (held,)
+    elif authority.audience is None:
+        names = (TO_HOUSEHOLD_KIND, TO_CONTACT_KIND)
+    else:
+        name = text_kind(
+            reply=False,
+            own_requester=False,
+            audience=authority.audience(target),
+            household=PeopleSet.owner(),
+        )
+        names = () if name is None else (name,)
+    declared = tool.kinds or ()
+    return tuple(CallKind(capability=tool.capability, name=one) for one in names if one in declared)
 
 
 def _comes_to_a_run(
@@ -275,14 +326,16 @@ def could_allow(
     *,
     thing: str | None,
     whose: Mapping[str, str] | None = None,
+    place: str | None = None,
 ) -> bool:
     """Whether a call of ``tool`` on ``thing`` could run in the work, by the check or a card.
 
-    Weighed under each kind the declaration names, and could run where a call of any
-    could (ADR-0418 §4:5, §6:21). ``request_approval`` is never checked on its own kinds
-    (§4:2): it could run in a person's work whose check runs for someone, its nested call
-    checked when made; for no one alone, no row is read for any call it could ask about
-    (§10:2), so it could not.
+    Weighed under the kinds :func:`_kinds_into` gives, and could run where a call of any
+    could (ADR-0418 §4:5, §6:21): a ``send_text`` under the one its place sorts it into,
+    any other call under each its declaration names. ``request_approval`` is never checked
+    on its own kinds (§4:2): it could run in a person's work whose check runs for someone,
+    its nested call checked when made; for no one alone, no row is read for any call it
+    could ask about (§10:2), so it could not.
 
     Args:
         authority: What the work's calls are checked against.
@@ -291,6 +344,8 @@ def could_allow(
         whose: The person each connection's record names, as read; ``None`` where no
             record is read. A connection with no entry has no record, and is no one's
             (ADR-0381 §5:1).
+        place: For a ``send_text``, the place it goes into, where one is in hand; else a
+            place of the connection ``thing`` names.
 
     Returns:
         Whether it could run.
@@ -311,7 +366,7 @@ def could_allow(
             thing=thing,
             whose=whose,
         )
-        for kind in _kinds(tool)
+        for kind in _kinds_into(authority, tool, thing=thing, place=place)
     )
 
 
@@ -399,13 +454,12 @@ def ticket_could_run(
         return False
     kinds = _kinds(call.tool) if sorted_into is None else (sorted_into,)
     tapper = CheckSubject(runs=(tap_runs_for(answer),))
-    return any(
-        all(
-            one.outcome.allows
-            for one in _checked(table_of(tables, kind), subject=tapper, confirmed=True).runs
-        )
-        for kind in kinds
-    )
+    for kind in kinds:
+        made = _checked(table_of(tables, kind), subject=tapper, confirmed=True)
+        # A check that did not run to an outcome leaves the call not done (ADR-0367 §4:2).
+        if made.kind is CallCheckKind.CHECKED and all(one.outcome.allows for one in made.runs):
+            return True
+    return False
 
 
 def connection_key(place: str) -> str:
@@ -545,7 +599,7 @@ class CouldUse:
             return True
         if key in self.weighed or self.authority is None or not takes_text(place):
             return False
-        return could_allow(self.authority, TEXT_CALL, thing=key)
+        return could_allow(self.authority, TEXT_CALL, thing=key, place=place)
 
 
 def _acting_in(

@@ -12,6 +12,7 @@ tapper at confirmed (§10:2); and a reply into the work's own place is outside t
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -34,6 +35,7 @@ from ai_assistant.core.types import (
     CallKind,
     CheckedFor,
     KindTable,
+    PeopleSet,
     RecordHome,
     RequestedCall,
     Row,
@@ -41,11 +43,13 @@ from ai_assistant.core.types import (
     Sureness,
     TicketState,
 )
+from ai_assistant.orchestration import could_use
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, Ticket
 from ai_assistant.orchestration.channel_kinds import (
     ACCOUNT_KINDS,
     CONNECTION_KINDS,
     connection_kind,
+    takes_text,
 )
 from ai_assistant.orchestration.could_use import (
     CouldUse,
@@ -57,7 +61,11 @@ from ai_assistant.orchestration.could_use import (
     ticket_could_run,
 )
 from ai_assistant.orchestration.lookups import ConnectionSearch
-from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.message_tools import (
+    TEXT_CALL,
+    TO_CONTACT_KIND,
+    TO_HOUSEHOLD_KIND,
+)
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
@@ -247,6 +255,48 @@ def test_one_kind_with_no_rows_leaves_the_capabilitys_other_kinds() -> None:
     assert _LINE in _shown(_connections(authority))
 
 
+def _text_kind(name: str) -> CallKind:
+    return CallKind(capability=str(TEXT_CALL.capability), name=name)
+
+
+def _audience(place: str) -> PeopleSet:
+    """The line's chat's audience is anyone; every conversation's is the owner alone."""
+    return PeopleSet.anyone() if place == _LINE else PeopleSet.owner()
+
+
+@pytest.mark.parametrize(
+    ("emptied", "shown"),
+    [
+        (TO_CONTACT_KIND, [_HERE, _OTHER]),
+        (TO_HOUSEHOLD_KIND, [_LINE]),
+    ],
+    ids=["contacts emptied", "household emptied"],
+)
+def test_a_text_on_a_connection_is_weighed_under_the_kind_its_audience_sorts_it_into(
+    emptied: str, shown: list[str]
+) -> None:
+    """ADR-0418 §4:8: a text goes into one place, so a connection is weighed under the one
+    kind that place's audience sorts it into, as the authorizer sorts it, never under a
+    kind another place's would: a chat whose audience is anyone under ``to_contact``, the
+    system's own chat, the owner's alone, under ``to_household``."""
+    authority = replace(_owner(Sureness.NORMAL, _emptied(_text_kind(emptied))), audience=_audience)
+
+    could = _connections(authority)
+
+    assert [one for one in _shown(could) if takes_text(one)] == shown
+    assert "send_text" in _capabilities(authority, own_place=False)
+
+
+def test_a_text_whose_place_has_no_kind_it_could_run_under_is_offered_nowhere() -> None:
+    """With both kinds an audience sorts a text into emptied, no connection that takes a
+    text is usable, and ``send_text`` is offered only into a place of the work's own."""
+    tables = _emptied(_text_kind(TO_CONTACT_KIND), _text_kind(TO_HOUSEHOLD_KIND))
+    authority = replace(_owner(Sureness.NORMAL, tables), audience=_audience)
+
+    assert not [one for one in _shown(_connections(authority)) if takes_text(one)]
+    assert "send_text" not in _capabilities(authority, own_place=False)
+
+
 def test_a_message_needing_a_yes_is_usable_by_a_card_where_a_card_can_name_its_place() -> None:
     """ADR-0408 §2:2: a ``send_text`` is a tool a work could use by a card, as any call is,
     so where its every kind asks more than the owner has it stays usable into the line's
@@ -355,6 +405,20 @@ def test_a_text_ticket_runs_where_a_kind_of_send_text_holds_a_row_for_its_tapper
 
     assert ticket_could_run(held, _text_ticket(_LINE))
     assert not ticket_could_run(emptied, _text_ticket(_LINE))
+
+
+def test_a_ticket_whose_check_fails_runs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-0367 §4:2: a check that raises is no outcome, so the ticket's call could not
+    run, and its capability is not offered for it."""
+
+    def _raises(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError
+
+    monkeypatch.setattr(could_use, "checked", _raises)
+    authority = _no_ones(CheckedFor.no_one())
+
+    assert not ticket_could_run(authority, _ticket(Sureness.NORMAL))
+    assert "remember_fact" not in _capabilities(authority, tickets=(_ticket(Sureness.NORMAL),))
 
 
 def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could() -> None:
