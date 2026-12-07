@@ -16,7 +16,8 @@ composition root makes it.
 minting member records the score it is handed, a changing one the score held and the one
 handed together (:func:`~ai_assistant.core.types.scores_together`), a field's write gives
 the field's part its change's score and the profile its parts' with the hub's stamp, and
-the change an accepted field suggestion makes carries the suggestion's as recorded. Every
+the change an accepted field suggestion makes carries the suggestion's as recorded with
+the hub's stamp whose viewers are the acceptance's privacy. Every
 built placement, say and level is derived from a score (§9:2). A score
 :func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError``, and one that
 is no score a ``TypeError``, before anything is read.
@@ -81,7 +82,9 @@ from ai_assistant.core.types import (
     SuggestionKind,
     SuggestionState,
     checked_stamps,
+    derived_placement,
     encodable_text,
+    rule_score,
     scores_together,
 )
 from ai_assistant.testing._home_count import count_homes
@@ -695,8 +698,10 @@ class FakePersonModelStore:
             return found
         proposed = found.proposed
         # The change a field's acceptance makes names the suggestion, so it takes the
-        # suggestion's score as recorded (ADR-0390 §5:5, ADR-0417 §4:14, ADR-0395 §3:6).
-        named = found.score
+        # suggestion's score as recorded (ADR-0417 §4:14, ADR-0395 §3:6) with the hub's
+        # stamp whose viewers are the acceptance's privacy: it narrows with the suggestion
+        # in the same step (ADR-0390 §5:5), and the hub adds no speaker.
+        named = scores_together(found.score, rule_score(derived_placement(score)))
         if proposed.kind is SuggestionKind.FIELD:
             assert proposed.field is not None  # noqa: S101 — the type requires it
             # §3:2: validated again, as every field write is, against the bound held now.

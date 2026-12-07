@@ -59,6 +59,9 @@ from ai_assistant.core.types import (
     Viewers,
     ViewersKind,
     converted_score,
+    derived_level,
+    derived_reach,
+    derived_say,
     scores_together,
 )
 from ai_assistant.testing import OWNERS_SCORE
@@ -85,6 +88,10 @@ EPISODE: Final = "activation:act-1"
 #: The hub's score, and a score of Unknown's voice at anyone (ADR-0417 §4), beside the owner's.
 HUB_SCORE: Final = Score.of(HUB_STAMP)
 A_STRANGERS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+#: The owner at normal, seen by anyone.
+OWNERS_SCORE_ANYONE: Final = Score.of(
+    Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+)
 
 #: Scores no write may carry (ADR-0417 §10:2), and one that is no score at all.
 REFUSED_SCORES: Final[dict[str, Score]] = {
@@ -1164,9 +1171,10 @@ class PersonModelStoreContract:
     async def test_a_change_an_acceptance_makes_carries_the_suggestion_s_score(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0390 §5:5, ADR-0417 §4:14, ADR-0395 §3:6, ADR-0419 §2:2: the change names the
+        """ADR-0417 §4:14, ADR-0395 §3:6, ADR-0390 §5:5, ADR-0419 §2:2: the change names the
         suggestion, so it carries the suggestion's score as recorded, accepting being no
-        review, and so does the field's part; the suggestion takes the acceptance's."""
+        review, with the hub's stamp whose viewers are the acceptance's privacy, and so does
+        the field's part; the suggestion takes the acceptance's."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
@@ -1179,12 +1187,56 @@ class PersonModelStoreContract:
         model = await owner(store)
         (change,) = model.changes
         (accepted,) = (await store.export()).suggestions
+        named = scores_together(
+            A_STRANGERS,
+            Score.of(
+                Stamp(
+                    speaker=HUB_ENTITY_ID,
+                    viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
+                    sureness=Sureness.NORMAL,
+                )
+            ),
+        )
         assert change.suggestion_id == accepted.id
         assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
-        assert change.score == A_STRANGERS
+        assert change.score == named
         assert model.profile.part(ProfileField.ADDRESS) == ProfilePart(
-            field=ProfileField.ADDRESS, score=A_STRANGERS
+            field=ProfileField.ADDRESS, score=named
         )
+
+    @pytest.mark.parametrize(
+        ("suggested", "accepting"),
+        [
+            pytest.param(A_STRANGERS, OWNERS_STAMPS, id="anyone-accepted-as-the-owner-s"),
+            pytest.param(OWNERS_SCORE_ANYONE, OWNERS_STAMPS, id="owner-anyone-accepted-narrow"),
+            pytest.param(OWNERS_STAMPS, OWNERS_SCORE_ANYONE, id="narrow-accepted-as-anyone-s"),
+        ],
+    )
+    async def test_an_acceptance_leaves_no_change_or_part_wider_than_its_suggestion(
+        self, store: PersonModelStore, suggested: Score, accepting: Score
+    ) -> None:
+        """ADR-0390 §5:5: the acceptance narrows the suggestion, and the change and part
+        that name it narrow in the same step, so neither is left seen by anyone the
+        accepted suggestion is not; and no speaker is added to the say and level they are
+        read by (ADR-0395 §3:6, ADR-0410 §3:1)."""
+        recorded = await store.record_suggestion(
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=suggested
+        )
+        assert recorded.record_id is not None
+
+        await store.accept_suggestion(
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=accepting
+        )
+
+        model = await owner(store)
+        (change,) = model.changes
+        (accepted,) = (await store.export()).suggestions
+        part = model.profile.part(ProfileField.ADDRESS)
+        assert part is not None
+        for written in (change.score, part.score):
+            assert derived_reach(written) == derived_reach(accepted.score)
+            assert derived_say(written) == derived_say(suggested)
+            assert derived_level(written) == derived_level(suggested)
 
     async def test_a_pin_an_acceptance_makes_takes_the_acceptance_s_score(
         self, store: PersonModelStore
