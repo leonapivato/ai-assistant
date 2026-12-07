@@ -112,6 +112,27 @@ async def test_no_rule_asks_or_refuses(declared: ToolDefinition) -> None:
         assert ruled.authorised_by is None
 
 
+@pytest.mark.parametrize(
+    ("discloses", "said"),
+    [
+        ((DataTier.PERSONAL,), "may disclose personal data off-device"),
+        ((), "discloses nothing off-device"),
+    ],
+    ids=["disclosing", "disclosing-nothing"],
+)
+async def test_the_reason_says_what_the_declaration_discloses(
+    discloses: tuple[DataTier, ...], said: str
+) -> None:
+    """The allow's reason, stored in the decision, is true of the call: a call that may
+    disclose is never said to disclose nothing."""
+    ruled = await ThresholdActionPolicy().decide(action(tool=tool(discloses=discloses)))
+
+    assert ruled.outcome is PermissionOutcome.ALLOW
+    assert said in ruled.reason
+    if discloses:
+        assert "discloses nothing" not in ruled.reason
+
+
 @pytest.mark.parametrize("declared", _ONCE_ASKED)
 async def test_an_allow_names_the_row_the_request_rests_on(declared: ToolDefinition) -> None:
     """§6:15: the row the check's outcome names, and no other value."""

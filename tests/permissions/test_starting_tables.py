@@ -133,3 +133,16 @@ def test_one_kind_named_by_several_declarations_takes_the_strictest_rows() -> No
     assert starting_tables((loose, EMAIL)) == (
         _table("send_email", SOLE_KIND, Sureness.CONFIRMED, False),
     )
+
+
+def test_the_strictest_rows_win_in_either_order() -> None:
+    """Two declarations of one kind whose rows differ, a free search (anyone) and one whose
+    cost is unknown (confirmed, Unknown may not), give the stricter whichever comes first."""
+    unknown = FAKE_WEB_SEARCH.model_copy(
+        update={"id": "unknown_search", "cost": ToolCost(basis=CostBasis.UNKNOWN)}
+    )
+    free = FAKE_WEB_SEARCH.model_copy(update={"cost": ToolCost(basis=CostBasis.FREE)})
+    strictest = (_table("search_web", SOLE_KIND, Sureness.CONFIRMED, False),)
+
+    assert starting_tables((free, unknown)) == strictest
+    assert starting_tables((unknown, free)) == strictest

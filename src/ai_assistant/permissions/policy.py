@@ -561,11 +561,18 @@ class ThresholdActionPolicy:
         fired = self._fired(tool)
         grounds = [(rule.outcome, rule.because(tool)) for rule in fired]
         if not grounds:
+            # Said of the declaration as it is: with no rule in the table, a call that may
+            # disclose reaches this branch too, and its reason says so.
+            disclosed = (
+                f"may disclose {', '.join(tier.value for tier in tool.discloses)} data off-device"
+                if tool.discloses
+                else "discloses nothing off-device"
+            )
             return PermissionRuling(
                 outcome=PermissionOutcome.ALLOW,
                 reason=(
                     f"no rule applies: {tool.risk_level} risk, {tool.reversibility}, "
-                    f"discloses nothing off-device, at a {tool.cost.basis} cost"
+                    f"{disclosed}, at a {tool.cost.basis} cost"
                 ),
                 authorised_by=line,
             )
