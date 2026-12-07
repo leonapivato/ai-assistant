@@ -499,6 +499,7 @@ class ActivationState:
     #: took them, each write's met with the one before; ``None`` before its first write.
     #: Set by :meth:`episode_said` alone.
     _episode_said: tuple[SayField, LevelField] | None = field(default=None, init=False, repr=False)
+    _episode_score: Score | None = field(default=None, init=False, repr=False)
     #: The finalization reading was taken (ADR-0280 §6:2): an activation the
     #: controller never ended gains its end entry there, so for a stop it has ended
     #: from that reading on, whether or not the record carries the entry yet.
@@ -1208,6 +1209,37 @@ class ActivationState:
             say, level = said_taken_together((held, (say, level)))
         self._episode_said = (say, level)
         return say, level
+
+    def episode_at_none(self) -> bool:
+        """Whether the work stands at none at a write of its episode.
+
+        The level its state holds as the fold ADR-0395 §5:1 keeps it (:meth:`said_now`),
+        never one derived from a union of stamps; the hub's own work, holding
+        :data:`~ai_assistant.core.types.LOWERS_NOTHING`, does not (the coordinator's
+        rulings on PR #4021, issuecomment-7495122718).
+        """
+        return self.said_now()[1] is Sureness.NONE
+
+    def episode_score(self, built: Score) -> Score:
+        """The score a write of this work's episode stores, earlier stamps kept at none.
+
+        ``built``, and while the work stands at none, every stamp an earlier write stored
+        as well.
+        A write at which the work stands at none (:meth:`episode_at_none`) takes its parts'
+        persons' stamps as Unknown, so it would otherwise drop a person's stamp an earlier
+        write stored; it drops and re-holds none (ADR-0417 §4:5, ADR-0431 §2:4; the
+        coordinator's rulings on PR #4021, issuecomment-7495364425): its score is taken
+        together with the one the last write was built with, held here as
+        :meth:`episode_said` holds its say. Every other write is built whole as before, so
+        the freezing write still scores the episode at the mark where the open writes
+        scored it at its home's people (ADR-0393 §4:4, §4:3).
+        """
+        held = self._episode_score
+        score = (
+            scores_together(held, built) if held is not None and self.episode_at_none() else built
+        )
+        self._episode_score = score
+        return score
 
     def rerun_found(self) -> None:
         """Keep what the first pass held as the cut finds the work's re-run owed (ADR-0404 §2).

@@ -20,6 +20,7 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
     ActivationRecall,
+    ActivationRerun,
     ActivationUnderstanding,
     BeliefBand,
     ChannelContext,
@@ -52,15 +53,20 @@ from ai_assistant.core.types import (
     UnderstandingReferent,
     Viewers,
     WholeTextReply,
+    derived_home,
     derived_level,
     derived_say,
     episode_part_scores,
+    episode_taken_parts,
     episode_taken_with_its_parts,
+    holders_of,
     home_say,
     input_holds_its_messages,
+    is_rerun_episode,
     level_field_of,
     levels_kept,
     message_said,
+    privacy_of,
     said_folded,
     said_kept,
     said_may_be_written,
@@ -399,7 +405,7 @@ def test_an_episode_lacking_its_parts_stamps_is_refused_whatever_it_derives() ->
     lacking = EpisodicMemory.model_validate(_scored_episode(public, processing))
     assert (lacking.say, lacking.level) == (private.say, private.level)
     assert not said_may_be_written(lacking)
-    held = episode_taken_with_its_parts(public, processing)
+    held = episode_taken_with_its_parts(public, processing, at_none=False)
     assert set(held.stamps) == {*public.stamps, *private.score.stamps}
     episode = EpisodicMemory.model_validate(_scored_episode(held, processing))
     assert said_may_be_written(episode)
@@ -411,7 +417,7 @@ def test_a_public_trigger_round_a_private_message_is_refused_inside_any_episode(
     private = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
     lying = _owners_trigger(private, _owners_own(Viewers.anyone()))
     processing = _processing(lying)
-    every = episode_taken_with_its_parts(Score.of(HUB_STAMP), processing)
+    every = episode_taken_with_its_parts(Score.of(HUB_STAMP), processing, at_none=False)
     bypassed = EpisodicMemory.model_construct(
         **dict(EpisodicMemory.model_validate(_episode(say=_OWNER, level=Sureness.NORMAL)))
         | {"score": every, "processing_record": processing}
@@ -461,9 +467,320 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
     assert not said_may_be_written(
         EpisodicMemory.model_validate(_scored_episode(without, processing))
     )
-    held = episode_taken_with_its_parts(without, processing)
+    held = episode_taken_with_its_parts(without, processing, at_none=False)
     assert {*read.stamps, *recalled.stamps} <= set(held.stamps)
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
+
+
+# --- what an episode takes in: the coordinator's rulings on PR #4021, points 2 and 3 ---
+#
+# The coordinator's rulings on PR #4021 (issuecomment-7495122718): a re-run episode takes in
+# no stamp of a version its re-run replaced (ADR-0404 §2:1), and a work standing at none
+# takes its parts in with every person's stamp held as Unknown (ADR-0417 §2:3).
+
+
+def _owners_seen_with(entity: str) -> Score:
+    """The owner's stamp at normal seen by the owner and ``entity``: a part told apart."""
+    return _owners_own(Viewers.named((OWNER_PERSON_ID, f"entity:{entity}")))
+
+
+def _version(number: int, score: Score, read: Score) -> ActivationUnderstanding:
+    """Understanding's version ``number``, scored ``score``, naming a record read as ``read``."""
+    return ActivationUnderstanding(
+        version=number,
+        recorded_at=_AT,
+        producer=UnderstandingProducer.INTERPRETATION,
+        meaning="hi",
+        meaning_referents=(
+            UnderstandingReferent(
+                kind="episode", id=f"e{number}", source="x", excerpt="", score=read
+            ),
+        ),
+        score=score,
+    )
+
+
+def _run(item_id: str, score: Score) -> ActivationRecall:
+    """A run of recall that found one item, read as ``score``."""
+    item = RecalledItem(
+        kind=MemoryKind.MEMORY,
+        id=item_id,
+        excerpt="",
+        provenance=RecallProvenance.USER,
+        standing=BeliefBand.ASSERTED,
+        rests_on_recorded_external_content=False,
+        found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=score,
+    )
+    return ActivationRecall(
+        outcome=RecallOutcome.FOUND, cues=(RecallCue.ACTIVATION_INPUT,), items=(item,)
+    )
+
+
+_PARTS: Final = {
+    name: _owners_seen_with(name)
+    for name in (
+        *(f"{kind}{one}" for one in range(1, 6) for kind in ("v", "r")),
+        "first-recall",
+        "rerun-recall",
+    )
+}
+_PRIVATE: Final = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
+
+
+def _rerun_record(*, later: bool, **fields: object) -> EpisodeProcessingRecord:
+    """A work that re-ran after versions 1 and 2, with version 3 recorded after it or not.
+
+    Its first pass's run of recall is ``recall``, its second pass's ``rerun``'s (ADR-0394
+    §4:6). Every part is the owner's at normal, each seen by the owner and its own entity,
+    so each is told apart by its stamp.
+    """
+    versions = tuple(
+        _version(one, _PARTS[f"v{one}"], _PARTS[f"r{one}"]) for one in range(1, 4 if later else 3)
+    )
+    return _processing(
+        _owners_trigger(_PRIVATE, _PRIVATE.score),
+        understanding=versions,
+        understanding_omitted=None,
+        recall=_run("i1", _PARTS["first-recall"]),
+        rerun=ActivationRerun(recall=_run("i2", _PARTS["rerun-recall"]), replaced=2),
+        **fields,
+    )
+
+
+def test_a_rerun_episode_takes_in_no_replaced_version_nor_its_first_passs_recall() -> None:
+    """ADR-0404 §2:1: "nothing its first pass's run was shown is met into any write of it".
+    The record holds its re-run and version 3, recorded after it, so the episode takes in
+    exactly its trigger and message, version 3 and its referent, and the second pass's run
+    of recall: neither replaced version, nor their referents, nor the first pass's run."""
+    processing = _rerun_record(later=True)
+    assert is_rerun_episode(processing)
+
+    taken = episode_taken_parts(processing, at_none=False)
+
+    assert taken == (
+        _PRIVATE.score,
+        _PRIVATE.score,
+        _PARTS["v3"],
+        _PARTS["r3"],
+        _PARTS["rerun-recall"],
+    )
+    left_out = {_PARTS[one] for one in ("v1", "r1", "v2", "r2", "first-recall")}
+    assert left_out <= set(episode_part_scores(processing))
+    assert not left_out & set(taken)
+
+
+def test_a_record_holding_a_rerun_and_no_later_version_takes_its_first_passs_in() -> None:
+    """ADR-0404 §2:2: every write that is not a re-run episode's takes its first pass's
+    parts in; a record holding its re-run but no version recorded after it is one."""
+    processing = _rerun_record(later=False)
+    assert not is_rerun_episode(processing)
+
+    assert episode_taken_parts(processing, at_none=False) == episode_part_scores(processing)
+    assert {_PARTS[one] for one in ("v1", "r1", "v2", "r2", "first-recall")} <= set(
+        episode_taken_parts(processing, at_none=False)
+    )
+
+
+def test_a_rerun_episodes_replaced_version_keeps_its_own_score_in_the_record() -> None:
+    """ADR-0404 §3:3, ruling A5: the version a re-run replaced keeps the score it was
+    recorded with, and the episode written holds it unchanged, though its own score takes
+    in no stamp of it."""
+    processing = _rerun_record(later=True)
+    score = episode_taken_with_its_parts(with_hubs_stamp(_PRIVATE.score), processing, at_none=False)
+    episode = EpisodicMemory.model_validate(_scored_episode(score, processing))
+
+    record = episode.processing_record
+    assert record is not None
+    first, second, _ = record.understanding
+    assert (first.score, second.score) == (_PARTS["v1"], _PARTS["v2"])
+    assert (first.meaning_referents[0].score, second.meaning_referents[0].score) == (
+        _PARTS["r1"],
+        _PARTS["r2"],
+    )
+    assert record.recall == processing.recall
+    assert not {
+        *_PARTS["v1"].stamps,
+        *_PARTS["r1"].stamps,
+        *_PARTS["v2"].stamps,
+        *_PARTS["r2"].stamps,
+        *_PARTS["first-recall"].stamps,
+    } & set(episode.score.stamps)
+
+
+@pytest.mark.parametrize("lacking", ["message", "v3", "r3", "rerun-recall"])
+def test_the_write_gate_takes_a_rerun_episode_holding_exactly_what_it_takes_in(
+    lacking: str,
+) -> None:
+    """The write's judgment (ADR-0417 §2:5, §4:13) is stamp inclusion of what the episode
+    takes in (the coordinator's rulings on PR #4021, point 2): a re-run episode holding
+    exactly those parts' stamps, and none of what it left out, is written; one lacking a
+    taken part's stamp is refused."""
+    processing = _rerun_record(later=True)
+    held = episode_taken_with_its_parts(with_hubs_stamp(_PRIVATE.score), processing, at_none=False)
+    assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
+
+    missing = _PRIVATE.score if lacking == "message" else _PARTS[lacking]
+    without = Score(stamps=tuple(one for one in held.stamps if one not in missing.stamps))
+    assert not said_may_be_written(
+        EpisodicMemory.model_validate(_scored_episode(without, processing))
+    )
+
+
+@pytest.mark.parametrize(
+    ("held", "elided", "replaced", "kept"),
+    [
+        pytest.param((1, 3), 1, 2, (3,), id="a-replaced-version-elided"),
+        pytest.param((1, 5), 3, 2, (5,), id="second-pass-versions-elided-too"),
+        pytest.param((1, 3), 1, 3, None, id="no-version-after-the-rerun"),
+    ],
+)
+def test_a_rerun_episode_counts_its_elided_versions_as_the_engine_does(
+    held: tuple[int, ...], elided: int, replaced: int, kept: tuple[int, ...] | None
+) -> None:
+    """ADR-0394 §4:6: ``replaced`` counts the versions the record elided (ADR-0276 §7:4),
+    and the history keeps version 1 beside the latest. So whether the record is a re-run
+    episode's counts them, as the engine's own reading has it (``rerun_episode``), and of
+    the versions it holds those its re-run replaced are left out with the first pass's run
+    of recall (ADR-0404 §2:1); with no version after the re-run, every part is taken in
+    (§2:2)."""
+    versions = tuple(_version(one, _PARTS[f"v{one}"], _PARTS[f"r{one}"]) for one in held)
+    processing = EpisodeProcessingRecord.model_validate(
+        dict(_rerun_record(later=True))
+        | {
+            "understanding": versions,
+            "understanding_elided": elided,
+            "rerun": ActivationRerun(recall=_run("i2", _PARTS["rerun-recall"]), replaced=replaced),
+        }
+    )
+    assert is_rerun_episode(processing) is (kept is not None)
+
+    taken = episode_taken_parts(processing, at_none=False)
+
+    if kept is None:
+        assert taken == episode_part_scores(processing)
+        return
+    assert taken == (
+        _PRIVATE.score,
+        _PRIVATE.score,
+        *(score for one in kept for score in (_PARTS[f"v{one}"], _PARTS[f"r{one}"])),
+        _PARTS["rerun-recall"],
+    )
+
+
+def _held_unknown(score: Score) -> Score:
+    """``score`` with the owner's stamps as Unknown's at the same viewers, by hand."""
+    return Score(
+        stamps=tuple(
+            Stamp(speaker=UNKNOWN, viewers=one.viewers) if one.speaker == OWNER_PERSON_ID else one
+            for one in score.stamps
+        )
+    )
+
+
+def _owners_parts_record() -> EpisodeProcessingRecord:
+    """A work's record whose parts are the owner's: a private message, a version, a run."""
+    return _processing(
+        _owners_trigger(_PRIVATE, _PRIVATE.score),
+        understanding=(_version(1, _PARTS["v1"], _PARTS["r1"]),),
+        understanding_omitted=None,
+        recall=_run("i1", _PARTS["first-recall"]),
+    )
+
+
+def test_a_work_at_none_takes_its_parts_viewers_and_no_persons_stamp() -> None:
+    """ADR-0417 §2:3 ("a built person at none is held as Unknown"), the coordinator's
+    rulings on PR #4021, point 3: at a write at which the work stands at none (the level
+    its state holds, which the writer passes as ``at_none``), the episode takes each part's
+    stamps in with every person's held as Unknown at the same viewers. So its derived say,
+    level and home stay the work's (ADR-0395 §5:6, ADR-0402 §2:2), the parts' viewers
+    still narrow it, and each part keeps its own score whole."""
+    processing = _owners_parts_record()
+    at_none = with_hubs_stamp(said_score(_STRANGER, Sureness.NONE))
+    assert derived_level(at_none) is Sureness.NONE
+
+    taken = episode_taken_parts(processing, at_none=True)
+
+    assert taken == tuple(_held_unknown(one) for one in episode_part_scores(processing))  # type: ignore[arg-type]
+    assert taken[0] == Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
+    held = episode_taken_with_its_parts(at_none, processing, at_none=True)
+    assert OWNER_PERSON_ID not in holders_of(held)
+    assert (derived_say(held), derived_level(held), derived_home(held)) == (
+        _STRANGER,
+        Sureness.NONE,
+        RecordHome.shared(),
+    )
+    assert privacy_of(held) == _OWNER_ALONE
+    episode = EpisodicMemory.model_validate(_scored_episode(held, processing))
+    assert (episode.say, episode.level, episode.home) == (
+        _STRANGER,
+        Sureness.NONE,
+        RecordHome.shared(),
+    )
+    assert said_may_be_written(episode)
+    record = episode.processing_record
+    assert record is not None
+    assert record.trigger.messages[0].score == _PRIVATE.score
+    assert record.understanding[0].score == _PARTS["v1"]
+    # The parts' viewers narrow it: the work's score alone, lacking them, is refused.
+    assert not said_may_be_written(
+        EpisodicMemory.model_validate(_scored_episode(at_none, processing))
+    )
+    # And taken whole, the owner's stamps would raise its level and move its home.
+    whole = scores_together(at_none, _PRIVATE.score)
+    assert (derived_level(whole), derived_home(whole)) == (Sureness.NORMAL, RecordHome.owners())
+
+
+def test_the_hub_alone_is_not_at_none_and_takes_its_parts_whole() -> None:
+    """The coordinator's rulings on PR #4021, point 3: the hub alone (``LOWERS_NOTHING``)
+    is not at none, so its episode takes each part's score in whole (ADR-0417 §4:13)."""
+    processing = _owners_parts_record()
+    hubs = Score.of(HUB_STAMP)
+    assert derived_level(hubs) is LOWERS_NOTHING
+
+    held = episode_taken_with_its_parts(hubs, processing, at_none=False)
+
+    assert episode_taken_parts(processing, at_none=False) == episode_part_scores(processing)
+    for part in episode_part_scores(processing):
+        assert set(part.stamps) <= set(held.stamps)  # type: ignore[attr-defined]
+    assert (derived_say(held), derived_home(held)) == (_OWNER, RecordHome.owners())
+    assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
+
+
+@pytest.mark.parametrize(
+    ("instead", "written"),
+    [
+        pytest.param(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE), True, id="unknown-same"),
+        pytest.param(_PRIVATE.score.stamps[0], True, id="whole"),
+        pytest.param(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()), False, id="unknown-wider"),
+        pytest.param(
+            Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID, "entity:other"))),
+            False,
+            id="unknown-other-viewers",
+        ),
+    ],
+)
+def test_the_write_gate_takes_a_persons_part_stamp_whole_or_as_unknown_at_its_viewers(
+    instead: Stamp, *, written: bool
+) -> None:
+    """ADR-0417 §2:3, §4:13 and the coordinator's rulings on PR #4021, point 3 and its
+    completion (issuecomment-7495364425): an episode's score holds each person's stamp of
+    each part it takes in either whole, as a write before its work stood at none stored
+    it, which no later write drops, or held as Unknown at that stamp's viewers, as a write
+    at none takes it. Held as Unknown at any other viewers, the part's stamp is missing
+    and the write is refused."""
+    processing = _owners_parts_record()
+    at_none = with_hubs_stamp(said_score(_STRANGER, Sureness.NONE))
+    held = episode_taken_with_its_parts(at_none, processing, at_none=True)
+    # The private message's (and its trigger's) owner's stamp, held as Unknown at its
+    # viewers; no other part holds a stamp at the owner alone.
+    taken = Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE)
+    assert taken in held.stamps
+    replaced = Score(stamps=(*(one for one in held.stamps if one != taken), instead))
+
+    episode = EpisodicMemory.model_validate(_scored_episode(replaced, processing))
+
+    assert said_may_be_written(episode) is written
 
 
 # --- §3:5: no write takes anyone out or raises a level ----------------------------------

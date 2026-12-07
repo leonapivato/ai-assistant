@@ -142,6 +142,7 @@ from ai_assistant.core.types import (
     WholeTextReply,
     band_of,
     converted_score,
+    derived_level,
     episode_taken_with_its_parts,
     reach_score,
     record_transaction_time,
@@ -1071,7 +1072,9 @@ def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
     if record is None:
         return episode
     try:
-        score = episode_taken_with_its_parts(episode.score, record)
+        score = episode_taken_with_its_parts(
+            episode.score, record, at_none=derived_level(episode.score) is Sureness.NONE
+        )
     except TypeError, ValueError:
         return episode
     return episode.model_copy(update={"score": score})

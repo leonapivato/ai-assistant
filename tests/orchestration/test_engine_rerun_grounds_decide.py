@@ -31,11 +31,18 @@ from test_engine import AT
 from understanding_support import STATED_PROPOSAL, recall_stage, understanding_stage
 
 from ai_assistant.core.types import (
+    HUB_STAMP,
+    OWNER_PERSON_ID,
+    UNKNOWN,
     ControllerRule,
     MessageAuthor,
     PeopleSet,
+    RecordHome,
     Say,
+    Score,
+    Stamp,
     Sureness,
+    Viewers,
     converted_viewers,
 )
 from ai_assistant.orchestration.cut import (
@@ -404,6 +411,61 @@ async def test_the_episode_of_a_work_that_re_ran_on_the_grounds_records_its_re_r
     assert (written.say, written.level) == (Say.owner(), Sureness.NORMAL)
     assert "level" not in record.rerun.model_dump()
     assert "grounds" not in record.model_dump()
+
+
+#: A stranger's record seen by no one: below the cut on the say's ground, and narrower than
+#: anything the owner's own chat gives once it is shed.
+SEEN_BY_NO_ONE: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+
+
+async def test_a_re_run_episode_s_mark_is_the_pushed_tree_s_its_first_pass_shown_narrower() -> None:
+    """The coordinator's rulings on PR #4021 (issuecomment-7495122718), point 2: the episode's
+    score takes in no stamp of the version its re-run replaced, and the first pass's privacy
+    stays in its score as built (ADR-0404 §4:2): the writer meets the mark the first pass
+    held at the finding into the score it gives the episode beside its parts.
+
+    Where both modes decide and the mark is recorded (ADR-0393 §4:4's end), every run, the
+    first pass included, is bounded by the work's starting privacy (ADR-0412 §3:2), save a
+    person's work in a place taking in no one but that person, which keeps nothing back
+    before the cut: so only there is a first pass shown narrower than its second pass gives,
+    and only no one or an entity alone. Here the owner's chat at the owner's level: the first
+    pass is shown a stranger's record seen by no one, which the re-run sheds on the say's
+    ground, so the first version's shown is no one and the second's the owner alone. The
+    episode's derived mark is what the tree before the format step gave (head 14a5cad43,
+    probed): the owner alone, a person's reach of no one coming back that person alone
+    (ADR-0417 §9's list), and its score exactly that tree's."""
+    chat = await _Chat(CutMode.DECIDE, decides=True).holding(
+        "m-secret", "camping trip secret spot", score=SEEN_BY_NO_ONE
+    )
+    await chat.holding("m-owners", "camping trip with Ada", **THE_OWNERS)
+    # ADR-0393 §4:4's end, as the engine reads it from both modes deciding (ADR-0394 §3:4):
+    # set by hand, as the check's mode is above, the send check's being the authorizer's.
+    chat.harness.engine._records_mark = True
+
+    written = await chat.turn()
+
+    record = processing(written)
+    assert _reran(record) == 1
+    assert _found(record) == ["m-secret", "m-owners"]
+    assert _found(record, rerun=True) == ["m-owners"]
+    assert "secret" in chat.understood(0)
+    assert "secret" not in chat.understood(1)
+    first, second = record.understanding
+    assert (first.shown, second.shown) == (PeopleSet.no_one(), OWNER)
+    assert written.placement.reach == OWNER
+    assert (written.say, written.level, written.home) == (
+        Say.owner(),
+        Sureness.NORMAL,
+        RecordHome.owners(),
+    )
+    assert written.score == Score.of(
+        HUB_STAMP,
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID,)),
+            sureness=Sureness.NORMAL,
+        ),
+    )
 
 
 # --- OUT-10: a request continuing the search's story ------------------------------------------

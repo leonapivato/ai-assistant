@@ -686,13 +686,16 @@ class ActivationWriter:
             # the episode already carries, so it never rises; one score with the
             # placement, and the hub's stamp, hub code writing it (ADR-0417 §6's row),
             # taken together with every part's score (§4:13, §6:2; ruling A3).
-            score=episode_taken_with_its_parts(
-                with_hubs_stamp(
-                    converted_score(
-                        *said, _scored(state, progress, now, frozen=False, withheld=False)
-                    )
-                ),
-                processing,
+            score=state.episode_score(
+                episode_taken_with_its_parts(
+                    with_hubs_stamp(
+                        converted_score(
+                            *said, _scored(state, progress, now, frozen=False, withheld=False)
+                        )
+                    ),
+                    processing,
+                    at_none=state.episode_at_none(),
+                )
             ),
             processing_record=processing,
         )
@@ -729,20 +732,23 @@ class ActivationWriter:
             # ADR-0395 §5:6: as every write of the episode, its first included; one score
             # with the placement, and the hub's stamp (ADR-0417 §6's row), taken together
             # with every part's score (§4:13, §6:2; ruling A3).
-            score=episode_taken_with_its_parts(
-                with_hubs_stamp(
-                    converted_score(
-                        *said,
-                        _scored(
-                            state,
-                            progress,
-                            now,
-                            frozen=True,
-                            withheld=facts is not None and facts.supplied_withheld,
-                        ),
-                    )
-                ),
-                processing,
+            score=state.episode_score(
+                episode_taken_with_its_parts(
+                    with_hubs_stamp(
+                        converted_score(
+                            *said,
+                            _scored(
+                                state,
+                                progress,
+                                now,
+                                frozen=True,
+                                withheld=facts is not None and facts.supplied_withheld,
+                            ),
+                        )
+                    ),
+                    processing,
+                    at_none=state.episode_at_none(),
+                )
             ),
             processing_record=processing,
         )

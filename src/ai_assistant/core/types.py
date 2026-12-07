@@ -4056,17 +4056,109 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     return tuple(held)
 
 
-def episode_taken_with_its_parts(score: Score, processing: EpisodeProcessingRecord) -> Score:
+def is_rerun_episode(processing: EpisodeProcessingRecord) -> bool:
+    """Whether a processing record is a re-run episode's (ADR-0404 §2:1).
+
+    Its record holds its re-run (ADR-0394 §4:6's ``rerun``) and a version of understanding
+    recorded after the versions the re-run replaced, the versions its record elided counted
+    as ``replaced`` counts them (ADR-0276 §7:4).
+
+    Args:
+        processing: The episode's processing record.
+
+    Returns:
+        Whether it does.
+    """
+    rerun = processing.rerun
+    recorded = len(processing.understanding) + processing.understanding_elided
+    return rerun is not None and recorded > rerun.replaced
+
+
+def _held_replaced(processing: EpisodeProcessingRecord) -> int:
+    """How many of the versions a re-run episode's record holds its re-run replaced.
+
+    The history keeps version 1 and the latest, dropping the versions between
+    (ADR-0276 §7:4), so of the first ``replaced`` versions it holds version 1 and those the
+    elision did not drop; none where the record is no re-run episode's.
+    """
+    rerun = processing.rerun
+    if rerun is None or not is_rerun_episode(processing):
+        return 0
+    return 1 + max(0, rerun.replaced - 1 - processing.understanding_elided)
+
+
+def _held_as_unknown(part: object) -> object:
+    """``part`` with every person's stamp held as Unknown at the same viewers (§2:3)."""
+    if not isinstance(part, Score):
+        return part
+    return Score(
+        stamps=tuple(
+            Stamp(speaker=UNKNOWN, viewers=one.viewers)
+            if isinstance(one.speaker, str) and _is_person(one.speaker)
+            else one
+            for one in part.stamps
+        )
+    )
+
+
+def episode_taken_parts(
+    processing: EpisodeProcessingRecord, *, at_none: bool
+) -> tuple[object, ...]:
+    """What an episode's score takes in of its parts (the coordinator's rulings on PR #4021).
+
+    Each part's score (:func:`episode_part_scores`) but two ways, for the length of the
+    build (ADR-0417 §4:13 gives way here, the coordinator's rulings comment on PR #4021,
+    issuecomment-7495122718):
+
+    - in a re-run episode (:func:`is_rerun_episode`), no version its re-run replaced, nor
+      any of that version's referents, nor the first pass's run of recall, which the
+      record keeps as ``recall`` beside ``rerun``'s (ADR-0404 §2:1, "nothing its first
+      pass's run was shown is met into any write of it"; ADR-0394 §4:6); every other
+      write of a work's episode takes its first pass's in (ADR-0404 §2:2). The parts left
+      out keep their own scores in the record (ADR-0404 §3:3);
+    - while the work stands at none (``at_none``: the score the write gives the episode
+      beside its parts derives the level none), each part's score with every person's
+      stamp held as Unknown at the same viewers (ADR-0417 §2:3), so the episode's
+      derived say, level and home stay the work's (ADR-0395 §5:6, ADR-0402 §2:2) and the
+      parts' viewers still narrow it. Each part keeps its own score whole.
+
+    Args:
+        processing: The episode's processing record.
+        at_none: Whether the work stands at none at that write.
+
+    Returns:
+        The scores the episode takes in, in the order the record holds them.
+    """
+    left_out = _held_replaced(processing)
+    shown_recall = bool(processing.understanding) and not left_out
+    kept = processing.model_copy(
+        update={
+            "understanding": processing.understanding[left_out:],
+            "recall": processing.recall if shown_recall else None,
+        }
+    )
+    parts = episode_part_scores(kept)
+    return tuple(_held_as_unknown(one) for one in parts) if at_none else parts
+
+
+def episode_taken_with_its_parts(
+    score: Score, processing: EpisodeProcessingRecord, *, at_none: bool
+) -> Score:
     """An episode's score: ``score`` taken together with its parts' (ADR-0417 §4:13, §6).
 
-    §6's ``EpisodicMemory`` row: its parts' scores (:func:`episode_part_scores`) and the
-    hub's stamp, the episode being written by hub code; ``score`` is what the writing
-    code gives it beside them, the work's say and level converted with its placement and
-    the hub's stamp. No stamp of a part is dropped.
+    §6's ``EpisodicMemory`` row: its parts' scores, as :func:`episode_taken_parts` takes
+    them in, and the hub's stamp, the episode being written by hub code; ``score`` is what
+    the writing code gives it beside them, the work's say and level converted with its
+    placement and the hub's stamp. ``at_none`` is whether the work stands at none at that
+    write: the level its state holds as the fold ADR-0395 §5:1 keeps it, never one derived
+    from a union of stamps; the hub's own work, whose state holds :data:`LOWERS_NOTHING`,
+    does not. What an earlier write of the episode stored is the writer's to keep
+    (no write drops or re-holds a stored stamp).
 
     Args:
         score: The score the write gives the episode beside its parts.
         processing: Its processing record.
+        at_none: Whether the work stands at none at that write.
 
     Returns:
         The episode's score.
@@ -4075,7 +4167,7 @@ def episode_taken_with_its_parts(score: Score, processing: EpisodeProcessingReco
         TypeError: If a part's score is not a score.
     """
     held = score
-    for part in episode_part_scores(processing):
+    for part in episode_taken_parts(processing, at_none=at_none):
         held = scores_together(held, _a_score(part))
     return held
 
@@ -4123,8 +4215,10 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     :func:`record_scores`), every say it derives is one :func:`say_field_may_be_written`
     allows, every level one :func:`level_field_may_be_written` allows, each input that
     records messages holds every stamp of theirs (:func:`input_holds_its_messages`), and
-    an episode's score every stamp of each of its parts' (:func:`episode_part_scores`,
-    ADR-0417 §4:13): stamp inclusion, never a comparison of derived say and level. The one
+    an episode's score every stamp of each of its parts' as its writes take them in
+    (:func:`episode_taken_parts`, ADR-0417 §4:13; a person's held as Unknown at its
+    viewers counting as held): stamp inclusion, never a comparison of derived say and
+    level. The one
     judgment every memory store makes before it writes, so a record built round its
     validators is refused as one that failed them is.
 
@@ -4150,7 +4244,33 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     )
     if not all(input_holds_its_messages(_stored(one, "score"), one.messages) for one in inputs):
         return False
-    return holds_its_parts(_stored(record, "score"), episode_part_scores(processing))
+    return _episode_holds_its_parts(_stored(record, "score"), processing)
+
+
+def _episode_holds_its_parts(whole: object, processing: EpisodeProcessingRecord) -> bool:
+    """Whether an episode's score holds what its writes take in of its parts.
+
+    Each stamp of each part :func:`episode_taken_parts` gives is in ``whole``, a person's
+    either as it is or held as Unknown at its viewers: a write while the work stood at none
+    takes it so, and a write before then stored it whole, which no later write drops
+    (the coordinator's rulings on PR #4021, issuecomment-7495122718 and -7495364425).
+    """
+    if not isinstance(whole, Score):
+        return False
+    try:
+        held = set(whole.stamps)
+        for part in episode_taken_parts(processing, at_none=False):
+            if not isinstance(part, Score):
+                return False
+            for one in part.stamps:
+                if one in held:
+                    continue
+                person = isinstance(one.speaker, str) and _is_person(one.speaker)
+                if not person or Stamp(speaker=UNKNOWN, viewers=one.viewers) not in held:
+                    return False
+    except TypeError:  # a stamp built round validation, unhashable: held as nothing
+        return False
+    return True
 
 
 def said_kept(stored: EpisodicMemory | Memory, record: EpisodicMemory | Memory) -> bool:
